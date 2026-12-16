@@ -1,0 +1,700 @@
+<?xml version='1.0' encoding='utf8'?>
+<pma_xml_export xmlns:ns0="http://www.phpmyadmin.net/some_doc_url/" version="1.0">
+    
+    <ns0:structure_schemas>
+        <ns0:database charset="latin1" collation="latin1_swedish_ci" name="neogame">
+            <ns0:table name="hextypes">
+                CREATE TABLE `hextypes` (
+                  `id` int(2) NOT NULL AUTO_INCREMENT,
+                  `strName` varchar(255) NOT NULL,
+                  `strDesc` longtext NOT NULL,
+                  `nTerrainCost` int(2) NOT NULL,
+                  `nVizLimiter` int(2) NOT NULL,
+                  `nVizIncrease` int(2) NOT NULL,
+                  `nTreasureID` int(3) NOT NULL,
+                  `bPassable` tinyint(1) NOT NULL,
+                  `nScavengeInitialID` int(4) NOT NULL DEFAULT '3',
+                  `nScavengeItemsIDPerHour` int(4) NOT NULL DEFAULT '25',
+                  `nCampItems` int(2) NOT NULL DEFAULT '5',
+                  `vLightLevels` varchar(255) NOT NULL DEFAULT '0.57,1.0,0.57,0.15',
+                  `nDefaultCampID` int(5) NOT NULL DEFAULT '517',
+                  `nMinRange` int(3) NOT NULL DEFAULT '3',
+                  `nMaxRange` int(3) NOT NULL DEFAULT '6',
+                  `vCondIDs` varchar(255) NOT NULL,
+                  PRIMARY KEY (`id`)
+                ) ENGINE=InnoDB AUTO_INCREMENT=38 DEFAULT CHARSET=latin1;
+            </ns0:table>
+        </ns0:database>
+    </ns0:structure_schemas>
+
+    
+    <database name="neogame">
+        
+        <table name="hextypes">
+            <column name="id">1</column>
+            <column name="strName">海洋</column>
+            <column name="strDesc">深水</column>
+            <column name="nTerrainCost">11</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">0</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">20</column>
+            <column name="nMaxRange">40</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">2</column>
+            <column name="strName">海滨</column>
+            <column name="strDesc">海滩</column>
+            <column name="nTerrainCost">11</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">0</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">20</column>
+            <column name="nMaxRange">40</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">3</column>
+            <column name="strName">沙地</column>
+            <column name="strDesc">平坦土地</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">22</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">20</column>
+            <column name="nMaxRange">40</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">4</column>
+            <column name="strName">平原</column>
+            <column name="strDesc">平坦草地</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">1</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">579</column>
+            <column name="nScavengeItemsIDPerHour">29</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">20</column>
+            <column name="nMaxRange">30</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">5</column>
+            <column name="strName">树林</column>
+            <column name="strDesc">森林</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">7</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">578</column>
+            <column name="nScavengeItemsIDPerHour">28</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.25,1.0,1.0,1.0,0.25,0.15</column>
+            <column name="nDefaultCampID">519</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">5</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">6</column>
+            <column name="strName">山丘</column>
+            <column name="strDesc">山麓丘陵</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">1</column>
+            <column name="nTreasureID">149</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">579</column>
+            <column name="nScavengeItemsIDPerHour">29</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">10</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">7</column>
+            <column name="strName">山地</column>
+            <column name="strDesc">高山</column>
+            <column name="nTerrainCost">11</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">15</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">8</column>
+            <column name="strName">城郊废墟</column>
+            <column name="strDesc">废弃的房屋和拖车</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">1</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">49</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">726</column>
+            <column name="nScavengeItemsIDPerHour">27</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">521</column>
+            <column name="nMinRange">4</column>
+            <column name="nMaxRange">15</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">9</column>
+            <column name="strName">冷冻机构</column>
+            <column name="strDesc">你苏醒时所在的冷冻睡眠室</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">164</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">575</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">2</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">10</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">10</column>
+            <column name="strName">城市废墟 (摩天大厦)</column>
+            <column name="strDesc">废弃大厦</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">6</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">727</column>
+            <column name="nScavengeItemsIDPerHour">25</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.57</column>
+            <column name="nDefaultCampID">523</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">15</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">11</column>
+            <column name="strName">林中小屋</column>
+            <column name="strDesc">森中隐屋</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">7</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">580</column>
+            <column name="nScavengeItemsIDPerHour">30</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.25,1.0,1.0,1.0,0.25,0.15</column>
+            <column name="nDefaultCampID">525</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">5</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">12</column>
+            <column name="strName">城市废墟</column>
+            <column name="strDesc">废弃的建筑物</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">6</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">727</column>
+            <column name="nScavengeItemsIDPerHour">25</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.57</column>
+            <column name="nDefaultCampID">527</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">13</column>
+            <column name="strName">北城墙</column>
+            <column name="strDesc">北城墙</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">0</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">1.0,1.0,1.0,1.0,1.0,1.0</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">14</column>
+            <column name="strName">棚户区</column>
+            <column name="strDesc">棚户区</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">500</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">4</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.8</column>
+            <column name="nDefaultCampID">755</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">15</column>
+            <column name="strName">棚户区集市</column>
+            <column name="strDesc">棚户区集市</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.8</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs">457</column>
+        </table>
+        <table name="hextypes">
+            <column name="id">16</column>
+            <column name="strName">碎石堆</column>
+            <column name="strDesc">化为瓦砾的城市废墟</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">22</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">725</column>
+            <column name="nScavengeItemsIDPerHour">25</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">17</column>
+            <column name="strName">城市大门</column>
+            <column name="strDesc">城市大门</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">1.0,1.0,1.0,1.0,1.0,1.0</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">18</column>
+            <column name="strName">东南城墙</column>
+            <column name="strDesc">东南城墙</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">0</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">1.0,1.0,1.0,1.0,1.0,1.0</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">19</column>
+            <column name="strName">东北方偏北城墙</column>
+            <column name="strDesc">东北方偏北城墙</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">0</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">1.0,1.0,1.0,1.0,1.0,1.0</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">20</column>
+            <column name="strName">东北城墙</column>
+            <column name="strDesc">东北城墙</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">0</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">1.0,1.0,1.0,1.0,1.0,1.0</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">21</column>
+            <column name="strName">大都市市中心</column>
+            <column name="strDesc">大都市市中心</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">1.0,1.0,1.0,1.0,1.0,1.0</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">15</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">22</column>
+            <column name="strName">山丘 (惊骸之谷)</column>
+            <column name="strDesc">山麓丘陵</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">1</column>
+            <column name="nTreasureID">614</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">10</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">23</column>
+            <column name="strName">检验平原</column>
+            <column name="strDesc">测坦草地</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">22</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">24</column>
+            <column name="strName">检验平原</column>
+            <column name="strDesc">测坦草地</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">22</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">25</column>
+            <column name="strName">检验平原</column>
+            <column name="strDesc">测坦草地</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">22</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">26</column>
+            <column name="strName">山丘 (水源)</column>
+            <column name="strDesc">溪流山丘</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">1</column>
+            <column name="nTreasureID">309</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">579</column>
+            <column name="nScavengeItemsIDPerHour">29</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">10</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">27</column>
+            <column name="strName">沼泽</column>
+            <column name="strDesc">沼泽地</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">310</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">579</column>
+            <column name="nScavengeItemsIDPerHour">29</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">10</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">28</column>
+            <column name="strName">平原(水)</column>
+            <column name="strDesc">露水平原</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">311</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">579</column>
+            <column name="nScavengeItemsIDPerHour">29</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">15</column>
+            <column name="nMaxRange">30</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">29</column>
+            <column name="strName">巨型黑沼泽</column>
+            <column name="strDesc">巨型黑沼泽</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">1</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">474</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">581</column>
+            <column name="nScavengeItemsIDPerHour">475</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">527</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">8</column>
+            <column name="vCondIDs">618</column>
+        </table>
+        <table name="hextypes">
+            <column name="id">30</column>
+            <column name="strName">僵僵镇</column>
+            <column name="strDesc">僵僵食堂</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.8</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">31</column>
+            <column name="strName">异怪森林</column>
+            <column name="strDesc">异怪森林</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">7</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">0</column>
+            <column name="vLightLevels">0.2,0.8,0.8,0.8,0.2,0.15</column>
+            <column name="nDefaultCampID">519</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">5</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">32</column>
+            <column name="strName">同位素矿山</column>
+            <column name="strDesc">同位素矿山</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">1</column>
+            <column name="nTreasureID">149</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">10</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">33</column>
+            <column name="strName">阿勒根游乐场</column>
+            <column name="strDesc">阿勒根游乐场</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">1</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">49</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">521</column>
+            <column name="nMinRange">4</column>
+            <column name="nMaxRange">15</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">34</column>
+            <column name="strName">印第安部落国</column>
+            <column name="strDesc">印第安部落国</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.8</column>
+            <column name="nDefaultCampID">525</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">5</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">35</column>
+            <column name="strName">萨吉诺精神研究所</column>
+            <column name="strDesc">萨吉诺精神研究所</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">6</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.57</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">6</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">36</column>
+            <column name="strName">格雷林营地</column>
+            <column name="strDesc">格雷林营地</column>
+            <column name="nTerrainCost">2</column>
+            <column name="nVizLimiter">2</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">3</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">3</column>
+            <column name="nScavengeItemsIDPerHour">3</column>
+            <column name="nCampItems">3</column>
+            <column name="vLightLevels">0.8,1.0,1.0,1.0,0.8,0.57</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">15</column>
+            <column name="vCondIDs" />
+        </table>
+        <table name="hextypes">
+            <column name="id">37</column>
+            <column name="strName">平原</column>
+            <column name="strDesc">平坦草地</column>
+            <column name="nTerrainCost">1</column>
+            <column name="nVizLimiter">0</column>
+            <column name="nVizIncrease">0</column>
+            <column name="nTreasureID">1</column>
+            <column name="bPassable">1</column>
+            <column name="nScavengeInitialID">579</column>
+            <column name="nScavengeItemsIDPerHour">29</column>
+            <column name="nCampItems">5</column>
+            <column name="vLightLevels">0.57,1.0,1.0,1.0,0.57,0.15</column>
+            <column name="nDefaultCampID">517</column>
+            <column name="nMinRange">20</column>
+            <column name="nMaxRange">30</column>
+            <column name="vCondIDs" />
+        </table>
+    </database>
+</pma_xml_export>

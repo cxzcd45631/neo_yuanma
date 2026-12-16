@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+- phpMyAdmin XML Dump
+- version 4.0.10.14
+- http://www.phpmyadmin.net
+-
+- Host: localhost
+- Generation Time: Mar 01, 2016 at 10:11 PM
+- Server version: 5.5.48
+- PHP Version: 5.5.32
+-->
+
+<pma_xml_export version="1.0" xmlns:pma="http://www.phpmyadmin.net/some_doc_url/">
+    <!--
+    - Structure schemas
+    -->
+    <pma:structure_schemas>
+        <pma:database name="neogame" collation="latin1_swedish_ci" charset="latin1">
+            <pma:table name="chargeprofiles">
+                CREATE TABLE `chargeprofiles` (
+                  `nID` int(3) NOT NULL AUTO_INCREMENT,
+                  `strName` varchar(255) NOT NULL,
+                  `strItemID` varchar(12) NOT NULL,
+                  `fPerUse` float NOT NULL DEFAULT '0',
+                  `fPerHour` float NOT NULL DEFAULT '0',
+                  `fPerHourEquipped` float NOT NULL DEFAULT '0',
+                  `fPerHex` float NOT NULL DEFAULT '0',
+                  `bDegrade` tinyint(1) NOT NULL DEFAULT '0',
+                  PRIMARY KEY (`nID`)
+                ) ENGINE=InnoDB AUTO_INCREMENT=33 DEFAULT CHARSET=latin1;
+            </pma:table>
+        </pma:database>
+    </pma:structure_schemas>
+
+    <!--
+    - Database: 'neogame'
+    -->
+    <database name="neogame">
+        <!-- Table chargeprofiles -->
+        <table name="chargeprofiles">
+            <column name="nID">1</column>
+            <column name="strName">纳米医疗箱电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">2</column>
+            <column name="strName">装填纳米医疗箱</column>
+            <column name="strItemID">94.1</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">3</column>
+            <column name="strName">夜视仪电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">1</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">4</column>
+            <column name="strName">.308步枪金属被甲弹</column>
+            <column name="strItemID">10.0</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">5</column>
+            <column name="strName">.308步枪软尖弹</column>
+            <column name="strItemID">10.1</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">6</column>
+            <column name="strName">LAR-10激光步枪（高功率）</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">10</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">7</column>
+            <column name="strName">LAR-10激光步枪（低功率）</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">4</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">8</column>
+            <column name="strName">宽头箭</column>
+            <column name="strItemID">10.4</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">9</column>
+            <column name="strName">粗制贯穿箭</column>
+            <column name="strItemID">10.5</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">10</column>
+            <column name="strName">粗制宽矢箭</column>
+            <column name="strItemID">10.6</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">11</column>
+            <column name="strName">石子</column>
+            <column name="strItemID">86.8</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">12</column>
+            <column name="strName">石块</column>
+            <column name="strItemID">86.9</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">13</column>
+            <column name="strName">.38手枪金属被甲弹</column>
+            <column name="strItemID">10.7</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">14</column>
+            <column name="strName">.38手枪空尖弹</column>
+            <column name="strItemID">10.8</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">15</column>
+            <column name="strName">.45手枪金属被甲弹</column>
+            <column name="strItemID">10.9</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">16</column>
+            <column name="strName">.45手枪空尖弹</column>
+            <column name="strItemID">10.10</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">17</column>
+            <column name="strName">12口径00号鹿弹</column>
+            <column name="strItemID">10.11</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">18</column>
+            <column name="strName">12口径独头弹</column>
+            <column name="strItemID">10.12</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">19</column>
+            <column name="strName">尖锐长矛</column>
+            <column name="strItemID">31.0</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">20</column>
+            <column name="strName">硬化长矛</column>
+            <column name="strItemID">31.1</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">21</column>
+            <column name="strName">宽幅长矛</column>
+            <column name="strItemID">31.2</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">22</column>
+            <column name="strName">手电筒电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">1</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">23</column>
+            <column name="strName">笔记本电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">60</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">24</column>
+            <column name="strName">易思平板电脑电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">10</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">25</column>
+            <column name="strName">智能手机电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">5</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">26</column>
+            <column name="strName">手机电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">2</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">27</column>
+            <column name="strName">每次使用1格电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">28</column>
+            <column name="strName">每小时增加10格电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">-10</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">29</column>
+            <column name="strName">每次使用12格电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">12</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">30</column>
+            <column name="strName">每次增加40格电量</column>
+            <column name="strItemID">10.3</column>
+            <column name="fPerUse">-40</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">31</column>
+            <column name="strName">4毫米高斯步枪穿甲弹</column>
+            <column name="strItemID">10.13</column>
+            <column name="fPerUse">1</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">0</column>
+        </table>
+        <table name="chargeprofiles">
+            <column name="nID">32</column>
+            <column name="strName">装备时每天消耗200% XM54 滤片</column>
+            <column name="strItemID">40.0</column>
+            <column name="fPerUse">0</column>
+            <column name="fPerHour">0</column>
+            <column name="fPerHourEquipped">0.08</column>
+            <column name="fPerHex">0</column>
+            <column name="bDegrade">1</column>
+        </table>
+    </database>
+</pma_xml_export>

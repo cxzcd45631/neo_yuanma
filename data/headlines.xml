@@ -1,0 +1,266 @@
+<?xml version='1.0' encoding='utf8'?>
+<pma_xml_export xmlns:ns0="http://www.phpmyadmin.net/some_doc_url/" version="1.0">
+    
+    <ns0:structure_schemas>
+        <ns0:database charset="latin1" collation="latin1_swedish_ci" name="neogame">
+            <ns0:table name="headlines">
+                CREATE TABLE `headlines` (
+                  `id` int(4) NOT NULL AUTO_INCREMENT,
+                  `strHeadline` longtext NOT NULL,
+                  PRIMARY KEY (`id`)
+                ) ENGINE=InnoDB AUTO_INCREMENT=49 DEFAULT CHARSET=latin1;
+            </ns0:table>
+        </ns0:database>
+    </ns0:structure_schemas>
+
+    
+    <database name="neogame">
+        
+        <table name="headlines">
+            <column name="id">1</column>
+            <column name="strHeadline">毁灭之种
+在上周二，阿格拉桑托公司成功地游说挪威当局拆除了位于斯瓦尔巴特的种子库。他们声明该种子库中出现未检验合格的转基因种子，公司的权威和游说压力迫使挪威政府拆除斥资巨大的种子库项目。阿格拉桑托种子用于超过73%的全球农业,甚至于只要出现一株被污染过的阿格拉桑托种子就可能会破坏全球粮食生产。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">2</column>
+            <column name="strHeadline">这么豪华的晚餐,，妈妈? 当然, 感谢克隆肉!
+阿格拉桑托公司于今日开始建设世界上首家克隆动物制造食用克隆肉的生存机构。底特律举办庆典来庆祝这在食物生产上具有革命性的历史一刻,克隆肉快速的流水线生产和大量制造的特性使得每一个家庭都能轻松吃上肉（克隆肉）了！这大大降低了对环境和生物多样性的破坏程度,克隆肉生产机构代表着在食物生产上的一个巨大飞跃。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">3</column>
+            <column name="strHeadline">天空舞曲
+底特律建立第一个提供悬浮飞车安保部队的企业。为了提高执法效果,底特律成为第一个拥有悬浮飞车进行安全监管的大城市。悬空车队成功的和当地政府达成了一份10年期的保卫底特律大都市地区安全的合同。最先进的悬浮飞车配备给悬空车队并且允许这支维和部队拥有更高的权限,监管更长时段。这个的出现大幅度改善了执法的响应时间,尤其是相比传统的警车。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">4</column>
+            <column name="strHeadline">底特律将筑起城墙?
+底特律的治安现状越发棘手了。为城市筑起一道防线的项目已经被提上议程。该项目被称为“底特律巨城计划”，它将是历史上最浩大的公共工程之一。当局已为该项目招纳了数十位承包商和百万计的工人。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">5</column>
+            <column name="strHeadline">紧急情况!
+经济低迷重创着地方政府、当地消防部门和执法部门正在为了在阻止犯罪事件并且减少预算而烦恼。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">6</column>
+            <column name="strHeadline">警部危机
+大量违法行为的出现使得工作过度的执法人员无法跟上各种紧急事物和处理接踵而来的案件。巨大赤字同时还迫使政府裁剪警员使得使执法越来越危险。
+一家自称拥有悬空维和车队的企业已经开始定期会见州长理查德•琼斯，他们就涉及到提高执法力度和低价雇佣私人维和企业进行了讨论。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">7</column>
+            <column name="strHeadline">避入隧道
+第二次房地产崩溃的多年来，大批的民众涌向下水道，桥梁底端和隧道作为避难所。但有更多无处定居的人在城市中进行破坏以获取物资。许多人转向围绕废弃基础公共设施,包括各种隧道、地铁站和传输站的临时居住社区。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">8</column>
+            <column name="strHeadline">毒品市场
+现今，露天的毒品市场已经成为了常态。在官方的打压管制减弱之后，这些在废墟和废弃地区中进行的毒品生意便如雨后春笋般冒了出来。这些市场有着军事化的武装，我们尚不知晓到底是谁在经营着这里的生意。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">9</column>
+            <column name="strHeadline">无果之路
+面对无休止的预算赤字,密歇根州交通部开始研磨劣质砾石去铺柏油公路。但批评者表示这是一种“变面重修"并声称,这只会进一步下降主要城市以外的社区的负重。州长琼斯向公众保证计划的重点将在二级公路和低通行区。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">10</column>
+            <column name="strHeadline">烂尾大道
+I69大道成为第二条被腰斩的洲际高速公路，其行程将被缩减至密歇根洲，成为“公路预算回收计划”的牺牲品。随着美国三分之二的交通动脉惨遭折断，人们怀疑美国将分崩离析。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">11</column>
+            <column name="strHeadline">固醇狂怒
+Troy-Jupiter集团处理我们在木星的L4超星系团为期一个月的罢工。有时候暴力争端窒息地球供应,和成本Troy-Jupiter S1.2bn左右的收入</column>
+        </table>
+        <table name="headlines">
+            <column name="id">12</column>
+            <column name="strHeadline">立即熄灯！
+巴特克里市的居民宣称，市议会那饱受争议的街道熄灯计划已经让他们成为了被锁在家中的囚犯。预算削减计划已然使这座被围困的城市的犯罪率一路飙升。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">13</column>
+            <column name="strHeadline">重力迷宫
+在一年的暴动之后，叛军组织终于控制了伽利略联盟。一个叛军团控制了欧罗巴的太空港，另一个则把甘尼梅德的殖民地变成了他们自己的小王国。他们袭击了星球的表面与轨道，他们将居住地改造成了临时的监狱。据说在这些监狱里面拷打和折磨已经变成了家常便饭。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">14</column>
+            <column name="strHeadline">超级士兵计划的泄漏
+这一天全国际都沉浸在愤怒的情绪之中,有人透露给媒体一份有关“不朽捍卫者"计划的报道并被立即发布到全球各地。在47号泄密文件中展示了一个私人资助的研究项目中名为“超级士兵"的项目正在中国进行,震惊了世界各国的政府,当然也包括中华人民共和国的政府官员。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">15</column>
+            <column name="strHeadline">“韩先开的枪！”(怎么不按剧本来？)
+在代号“不朽捍卫者”的超级士兵项目揭晓的前夕，接连而起的暴动已然动摇了工业巨商们的根基。尽管中国的官方新闻系统仍未公开关于该活动的任何信息，但市民们在接二连三发起的小型暴动中奋勇的表现似乎已经表明，一场受人民拥护的全面政变即将爆发。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">16</column>
+            <column name="strHeadline">新华崛起
+上周在中国发生的暴动使世界震惊。新华政府费尽全力进行控制，可以别的上外科医生的精准度和惊人的速度。
+在一份面对全球的公告中,新华代表人表示,“新政府只是一个不断建设国家和发展社会的政府,新中华政府只是为华人服务并引领他们进入一个新时代的领导者。”</column>
+        </table>
+        <table name="headlines">
+            <column name="id">17</column>
+            <column name="strHeadline">新中华的美国间谍?
+美国公民罗杰·麦吉尔于星期六被爱华份子杀死于北京中关村。据有关消息事情发生在一栋偏僻的写字楼。麦吉尔被怀疑是中情局派往新华政府进行调查的特工。在周一的白宫新闻发布会上，被问及了此事,政府代表否认了这些指控。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">18</column>
+            <column name="strHeadline">新墨西哥的美国狼人
+自从去年秋天的那次公告开始，帕布洛岩石赌场便一直受到各方争议的困扰。这家赌场先是很大可能上用铀污染了土地，接着又把临近的古墓当成了他们的垃圾掩埋场。
+在他们盛大的开幕典礼举行一周后，当局就无限期叫停了他们的生意，因为有客人在他们的楼里面发现了一具支离破碎的尸体。在此尸体被发现后就有许多员工辞职了，他们声称自己在赌场中里目睹过恐怖的“皮行者”（一种都市传说中的怪物）。在调查继续进行的同时，新墨西哥当局已经封锁了该赌场的入口。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">19</column>
+            <column name="strHeadline">无限未来
+美国研究人员已经开发出一种能够自我复制的纳米机器细胞,这个突破使得实验室重获新机，各个科研员提出了新的问题。首席研究员迈尔斯-戴森说“这是第一个被制造的合成细胞,“15年来的辛劳研究成果就被这一句话带过了。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">20</column>
+            <column name="strHeadline">可疑的鱼
+当局周日表示政府人员正在调查无故惨死100000条鱼的阿肯色河的西北部分环境状况。这是第二大灭绝事件发生在阿肯色州境内,阿肯色州狩猎组织和渔业委员会仍在调查原因。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">21</column>
+            <column name="strHeadline">聚焦词-鸟
+不久前，大约500只鸟死在了波因库辟教区，集体坠落到了路易斯安那一号高速公路上一段不超过十英里长的区域，生物学家们正对此展开调查。当局宣称，这些鸟都是死于自发的血凝症。在该时间发生前仅仅三天，阿肯萨州的彼波地区也发生了类似事件，3000只乌鸦在该地集体坠亡。我们尚不知晓两次事件发生的原因。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">22</column>
+            <column name="strHeadline">瑞典死案
+大规模灭绝事件的报道还在上升,在世界各地成千上万的鸟类和其他动物被发现无故死亡。法尔雪平事件是在瑞典代表发生的最新事件。“昨晚我们已经收到了当地居民发来的信息,他们看到成群的鸟儿突然开始跌落,不知道什么原因。“世界各地越来越多关注这些集群死亡事件，一些宗教团体声称这是审判日出现的征兆。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">23</column>
+            <column name="strHeadline">米口可乐: 我们使用纯正的玉米浓浆!</column>
+        </table>
+        <table name="headlines">
+            <column name="id">24</column>
+            <column name="strHeadline">米口可乐: 我们拥有两倍的咖啡因和香浓谷物在面，你承受的住这般美味吗？!</column>
+        </table>
+        <table name="headlines">
+            <column name="id">25</column>
+            <column name="strHeadline">欧克斯新闻: 新闻100%胡说八道，混淆事实，糊弄百姓，博取关注</column>
+        </table>
+        <table name="headlines">
+            <column name="id">26</column>
+            <column name="strHeadline">欧克斯新闻: 我们写的都是事实，只要你认为他们是真的。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">27</column>
+            <column name="strHeadline">易思社区:为了获得更好的体验，您可以和我们签署连续订购我们每一代产品的合同!</column>
+        </table>
+        <table name="headlines">
+            <column name="id">28</column>
+            <column name="strHeadline">易思社区: 就连婴儿都懂得使用我们的产品!</column>
+        </table>
+        <table name="headlines">
+            <column name="id">29</column>
+            <column name="strHeadline">超级防腐剂: 食物用过之后，所有细菌都会害怕的不敢吃这食物! 所以你可以放心啦~尝试这种方法吧！约翰逊先生的公司很看好你哦。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">30</column>
+            <column name="strHeadline">阿格拉撒 肉脂冰棒: 没有"热量"的肉!</column>
+        </table>
+        <table name="headlines">
+            <column name="id">31</column>
+            <column name="strHeadline">易思社区: 多核中央处理器、6个摄像头、轨道数据存储器,3 d LED显示屏,福莱希触摸屏，无线连接和8g连接,GPS跟踪设备,快速打印和测温计。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">32</column>
+            <column name="strHeadline">下周, 去"约鱼!"露西发现自己现在简直如履薄冰…</column>
+        </table>
+        <table name="headlines">
+            <column name="id">33</column>
+            <column name="strHeadline">再次失败!
+一名与国际和平行动有关联的抗议者在周四被捕，被捕时他正藏身于一个油罐之中，并已经成功绕过了格雷宁营地的ADS防护系统。
+杰克哈利，43岁，格雷宁工作人员，该人曾因非法入侵政府财产被军情局怀疑。他在跑过一条过道时被安保部队发现，此时他正穿着铝箔制成的反射服。正是这件反射服让他能够毫发无损的绕过ADS的安检。
+当问及到ADS安检系统是如何被破解时，军方发言人回应到：“系统出现了一个缺口，我们已经上报了，所有人都安全撤离了。我不觉得这次事件会造成任何麻烦。”</column>
+        </table>
+        <table name="headlines">
+            <column name="id">34</column>
+            <column name="strHeadline">“雄蜂游戏”
+为了适应在美军体系中日益发展的无人机作战系统，格雷宁营地将对其无人机维修体系和无人机操作设施进行增设与扩张。
+计划中的项目如下：1.三座全新的机库2.有着八个着陆点的新平台3.新的燃料供应管道。以上设施都会经由较短的人行通道进行链接。另外，项目中还包括用于私人的无人机的设施。
+当地的工程公司“斯坦斯德自动化公司”已与军方签约，将为无人机体系加装光学与无线电注册系统以加强安保。此外，加装了该系统的陆空无人机将成为第一批不需要人类帮助便可自动操作配套设施的无人机</column>
+        </table>
+        <table name="headlines">
+            <column name="id">35</column>
+            <column name="strHeadline">如此风气
+随着日益严重的全球安全问题,美国军方重新已经开始前所未有的国防支出。美国加紧研发各种设备和安保工作。
+密歇根的格雷林营地已经出现了一些新组织在周边煽动民权组织和引起当地居民的恐慌。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">36</column>
+            <column name="strHeadline">格雷宁周边地区将竖起防御网
+施工队们已经在格雷宁营地周遭施工三天了，据透露，该项目（即“通电边界”）将成为ADS防御系统的一部分。
+在运转时，ADS防御系统将发射出特定频率的微波，该微波足以烧焦目标的皮肤。据实验报告，ADS防御系统发射的微波可以造成二到三级的烧伤，尽管并未被证实，但据说该系统的攻击是足以致命的。这令反对者诟病不已。
+这项所谓“非致命性节点防御武器”的项目发言人日前说道：“该项目是完全合法的，各项条约都完全符合法律要求。”</column>
+        </table>
+        <table name="headlines">
+            <column name="id">37</column>
+            <column name="strHeadline">车灯以熄
+汽车城（底特律）的一大部分区域将陷入黑暗中。由于各种动乱造成庞大的失业，两百多万失业人口使得财政赤字不断，资金短缺的城市没有能力去维护这耗能巨大的基础设施。大约88000个路灯需要金钱去维护。
+简单地放弃他们可以拯救这座城市每年1000万美元。但是,许多人觉得城市陷入黑暗之中可能会刺激犯罪活动的增加。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">38</column>
+            <column name="strHeadline">浩劫降临
+健康局于周三发出公告，一种类似天花的病毒在查尔斯顿（弗吉尼亚首府）爆发28人受感染，4名感染者已经死亡。目前尚缺少针对这种烈性传染病的疫苗，该疾病将在未来造成更多的伤亡。
+科学家们对天花病毒的复活表示极大的震惊，这种病毒本应在1980年便被根除了。更令人疑惑的是，爆发疫情的城市似乎都是临海城市。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">39</column>
+            <column name="strHeadline">生命的沙滩，你却被晒干（死于天花）
+查尔斯顿健康局表示，于周二展开的调查发现了十二例新的天花疫情。其中一例疫情已被查明，其来自于一个由大西洋驶来的私人游船，该船在查尔斯顿紧急停泊。其中多项疫情中都有前往南卡罗莱纳沙滩的游客。
+桑尔瑞迪博士，南卡罗莱纳健康部高级医疗主任，已对所有南卡罗来纳沙滩下达了一般级的宵禁令，该宵禁将一直持续到疫情得到控制。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">40</column>
+            <column name="strHeadline">这是海战!
+周四，美国海岸警卫队在南卡罗莱纳州海岸50公里处炮轰了一艘外貌酷似被废弃了的船只。这船被标记为代码“D32"没有发现任何人员或货物。
+关于这艘船的计划被暂时搁置，典雅新闻写了”幽灵船只”的报道还有其它新闻社纷纷说是海战爆发,政府官员只好出面告诉欧克斯新闻和典雅新闻这只是一起将废弃船只误认为是入侵舰的炮击，大家不必惊慌。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">41</column>
+            <column name="strHeadline">坐立不安
+天花又带走了十七个生命,其中包括三个海岸警卫队员,周日晚上新发生的事件。这些卫兵位于爱德华罗斯号,海岸警卫船发现了一条废弃的船只,并标记为“D32",调查得知它两周前从南卡罗来纳海岸离开。
+近来频繁的感染死亡和神秘船只使得有关部门坐立不安，部门开始组建一个潜水研究队对“D32“进行考查希望获得有关感染病突然爆发的原因。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">42</column>
+            <column name="strHeadline">航空管制
+在上周，芝加哥，明尼阿波利斯，丹佛都爆发了天花疫情。疫情的爆发将推动全国民航管制计划的启用。与此同时，天花病毒依然在全球范围内肆虐。英国健康防护局教授加里-巴迪表示，全球疫情的爆发并非在预料之外。
+通过数据模拟，巴迪得出结论，进行交通管制将收效甚微。他说，就算是拿出最为万全的方案，我们也仅仅能将疫情的爆发推迟几周。“就算是99.9%的旅客都因管制计划取消行程，”他说，“如你所见，我们只能将爆发时间往后拖延那么一点儿。就算是最为强硬有效的管制计划都是没用的。”</column>
+        </table>
+        <table name="headlines">
+            <column name="id">43</column>
+            <column name="strHeadline">饥饿迫狼
+北美已成为“超级狼群”重灾区。通常而言，一个狼群大概由六到七只狼组成，这种规模的狼群在人烟稀少之地并非奇观，但最近的调查表明，这种“超级狼群”的规模已经达到了四百只之多。
+自然学家们正犹豫是否将一显然的结果公之于众：很多现象表明，自然环境的失衡将迫使狼群向人口更多的地方迁徙，以寻求食物。牧民们表示，他们的牲畜损失众多，其数字令人担心不已。这很可能便是狼群迁徙的结果。事态在未来可能会进一步升级，政府已经开始担心狼群会不会袭击人类。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">44</column>
+            <column name="strHeadline">夜幕明灯
+在大黑沼泽居民大撤离的过程中，每天都上演着无数妻离子散，家毁人亡的惨剧，令人痛心不已。但如今，两位姐妹却又重新燃起了人们心中渺茫的希望。
+在大撤离中，喀珊德拉和维罗尼卡两姐妹被迫背井离乡，并很快失去了联系。但最终她们重聚了，这得多亏她们对天文的热爱。她们俩每晚都会用手电筒照星星，有一天晚上，她们都发现了来自另一个难民营的光束。“我们一看到救济物资里的手电筒，我们就知道我们有机会重聚了。”她们笑道。</column>
+        </table>
+        <table name="headlines">
+            <column name="id">45</column>
+            <column name="strHeadline">味事薯片:抵抗不了的诱惑，每个人都忘却所有事的投入进这包美味之中！</column>
+        </table>
+        <table name="headlines">
+            <column name="id">46</column>
+            <column name="strHeadline">味事薯片: 美味的根本停不下来！</column>
+        </table>
+        <table name="headlines">
+            <column name="id">47</column>
+            <column name="strHeadline">谁穿超短裤?
+怪人牌牛仔服饰重新掀起了一阵新潮流。牛仔服饰设计师卷土重来,这次他们有了不同的计划……现在就开始揭秘。
+怪人公司总裁托尼-罗伯茨说“我开始客观的思考在流水线生产的衣服怎样才能让客户们更能表达自我呢?突然,我发现并不在于我们要添加什么,而是在于我们为客户切剪什么!”</column>
+        </table>
+        <table name="headlines">
+            <column name="id">48</column>
+            <column name="strHeadline">细姿麻绳:只要用一蒲式耳（40克）就能织出最好的棉袜!</column>
+        </table>
+    </database>
+</pma_xml_export>

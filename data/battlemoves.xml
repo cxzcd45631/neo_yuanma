@@ -1,0 +1,2699 @@
+<?xml version='1.0' encoding='utf8'?>
+<pma_xml_export xmlns:ns0="http://www.phpmyadmin.net/some_doc_url/" version="1.0">
+    
+    <ns0:structure_schemas>
+        <ns0:database charset="latin1" collation="latin1_swedish_ci" name="neogame">
+            <ns0:table name="battlemoves">
+                CREATE TABLE `battlemoves` (
+                  `id` int(3) unsigned NOT NULL AUTO_INCREMENT,
+                  `strID` varchar(255) NOT NULL,
+                  `strName` varchar(255) NOT NULL,
+                  `strNotes` varchar(255) NOT NULL,
+                  `strSuccess` varchar(255) NOT NULL,
+                  `strFail` varchar(255) DEFAULT NULL,
+                  `strPopUp` longtext,
+                  `vChanceType` varchar(255) NOT NULL DEFAULT '0,0,0',
+                  `vUsConditions` varchar(255) DEFAULT NULL,
+                  `vThemConditions` varchar(255) DEFAULT NULL,
+                  `vPairConditions` varchar(255) DEFAULT NULL,
+                  `vUsFailConditions` varchar(255) DEFAULT NULL,
+                  `vThemFailConditions` varchar(255) DEFAULT NULL,
+                  `vPairFailConditions` varchar(255) DEFAULT NULL,
+                  `vUsPreConditions` varchar(255) DEFAULT NULL,
+                  `vThemPreConditions` varchar(255) DEFAULT NULL,
+                  `nSeeThem` int(1) DEFAULT '2',
+                  `nSeeUs` int(1) DEFAULT '2',
+                  `bAllOutOfRange` tinyint(1) DEFAULT '0',
+                  `bInAttackRange` tinyint(1) DEFAULT '0',
+                  `nMinCharges` int(4) DEFAULT '0',
+                  `nMinRange` int(4) DEFAULT '-1',
+                  `nMaxRange` int(4) DEFAULT '-1',
+                  `nAttackModeType` int(4) DEFAULT '-1',
+                  `vHexTypes` varchar(255) NOT NULL,
+                  `fChance` float DEFAULT '1',
+                  `fPriority` float DEFAULT '0',
+                  `fDetect` float DEFAULT '1',
+                  `fOrder` float DEFAULT '0.5',
+                  `fFatigue` float DEFAULT '0',
+                  `bApproach` tinyint(1) DEFAULT '0',
+                  `bOffense` tinyint(1) DEFAULT '0',
+                  `bFallBack` tinyint(1) DEFAULT '0',
+                  `bRetreat` tinyint(1) DEFAULT '0',
+                  `bPosition` tinyint(1) DEFAULT '0',
+                  `bPassive` tinyint(1) NOT NULL DEFAULT '0',
+                  PRIMARY KEY (`id`)
+                ) ENGINE=InnoDB AUTO_INCREMENT=64 DEFAULT CHARSET=latin1;
+            </ns0:table>
+        </ns0:database>
+    </ns0:structure_schemas>
+
+    
+    <database name="neogame">
+        
+        <table name="battlemoves">
+            <column name="id">1</column>
+            <column name="strID">90.35</column>
+            <column name="strName">在掩体中后退</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;在掩体中后退&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">撤回掩体
+远离目标一格，躲入掩体。
+必须看见目标。
+低几率被地形绊倒。
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0],[339,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0],[159,4,0.5]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">137,151,-143,-144,-148,-145,-146,-192,-367,-390</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">2</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">2</column>
+            <column name="strID">90.33</column>
+            <column name="strName">近距离攻击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;攻击&lt;them&gt;……击中了！</column>
+            <column name="strFail">&lt;us&gt; 尝试攻击 &lt;them&gt;...但没有击中!</column>
+            <column name="strPopUp">近距离攻击
+使用目前的近战武器攻击目标。
+必须看见目标。
+低几率使你露出破绽。
+如果处于隐藏状态，高几率被发现。</column>
+            <column name="vChanceType">0,1,1</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[140,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[147,0,0.2],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[156,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-158,-143,-144,-148,-145,-146,-390,-464</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">1</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">0</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.5</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">3</column>
+            <column name="strID">90.32</column>
+            <column name="strName">寻找掩体</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;寻找掩体&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">寻找掩体
+迅速退回地形上最有利的掩体。
+与所有敌人的距离不得低于1格。
+如果处于隐藏状态，低几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[137,0,0],[98,0,0],[339,0,0],[738,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-18,-137,151,-144,-145,-146,-367</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">3</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">0.5</column>
+            <column name="fOrder">0.25</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">4</column>
+            <column name="strID">90.22</column>
+            <column name="strName">潜行前进</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;向&lt;them&gt;悄悄的靠近。</column>
+            <column name="strFail" />
+            <column name="strPopUp">潜行前进
+保持隐藏状态，向目标移动一格。
+必须看见目标，并且目标没有看见你。
+低几率被地形绊倒。
+如果处于隐藏状态，低几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0],[739,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[138,0,0],[159,4,0.5]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-143,-144,-148,-145,-146,-190,-191,-367,-390</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">0</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.8</column>
+            <column name="fDetect">0.25</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">2</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">5</column>
+            <column name="strID">90.38</column>
+            <column name="strName">潜行撤退</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;悄悄的远离&lt;them&gt;。</column>
+            <column name="strFail">&lt;us&gt;想悄悄的远离&lt;them&gt;...但是被对方发现了!</column>
+            <column name="strPopUp">潜行撤退
+在没被看见时试着不引起注意远离战斗。
+如果失败，有几率使你远离目标一格。
+必须看见目标并且目标没有看见你。
+低几率被地形绊倒。
+如果处于隐藏状态，低几率被发现。</column>
+            <column name="vChanceType">0,7,0</column>
+            <column name="vUsConditions">[142,0,0],[98,0,0],[739,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[159,4,0.5]</column>
+            <column name="vUsFailConditions">[98,0,0],[739,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[139,7,0]</column>
+            <column name="vUsPreConditions">-143,-144,-148,-145,-146,-190,-191,-367,-390,-725</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">0</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">0.25</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">6</column>
+            <column name="strID">90.31</column>
+            <column name="strName">逃跑!</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;逃离&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">逃跑！
+远离目标移动2~4格。
+必须看见目标。
+暴露自己。
+使你露出破绽。
+高几率被地形绊倒。
+如果处于隐藏状态，高几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[147,0,0],[155,0,0],[339,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0],[209,0,0],[209,7,0],[209,7,0],[159,4,2]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-66,-56,-55,-143,-144,-148,-145,-146,-190,-191,-367,-390,-464,-477</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">7</column>
+            <column name="strID">90.28</column>
+            <column name="strName">前进</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;靠近&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">前进
+向目标移动一格。
+必须看见目标。
+暴露自己。
+有几率被地形绊倒
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[340,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[138,0,0],[159,3,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-56,-143,-144,-148,-145,-146,-192,-390</column>
+            <column name="vThemPreConditions">-500</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.4</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">8</column>
+            <column name="strID">90.36</column>
+            <column name="strName">沿着掩体前进</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;在掩体中靠近&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">沿着掩体前进
+向目标移动一格，躲入掩体。
+必须看见目标。
+低几率被地形绊倒。
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[138,0,0],[159,4,0.5],[497,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">137,151,-143,-144,-148,-145,-146,-192,-367,-390</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">2</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">9</column>
+            <column name="strID">90.34</column>
+            <column name="strName">寻找</column>
+            <column name="strNotes">non-drone</column>
+            <column name="strSuccess">&lt;us&gt;寻找&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">寻找
+浏览区域寻找隐藏的目标。
+必须尚未看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[141,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,-148,-158,-725</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">0</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.5</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.55</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">10</column>
+            <column name="strID">90.30</column>
+            <column name="strName">冲锋！</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;向&lt;them&gt;发起冲锋。</column>
+            <column name="strFail" />
+            <column name="strPopUp">冲锋！
+向目标移动2~3格。
+必须看见目标。
+离开掩体。
+使你露出破绽。
+高几率被地形绊倒。
+如果处于隐藏状态，高几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[147,0,0],[155,0,0],[340,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[138,0,0],[138,0,0],[138,7,0],[159,4,2],[497,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-66,-56,-55,-143,-144,-148,-145,-146,-190,-191,-367,-390,-464,-477</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">2</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">11</column>
+            <column name="strID">90.44</column>
+            <column name="strName">格挡</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;格挡了&lt;them&gt;的动作。</column>
+            <column name="strFail" />
+            <column name="strPopUp">格挡
+格挡目标的下一次攻击，使你更难被打中。
+必须在近战范围内。
+必须看见目标。
+如果处于隐藏状态，有几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[154,0,0],[155,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-188,-157,-158,-143,-144,-145,-146,-367,-390,-409,-464,-725,-858</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">3</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.65</column>
+            <column name="fPriority">0.8</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">12</column>
+            <column name="strID">90.45</column>
+            <column name="strName">踢踹</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;趁着&lt;them&gt;倒地，进行踢踹。</column>
+            <column name="strFail">&lt;us&gt;想趁着&lt;them&gt;倒地去踢踹他...但是没踢中!</column>
+            <column name="strPopUp">踢踹
+踢踹倒下的敌人。
+有几率伤害目标，使他们无法起身并失去下一回合行动机会。
+必须在进展范围内。
+必须看见目标。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,1,2</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[75,0,0],[144,6,0.5],[152,0,0]</column>
+            <column name="vPairConditions">[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-143,-144,-145,-146,-148,151,-157,-158,-190,-191,-464</column>
+            <column name="vThemPreConditions">143,-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.5</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">13</column>
+            <column name="strID">90.42</column>
+            <column name="strName">翻滚闪避</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;翻滚着远离了&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">翻滚闪避
+滚离目标，使你更难被打中。
+有几率远离目标移动一格。
+必须看见目标。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[152,0,0],[153,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,7,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-157,-158,-66,-56,143,-144,-145,-146,-188,-192,-367,-390,-409,-464,-477</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.75</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">14</column>
+            <column name="strID">90.46</column>
+            <column name="strName">拽倒</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;把&lt;them&gt;拉倒在地。</column>
+            <column name="strFail">&lt;us&gt;试着把&lt;them&gt;拉倒在地...但没能成功!</column>
+            <column name="strPopUp">拽倒
+拉拽目标尝试使其摔倒。
+有几率伤害目标并使其摔倒。
+必须在近战范围内
+必须看见目标。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,1,1</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[68,0,0],[152,0,0]</column>
+            <column name="vPairConditions">[491,0,0]</column>
+            <column name="vUsFailConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,143,-144,-148,-145,-146,-367,-390,-409,-858</column>
+            <column name="vThemPreConditions">-143,-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.5</column>
+            <column name="fPriority">0.5</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.85</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">15</column>
+            <column name="strID">90.37</column>
+            <column name="strName">落荒而逃</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;被&lt;them&gt;吓落荒而逃。</column>
+            <column name="strFail">&lt;us&gt;被&lt;them&gt;吓落荒而逃...但是没能逃成!</column>
+            <column name="strPopUp">落荒而逃
+远离目标移动1~2格试着离开战场，成功率由敌人的数量，距离，行动速度决定。
+不能处于敌人的近战攻击范围内。
+暴露自己。
+使你露出破绽。
+高几率被地形绊倒。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,7,0</column>
+            <column name="vUsConditions">[142,0,0],[155,0,0],[-137,0,0],[339,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions">[-137,0,0],[147,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[209,0,0],[209,6,0.5],[159,4,2]</column>
+            <column name="vUsPreConditions">-56,-66,-143,-144,-148,-145,-146,-190,-191,-367,-464,-725</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.75</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">16</column>
+            <column name="strID">90.27</column>
+            <column name="strName">潜行后退</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;潜行着远离&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">潜行后退
+保持隐藏状态远离目标移动一格。
+必须看见目标，不能被目标看见。
+低几率被地形绊倒。
+如果处于隐藏状态，低几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0],[739,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0],[159,4,0.5]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-143,-144,-148,-145,-146,-190,-191,-367,-390</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">0</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.8</column>
+            <column name="fDetect">0.25</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">2</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">17</column>
+            <column name="strID">90.41</column>
+            <column name="strName">远距离攻击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;射击&lt;them&gt;……射中了！</column>
+            <column name="strFail">&lt;us&gt;尝试射击&lt;them&gt;...但是没有射中!</column>
+            <column name="strPopUp">远距离攻击
+使用现在的远程武器攻击目标。
+必须看见目标。
+低几率使你露出破绽。
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,2,1</column>
+            <column name="vUsConditions" />
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[140,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[147,0,0.2]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[156,0,0],[423,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-158,-144,-148,-145,-146</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">1</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.5</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">18</column>
+            <column name="strID">90.40</column>
+            <column name="strName">爬起来</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;爬起身来。</column>
+            <column name="strFail" />
+            <column name="strPopUp">起身
+从地上爬起来。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-143,0,0],[155,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-158,143,-144,-145,-146,-192</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.25</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">19</column>
+            <column name="strID">90.49</column>
+            <column name="strName">盲目攻击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;胡乱地挥动武器……击中什么了！</column>
+            <column name="strFail">&lt;us&gt;胡乱地挥动武器…但是什么都没打到!</column>
+            <column name="strPopUp">盲目攻击
+试着近战攻击一个没看见的目标。
+极低几率打中目标。
+必须在近战范围内。</column>
+            <column name="vChanceType">0,1,0.1</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[140,0,0]</column>
+            <column name="vUsFailConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[156,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,-143,-144,-148,-145,-146,-367</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">0</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">1</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">0</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.1</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">20</column>
+            <column name="strID">90.47</column>
+            <column name="strName">疯狂的近距离攻击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;疯狂地向&lt;them&gt;进行连续攻击……打中了！</column>
+            <column name="strFail">&lt;us&gt;疯狂地尝试攻击&lt;them&gt;...但被躲过了!</column>
+            <column name="strPopUp">疯狂的近距离攻击
+对敌人进行狂风暴雨般的打击。
+有几率击中目标1~3次，并且眩晕敌人1回合。
+下一回合无法行动。
+必须在近战范围内。
+必须看见敌人。
+如果处于隐藏状态，高几率被发现。</column>
+            <column name="vChanceType">0,1,0.5</column>
+            <column name="vUsConditions">[144,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[144,0,0],[147,0,0]</column>
+            <column name="vPairConditions">[140,0,0],[140,1,0.75],[140,1,0.75],[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[144,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[156,0,0],[156,0,0],[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,-143,-144,-148,-145,-146,-367,-390,-464,-858</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">2</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">0</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.4</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">10</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">21</column>
+            <column name="strID">90.10</column>
+            <column name="strName">撤离</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;从战斗中撤离。</column>
+            <column name="strFail">&lt;us&gt;想从战斗中撤离...但没能逃走!</column>
+            <column name="strPopUp">撤离
+尝试撤离战场，基于敌人的数量，距离，行动速度等来计算成功率。
+不能处于敌人的攻击范围内。
+离开掩体。</column>
+            <column name="vChanceType">0,7,0</column>
+            <column name="vUsConditions">[142,0,0],[-137,0,0],[155,0,0],[339,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions">[-137,0,0],[155,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-143,-144,-148,-145,-146,-192,-725</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">1</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">2</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">22</column>
+            <column name="strID">90.39</column>
+            <column name="strName">扑倒目标</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;扑倒了&lt;them&gt;。</column>
+            <column name="strFail">&lt;us&gt;想扑倒&lt;them&gt;...但是扑空了!</column>
+            <column name="strPopUp">扑倒目标
+冲向目标，向前移动一格并试着扑倒目标。
+有几率击倒目标并使其下一回合无法行动。
+必定摔倒且暴露自己。
+必须看见目标。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,2,1</column>
+            <column name="vUsConditions">[152,0,0],[-137,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[152,0,0],[144,0,0]</column>
+            <column name="vPairConditions">[138,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[152,0,0],[-137,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[138,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,-66,-56,-55,-143,-144,-148,-145,-146,-192,-367,-390,-409,-464,-725</column>
+            <column name="vThemPreConditions">-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">3</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.5</column>
+            <column name="fPriority">0.4</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">23</column>
+            <column name="strID">90.48</column>
+            <column name="strName">连续开火</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;对着&lt;them&gt;疯狂射击，使得&lt;them&gt;根本抬不起头！</column>
+            <column name="strFail">&lt;us&gt;想扫射&lt;them&gt;...但没有一发射中!</column>
+            <column name="strPopUp">连续开火
+对敌人进行疾风骤雨般的射击。
+有几率击中目标3次，迫使他们寻找掩护，并使其被压制。
+必须看见目标。
+如果处于隐藏状态，高几率被发现。</column>
+            <column name="vChanceType">0,2,0.75</column>
+            <column name="vUsConditions" />
+            <column name="vThemConditions">[148,0,0],[137,0,0],[737,0,0]</column>
+            <column name="vPairConditions">[140,0,0],[140,0,0],[140,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[156,0,0],[156,0,0],[156,0,0],[423,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,-144,-148,-145,-146,-367</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">3</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.4</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">24</column>
+            <column name="strID">90.29</column>
+            <column name="strName">后退</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;远离&lt;them&gt;向后走去。</column>
+            <column name="strFail" />
+            <column name="strPopUp">后退
+远离目标一格。
+必须看见目标。
+暴露自己。
+有几率被地形绊倒。
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[339,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0],[159,3,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-56,-143,-144,-148,-145,-146,-192,-390</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.4</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">25</column>
+            <column name="strID">90.51</column>
+            <column name="strName">盲目射击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;向暗处射击……射中什么了！</column>
+            <column name="strFail">&lt;us&gt;向暗处射击…但是什么都没射中!</column>
+            <column name="strPopUp">盲射
+使用目前的远程武器攻击一个没看见的目标。
+极低几率命中目标。</column>
+            <column name="vChanceType">0,2,0.1</column>
+            <column name="vUsConditions">[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[140,0,0]</column>
+            <column name="vUsFailConditions">[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[156,0,0],[423,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,-144,-148,-145,-146,-367</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">0</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">1</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.1</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">26</column>
+            <column name="strID">90.43</column>
+            <column name="strName">躲闪</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;闪避着&lt;them&gt;的动作。</column>
+            <column name="strFail" />
+            <column name="strPopUp">躲闪
+闪避敌人的下一次攻击，使你更难被打中。
+有几率远离目标移动一格。
+必须看见目标。
+如果处于隐藏状态，有几率被发现。
+机会技能。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[153,0,0],[155,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,7,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-157,-158,-66,-56,-143,-144,-145,-146,-190,-191,-367,-464</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.75</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">27</column>
+            <column name="strID">90.50</column>
+            <column name="strName">没有方向的撤退</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;盲目地逃跑。</column>
+            <column name="strFail">&lt;us&gt;慌张的离开了。</column>
+            <column name="strPopUp">没有方向的撤退
+胡乱选择一个方向，赶紧跑！
+离开掩体。
+使你露出破绽
+高几率被地形绊倒。
+若处于隐藏状态高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,7,0</column>
+            <column name="vUsConditions">[142,0,0],[155,0,0],[-137,0,0],[339,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions">[-137,0,0],[147,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[209,6,0.5],[209,6,0.5],[138,6,0.5],[138,6,0.5],[159,4,2]</column>
+            <column name="vUsPreConditions">-143,-144,-148,-145,-146,-192,-725</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">0</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.3</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">28</column>
+            <column name="strID">90.52</column>
+            <column name="strName">威胁</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;威胁&lt;them&gt;!</column>
+            <column name="strFail" />
+            <column name="strPopUp">威胁对方
+举起武器并扬言要使用它。
+你和目标必须能互相看见。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[208,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[491,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-188,-143,-144,-148,-145,-146,-367,-409,-464,-727</column>
+            <column name="vThemPreConditions">-18,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">29</column>
+            <column name="strID">90.53</column>
+            <column name="strName">迅速逃跑!</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;冲刺着远离&lt;them&gt;！</column>
+            <column name="strFail" />
+            <column name="strPopUp">迅速逃跑!
+远离所有可见目标移动3~5格。
+必须看见目标。
+暴露自己。
+使你露出破绽。
+高几率被地形绊倒。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[147,0,0],[155,0,0],[339,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0],[209,0,0],[209,0,0],[209,7,0],[209,7,0],[159,4,2]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">52,-66,-56,-55,-143,-144,-148,-145,-146,-190,-191,-367,-390,-477</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.5</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">6</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">30</column>
+            <column name="strID">90.54</column>
+            <column name="strName">陷阱引诱</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;把&lt;them&gt;引诱进陷阱！</column>
+            <column name="strFail">&lt;us&gt; tries to lure &lt;them&gt; into a trap...but fails!</column>
+            <column name="strPopUp">陷阱引诱
+尝试利用环境来伤害目标。
+远离目标移动1格。
+有几率击倒目标并使其失去一回合行动机会。
+有几率伤害目标。
+你和目标必须能互相看见。
+使你露出破绽。
+机遇选项。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[147,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[-137,0,0],[152,6,0.75],[144,6,0.75],[67,6,0.5],[68,6,0.5],[69,6,0.5],[75,6,0.5]</column>
+            <column name="vPairConditions">[209,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[-137,0,0],[147,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[209,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">207,151,-188,-157,-158,-66,-56,-55,-143,-144,-148,-145,-146,-192</column>
+            <column name="vThemPreConditions">-143,-144,-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">4</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.15</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">31</column>
+            <column name="strID">90.55</column>
+            <column name="strName">以头槌击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;使用头槌攻击&lt;them&gt;！</column>
+            <column name="strFail" />
+            <column name="strPopUp">以头槌击
+用头撞向目标。
+有几率伤害目标，使其倒地并失去下一回合行动机会。
+必须在近战范围内。
+目标不能倒地。
+必须看见目标。
+如果处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[75,6,0.5],[144,6,0.5],[152,6,0.5]</column>
+            <column name="vPairConditions">[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">72,151,-157,-158,-143,-144,-148,-145,-146,-192,-195</column>
+            <column name="vThemPreConditions">-143,-367,-725,-858</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">32</column>
+            <column name="strID">90.56</column>
+            <column name="strName">踢绊</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;绊倒了&lt;them&gt;!</column>
+            <column name="strFail">&lt;us&gt;想要绊倒&lt;them&gt;...但是失败了!</column>
+            <column name="strPopUp">踢绊
+试着绊倒目标。
+有机会击倒目标。
+必须在近战范围内。
+必须看见目标。
+你和目标都必须站着。
+如果处于隐藏状态，极有几率被发现。
+</column>
+            <column name="vChanceType">0,1,2</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[144,0,0],[152,0,0]</column>
+            <column name="vPairConditions">[491,0,0]</column>
+            <column name="vUsFailConditions">[147,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[491,0,0]</column>
+            <column name="vUsPreConditions">50,151,-157,-158,-143,-144,-148,-145,-146,-190,-191</column>
+            <column name="vThemPreConditions">-143,-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">1</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">0</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">33</column>
+            <column name="strID">90.57</column>
+            <column name="strName">制造障碍</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;举起一堆大型物体丢向了&lt;them&gt;！</column>
+            <column name="strFail" />
+            <column name="strPopUp">制造障碍
+把一堆杂物，木头或者其他物品丢向目标。
+有几率使他们下一回合无法行动。
+有几率将他们绊倒。
+有几率伤害目标。
+必须看见目标。
+机遇选项。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[143,6,0.5],[144,6,0.75],[67,6,0.5],[68,6,0.5]</column>
+            <column name="vPairConditions">[491,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">60,151,-188,-157,-158,-66,-56,-55,-143,-144,-148,-145,-146,-192</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">4</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">34</column>
+            <column name="strID">90.85</column>
+            <column name="strName">跳击目标</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;突然跳向&lt;them&gt;！</column>
+            <column name="strFail">&lt;us&gt;突然跳出想击倒&lt;them&gt;...但却被躲过了!</column>
+            <column name="strPopUp">跳击目标
+跳向目标移动2格，并试着将其击倒。
+有几率使他们下一回合无法行动。
+必须看见目标。
+自动脱离掩体。
+如果处于隐藏状态，高几率被发现。
+时机技能。</column>
+            <column name="vChanceType">0,2,1</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[152,0,0],[144,0,0]</column>
+            <column name="vPairConditions">[138,0,0],[138,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[-137,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[138,0,0],[138,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-157,-158,-66,-56,-55,-143,-144,-145,-146,-192,390</column>
+            <column name="vThemPreConditions">-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">5</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.5</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">35</column>
+            <column name="strID">90.86</column>
+            <column name="strName">践踏</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;趁着&lt;them&gt;倒地，狠狠地进行了践踏了。</column>
+            <column name="strFail">&lt;us&gt;想趁着&lt;them&gt;倒地去狠踩他...但却没有踩中!</column>
+            <column name="strPopUp">践踏
+趁目标倒地时践踏他。
+伤害目标，让他们无法起身并失去一回合行动机会。
+必须在近战范围内。
+必须看见目标。
+若处于隐藏状态，高几率被发现。
+机遇选项。</column>
+            <column name="vChanceType">0,1,2</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[75,0,0],[152,0,0]</column>
+            <column name="vPairConditions">[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-157,-158,-143,-144,-148,-145,-146,-190,-191,390</column>
+            <column name="vThemPreConditions">143,-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">0</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.5</column>
+            <column name="fPriority">0.5</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">36</column>
+            <column name="strID">90.87</column>
+            <column name="strName">唤来瓜头人</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt; 开始哀嚎求助!</column>
+            <column name="strFail" />
+            <column name="strPopUp">唤来瓜头人
+向附近的瓜头大声呼救。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[391,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,392,-804</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.05</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">37</column>
+            <column name="strID">90.88</column>
+            <column name="strName">跳退!</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;为远离&lt;them&gt;从掩体中跳出！</column>
+            <column name="strFail" />
+            <column name="strPopUp">跳退！
+远离目标2~3格
+必须看见目标。
+离开掩体。
+让你露出破绽。
+如果处于隐藏状态，极有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[147,0,0],[155,0,0],[339,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0],[209,0,0],[139,7,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-66,-56,-55,-143,-144,-148,-145,-146,-190,-191,390</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">38</column>
+            <column name="strID">90.89</column>
+            <column name="strName">搜索战利品</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;检查了&lt;them&gt;的物品！</column>
+            <column name="strFail" />
+            <column name="strPopUp">搜身
+摸索这位失去意识家伙的身体，寻找有用物品，
+将它们搜刮出来丢在地上。
+必须在近战范围内。必须看见目标。
+和开启道具栏相同消耗。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0],[158,0,0],[402,0,0],[738,0,0]</column>
+            <column name="vThemConditions">[401,0,0]</column>
+            <column name="vPairConditions">[497,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,-144,-145,-146,-188</column>
+            <column name="vThemPreConditions">18,143,-367</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">1</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">0</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">0.5</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">39</column>
+            <column name="strID">90.94</column>
+            <column name="strName">向目标投降</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;请求向&lt;them&gt;投降！</column>
+            <column name="strFail" />
+            <column name="strPopUp">向目标投降
+
+**警告**
+会交出所有物品以投降告饶。
+你和目标必须能互相看见。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[155,0,0],[400,0,0],[403,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,-144,-145,-146,-367,412</column>
+            <column name="vThemPreConditions">-18,151</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.05</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">40</column>
+            <column name="strID">90.92</column>
+            <column name="strName">要求目标投降!</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;要求&lt;them&gt;投降！</column>
+            <column name="strFail" />
+            <column name="strPopUp">要求目标投降！
+要求目标放下所有物品并且离开。
+你和目标必须能互相看见。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[404,0,0]</column>
+            <column name="vPairConditions">[497,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,-188,-143,-144,-148,-145,-146,-367,-464,-727</column>
+            <column name="vThemPreConditions">151,-18,-403,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">41</column>
+            <column name="strID">90.91</column>
+            <column name="strName">接受目标的投降</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;接受了&lt;them&gt;的投降！</column>
+            <column name="strFail" />
+            <column name="strPopUp">接受目标的投降
+接受目标投降，目标会交出所有物品并离开。
+你和目标必须能互相看见。
+目标必须曾提议投降。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[400,0,0],[-403,0,0],[142,0,0],[155,0,0],[339,0,0]</column>
+            <column name="vPairConditions">[496,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,-145,-146,-367,-464,-727</column>
+            <column name="vThemPreConditions">151,403,-18,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">1</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">42</column>
+            <column name="strID">90.93</column>
+            <column name="strName">同意向目标投降</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;同意向&lt;them&gt;投降！</column>
+            <column name="strFail" />
+            <column name="strPopUp">同意向目标投降
+
+**警告**
+接受提议向对方投降，丢下你所有的物品离开战斗。
+你和目标必须能互相看见
+必须被目标要求投降。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[400,0,0],[-404,0,0],[142,0,0],[155,0,0],[339,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[496,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,404,-145,-146,-367,-464,-727</column>
+            <column name="vThemPreConditions">-18,151,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.1</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">43</column>
+            <column name="strID">90.90</column>
+            <column name="strName">向目标投降</column>
+            <column name="strNotes">AI version</column>
+            <column name="strSuccess">&lt;us&gt;请求向&lt;them&gt;投降！</column>
+            <column name="strFail" />
+            <column name="strPopUp">投降
+交出所有物品，投降告饶。
+你和目标必须能互相看见。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[155,0,0],[400,0,0],[403,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,-144,-145,-146,-367,-412,-464,-727</column>
+            <column name="vThemPreConditions">-18,151,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.05</column>
+            <column name="fPriority">0.05</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">44</column>
+            <column name="strID">90.95</column>
+            <column name="strName">窃眼</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;挖走了&lt;them&gt;的眼睛！</column>
+            <column name="strFail">&lt;us&gt;想挖走&lt;them&gt;的眼睛... 但却失手了!</column>
+            <column name="strPopUp">窃眼
+挖掉且偷走目标的眼睛。
+必须看见目标。
+较低几率使你露出破绽。
+如果处于隐藏状态，极有几率被发现。</column>
+            <column name="vChanceType">0,1,1</column>
+            <column name="vUsConditions">[155,0,0],[739,0,0]</column>
+            <column name="vThemConditions">[460,0,0],[469,0,0]</column>
+            <column name="vPairConditions">[470,0,0],[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions">[147,0,0.2],[155,0,0],[739,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions">[491,0,0],[491,0,0],[491,0,0]</column>
+            <column name="vUsPreConditions">-188,-158,-143,-144,-148,-145,-146,464</column>
+            <column name="vThemPreConditions">-460</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">3</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">0</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">1</column>
+            <column name="fDetect">0</column>
+            <column name="fOrder">0.85</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">1</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">45</column>
+            <column name="strID">90.102</column>
+            <column name="strName">扔下载具</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;丢下了载具！</column>
+            <column name="strFail" />
+            <column name="strPopUp">扔下载具
+抛弃载具，让你能够奔跑，让你这回合中较难被打中。
+把载具留在所处区域上。
+必须正在使用可以马上放下的载具。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[489,0,0],[153,0,0],[155,0,0],[339,0,0],[738,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,488,-632,-643</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.6</column>
+            <column name="fDetect">0.5</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">46</column>
+            <column name="strID">90.23</column>
+            <column name="strName">提议交谈</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;请求和&lt;them&gt;交谈。</column>
+            <column name="strFail" />
+            <column name="strPopUp">提议交谈
+提议停止战斗并开始谈话。
+如果你们之中有人还想攻击，就继续战斗。
+使你的注意分散一回合。
+必须看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[146,0,0],[155,0,0],[500,0,0],[506,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[496,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,151,-727</column>
+            <column name="vThemPreConditions">-18,151,-506,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.3</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">1</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">47</column>
+            <column name="strID">90.103</column>
+            <column name="strName">提议停战</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;请求和&lt;them&gt;停火。</column>
+            <column name="strFail" />
+            <column name="strPopUp">提议停战
+提议停止战斗。
+如果你们之中有人还想攻击，就继续战斗。
+让你的注意分散一回合。
+必须看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[146,0,0],[155,0,0],[498,0,0],[500,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[496,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,151,-727</column>
+            <column name="vThemPreConditions">-18,151,-498</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.3</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">1</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">48</column>
+            <column name="strID">90.104</column>
+            <column name="strName">接受停战</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;接受了&lt;them&gt;的停战请求。</column>
+            <column name="strFail" />
+            <column name="strPopUp">接受停战交涉
+接受目标的停战提议。
+如果你们之中有人还想攻击，就继续战斗。
+必须看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[500,0,0]</column>
+            <column name="vThemConditions">[500,0,0]</column>
+            <column name="vPairConditions">[496,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,151,-727</column>
+            <column name="vThemPreConditions">151,498</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">1</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">49</column>
+            <column name="strID">90.61</column>
+            <column name="strName">现身</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;向&lt;them&gt;暴露自己。</column>
+            <column name="strFail" />
+            <column name="strPopUp">现身
+让目标能看见你。
+你必须还没被看见。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[155,0,0],[505,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-148,-145,-146,151</column>
+            <column name="vThemPreConditions">-18</column>
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">0</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.05</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">1</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">50</column>
+            <column name="strID">90.7</column>
+            <column name="strName">同意交谈</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;接受&lt;them&gt;交谈的请求。</column>
+            <column name="strFail" />
+            <column name="strPopUp">同意交谈
+同意和目标谈话。
+如果你们之中有人还想攻击，就继续战斗。
+必须看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[499,0,0],[500,0,0]</column>
+            <column name="vThemConditions">[499,0,0],[500,0,0]</column>
+            <column name="vPairConditions">[496,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,151,-727</column>
+            <column name="vThemPreConditions">151,506,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">1</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">51</column>
+            <column name="strID">90.105</column>
+            <column name="strName">呼叫底特律无人机</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;使用无线电呼叫无人机火力支援！</column>
+            <column name="strFail" />
+            <column name="strPopUp">呼叫底特律无人机
+呼叫无人机给予火力支援。
+如果目标不趴下则将其标记为敌人。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[559,0,0],[729,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[599,0,0]</column>
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,558,-729</column>
+            <column name="vThemPreConditions">-18</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">52</column>
+            <column name="strID">90.107</column>
+            <column name="strName">向前爬行</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;爬向&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">向前爬行
+向目标移动一格
+必须看见目标。
+有几率被地形绊倒
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0],[340,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[138,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">143,-144,-145,-146,-148</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.1</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">53</column>
+            <column name="strID">90.108</column>
+            <column name="strName">向后爬行</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;爬离&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">向后爬行
+远离目标一格。
+必须看见目标。
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[98,0,0],[339,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[209,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">143,-144,-145,-146,-148</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.1</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">1</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">54</column>
+            <column name="strID">90.109</column>
+            <column name="strName">前进</column>
+            <column name="strNotes">Ignore ceasefire/talk version</column>
+            <column name="strSuccess">&lt;us&gt;靠近&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">前进
+向目标移动一格。
+必须看见目标。
+暴露自己。
+有几率被地形绊倒
+如果处于隐藏状态，有几率被发现。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[155,0,0],[340,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[138,0,0],[159,3,0],[497,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-56,-143,-144,-148,-145,-146,-192,-390</column>
+            <column name="vThemPreConditions">500</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.4</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.5</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">1</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">55</column>
+            <column name="strID">90.110</column>
+            <column name="strName">离开战斗</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;离开战斗。</column>
+            <column name="strFail" />
+            <column name="strPopUp">离开战斗
+总能成功。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[142,0,0],[155,0,0],[739,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">367,-367</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0</column>
+            <column name="fDetect">0.25</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">56</column>
+            <column name="strID">90.70</column>
+            <column name="strName">等待</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;什么也不做。</column>
+            <column name="strFail" />
+            <column name="strPopUp">等待
+等待一回合，什么也不做。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions" />
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">412</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">2</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">1</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">57</column>
+            <column name="strID">90.111</column>
+            <column name="strName">爬着撤离</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;爬着撤离战斗。</column>
+            <column name="strFail">&lt;us&gt;尝试爬着撤离战斗&lt;them&gt;...但是失败了!</column>
+            <column name="strPopUp">爬着撤离
+试着撤离战场，敌人数量，敌人距离及敌人行动速度等都会影响成功率。
+必须处于敌人攻击距离外。
+离开掩体。</column>
+            <column name="vChanceType">0,7,0</column>
+            <column name="vUsConditions">[142,0,0],[-137,0,0],[98,0,0],[339,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions">[-137,0,0],[98,0,0]</column>
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">143,-144,-148,-145,-146,192</column>
+            <column name="vThemPreConditions">18</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">1</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.9</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">58</column>
+            <column name="strID">90.120</column>
+            <column name="strName">呼叫底特律无人机</column>
+            <column name="strNotes">(blind)</column>
+            <column name="strSuccess">&lt;us&gt;用无线电呼叫无人机火力支援！</column>
+            <column name="strFail" />
+            <column name="strPopUp">呼叫底特律无人机
+呼叫无人机给予火力支援。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[559,0,0],[729,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-144,-145,-146,558,-729</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">0</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">59</column>
+            <column name="strID">90.121</column>
+            <column name="strName">寻找</column>
+            <column name="strNotes">drone</column>
+            <column name="strSuccess">&lt;us&gt;寻找&lt;them&gt;。</column>
+            <column name="strFail" />
+            <column name="strPopUp">寻找
+浏览区域寻找隐藏的目标。
+必须尚未看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[141,0,0],[141,0,0],[141,0,0],[141,0,0],[141,0,0],[141,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-158,-143,-144,-148,-145,-146,725</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">0</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">1</column>
+            <column name="fPriority">0.5</column>
+            <column name="fDetect">1</column>
+            <column name="fOrder">0.55</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">60</column>
+            <column name="strID">90.127</column>
+            <column name="strName">消失</column>
+            <column name="strNotes" />
+            <column name="strSuccess">从战斗中&lt;us&gt;突然消失。</column>
+            <column name="strFail" />
+            <column name="strPopUp">消失
+不被发觉地从战场消失。
+必须看见目标。
+</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[142,0,0],[98,0,0],[739,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-143,-144,-145,-146,-190,-191,-367,-390,-725,781</column>
+            <column name="vThemPreConditions" />
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">0.25</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">1</column>
+            <column name="bPosition">0</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">61</column>
+            <column name="strID">90.128</column>
+            <column name="strName">寻找弱点</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;发现了&lt;them&gt;的弱点!</column>
+            <column name="strFail" />
+            <column name="strPopUp">寻找弱点
+寻找出目标的弱点，加强的你对他攻击效果。
+必须看见目标。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions" />
+            <column name="vThemConditions">[847,0,0]</column>
+            <column name="vPairConditions" />
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-143,-144,-145,-146,-190,-191,-367,-390,-725,782</column>
+            <column name="vThemPreConditions">-847</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">2</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.1</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">0.25</column>
+            <column name="fOrder">0.8</column>
+            <column name="fFatigue">0</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">62</column>
+            <column name="strID">90.129</column>
+            <column name="strName">震慑</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;暴怒了！</column>
+            <column name="strFail" />
+            <column name="strPopUp">震慑
+怒气爆发，恐吓目标。
+你和目标必须能互相看见。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[848,0,0],[737,0,0]</column>
+            <column name="vThemConditions" />
+            <column name="vPairConditions">[491,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">-188,-143,-144,-145,-146,-727,782,-848</column>
+            <column name="vThemPreConditions">-18,-727</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">-1</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.1</column>
+            <column name="fPriority">0.2</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.15</column>
+            <column name="fFatigue">1</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+        <table name="battlemoves">
+            <column name="id">63</column>
+            <column name="strID">90.130</column>
+            <column name="strName">致命一击</column>
+            <column name="strNotes" />
+            <column name="strSuccess">&lt;us&gt;把&lt;them&gt;引诱进了致命陷阱！</column>
+            <column name="strFail" />
+            <column name="strPopUp">致命一击
+陷敌人于必死之境，并杀之。
+与目标的距离必须低于4格。
+你和目标必须能互相看见。
+天赐机遇。</column>
+            <column name="vChanceType">0,0,0</column>
+            <column name="vUsConditions">[-137,0,0],[147,0,0],[155,0,0],[737,0,0]</column>
+            <column name="vThemConditions">[641,0,0]</column>
+            <column name="vPairConditions">[491,0,0],[491,0,0]</column>
+            <column name="vUsFailConditions" />
+            <column name="vThemFailConditions" />
+            <column name="vPairFailConditions" />
+            <column name="vUsPreConditions">151,-157,-158,-56,-55,-143,-144,-148,-145,-146,-192,781</column>
+            <column name="vThemPreConditions">-143,-144</column>
+            <column name="nSeeThem">1</column>
+            <column name="nSeeUs">1</column>
+            <column name="bAllOutOfRange">0</column>
+            <column name="bInAttackRange">0</column>
+            <column name="nMinCharges">0</column>
+            <column name="nMinRange">-1</column>
+            <column name="nMaxRange">4</column>
+            <column name="nAttackModeType">-1</column>
+            <column name="vHexTypes" />
+            <column name="fChance">0.05</column>
+            <column name="fPriority">0.9</column>
+            <column name="fDetect">2</column>
+            <column name="fOrder">0.75</column>
+            <column name="fFatigue">3</column>
+            <column name="bApproach">0</column>
+            <column name="bOffense">0</column>
+            <column name="bFallBack">0</column>
+            <column name="bRetreat">0</column>
+            <column name="bPosition">1</column>
+            <column name="bPassive">0</column>
+        </table>
+    </database>
+</pma_xml_export>
