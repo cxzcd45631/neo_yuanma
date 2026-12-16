@@ -2,7 +2,7 @@
 
 **每阶段交付前必须[运行原版 SWF 对照](../docs/swf-comparison.md)。** 在两端操作本阶段功能并截图，记录可复现的差异，修复后复测。无法实测的部分标明原因，不能用源码推导代替实测结果。
 
-[Web 移植注意事项与 AI 交接](AGENTS.md) · [当前进度与下一阶段计划](../docs/web-progress.md)
+[Web 移植注意事项与 AI 交接](AGENTS.md) · [当前进度与下一阶段计划](../docs/web-progress.md) · [第 14 至 24 阶段路线图与接手任务](../docs/web-roadmap.md)
 
 本项目使用 TypeScript、PixiJS 8、React 和 Vite，运行时不加载 SWF、Ruffle 或 AS3。移植顺序为先核对仓库内的 AS3 和 XML，实现规则并验证玩家操作，再让小尾使用同一套规则。当前仍是可玩的局部移植。完整地图、剧情、搜刮工具和特殊遭遇、完整身体状态、其余装备、战斗、合成与 Flash 存档格式尚未迁移。
 
