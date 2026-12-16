@@ -111,6 +111,24 @@ const clothes = {}
 const pockets = {}
 const garmentImages = {}
 const wearEffects = {}
+function importContainer(row, definition) {
+  if (row.nStackLimit !== 1)
+    throw new Error('Stackable container ' + definition)
+  const [empty, full] = row.vImageUsage.split(',').map(Number)
+  const png = readFileSync('../img/' + row.vImageList.split(',')[full])
+  const width = png.readUInt32BE(16) / 10
+  const height = png.readUInt32BE(20) / 10
+  if (!Number.isInteger(width) || !Number.isInteger(height))
+    throw new Error('Invalid filled container ' + definition)
+  pockets[definition] = {
+    ...container(row.id),
+    filled: { width, height, format: row.nFormatID },
+    image:
+      empty === full ? '' : 'data:image/png;base64,' + png.toString('base64'),
+  }
+}
+// Ordinary storage only. Equipment sockets, liquids and food have separate rules.
+const portableContainers = new Set(['5.3', '5.4', '27.0'])
 function clothing(row, definition) {
   const slots = String(row.vEquipSlots)
     .split(',')
@@ -136,20 +154,7 @@ function clothing(row, definition) {
   garmentImages[image] ??=
     'data:image/png;base64,' +
     readFileSync('../img/' + image).toString('base64')
-  if (row.aCapacities) {
-    const [empty, full] = row.vImageUsage.split(',').map(Number)
-    const png = readFileSync('../img/' + row.vImageList.split(',')[full])
-    const width = png.readUInt32BE(16) / 10
-    const height = png.readUInt32BE(20) / 10
-    if (!Number.isInteger(width) || !Number.isInteger(height))
-      throw new Error('Invalid filled garment ' + definition)
-    pockets[definition] = {
-      ...container(row.id),
-      filled: { width, height, format: row.nFormatID },
-      image:
-        empty === full ? '' : 'data:image/png;base64,' + png.toString('base64'),
-    }
-  }
+  if (row.aCapacities) importContainer(row, definition)
   clothes[definition] = {
     image,
     mirrored: !!row.bMirrored,
@@ -345,11 +350,13 @@ function scavenging() {
       continue
     // DataHandler.dictImageUsage[0][0] is the stored, unrotated sprite.
     const wearable = clothes[definition]
-    const index = wearable
-      ? Number(r.vImageUsage.split(',')[0])
-      : definition === '11.4'
-        ? 1
-        : 0
+    if (portableContainers.has(definition)) importContainer(r, definition)
+    const index =
+      wearable || pockets[definition]
+        ? Number(r.vImageUsage.split(',')[0])
+        : definition === '11.4'
+          ? 1
+          : 0
     const image = r.vImageList.split(',')[index]
     const png = readFileSync('../img/' + image)
     if (!Number.isFinite(r.fWeight) || r.fWeight < 0)

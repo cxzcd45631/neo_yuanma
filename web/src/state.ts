@@ -1,4 +1,10 @@
-import { angleSchema, pocketSchema, pocketKey, validPocket } from './grid'
+import {
+  type Pocket,
+  angleSchema,
+  pocketSchema,
+  pocketKey,
+  validPocket,
+} from './grid'
 import { durabilitySchema, isGarment, wornSchema } from './clothing'
 import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
@@ -206,13 +212,19 @@ export function initial(): Game {
     log: ['小尾加入了队伍。', '在冷冻机构发现损坏的电台。'],
   }
 }
+function storedParts(pocket: Pocket): number {
+  return (pocket ?? []).reduce(
+    (sum, t) =>
+      sum + (t.item === 'parts' ? t.count : 0) + storedParts(t.pocket),
+    0,
+  )
+}
 export function parts(s: Game) {
   return actors.reduce((sum, a) => {
     const m = s.team[a]
     let n = sum + m.bag.parts
     for (const piece of [...(m.worn ?? []), ...(m.layout ?? [])])
-      for (const stack of piece.pocket ?? [])
-        if (stack.item === 'parts') n += stack.count
+      n += storedParts(piece.pocket)
     return n
   }, 0)
 }

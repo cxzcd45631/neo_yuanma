@@ -86,6 +86,7 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'container':
     case 'pocket': {
       const result = managePocket(s, action)
       if (!result) return state

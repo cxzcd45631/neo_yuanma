@@ -93,9 +93,9 @@ export function storedImage(piece: Pick<Worn, 'item' | 'pocket'>) {
     (piece.pocket && pocketOf(piece.item)?.image) || items[piece.item].image
   )
 }
-export function pocketLabel(pocket: Pocket) {
+export function pocketLabel(pocket: Pocket, prefix = ' · 袋内 '): string {
   return pocket
-    ? ' · 袋内 ' +
+    ? prefix +
         pocket
           .map(
             (t) =>
@@ -105,7 +105,8 @@ export function pocketLabel(pocket: Pocket) {
               angleLabel(t.angle) +
               (t.durability === undefined
                 ? ''
-                : ' ' + durabilityLabel(t.durability)),
+                : ' ' + durabilityLabel(t.durability)) +
+              (t.pocket ? '（' + pocketLabel(t.pocket, '') + '）' : ''),
           )
           .join('、')
     : ''

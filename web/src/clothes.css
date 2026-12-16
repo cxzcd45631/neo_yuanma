@@ -196,3 +196,56 @@
   background: #26373c;
   white-space: nowrap;
 }
+.container-panel {
+  margin: 0 0 12px;
+  border: 1px solid #416760;
+  border-radius: 7px;
+  background: #162327;
+  font-size: 12px;
+  color: var(--dim);
+}
+.container-panel header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  background: #203436;
+  color: var(--mint);
+}
+.container-panel header span {
+  flex: 1;
+}
+.container-panel .pocket {
+  margin: 0;
+}
+.container-panel > p {
+  padding: 0 9px 9px;
+}
+.container-panel .pocket p {
+  margin-top: 5px;
+}
+.opened-bag {
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+.opened-bag .pocket-item > span {
+  flex-basis: 100%;
+  margin-bottom: 2px;
+}
+.opened-bag .pocket-item + .pocket-item {
+  border-top: 1px solid #30454a;
+  padding-top: 6px;
+}
+.storage .inspect {
+  color: var(--mint);
+}
+@media (max-width: 490px) {
+  .opened-bag {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .container-panel header {
+    gap: 5px;
+  }
+  .container-panel header button {
+    padding: 0 6px;
+  }
+}

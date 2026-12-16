@@ -42,11 +42,44 @@ const baseStack = z.object({
   durability: durabilitySchema,
 })
 
-// One layer of contents. Reject nested pockets instead of stripping them on load.
-export const pocketSchema = z.array(baseStack.strict()).min(1).optional()
-export type Pocket = z.infer<typeof pocketSchema>
+export type Stack = z.infer<typeof baseStack> & { pocket?: Stack[] }
+export type Pocket = Stack[] | undefined
+// Parse each level separately so cyclic or malformed payloads cannot recurse
+// into the weight, layout or ground-key calculations.
+const entrySchema = baseStack
+  .extend({ pocket: z.unknown().optional() })
+  .strict()
+const contentsSchema = z.array(entrySchema).min(1)
+export const pocketSchema = z
+  .transform((value, ctx): Stack[] => {
+    const result: Stack[] = []
+    const pending = [{ raw: value, output: result }]
+    const seen = new Set<unknown>()
+    while (pending.length) {
+      const { raw, output } = pending.pop()!
+      const parsed = contentsSchema.safeParse(raw)
+      if (!parsed.success || seen.has(raw)) {
+        ctx.issues.push({
+          code: 'custom',
+          message: 'Invalid container contents',
+          input: raw,
+        })
+        return z.NEVER
+      }
+      seen.add(raw)
+      for (const { pocket, ...entry } of parsed.data) {
+        const stack: Stack = entry
+        if (pocket !== undefined) {
+          stack.pocket = []
+          pending.push({ raw: pocket, output: stack.pocket })
+        }
+        output.push(stack)
+      }
+    }
+    return result
+  })
+  .optional()
 export const stackSchema = baseStack.extend({ pocket: pocketSchema })
-export type Stack = z.infer<typeof stackSchema>
 export function pocketOf(item: string) {
   return Object.hasOwn(pockets, item)
     ? pockets[item as keyof typeof pockets]
@@ -60,16 +93,18 @@ export function footprint({ item, pocket, angle }: Shape & { item: ItemKey }) {
     : size
 }
 // Ground piles sharing a definition and condition still differ by facing or pocket layout.
+function contentsKey(stacks: Stack[]): string {
+  return [...stacks]
+    .sort((a, b) => a.at - b.at)
+    .map(
+      (t) =>
+        [t.at, t.item, t.count, t.durability ?? 1, t.angle ?? 0].join(':') +
+        (t.pocket ? '[' + contentsKey(t.pocket) + ']' : ''),
+    )
+    .join('|')
+}
 export function pocketKey(pocket?: Pocket, angle?: Angle) {
-  return (
-    (angle ? angle + ';' : '') +
-    (pocket
-      ?.map((t) =>
-        [t.at, t.item, t.count, t.durability ?? 1, t.angle ?? 0].join(':'),
-      )
-      .sort()
-      .join('|') ?? '')
-  )
+  return (angle ? angle + ';' : '') + (pocket ? contentsKey(pocket) : '')
 }
 export function pocketFields(pocket?: Pocket) {
   return pocket ? { pocket } : {}
@@ -139,23 +174,20 @@ export function setAngle(stack: Stack, angle: Angle) {
   else delete stack.angle
 }
 
-export function accepts(owner: string, stack: Stack) {
-  const grid = pocketOf(owner)
-  if (
-    !grid ||
-    stack.pocket ||
-    !grid.accepts.includes(items[stack.item].outer.format)
-  )
-    return false
-  // AcceptsItem disallows a rigid copy of the same container.
-  const size = items[stack.item].outer
+export function expands(item: ItemKey) {
+  const filled = pocketOf(item)?.filled
+  const empty = items[item].outer
   return (
-    owner !== stack.item ||
-    grid.filled.width > size.width ||
-    grid.filled.height > size.height
+    !!filled && (filled.width > empty.width || filled.height > empty.height)
   )
 }
-export function validPocket(owner: string, pocket?: Pocket) {
+export function accepts(owner: string, stack: Stack) {
+  const grid = pocketOf(owner)
+  if (!grid?.accepts.includes(items[stack.item].outer.format)) return false
+  // AcceptsItem allows a matching definition only for empty, flexible copies.
+  return owner !== stack.item || (!stack.pocket && expands(stack.item))
+}
+export function validPocket(owner: string, pocket?: Pocket): boolean {
   if (!pocket) return true
   const grid = pocketOf(owner)
   return (
@@ -165,7 +197,8 @@ export function validPocket(owner: string, pocket?: Pocket) {
         accepts(owner, s) &&
         (s.durability === undefined || isGarment(s.item)) &&
         s.count <= items[s.item].limit &&
-        fits(pocket.slice(0, i), s.item, s.at, grid, s),
+        fits(pocket.slice(0, i), s.item, s.at, grid, s) &&
+        validPocket(s.item, s.pocket),
     )
   )
 }
