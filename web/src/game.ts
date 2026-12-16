@@ -1,8 +1,9 @@
+import { random } from './random'
+import { weatherAt } from './weather'
 import { campStats, manageCamp, type CampAction } from './camp'
 import {
   cost,
   resolveSite,
-  random,
   pickup,
   put,
   groundName,
@@ -200,7 +201,10 @@ export function act(state: Game, action: Action): Game {
       }
       const result = companionTurn(s)
       if (status(result) === 'won') return result
-      if (result.survey) result.turn++
+      if (result.survey) {
+        result.turn++
+        result.weather = weatherAt(result.turn, result.weather!)
+      }
       settle(result)
       if (sleeping(result.team.player.rest)) result.ap = 0
       if (status(result) === 'lost') return result

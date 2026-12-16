@@ -1,7 +1,15 @@
+import { random } from './random'
+import { thermal, expose } from './weather'
 import { campStats } from './camp'
 import { clock } from './clock'
-import { random } from './scavenge'
-import { hourlyNeed, sleeping, tickRest, timeToSleep, restName } from './rest'
+import {
+  hourlyNeed,
+  sleeping,
+  tickRest,
+  wake,
+  timeToSleep,
+  restName,
+} from './rest'
 import { carried } from './load'
 import {
   actors,
@@ -143,7 +151,7 @@ function provision(s: Game, a: Actor, key: Need) {
 }
 export function refillModifier(s: Game, a: Actor) {
   const m = s.team[a]
-  return penalty(m.debt!) + carried(m).level.moves
+  return penalty(m.debt!) + carried(m).level.moves + thermal(m.core).moves
 }
 function settleNeeds(s: Game) {
   const roll = () => random(s.survey!)
@@ -158,18 +166,32 @@ function settleNeeds(s: Game) {
     const rest = s.team[a].rest!
     const before = restName(rest)
     const asleep = sleeping(rest)
+    // The previous temperature condition applies to this refill and hour of sleep.
+    const member = s.team[a]
+    const stats = campStats(s, a)
+    const last = thermal(member.core)
     d.moves = refillModifier(s, a)
     for (const key of needs)
-      d[key] = Math.max(0, d[key] + hourlyNeed(rest, key))
-    const woke = tickRest(
-      rest,
-      roll,
-      asleep ? campStats(s, a).quality : undefined,
+      d[key] = Math.max(0, d[key] + hourlyNeed(rest, key, member.core))
+    tickRest(rest, stats.quality)
+    member.core = expose(
+      member.core!,
+      s.weather!,
+      asleep && sleeping(rest),
+      stats,
     )
+    const current = thermal(member.core)
+    if (current.id !== last.id)
+      record(s, who[a] + '的体温状态变为「' + current.name + '」。')
+    if (current.fatal) member.health = 0
+    const woke =
+      asleep && sleeping(rest) && !current.fatal
+        ? wake(rest, roll, campStats(s, a).quality)
+        : undefined
     reportChanges(s, a, previous)
     if (asleep && !sleeping(rest)) {
       d.moves = refillModifier(s, a)
-      record(s, who[a] + woke + '。')
+      record(s, who[a] + (woke ?? '醒来了') + '。')
     } else if (before !== restName(rest))
       record(s, who[a] + '的状态变为「' + restName(rest) + '」。')
     if (

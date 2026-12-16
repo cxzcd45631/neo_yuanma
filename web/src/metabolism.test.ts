@@ -15,6 +15,8 @@ import {
 
 function start() {
   const s = expedition(123)
+  // Isolate the original refill/needs assertions from exposure.
+  s.weather!.temp = 99
   s.mode = 'stay'
   return s
 }
@@ -31,6 +33,7 @@ function use(s: Game, actor: Actor, item: ItemKey) {
 test('each elapsed hour advances both debts once, never spends player rations automatically', () => {
   let s = start()
   for (let i = 1; i <= 19; i++) {
+    s.weather!.temp = 99
     s = act(s, { type: 'end' })
     expect(s.turn).toBe(i + 1)
     expect(s.team.player.debt).toEqual({ food: i, water: i, moves: 0 })

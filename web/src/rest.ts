@@ -1,3 +1,4 @@
+import { thermal } from './weather'
 import { z } from 'zod'
 import { sleepRules as rules } from './content.json'
 import type { Need } from './metabolism'
@@ -10,8 +11,9 @@ export const restSchema = z
       .number()
       .finite()
       .nonnegative()
-      .max(rules.blackout + 4),
-    hours: z.number().int().min(0).lt(rules.rested).nullable(),
+      .max(rules.blackout + 4.5),
+    // Shivering can extend sleep beyond the seven-hour baseline.
+    hours: z.number().int().nonnegative().nullable(),
     returning: z.literal(true).optional(),
   })
   .refine(
@@ -40,8 +42,14 @@ export function restName(r: Rest) {
   if (level.id === 6) return '昏厥'
   return sleeping(r) ? '睡眠中' : level.name
 }
-export function hourlyNeed(r: Rest | undefined, k: Need) {
-  return Math.max(0, 1 + restLevel(r)[k] + (sleeping(r) ? rules.asleep[k] : 0))
+export function hourlyNeed(r: Rest | undefined, k: Need, core?: number) {
+  return Math.max(
+    0,
+    1 +
+      restLevel(r)[k] +
+      thermal(core)[k] +
+      (sleeping(r) ? rules.asleep[k] : 0),
+  )
 }
 export function fallAsleep(r: Rest) {
   r.hours = 0
@@ -63,7 +71,7 @@ export function wakeChance(r: Rest, quality = restLevel(r).quality) {
   )
 }
 // AS3 uses one draw for both the attempt and the first-hour message.
-function wake(r: Rest, roll: () => number, quality: number) {
+export function wake(r: Rest, roll: () => number, quality: number) {
   if (!sleeping(r)) return
   const p = wakeChance(r, quality)
   if (p <= 0) return
@@ -80,23 +88,19 @@ export function tryWake(
 ) {
   return !!wake(r, roll, quality)
 }
-export function tickRest(
-  r: Rest,
-  roll: () => number,
-  quality = restLevel(r).quality,
-) {
+// Creature.EndTurn clears sleep before exposure when debt reaches zero.
+// Otherwise the ordinary wake attempt follows the temperature change.
+export function tickRest(r: Rest, quality = restLevel(r).quality) {
   if (r.hours === null) {
     exert(r, 1)
     return
   }
   r.hours++
-  const previousLevel = restLevel(r).quality
   r.debt = Math.max(
     0,
     (r.debt * (rules.rested - r.hours * quality)) / rules.rested,
   )
-  // The next attempt uses the new fatigue tier, retaining the camp modifier.
-  return wake(r, roll, quality + (restLevel(r).quality - previousLevel))
+  if (r.debt === 0) r.hours = null
 }
 // AICreature.TimeToSleep for a non-nocturnal actor.
 export function timeToSleep(r: Rest, hour: number, roll: () => number) {

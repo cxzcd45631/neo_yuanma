@@ -164,6 +164,8 @@ function loaded(count: number) {
 }
 test('load changes refill only, and dropping weight does not restore current AP', () => {
   const s = loaded(49)
+  // Isolate the original refill/needs assertions from exposure.
+  s.weather!.temp = 99
   expect(carried(s.team.player).weight).toBe(25000)
   const first = reload(act(s, { type: 'end' }))
   expect(first.ap).toBe(3)

@@ -316,6 +316,44 @@ const rates = (id) => ({
   food: modifier(id, 'fFoodConsumptionRate'),
   water: modifier(id, 'fWaterConsumptionRate'),
 })
+// WeatherNode.Initialize and Creature.aCoreTempStates. Store all temperatures
+// in the original Fahrenheit units. Numeric condition fields are additive.
+function climate(key) {
+  const value = Number(vars[key].strValue)
+  if (!Number.isFinite(value)) throw new Error('Invalid weather value ' + key)
+  return value
+}
+function season(month) {
+  return {
+    high: climate('nTemp' + month + 'High'),
+    low: climate('nTemp' + month + 'Low'),
+    variation: climate('nTemp' + month + 'Var'),
+    precip: climate('fPrecipChance' + month),
+    cloud: climate('fCloudChance' + month),
+  }
+}
+function bounds(id) {
+  return { min: modifier(id, 'MinSafeTemp'), max: modifier(id, 'MaxSafeTemp') }
+}
+const climateRules = {
+  jan: season('Jan'),
+  july: season('July'),
+  precipVar: climate('fPrecipChanceVar'),
+  cloudVar: climate('fCloudChanceVar'),
+  asleep: bounds(18),
+  levels: [15, 14, 13, 570, 63, 12, 11, 10, 9].map((id, i) => ({
+    id,
+    at: [108.6, 106, 102, 100, 96.1, 90.1, 82.1, 68.1, 0.1][i],
+    name: conditions[id].strName,
+    fatal: !!conditions[id].bFatal,
+    moves: modifier(id, 'fMovesPerTurnModifier'),
+    quality: modifier(id, 'fSleepQuality'),
+    fatigue: modifier(id, 'm_fFatigueModifier'),
+    rewarm: modifier(id, 'fPassiveRewarmPerHour'),
+    ...bounds(id),
+    ...rates(id),
+  })),
+}
 // DataHandler.ParseCampTypes clones 12.1. Each instance rolls five
 // independent modifiers, in the order of condition 394.
 const campTypes = Object.fromEntries(
@@ -351,6 +389,8 @@ for (const r of Object.values(item)) {
   campGear[key] = {
     id,
     stackable: !!conditions[id].bStackable,
+    ...bounds(id),
+    insulation: modifier(id, 'BodyInsulation'),
     ground: slots.includes('200=' + id),
     quality: modifier(id, 'fSleepQuality'),
     alert: modifier(id, 'm_fSleepAwareness'),
@@ -434,6 +474,7 @@ writeFileSync(
       nutrition,
       loadRules,
       sleepRules,
+      climateRules,
       campTypes,
       campGear,
     },

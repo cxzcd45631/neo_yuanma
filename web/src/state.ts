@@ -1,3 +1,4 @@
+import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
 import { restSchema, freshRest, sleeping } from './rest'
 import { debtSchema, initDebt, updateMeters } from './metabolism'
@@ -31,6 +32,7 @@ const oldBag = z.object({ food: count, water: count, parts: count })
 const survivor = z
   .object({
     health: gauge,
+    core: z.number().finite().optional(),
     debt: debtSchema.optional(),
     rest: restSchema.optional(),
     food: gauge,
@@ -43,6 +45,7 @@ const current = shared.extend({
   version: z.literal(2),
   survey: surveySchema.optional(),
   camps: campsSchema.optional(),
+  weather: weatherSchema.optional(),
   ground: z
     .array(z.object({ cell, item: groundKey, count: count.min(1) }))
     .default([]),
@@ -94,6 +97,14 @@ export const saveSchema = z
           !s.team.player.rest?.returning &&
           (!sleeping(s.team.player.rest) || s.ap === 0)
         : actors.every((a) => !s.team[a].debt && !s.team[a].rest)) &&
+      (!s.weather || !!s.survey) &&
+      actors.every((a) => {
+        const { core, health, rest } = s.team[a]
+        if ((rest?.hours ?? 0) > s.turn) return false
+        return core === undefined
+          ? !s.weather
+          : !!s.weather && (!thermal(core).fatal || health === 0)
+      }) &&
       validSurvey(s) &&
       validCamps(s) &&
       actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
@@ -110,14 +121,17 @@ export const saveSchema = z
         (s.seen.includes(s.target) && tiles[s.target]?.passable)),
   )
   .transform((s) => {
-    if (s.survey)
+    if (s.survey) {
+      s.weather ??= weatherAt(s.turn, s.survey.seed)
       for (const a of actors) {
         const m = s.team[a]
         visitCamp(s, s[a])
+        m.core ??= normalCore
         m.rest ??= freshRest()
         if (m.debt) updateMeters(m)
         else initDebt(m)
       }
+    }
     return s
   })
 export function teamSight(
@@ -176,10 +190,12 @@ export function remember(s: Game, message: string) {
 
 export function expedition(seed: number): Game {
   const s = initial()
+  s.weather = weatherAt(s.turn, seed)
   s.survey = { seed: seed >>> 0, nextId: 1, cells: {} }
   for (const a of actors) {
     const m = s.team[a]
     visitCamp(s, s[a])
+    m.core = normalCore
     m.rest = freshRest()
     m.food = m.water = 100
     initDebt(m)

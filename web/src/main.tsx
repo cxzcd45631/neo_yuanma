@@ -63,6 +63,8 @@ import { restName, restLevel, sleeping } from './rest'
 import { SearchPanel } from './SearchPanel'
 import { stage, needs } from './metabolism'
 import { available } from './scavenge'
+import { WeatherBadge, Precipitation } from './WeatherDisplay'
+import { thermal } from './weather'
 import { MobileView } from './MobileView'
 import './mobile.css'
 import companion from '../../companion_100x77.png'
@@ -102,8 +104,18 @@ function App() {
   const end = status(game)
   const fallen = game.team.player.health === 0 ? 'player' : 'ally'
   const lastDebt = game.team[fallen].debt
+  const temperature = thermal(game.team[fallen].core)
   const cause =
     lastDebt && needs.map((k) => stage(k, lastDebt[k])).find((l) => l.fatal)
+  const lossReason = temperature.fatal
+    ? temperature.id === 9
+      ? '被冻死了'
+      : '因中暑导致器官衰竭'
+    : cause
+      ? cause.id === 32
+        ? '因脱水倒下了'
+        : '因饥饿倒下了'
+      : '的生命值降至零'
   const tile = tiles[selected],
     known = game.seen.includes(selected),
     here = selected === game.player
@@ -207,7 +219,11 @@ function App() {
           </div>
         </div>
         <div className="time">
-          <TimeIcon size={19} />
+          {game.weather ? (
+            <WeatherBadge game={game} open={() => setModal('packs')} />
+          ) : (
+            <TimeIcon size={19} />
+          )}
           <b>第 {pad(time.day)} 天</b>
           <strong>{time.label}</strong>
           <i />
@@ -239,6 +255,9 @@ function App() {
         <section className="field">
           <div className="world">
             <HexMap game={game} selected={selected} select={setSelected} />
+            {game.weather?.precip && (
+              <Precipitation frozen={game.weather.temp <= 32} />
+            )}
             <div className="mission">
               <Radio size={23} />
               <div>
@@ -482,6 +501,12 @@ function App() {
                     2 点行动力，平原和废墟消耗 1 点。剩 1
                     点也能走入相邻的高消耗地格。光线不足时视野和行动力受限。
                   </p>
+                  {game.weather && (
+                    <p>
+                      每小时天气变化一次。点顶部天气图标查看两人的体温。雨雪会加剧失温，选择庇护较好的营地可减轻影响。把睡袋放入当前营地或铺在脚下即可保温，背在包里无效。轻度和严重低温症分别扣
+                      1 和 2 点回合行动力，持续失温可能致死。
+                    </p>
+                  )}
                   <p>
                     {game.survey
                       ? '点「搜刮」查看脚下地点和地面物品。金色菱形表示有搜刮点。选中地点并确认消耗 1 点，取消免费。地点可能随时间刷新，地面物品保留。在城区寻找零件，普通物品也能拾取和转交。收集'
@@ -573,13 +598,10 @@ function App() {
                           game.turn +
                           ' 回合，你和小尾在冷冻机构修好了电台。远处传来了回应。'
                         : (fallen === 'player' ? '你' : '小尾') +
-                          (cause
-                            ? '因' +
-                              (cause.id === 32 ? '脱水' : '饥饿') +
-                              '倒下了。远征持续了 ' +
-                              (game.turn - 1) +
-                              ' 小时。'
-                            : '的生命值降至零。下次分头行动前，记得把食水分好。')}
+                          lossReason +
+                          '。远征持续了 ' +
+                          (game.turn - 1) +
+                          ' 小时。'}
                   </p>
                   <div className="search-buttons">
                     <button className="primary" onClick={() => reset()}>

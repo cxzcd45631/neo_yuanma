@@ -1,4 +1,5 @@
 import { visitCamp } from './camp'
+import { thermal } from './weather'
 import { carried } from './load'
 import { exert, sleeping, restName } from './rest'
 import { observe } from './scavenge'
@@ -20,7 +21,10 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
     if (rest) {
       visitCamp(s, id)
       const before = restName(rest)
-      exert(rest, tiles[id].cost * carried(m).level.fatigue)
+      exert(
+        rest,
+        tiles[id].cost * (carried(m).level.fatigue + thermal(m.core).fatigue),
+      )
       if (before !== restName(rest))
         record(s, who[actor] + '的状态变为「' + restName(rest) + '」。')
       if (sleeping(rest)) return 0

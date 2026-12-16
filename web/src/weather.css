@@ -1,0 +1,151 @@
+.time .weather-badge {
+  color: #c1dae7;
+  border-color: #3e535d;
+  background: #1b292f;
+  padding: 0 10px 0 6px;
+  min-height: 34px;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.weather-icon {
+  position: relative;
+  width: 32px;
+  height: 27px;
+}
+.weather-icon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  image-rendering: pixelated;
+}
+.weather-badge small {
+  font: inherit;
+}
+.body-heat {
+  padding: 8px 0 5px;
+  font-size: 12px;
+  color: var(--dim);
+  --heat: var(--mint);
+}
+.body-heat[data-temp='cold'] {
+  --heat: #92d5ff;
+}
+.body-heat[data-temp='hot'] {
+  --heat: #ff9f79;
+}
+.body-heat > div:first-child,
+.body-heat b {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.body-heat b {
+  color: var(--heat);
+}
+.body-heat b svg {
+  width: 15px;
+  height: 15px;
+}
+.body-heat strong {
+  color: var(--heat);
+  font-weight: 500;
+}
+.heat-scale {
+  margin: 8px 4px;
+  height: 5px;
+  position: relative;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    #326594,
+    #80c9ef 36%,
+    #6ec7a6 46%,
+    #6ec7a6 57%,
+    #d5a55d 67%,
+    #cf5a40
+  );
+}
+.heat-scale span {
+  position: absolute;
+  height: 11px;
+  width: 5px;
+  top: -3px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #142225;
+}
+@media (max-width: 980px) {
+  .time .weather-badge {
+    min-height: 30px;
+    padding: 0 5px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .weather-icon {
+    width: 26px;
+    height: 22px;
+  }
+}
+@media (max-width: 720px) {
+  .weather-badge small {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .time .weather-badge {
+    padding: 0 2px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .weather-badge > span:last-child {
+    display: none;
+  }
+  .time:has(.weather-badge) > b {
+    display: none;
+  }
+}
+
+/* The map itself only renders on change. Keep precipitation off its ticker. */
+.world > .precipitation:not(.canvas) {
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  container-type: size;
+  overflow: hidden;
+}
+.precipitation span {
+  position: absolute;
+  top: -32px;
+  width: 32px;
+  height: 32px;
+  background: url('../../img/VFXRain.png') center/contain no-repeat;
+  animation: shower linear infinite;
+}
+.precipitation.snow span {
+  width: 3px;
+  height: 3px;
+  background-image: url('../../img/VFXSnow.png');
+  animation-name: flurry;
+}
+@keyframes shower {
+  to {
+    transform: translate(-45cqh, calc(100cqh + 32px));
+  }
+}
+@keyframes flurry {
+  50% {
+    transform: translate(-20px, calc(50cqh + 16px));
+  }
+  to {
+    transform: translate(8px, calc(100cqh + 32px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .precipitation {
+    display: none;
+  }
+}

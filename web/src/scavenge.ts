@@ -1,3 +1,4 @@
+import { random } from './random'
 import { z } from 'zod'
 import { scavengingData as data } from './content.json'
 import { clock } from './clock'
@@ -81,7 +82,6 @@ export const surveySchema = z.object({
   nextId: positive,
   cells: z.record(z.string().regex(/^(0|[1-9]\d*)$/), area),
 })
-type Survey = z.infer<typeof surveySchema>
 
 export function validSurvey(s: Game) {
   if (!s.survey) return true
@@ -104,14 +104,6 @@ export function validSurvey(s: Game) {
   )
 }
 
-// Persist the PRNG cursor. Opening the menu, rendering and loading never roll.
-export function random(s: Pick<Survey, 'seed'>) {
-  s.seed = (s.seed + 0x6d2b79f5) >>> 0
-  let t = s.seed
-  t = Math.imul(t ^ (t >>> 15), t | 1)
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-}
 type Roll = () => number
 type Finds = Record<string, number>
 // TreasureGroup.GenerateTreasure: one cumulative draw per pipe group,

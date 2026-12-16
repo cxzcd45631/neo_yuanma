@@ -4,6 +4,8 @@ import { campTypes } from './content.json'
 import { campStats, campSlot, isGear } from './camp'
 import { tiles } from './world'
 import { layout, canReceive, items } from './inventory'
+import { ThermalStatus } from './WeatherDisplay'
+import { forecast } from './weather'
 import { canSleep, restName, sleeping, hourlyNeed } from './rest'
 import type { Actor, Game } from './state'
 import type { Action } from './game'
@@ -115,6 +117,7 @@ export function CampPanel({ game, send, close, start }: Props) {
               </div>
             ))}
           </div>
+          <ThermalStatus game={game} actor={actor} />
           <h3>
             营地装备{' '}
             <small>
@@ -168,7 +171,15 @@ export function CampPanel({ game, send, close, start }: Props) {
               背包和地面暂无可用装备。睡袋能改善睡眠，留在营地的装备可以回来取。
             </p>
           )}
-          <p>当前仅睡眠质量影响休息。庇护、隐蔽与警觉效果待接入。</p>
+          <p>
+            {forecast(game.weather!)}。
+            {stats.shelter === 0
+              ? '此处无法遮挡雨雪。'
+              : game.weather!.precip
+                ? '庇护正在减轻湿冷。'
+                : '庇护可减轻雨雪带来的湿冷。'}
+            {stats.insulation < 0 ? '睡袋已生效。' : '入睡后更容易失温。'}
+          </p>
         </section>
       </div>
       <div className="camp-foot">
@@ -185,9 +196,11 @@ export function CampPanel({ game, send, close, start }: Props) {
                 ? '小尾正在睡觉，醒来后可切换营地。'
                 : '小尾会按计划返程休息。'
               : canSleep(rest)
-                ? '入睡即过 1 小时，缺水、缺食各增加 ' +
-                  hourlyNeed({ ...rest, hours: 0 }, 'water') +
-                  ' 小时，仍可致死。'
+                ? '入睡即过 1 小时，缺水 +' +
+                  hourlyNeed({ ...rest, hours: 0 }, 'water', member.core) +
+                  '，缺食 +' +
+                  hourlyNeed({ ...rest, hours: 0 }, 'food', member.core) +
+                  ' 小时。'
                 : '疲劳值超过 16 才能入睡。'}
           </p>
         </div>

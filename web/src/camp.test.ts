@@ -56,7 +56,7 @@ test('terrain camp tables roll independently of ordinary treasure and persist on
 })
 test('baseline, randomized camp and XML maximum produce different recovery', () => {
   const r = { debt: 35, hours: 0 }
-  tickRest(r, () => 0.5)
+  tickRest(r)
   expect(r.debt).toBe(30)
   const s = start(),
     site = currentCamp(s, 'player')!
@@ -73,6 +73,8 @@ test('baseline, randomized camp and XML maximum produce different recovery', () 
 test('poor sleep can immediately wake either actor, with one hour spent', () => {
   const s = start()
   s.survey!.seed = 7
+  // Isolate the original refill/needs assertions from exposure.
+  s.weather!.temp = 99
   s.team.player.rest!.debt = 35
   s.team.ally.rest = { debt: 35, hours: 0 }
   const next = reload(act(s, { type: 'sleep' }))

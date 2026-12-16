@@ -4,6 +4,7 @@ import { clock } from './clock'
 import { sleepRules } from './content.json'
 import type { Action } from './game'
 import type { Game } from './state'
+import { forecast, thermal } from './weather'
 import { CampPanel } from './CampPanel'
 import { campStats } from './camp'
 import { hourlyNeed, restName, sleeping, wakeChance } from './rest'
@@ -67,6 +68,9 @@ export function SleepPanel({ game, send, close }: Props) {
               <Moon />
               {restName(rest)} · 已睡 {rest.hours} 小时
             </h2>
+            <div>
+              {forecast(game.weather!)}　体温 · {thermal(player.core).name}
+            </div>
           </div>
           <div className="rest-body">
             <div className="rest-meter">
@@ -105,8 +109,9 @@ export function SleepPanel({ game, send, close }: Props) {
               小时。
             </p>
             <p>
-              按当前状态，每睡 1 小时缺水、缺食各增加{' '}
-              {hourlyNeed(rest, 'water')} 小时，仍可能致死。
+              按当前状态，每睡 1 小时缺水增加{' '}
+              {hourlyNeed(rest, 'water', player.core)} 小时，缺食增加{' '}
+              {hourlyNeed(rest, 'food', player.core)} 小时。睡眠中仍可能失温。
             </p>
             <div className="rest-actions">
               <button

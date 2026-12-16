@@ -35,6 +35,8 @@ import {
   stackRoom,
 } from './inventory'
 import { sleeping, restLevel, restName, hourlyNeed, type Rest } from './rest'
+import { ThermalStatus } from './WeatherDisplay'
+import { thermal, forecast } from './weather'
 import { pack, sleepRules } from './content.json'
 import { carried, kilos, stackGrams } from './load'
 import { pickupIssue, groundName } from './scavenge'
@@ -62,6 +64,8 @@ function condition(game: Game, a: Actor) {
     if (level.moves < 0) warnings.unshift(level.name)
     if (m.rest && (sleeping(m.rest) || restLevel(m.rest).at))
       warnings.unshift(restName(m.rest))
+    const temp = thermal(m.core)
+    if (temp.id !== 63) warnings.unshift(temp.name)
     return warnings.join(' · ')
   }
   if (short(game, a, 'water')) return '缺水'
@@ -96,7 +100,15 @@ function LoadInfo({ member }: { member: Game['team']['player'] }) {
     </div>
   )
 }
-function StatusLines({ debt, rest }: { debt: Debt; rest?: Rest }) {
+function StatusLines({
+  debt,
+  rest,
+  core,
+}: {
+  debt: Debt
+  rest?: Rest
+  core?: number
+}) {
   const mod = penalty(debt)
   return (
     <div className="thresholds">
@@ -110,7 +122,7 @@ function StatusLines({ debt, rest }: { debt: Debt; rest?: Rest }) {
       )}
       {needs.map((k) => {
         const level = stage(k, debt[k])
-        const next = nextStage(k, debt[k], hourlyNeed(rest, k))
+        const next = nextStage(k, debt[k], hourlyNeed(rest, k, core))
         return (
           <div key={k} className={k}>
             <b>{level.name}</b>
@@ -190,6 +202,7 @@ export function Packs({ game, send, close }: Props) {
         <Backpack /> 队伍背包
       </h2>
       <p className={near ? 'in-range' : 'out-range'}>
+        {game.weather && <>{forecast(game.weather)}　</>}
         相距 {distance} 格 ·{' '}
         {asleep
           ? '小尾睡眠中，暂停交接'
@@ -224,7 +237,8 @@ export function Packs({ game, send, close }: Props) {
               {m.debt ? (
                 <>
                   <LoadInfo member={m} />
-                  <StatusLines debt={m.debt} rest={m.rest} />
+                  {game.weather && <ThermalStatus game={game} actor={a} />}
+                  <StatusLines debt={m.debt} rest={m.rest} core={m.core} />
                 </>
               ) : (
                 <div className="needs">

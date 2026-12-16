@@ -1,7 +1,9 @@
+import { random } from './random'
+import { thermal } from './weather'
 import { z } from 'zod'
 import { campTypes, campGear } from './content.json'
 import { consume, receive, slot, fits, items, type Stack } from './inventory'
-import { random, generate, put } from './scavenge'
+import { generate, put } from './scavenge'
 import type { Game, Actor } from './state'
 import { tiles } from './world'
 import { sleeping, restLevel } from './rest'
@@ -97,9 +99,14 @@ export function currentCamp(s: Game, a: Actor) {
 }
 export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const rest = restLevel(s.team[a].rest)
+  const baseQuality = rest.quality + thermal(s.team[a].core).quality
   if (!site)
     return {
-      quality: rest.quality,
+      quality: baseQuality,
+      wet: 0,
+      min: 0,
+      max: 0,
+      insulation: 0,
       alert: 0,
       concealment: 0,
       shelter: 0,
@@ -110,7 +117,10 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const [awareness, visibility, wet, recovery, sleep] = site.factors
   let alert = def.alert * awareness,
     heal = def.heal * recovery,
-    bonus = 0
+    bonus = 0,
+    min = 0,
+    max = 0,
+    insulation = 0
   // Ground slot 200 and active camp 208 affect the owner. Condition 107
   // is non-stackable even with two different sleeping bag definitions.
   const used = new Set<number>()
@@ -121,6 +131,9 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
       used.add(effect.id)
       count = 1
     }
+    min += effect.min * count
+    max += effect.max * count
+    insulation += effect.insulation * count
     bonus += effect.quality * count
     alert += effect.alert * count
     heal += effect.heal * count
@@ -130,7 +143,11 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
     if (g.cell === s[a] && isGear(g.item) && campGear[g.item].ground)
       add(g.item, g.count)
   return {
-    quality: rest.quality + def.quality * sleep + bonus,
+    quality: baseQuality + def.quality * sleep + bonus,
+    min,
+    max,
+    insulation,
+    wet: def.wet * wet,
     bonus,
     alert,
     heal,

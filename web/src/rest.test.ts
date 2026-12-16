@@ -106,6 +106,8 @@ test('a voluntary sleep spends one global hour and the companion remains indepen
   const s = camp()
   s.team.player.rest!.debt = 35
   s.ap = 0
+  // Isolate the original refill/needs assertions from exposure.
+  s.weather!.temp = 99
   const nap = reload(act(s, { type: 'sleep' }))
   expect(nap.turn).toBe(2)
   expect(nap.ap).toBe(0)

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { nutrition, loadRules } from './content.json'
+import { nutrition, loadRules, climateRules } from './content.json'
 import type { ItemKey } from './inventory'
 
 export const needs = ['water', 'food'] as const
@@ -21,13 +21,17 @@ const hours = z.number().multipleOf(0.25)
 const refills = new Set(
   nutrition.food.flatMap((food) =>
     nutrition.water.flatMap((water) =>
-      loadRules.levels.map((load) => food.moves + water.moves + load.moves),
+      loadRules.levels.flatMap((load) =>
+        climateRules.levels.map(
+          (t) => food.moves + water.moves + load.moves + t.moves,
+        ),
+      ),
     ),
   ),
 )
 export const debtSchema = z.object({
   food: hours.max(limit.food + 1),
-  water: hours.max(limit.water + 1),
+  water: hours.max(limit.water + 2),
   // The AP refill uses active modifiers before the new status is applied.
   moves: z
     .number()
