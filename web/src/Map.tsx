@@ -19,6 +19,7 @@ import fogDay from '../../img/HexBlankDay.png'
 import fogDusk from '../../img/HexBlankDusk.png'
 import fogNight from '../../img/HexBlankNight.png'
 import { clock } from './clock'
+import tent from '../../img/IcoCamp.png'
 import walker from '../../img/CreBandit02.png'
 import friend from '../../companion_100x77.png'
 import { tiles, home, canStep } from './world'
@@ -47,6 +48,7 @@ type Stage = {
   landscapes: Landscape[]
   player: Texture
   ally: Texture
+  camp: Texture
 }
 function draw(stage: Stage, props: Props) {
   const { app, landscapes, player, ally } = stage
@@ -213,6 +215,11 @@ function draw(stage: Stage, props: Props) {
         .rect(19, -3, 2, 4)
         .fill(teal)
     }
+    if (g.camps?.cells[t.id]?.marked) {
+      const icon = new Sprite(stage.camp)
+      icon.position.set(t.x + 17, t.y - 9)
+      root.addChild(icon)
+    }
     root.addChild(marker)
   }
   for (const actor of ['player', 'ally'] as const) {
@@ -273,9 +280,10 @@ export function HexMap(props: Props) {
         tex.source.scaleMode = 'nearest'
         return tex
       }
-      const [player, ally, landscapes] = await Promise.all([
+      const [player, ally, camp, landscapes] = await Promise.all([
         load(walker),
         load(friend),
+        load(tent),
         Promise.all(
           sheets.map(async ([url, fog]) => {
             const [atlas, blank] = await Promise.all([load(url), load(fog)])
@@ -285,7 +293,7 @@ export function HexMap(props: Props) {
       ])
       if (disposed) return
       el.appendChild(app.canvas)
-      setStage({ app, landscapes, player, ally })
+      setStage({ app, landscapes, player, ally, camp })
     }
     init().catch((e) => {
       console.error(e)

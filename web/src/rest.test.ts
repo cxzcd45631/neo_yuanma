@@ -28,6 +28,10 @@ import { home, neighbors, tiles, turnBudget, visible } from './world'
 function camp() {
   const s = expedition(123)
   s.mode = 'stay'
+  // Fix the first camp at the XML maximum penalty (-0.26), and use
+  // draws 0.502, 0.917, 0.691 to avoid accidental early wakes.
+  s.camps!.cells[home].sites[0].factors[4] = 1
+  s.survey!.seed = 10
   return s
 }
 const reload = (s: Game) => saveSchema.parse(JSON.parse(JSON.stringify(s)))
@@ -105,7 +109,7 @@ test('a voluntary sleep spends one global hour and the companion remains indepen
   const nap = reload(act(s, { type: 'sleep' }))
   expect(nap.turn).toBe(2)
   expect(nap.ap).toBe(0)
-  expect(nap.team.player.rest).toEqual({ debt: 30, hours: 1 })
+  expect(nap.team.player.rest).toEqual({ debt: 31.3, hours: 1 })
   expect(nap.team.player.debt).toMatchObject({ water: 0.5, food: 0.5 })
   expect(nap.team.ally.rest!.debt).toBe(1)
   expect(nap.team.ally.debt).toMatchObject({ water: 1, food: 1 })
@@ -114,7 +118,9 @@ test('a voluntary sleep spends one global hour and the companion remains indepen
   expect(act(nap, { type: 'pickup', actor: 'player', item: 'water' })).toBe(nap)
   expect(act(nap, { type: 'support' })).toBe(nap)
   expect(act(nap, { type: 'move', id: 70 })).toBe(nap)
-  expect(end(nap).team.player.rest!.debt).toBeCloseTo((30 * 5) / 7)
+  expect(end(nap).team.player.rest!.debt).toBeCloseTo(
+    (31.3 * (7 - 2 * 0.74)) / 7,
+  )
   expect(end(nap)).toEqual(end(reload(nap)))
   let next = nap
   while (sleeping(next.team.player.rest) && next.turn <= 8)
@@ -132,7 +138,7 @@ test('exhaustion lowers capacity and increases consumption; asleep uses the curr
   expect(reload(end(exhausted)).team.player.debt!.food).toBe(2.25)
   const nap = reload(act(exhausted, { type: 'sleep' }))
   expect(nap.team.player.debt!.water).toBe(1.75)
-  expect(nap.team.player.rest!.debt).toBeCloseTo((144 * (7 - 1.35)) / 7)
+  expect(nap.team.player.rest!.debt).toBeCloseTo((144 * (7 - 1.35 + 0.26)) / 7)
   expect(carried(nap.team.player).capacity).toBe(100000)
 })
 test('automatic blackout from an hourly tick does not also recover an hour of sleep', () => {
@@ -142,7 +148,7 @@ test('automatic blackout from an hourly tick does not also recover an hour of sl
   expect(down.team.player.rest).toEqual({ debt: 288, hours: 0 })
   expect(down.ap).toBe(0)
   const h = reload(end(down))
-  expect(h.team.player.rest!.debt).toBeCloseTo((288 * 5) / 7)
+  expect(h.team.player.rest!.debt).toBeCloseTo((288 * 5.26) / 7)
   expect(h.team.player.rest!.hours).toBe(1)
 })
 test('low fatigue allows waking; a failed manual attempt advances time while a success does not', () => {
@@ -236,6 +242,7 @@ test('sleep pauses shared sight and sharing, leaving earlier exploration intact'
   expect(nap.team.player.bag.water).toBe(0)
   expect(nap.team.ally.bag.water).toBe(s.team.ally.bag.water)
   nap.team.ally.rest = { debt: 35, hours: 1 }
+  nap.survey!.seed = 10 // isolate waking from the newly observed terrain rolls
   const next = reload(end(nap))
   expect(teamSight(next).size).toBe(0)
   expect(next.seen).toEqual(nap.seen)

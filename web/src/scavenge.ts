@@ -105,7 +105,7 @@ export function validSurvey(s: Game) {
 }
 
 // Persist the PRNG cursor. Opening the menu, rendering and loading never roll.
-export function random(s: Survey) {
+export function random(s: Pick<Survey, 'seed'>) {
   s.seed = (s.seed + 0x6d2b79f5) >>> 0
   let t = s.seed
   t = Math.imul(t ^ (t >>> 15), t | 1)

@@ -18,6 +18,7 @@ function rows(table) {
 }
 const hex = rows('hextypes')
 const item = rows('itemtypes')
+const camps = rows('camptypes')
 const terrains = Object.fromEntries(
   Object.entries(hex).map(([id, r]) => [
     id,
@@ -25,6 +26,8 @@ const terrains = Object.fromEntries(
       name: r.strName,
       cost: r.nTerrainCost,
       groundTable: r.nTreasureID,
+      campTable: r.nDefaultCampID,
+      campLimit: r.nCampItems,
       initialTable: r.nScavengeInitialID,
       hourlyTable: r.nScavengeItemsIDPerHour,
       passable: !!r.bPassable,
@@ -135,8 +138,12 @@ function scavenging() {
           throw new Error('Bad treasure amount ' + entry)
         if (ref.includes('.')) {
           const r = byDefinition.get(ref)
-          if (!r) throw new Error('Unknown item ' + ref)
-          labels[ref] = r.strDesc || r.strName
+          if (ref.startsWith('12.')) {
+            if (!camps[ref.slice(3)]) throw new Error('Unknown camp ' + ref)
+          } else {
+            if (!r) throw new Error('Unknown item ' + ref)
+            labels[ref] = r.strDesc || r.strName
+          }
         } else visit(Number(ref))
         return { ref, chance, min, max }
       }),
@@ -145,7 +152,12 @@ function scavenging() {
   }
   for (const id of [4, 5, 6, 9, 12, 28]) {
     const t = terrains[id]
-    for (const table of [t.groundTable, t.initialTable, t.hourlyTable])
+    for (const table of [
+      t.groundTable,
+      t.initialTable,
+      t.hourlyTable,
+      t.campTable,
+    ])
       visit(table)
   }
   // Cans may be empty (suppressed contents), nested with soup,
@@ -304,6 +316,47 @@ const rates = (id) => ({
   food: modifier(id, 'fFoodConsumptionRate'),
   water: modifier(id, 'fWaterConsumptionRate'),
 })
+// DataHandler.ParseCampTypes clones 12.1. Each instance rolls five
+// independent modifiers, in the order of condition 394.
+const campTypes = Object.fromEntries(
+  Object.values(camps).map((r) => {
+    const [width, height] = r.aCapacities.split('x').map(Number)
+    const png = readFileSync('../img/' + r.vImageList)
+    return [
+      r.id,
+      {
+        name: r.strDesc,
+        width,
+        height,
+        image: 'data:image/png;base64,' + png.toString('base64'),
+        alert: r.m_fAlertness,
+        visibility: r.m_fVisibility,
+        wet: r.WetTempAdjustMod,
+        heal: r.m_fHealPerHourMod,
+        quality: r.fSleepQuality,
+      },
+    ]
+  }),
+)
+const campGear = {}
+for (const r of Object.values(item)) {
+  const key = r.nGroupID + '.' + r.nSubgroupID
+  if (!scavengingData.cargo[key]) continue
+  const slots = String(r.aPossessConditions ?? '').split(',')
+  const field = slots.find((v) => v.startsWith('208='))
+  if (!field) continue
+  const id = Number(field.split('=')[1])
+  if (!String(item[151].aContentIDs).split(',').includes(String(r.nFormatID)))
+    throw new Error('Invalid camp item ' + key)
+  campGear[key] = {
+    id,
+    stackable: !!conditions[id].bStackable,
+    ground: slots.includes('200=' + id),
+    quality: modifier(id, 'fSleepQuality'),
+    alert: modifier(id, 'm_fSleepAwareness'),
+    heal: modifier(id, 'm_fHealPerHourMod'),
+  }
+}
 const sleepRules = {
   minimum: 16,
   rested: 7,
@@ -381,6 +434,8 @@ writeFileSync(
       nutrition,
       loadRules,
       sleepRules,
+      campTypes,
+      campGear,
     },
     null,
     2,

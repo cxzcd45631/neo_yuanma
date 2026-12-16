@@ -1,0 +1,207 @@
+import { useState } from 'react'
+import { BedDouble, Check, Tent, X, MapPin } from 'lucide-react'
+import { campTypes } from './content.json'
+import { campStats, campSlot, isGear } from './camp'
+import { tiles } from './world'
+import { layout, canReceive, items } from './inventory'
+import { canSleep, restName, sleeping, hourlyNeed } from './rest'
+import type { Actor, Game } from './state'
+import type { Action } from './game'
+import './camp.css'
+
+const percent = (value: number) => Math.round(100 * value) + '%'
+type Props = {
+  game: Game
+  send: (action: Action) => void
+  close: () => void
+  start: () => void
+}
+
+export function CampPanel({ game, send, close, start }: Props) {
+  const [actor, setActor] = useState<Actor>('player')
+  const member = game.team[actor],
+    rest = member.rest!
+  const cell = game[actor]
+  const local = game.camps!.cells[cell]
+  const index = local[actor],
+    active = local.sites[index]
+  const stats = campStats(game, actor)
+  const asleep = sleeping(rest)
+  const action = { type: 'camp', actor, cell, index } as const
+  const supplies = [
+    ...(layout(member) ?? []).map((g) => ({ ...g, from: 'pack' as const })),
+    ...game.ground
+      .filter((g) => g.cell === cell)
+      .map((g) => ({ ...g, from: 'ground' as const })),
+  ]
+  const gear = supplies.flatMap((g) =>
+    isGear(g.item) ? [{ ...g, item: g.item }] : [],
+  )
+  const metrics = [
+    ['睡眠质量', stats.quality],
+    ['庇护', stats.shelter],
+    ['隐蔽', stats.concealment],
+  ] as const
+  return (
+    <>
+      <div className="camp-head">
+        <h2>
+          <Tent />
+          营地
+        </h2>
+        <div>
+          {(['player', 'ally'] as const).map((a) => (
+            <button
+              key={a}
+              aria-pressed={actor === a}
+              onClick={() => setActor(a)}
+            >
+              {a === 'player' ? '我的营地' : '小尾的营地'}
+            </button>
+          ))}
+        </div>
+        <button className="close" aria-label="关闭营地" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <div className="camp-main">
+        <section aria-label="可用营地">
+          <h3>
+            {tiles[cell].name} · {local.sites.length} 处营地
+            <button
+              className="camp-mark"
+              disabled={asleep}
+              title={local.marked ? '取消营地标记' : '标记营地'}
+              aria-label={local.marked ? '取消营地标记' : '标记营地'}
+              aria-pressed={!!local.marked}
+              onClick={() => send({ ...action, op: 'mark' })}
+            >
+              <MapPin />
+            </button>
+          </h3>
+          {local.sites.map((c, i) => {
+            const type = campTypes[c.type]
+            return (
+              <button
+                className="camp-option"
+                key={i}
+                disabled={asleep}
+                aria-pressed={i === index}
+                onClick={() => send({ ...action, op: 'select', index: i })}
+              >
+                <img src={type.image} alt="" />
+                <span>
+                  {type.name}
+                  <small>
+                    睡眠 {percent(campStats(game, actor, c).quality)} ·{' '}
+                    {type.width} × {type.height} 格
+                    {c.gear.length ? ' · 有装备' : ''}
+                  </small>
+                </span>
+                {i === index && <Check />}
+              </button>
+            )
+          })}
+        </section>
+        <section aria-label="营地状态">
+          <div className="camp-metrics">
+            {metrics.map(([name, value]) => (
+              <div key={name}>
+                <span>{name}</span>
+                <b>{percent(value)}</b>
+                <i>
+                  <em style={{ width: Math.min(100, value * 100) + '%' }} />
+                </i>
+              </div>
+            ))}
+          </div>
+          <h3>
+            营地装备{' '}
+            <small>
+              {stats.bonus > 0
+                ? '睡袋 +' + percent(stats.bonus)
+                : '无需睡袋也能入睡'}
+            </small>
+          </h3>
+          {active.gear.map(({ item, at }) => (
+            <div className="camp-item" key={at}>
+              <img src={items[item].image} alt="" />
+              <span>{items[item].name}</span>
+              <button
+                disabled={asleep || !canReceive(member, item)}
+                onClick={() =>
+                  send({ ...action, op: 'remove', item, at, to: 'pack' })
+                }
+              >
+                {canReceive(member, item) ? '收回' : '背包满'}
+              </button>
+              <button
+                disabled={asleep}
+                onClick={() =>
+                  send({ ...action, op: 'remove', item, at, to: 'ground' })
+                }
+              >
+                放地上
+              </button>
+            </div>
+          ))}
+          {gear.map(({ item, count, from }, i) => {
+            const full = campSlot(active, item) < 0
+            return (
+              <div className="camp-item" key={from + i}>
+                <img src={items[item].image} alt="" />
+                <span>
+                  {items[item].name} ×{count}
+                  <small>{from === 'ground' ? '地面' : '背包'}</small>
+                </span>
+                <button
+                  disabled={asleep || full}
+                  onClick={() => send({ ...action, op: 'deploy', item, from })}
+                >
+                  {full ? '放不下' : '放入营地'}
+                </button>
+              </div>
+            )
+          })}
+          {!active.gear.length && !gear.length && (
+            <p>
+              背包和地面暂无可用装备。睡袋能改善睡眠，留在营地的装备可以回来取。
+            </p>
+          )}
+          <p>当前仅睡眠质量影响休息。庇护、隐蔽与警觉效果待接入。</p>
+        </section>
+      </div>
+      <div className="camp-foot">
+        <div>
+          <b>
+            {restName(rest)} · 疲劳值 {Number(rest.debt.toFixed(2))}
+          </b>
+          <span>
+            水分 {member.water}%　饱腹 {member.food}%
+          </span>
+          <p>
+            {actor === 'ally'
+              ? asleep
+                ? '小尾正在睡觉，醒来后可切换营地。'
+                : '小尾会按计划返程休息。'
+              : canSleep(rest)
+                ? '入睡即过 1 小时，缺水、缺食各增加 ' +
+                  hourlyNeed({ ...rest, hours: 0 }, 'water') +
+                  ' 小时，仍可致死。'
+                : '疲劳值超过 16 才能入睡。'}
+          </p>
+        </div>
+        {actor === 'player' && (
+          <button
+            className="primary"
+            disabled={!canSleep(rest)}
+            onClick={start}
+          >
+            <BedDouble />
+            开始睡眠
+          </button>
+        )}
+      </div>
+    </>
+  )
+}

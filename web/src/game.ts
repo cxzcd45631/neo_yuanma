@@ -1,3 +1,4 @@
+import { campStats, manageCamp, type CampAction } from './camp'
 import {
   cost,
   resolveSite,
@@ -41,6 +42,7 @@ import { clock } from './clock'
 import { canStep, turnBudget, routes, tiles } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | CampAction
   | { type: 'move' | 'assign'; id: number }
   | { type: 'scavenge'; site: number }
   | { type: 'mode'; mode: Mode }
@@ -73,6 +75,12 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'camp': {
+      const result = manageCamp(s, action)
+      if (!result) return state
+      record(s, who[action.actor] + result + '。')
+      break
+    }
     case 'scavenge': {
       const result = resolveSite(s, 'player', action.site, s.ap)
       if (!result) return state
@@ -178,7 +186,9 @@ export function act(state: Game, action: Action): Game {
       }
       if (action.type === 'wake') {
         if (!rest || !sleeping(rest)) return state
-        if (tryWake(rest, () => random(s.survey!))) {
+        if (
+          tryWake(rest, () => random(s.survey!), campStats(s, 'player').quality)
+        ) {
           const moves = refillModifier(s, 'player')
           s.team.player.debt!.moves = moves
           s.ap = turnBudget(s.player, s.turn, moves)

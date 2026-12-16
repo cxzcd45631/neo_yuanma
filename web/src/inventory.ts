@@ -49,14 +49,19 @@ export function stackRoom(
     : 0
 }
 
-function fits(stacks: Stack[], item: ItemKey, at: number) {
+export function fits(
+  stacks: Stack[],
+  item: ItemKey,
+  at: number,
+  grid: { width: number; height: number } = pack,
+) {
   const { width, height } = items[item].outer
-  const x = at % pack.width,
-    y = Math.floor(at / pack.width)
-  if (x + width > pack.width || y + height > pack.height) return false
+  const x = at % grid.width,
+    y = Math.floor(at / grid.width)
+  if (x + width > grid.width || y + height > grid.height) return false
   return stacks.every((s) => {
-    const left = s.at % pack.width,
-      top = Math.floor(s.at / pack.width)
+    const left = s.at % grid.width,
+      top = Math.floor(s.at / grid.width)
     const size = items[s.item].outer
     return (
       x + width <= left ||
@@ -67,9 +72,13 @@ function fits(stacks: Stack[], item: ItemKey, at: number) {
   })
 }
 
-export function slot(stacks: Stack[], item: ItemKey) {
-  for (let at = 0; at < pack.width * pack.height; at++)
-    if (fits(stacks, item, at)) return at
+export function slot(
+  stacks: Stack[],
+  item: ItemKey,
+  grid: { width: number; height: number } = pack,
+) {
+  for (let at = 0; at < grid.width * grid.height; at++)
+    if (fits(stacks, item, at, grid)) return at
   return -1
 }
 

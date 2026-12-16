@@ -1,3 +1,4 @@
+import { campsSchema, validCamps, visitCamp } from './camp'
 import { restSchema, freshRest, sleeping } from './rest'
 import { debtSchema, initDebt, updateMeters } from './metabolism'
 import { surveySchema, validSurvey, observe, groundKey } from './scavenge'
@@ -41,6 +42,7 @@ const survivor = z
 const current = shared.extend({
   version: z.literal(2),
   survey: surveySchema.optional(),
+  camps: campsSchema.optional(),
   ground: z
     .array(z.object({ cell, item: groundKey, count: count.min(1) }))
     .default([]),
@@ -93,6 +95,7 @@ export const saveSchema = z
           (!sleeping(s.team.player.rest) || s.ap === 0)
         : actors.every((a) => !s.team[a].debt && !s.team[a].rest)) &&
       validSurvey(s) &&
+      validCamps(s) &&
       actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
       s.ground.every(
         (g) =>
@@ -110,6 +113,7 @@ export const saveSchema = z
     if (s.survey)
       for (const a of actors) {
         const m = s.team[a]
+        visitCamp(s, s[a])
         m.rest ??= freshRest()
         if (m.debt) updateMeters(m)
         else initDebt(m)
@@ -126,6 +130,7 @@ export function teamSight(
   )
 }
 export function refreshExploration(s: Game) {
+  for (const a of actors) visitCamp(s, s[a])
   const sight = teamSight(s)
   s.seen = [...new Set([...s.seen, ...sight])]
   observe(s, sight)
@@ -174,6 +179,7 @@ export function expedition(seed: number): Game {
   s.survey = { seed: seed >>> 0, nextId: 1, cells: {} }
   for (const a of actors) {
     const m = s.team[a]
+    visitCamp(s, s[a])
     m.rest = freshRest()
     m.food = m.water = 100
     initDebt(m)

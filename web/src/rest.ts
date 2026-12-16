@@ -53,36 +53,50 @@ export function exert(r: Rest, amount: number) {
   if (r.debt >= rules.blackout) fallAsleep(r)
 }
 // Creature.Asleep: attempt a normal wake, not the scripted ForceAwake.
-export function wakeChance(r: Rest) {
+export function wakeChance(r: Rest, quality = restLevel(r).quality) {
   return Math.min(
     1,
     Math.max(
       0,
-      1 -
-        restLevel(r).quality +
-        Math.max(0, (rules.rested + 8 - r.debt) / rules.rested),
+      1 - quality + Math.max(0, (rules.rested + 8 - r.debt) / rules.rested),
     ),
   )
 }
-export function tryWake(r: Rest, roll: () => number) {
-  if (!sleeping(r)) return false
-  const p = wakeChance(r)
-  if (p <= 0 || (p < 1 && roll() >= p)) return false
+// AS3 uses one draw for both the attempt and the first-hour message.
+function wake(r: Rest, roll: () => number, quality: number) {
+  if (!sleeping(r)) return
+  const p = wakeChance(r, quality)
+  if (p <= 0) return
+  const draw = p < 1 || (r.hours === 1 && quality < 1) ? roll() : 0
+  if (draw >= p) return
+  const restless = r.hours === 1 && quality < 1 && draw <= 1 - quality
   r.hours = null
-  return true
+  return restless ? '难以入睡' : '醒来了'
 }
-export function tickRest(r: Rest, roll: () => number) {
+export function tryWake(
+  r: Rest,
+  roll: () => number,
+  quality = restLevel(r).quality,
+) {
+  return !!wake(r, roll, quality)
+}
+export function tickRest(
+  r: Rest,
+  roll: () => number,
+  quality = restLevel(r).quality,
+) {
   if (r.hours === null) {
     exert(r, 1)
     return
   }
   r.hours++
-  const quality = restLevel(r).quality
+  const previousLevel = restLevel(r).quality
   r.debt = Math.max(
     0,
     (r.debt * (rules.rested - r.hours * quality)) / rules.rested,
   )
-  tryWake(r, roll)
+  // The next attempt uses the new fatigue tier, retaining the camp modifier.
+  return wake(r, roll, quality + (restLevel(r).quality - previousLevel))
 }
 // AICreature.TimeToSleep for a non-nocturnal actor.
 export function timeToSleep(r: Rest, hour: number, roll: () => number) {

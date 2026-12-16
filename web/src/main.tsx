@@ -7,7 +7,7 @@ import {
   Sunrise,
   Sunset,
   Moon,
-  BedDouble,
+  Tent,
   HeartPulse,
   Footprints,
   ChevronsRight,
@@ -124,10 +124,19 @@ function App() {
   function send(action: Action) {
     const next = act(game, action)
     setGame(next)
-    if (status(next) !== 'active' || sleeping(next.team.player.rest) || asleep)
+    if (
+      status(next) !== 'active' ||
+      sleeping(next.team.player.rest) ||
+      asleep ||
+      action.type === 'sleep'
+    )
       setModal(null)
-    if (asleep && !sleeping(next.team.player.rest) && status(next) === 'active')
-      setTip('你醒来了。')
+    if (
+      (asleep || action.type === 'sleep') &&
+      !sleeping(next.team.player.rest) &&
+      status(next) === 'active'
+    )
+      setTip(action.type === 'sleep' ? '只睡了 1 小时就醒来了。' : '你醒来了。')
     if (
       [
         'move',
@@ -282,12 +291,12 @@ function App() {
                   'quickpack sleep-shortcut' +
                   (restLevel(rest).at ? ' tired' : '')
                 }
-                aria-label="睡眠"
-                title={'睡眠 · 疲劳值 ' + Number(rest.debt.toFixed(2))}
+                aria-label="营地与睡眠"
+                title={'营地与睡眠 · 疲劳值 ' + Number(rest.debt.toFixed(2))}
                 onClick={() => setModal('rest')}
               >
-                <BedDouble />
-                <span>{restName(rest)}</span>
+                <Tent />
+                <span>{restLevel(rest).at ? restName(rest) : '营地'}</span>
               </button>
             )}
             <div className="legend">
@@ -507,8 +516,13 @@ function App() {
                   )}
                   {rest && (
                     <p>
+                      每个地格的营地独立保存。点营地名称旁的图钉，可在地图上标记营地。可为两人分别选择营地、放入或收回装备。睡袋放在地面或当前营地才生效，效果不叠加。睡眠质量越低，越容易提前醒来。
+                    </p>
+                  )}
+                  {rest && (
+                    <p>
                       清醒时每小时增加 1 点疲劳，移动按地形和负重额外累积。超过
-                      16 点可点地图下方的床图标睡觉。达到 96 点进入疲劳，144
+                      16 点可在地图下方的帐篷菜单里睡觉。达到 96 点进入疲劳，144
                       点起困乏，288 点会昏厥。睡眠中每次推进 1
                       小时，食水仍会消耗。小尾在自主或搜集时会按需返回冷冻机构睡觉。
                     </p>

@@ -77,6 +77,7 @@
   margin: 14px 0 40px;
 }
 .rest-scale i {
+  margin: 0;
   display: block;
   background: linear-gradient(90deg, #7fbcae, #e8bc70 50%, #ed8870);
   background-size: 432px;

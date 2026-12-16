@@ -1,3 +1,4 @@
+import { visitCamp } from './camp'
 import { carried } from './load'
 import { exert, sleeping, restName } from './rest'
 import { observe } from './scavenge'
@@ -17,6 +18,7 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
     s.seen = reveal(s.seen, id, s.turn)
     if (s.survey) observe(s, visible(id, s.turn))
     if (rest) {
+      visitCamp(s, id)
       const before = restName(rest)
       exert(rest, tiles[id].cost * carried(m).level.fatigue)
       if (before !== restName(rest))

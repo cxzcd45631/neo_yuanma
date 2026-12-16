@@ -1,3 +1,4 @@
+import { campStats } from './camp'
 import { clock } from './clock'
 import { random } from './scavenge'
 import { hourlyNeed, sleeping, tickRest, timeToSleep, restName } from './rest'
@@ -160,11 +161,15 @@ function settleNeeds(s: Game) {
     d.moves = refillModifier(s, a)
     for (const key of needs)
       d[key] = Math.max(0, d[key] + hourlyNeed(rest, key))
-    tickRest(rest, roll)
+    const woke = tickRest(
+      rest,
+      roll,
+      asleep ? campStats(s, a).quality : undefined,
+    )
     reportChanges(s, a, previous)
     if (asleep && !sleeping(rest)) {
       d.moves = refillModifier(s, a)
-      record(s, who[a] + '醒来了。')
+      record(s, who[a] + woke + '。')
     } else if (before !== restName(rest))
       record(s, who[a] + '的状态变为「' + restName(rest) + '」。')
     if (

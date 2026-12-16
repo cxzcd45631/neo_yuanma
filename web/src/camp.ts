@@ -1,0 +1,208 @@
+import { z } from 'zod'
+import { campTypes, campGear } from './content.json'
+import { consume, receive, slot, fits, items, type Stack } from './inventory'
+import { random, generate, put } from './scavenge'
+import type { Game, Actor } from './state'
+import { tiles } from './world'
+import { sleeping, restLevel } from './rest'
+
+type Gear = keyof typeof campGear
+export function isGear(key: string): key is Gear {
+  return Object.hasOwn(campGear, key)
+}
+const index = z.number().int().nonnegative()
+const scale = z.number().min(0.5).max(1)
+const siteSchema = z.object({
+  type: z.custom<keyof typeof campTypes>(
+    (v) => typeof v === 'string' && Object.hasOwn(campTypes, v),
+  ),
+  factors: z.tuple([scale, scale, scale, scale, scale]),
+  gear: z
+    .array(
+      z.object({
+        item: z.custom<Gear>((v) => typeof v === 'string' && isGear(v)),
+        at: index,
+      }),
+    )
+    .max(Math.max(...Object.values(campTypes).map((t) => t.width * t.height))),
+})
+export type Camp = z.infer<typeof siteSchema>
+const localSchema = z.object({
+  sites: z.array(siteSchema).min(1).max(5),
+  player: index,
+  ally: index,
+  marked: z.literal(true).optional(),
+})
+export const campsSchema = z.object({
+  seed: index.max(0xffffffff),
+  cells: z.record(z.string().regex(/^(0|[1-9]\d*)$/), localSchema),
+})
+export function validCamps(s: Game) {
+  if (!s.camps) return true
+  if (!s.survey) return false
+  return Object.entries(s.camps.cells).every(([key, local]) => {
+    const id = Number(key),
+      tile = tiles[id]
+    if (
+      !tile?.passable ||
+      !s.seen.includes(id) ||
+      local.sites.length > tile.campLimit ||
+      !local.sites[local.player] ||
+      !local.sites[local.ally]
+    )
+      return false
+    return local.sites.every((site) => {
+      const grid = campTypes[site.type],
+        placed: Stack[] = []
+      for (const { item, at } of site.gear) {
+        if (!fits(placed, item, at, grid)) return false
+        placed.push({ item, at, count: 1 })
+      }
+      return true
+    })
+  })
+}
+// FlxHexTile.GetCampObject and ItemCamp.Randomize. Store the actual rolls
+// once per tile, independent of loot rolls and UI reads.
+export function visitCamp(s: Game, id: number) {
+  if (!s.survey) return
+  const camps = (s.camps ??= {
+    seed: (s.survey.seed ^ 0x9e3779b9) >>> 0,
+    cells: {},
+  })
+  if (camps.cells[id]) return
+  const roll = () => random(camps)
+  const finds = generate(tiles[id].campTable, roll)
+  const sites: Camp[] = []
+  if (!Object.keys(finds).length) Object.assign(finds, generate(517, roll))
+  const factor = () => 0.5 * (1 + roll())
+  for (const [ref, n] of Object.entries(finds)) {
+    const type = ref.slice(3) as Camp['type']
+    for (let i = 0; i < n; i++)
+      sites.push({
+        type,
+        factors: [factor(), factor(), factor(), factor(), factor()],
+        gear: [],
+      })
+  }
+  for (let i = sites.length - 1; i > 0; i--) {
+    const j = Math.floor(roll() * (i + 1))
+    ;[sites[i], sites[j]] = [sites[j], sites[i]]
+  }
+  camps.cells[id] = { sites, player: sites.length - 1, ally: sites.length - 1 }
+}
+export function currentCamp(s: Game, a: Actor) {
+  const local = s.camps?.cells[s[a]]
+  return local?.sites[local[a]]
+}
+export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
+  const rest = restLevel(s.team[a].rest)
+  if (!site)
+    return {
+      quality: rest.quality,
+      alert: 0,
+      concealment: 0,
+      shelter: 0,
+      heal: 0,
+      bonus: 0,
+    }
+  const def = campTypes[site.type]
+  const [awareness, visibility, wet, recovery, sleep] = site.factors
+  let alert = def.alert * awareness,
+    heal = def.heal * recovery,
+    bonus = 0
+  // Ground slot 200 and active camp 208 affect the owner. Condition 107
+  // is non-stackable even with two different sleeping bag definitions.
+  const used = new Set<number>()
+  function add(item: Gear, count: number) {
+    const effect = campGear[item]
+    if (!effect.stackable) {
+      if (used.has(effect.id)) return
+      used.add(effect.id)
+      count = 1
+    }
+    bonus += effect.quality * count
+    alert += effect.alert * count
+    heal += effect.heal * count
+  }
+  for (const g of site.gear) add(g.item, 1)
+  for (const g of s.ground)
+    if (g.cell === s[a] && isGear(g.item) && campGear[g.item].ground)
+      add(g.item, g.count)
+  return {
+    quality: rest.quality + def.quality * sleep + bonus,
+    bonus,
+    alert,
+    heal,
+    concealment: -def.visibility * visibility,
+    shelter: (-def.wet * wet) / 15,
+  }
+}
+export type CampAction = {
+  type: 'camp'
+  actor: Actor
+  cell: number
+  index: number
+} & (
+  | { op: 'select' }
+  | { op: 'mark' }
+  | { op: 'deploy'; item: Gear; from: 'ground' | 'pack' }
+  | { op: 'remove'; item: Gear; at: number; to: 'ground' | 'pack' }
+)
+export function campSlot(site: Camp, item: Gear) {
+  return slot(
+    site.gear.map((g) => ({ ...g, count: 1 })),
+    item,
+    campTypes[site.type],
+  )
+}
+export function manageCamp(s: Game, action: CampAction) {
+  const { actor, cell, index } = action
+  const local = s.camps?.cells[cell],
+    member = s.team[actor]
+  if (
+    !local ||
+    s[actor] !== cell ||
+    sleeping(member.rest) ||
+    !Number.isInteger(index)
+  )
+    return false
+  const site = local.sites[index]
+  if (!site) return false
+  if (action.op === 'select') {
+    if (local[actor] === index) return false
+    local[actor] = index
+    local.marked = true
+    return '选用了' + campTypes[site.type].name
+  }
+  if (index !== local[actor]) return false
+  if (action.op === 'mark') {
+    if (local.marked) {
+      delete local.marked
+      return '取消了营地标记'
+    }
+    local.marked = true
+    return '在地图标记了营地'
+  }
+  const { item } = action
+  if (!isGear(item)) return false
+  if (action.op === 'deploy') {
+    const at = campSlot(site, item)
+    if (at < 0) return false
+    if (action.from === 'ground') {
+      const pile = s.ground.find((g) => g.cell === cell && g.item === item)
+      if (!pile) return false
+      if (!--pile.count) s.ground.splice(s.ground.indexOf(pile), 1)
+    } else if (!consume(member, item)) return false
+    site.gear.push({ item, at })
+    local.marked = true
+    return '在营地放置了' + items[item].name
+  }
+  const i = site.gear.findIndex((g) => g.item === item && g.at === action.at)
+  if (i < 0) return false
+  if (action.to === 'ground') put(s, cell, item)
+  else if (!receive(member, item)) return false
+  site.gear.splice(i, 1)
+  if (!local.sites.some((c) => c.gear.length)) delete local.marked
+  return '从营地取出了' + items[item].name
+}
