@@ -51,6 +51,7 @@ import {
   routes,
   dist,
   dark,
+  remainingAP,
   afterStep,
   canStep,
 } from './world'
@@ -126,7 +127,7 @@ function App() {
     game.turn === 1
       ? movement.base
       : turnBudget(game.player, game.turn, game.team.player.debt?.moves)
-  const stepCost = game.ap - afterStep(selected, game.turn, game.ap)
+  const stepCost = remainingAP(game.ap, afterStep(selected, game.turn, game.ap))
   const mode = game.mode
   const intention = plan(game)
   const searched = game.searched.includes(selected)
@@ -292,7 +293,18 @@ function App() {
                 </b>
                 <span className="meter ap">
                   {Array.from({ length: Math.max(maxAp, game.ap) }, (_, i) => (
-                    <em key={i} className={i < game.ap ? 'lit' : ''} />
+                    <em
+                      key={i}
+                      className={i < game.ap ? 'lit' : ''}
+                      style={
+                        i < game.ap && i + 1 > game.ap
+                          ? {
+                              clipPath:
+                                'inset(0 ' + 100 * (1 + i - game.ap) + '% 0 0)',
+                            }
+                          : undefined
+                      }
+                    />
                   ))}
                 </span>
               </div>

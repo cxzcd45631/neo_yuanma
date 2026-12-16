@@ -1,6 +1,7 @@
 import { clothes } from './content.json'
 import { conditionFields, type Worn } from './clothing'
 import {
+  isWater,
   accepts,
   validPocket,
   angleFields,
@@ -24,7 +25,7 @@ import {
   validLayout,
   type Carrier,
 } from './inventory'
-import { put } from './scavenge'
+import { bottleKey, put } from './scavenge'
 import type { Actor, Game } from './state'
 
 type Address = Pick<Stack, 'at' | 'item'>
@@ -71,10 +72,11 @@ function insertion(piece: Holder, source: Stack) {
   if (piece.item === source.item && !accepts(piece.item, source))
     return source.pocket ? '同款只能放空袋' : '同款不能套放'
   if (!grid || !accepts(piece.item, source)) return '格式不符'
-  const size = source.item === 'water' ? '水瓶过大' : '尺寸过大'
+  const size = isWater(source.item) ? '水瓶过大' : '尺寸过大'
   const stacks = piece.pocket ?? []
-  const target =
-    source.item === 'water' ? undefined : destination(stacks, source.item)
+  const target = isWater(source.item)
+    ? undefined
+    : destination(stacks, source.item)
   if (target) return { target, at: target.at }
   if (slot([], source.item, grid, source) < 0) return size
   const at = slot(stacks, source.item, grid, source)
@@ -92,7 +94,7 @@ function move(member: Carrier, action: PocketAction) {
   if (!owner) return { error: '容器不可用' }
   const { item, at, to } = action
   const name = itemName(owner.item)
-  const bottle = item === 'water'
+  const bottle = isWater(item)
   if (to === 'pocket') {
     if ('at' in route.root && route.root.at === at)
       return { error: '不能放入自身或内层' }
@@ -141,7 +143,8 @@ function move(member: Carrier, action: PocketAction) {
       drop: stack,
     }
   const received = bottle
-    ? (count === 1 || count === 2) && receiveBottle(member, count, stack.angle)
+    ? (count === 1 || count === 2) &&
+      receiveBottle(member, count, stack.angle, item)
     : receive(member, item, stack.durability, stack)
   if (!received) return { error: '背包装不下' }
   return { message: '从' + name + '取出' + itemName(item) + '，收进背包' }
@@ -156,8 +159,7 @@ export function managePocket(s: Game, action: PocketAction) {
   if (result.error) return false
   const t = result.drop
   if (t) {
-    const key =
-      t.item === 'water' ? (t.count === 1 ? 'bottle1' : 'bottle2') : t.item
+    const key = isWater(t.item) ? bottleKey(t.item, t.count) : t.item
     put(s, s[action.actor], key, 1, t.durability, t.pocket, t.angle)
   }
   return result.message

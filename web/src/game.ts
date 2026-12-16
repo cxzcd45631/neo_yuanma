@@ -1,10 +1,12 @@
+import { craft, type CraftAction } from './craft'
 import { managePocket, type PocketAction } from './pocket'
-import type { Pocket, Angle } from './grid'
+import { isWater, type Pocket, type Angle } from './grid'
 import { dress, type DressAction } from './dress'
 import { random } from './random'
 import { weatherAt } from './weather'
-import { campStats, manageCamp, type CampAction } from './camp'
+import { advanceFires, campStats, manageCamp, type CampAction } from './camp'
 import {
+  bottleKey,
   cost,
   resolveSite,
   pickup,
@@ -42,9 +44,10 @@ import {
   refillModifier,
 } from './survival'
 import { clock } from './clock'
-import { canStep, turnBudget, routes, tiles } from './world'
+import { remainingAP, canStep, turnBudget, routes, tiles } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | CraftAction
   | PocketAction
   | DressAction
   | CampAction
@@ -86,6 +89,12 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'craft': {
+      const message = craft(s, action)
+      if (!message) return state
+      record(s, message)
+      break
+    }
     case 'container':
     case 'pocket': {
       const result = managePocket(s, action)
@@ -109,7 +118,7 @@ export function act(state: Game, action: Action): Game {
     case 'scavenge': {
       const result = resolveSite(s, 'player', action.site, s.ap)
       if (!result) return state
-      s.ap -= cost
+      s.ap = remainingAP(s.ap, cost)
       record(s, '你' + result)
       break
     }
@@ -121,7 +130,10 @@ export function act(state: Game, action: Action): Game {
       const to = from === 'player' ? 'ally' : 'player'
       if (!s.survey || !together(s)) return state
       const bottle = removeBottle(s.team[from], at)
-      if (!bottle || !receiveBottle(s.team[to], bottle.count, bottle.angle))
+      if (
+        !bottle ||
+        !receiveBottle(s.team[to], bottle.count, bottle.angle, bottle.item)
+      )
         return state
       record(
         s,
@@ -142,11 +154,11 @@ export function act(state: Game, action: Action): Game {
         let durability: number | undefined,
           pocket: Pocket,
           angle: Angle | undefined
-        if (s.survey && item === 'water') {
+        if (s.survey && isWater(item)) {
           const bottle = removeBottle(s.team[actor], action.at)
-          if (!bottle) return state
+          if (!bottle || bottle.item !== item) return state
           angle = bottle.angle
-          item = bottle.count === 1 ? 'bottle1' : 'bottle2'
+          item = bottleKey(item, bottle.count)
         } else {
           const taken = takeOne(s.team[actor], item, action.at)
           if (!taken) return state
@@ -203,7 +215,7 @@ export function act(state: Game, action: Action): Game {
       break
     case 'aid':
       if (s.ap < 1 || !treat(s, 'player', action.to)) return state
-      s.ap--
+      s.ap = remainingAP(s.ap, 1)
       break
     case 'support':
       s.support = !s.support
@@ -229,7 +241,7 @@ export function act(state: Game, action: Action): Game {
     }
     case 'search':
       if (s.ap < 1 || !search(s, 'player')) return state
-      s.ap--
+      s.ap = remainingAP(s.ap, 1)
       break
     case 'sleep':
     case 'wake':
@@ -262,6 +274,7 @@ export function act(state: Game, action: Action): Game {
         result.weather = weatherAt(result.turn, result.weather!)
       }
       settle(result)
+      advanceFires(result)
       if (sleeping(result.team.player.rest)) result.ap = 0
       if (status(result) === 'lost') return result
       if (!result.survey) result.turn++

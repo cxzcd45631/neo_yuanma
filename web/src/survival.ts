@@ -1,3 +1,4 @@
+import { isWater } from './grid'
 import { clothes } from './content.json'
 import { put } from './scavenge'
 import { clothingStats } from './clothing'
@@ -63,9 +64,12 @@ export function spare(s: Game, a: Actor, key: Need) {
   if (!count) return false
   if (!s.survey) return count > Number(due(s, a, key))
   // A can may be the donor's only drink as well as their only meal.
-  const reserved = needs.filter(
-    (need) => due(s, a, need) && provision(s, a, need)?.item === key,
-  ).length
+  const reserved = needs.filter((need) => {
+    const item = provision(s, a, need)?.item
+    return (
+      due(s, a, need) && (item === key || (key === 'water' && isWater(item)))
+    )
+  }).length
   return count > reserved
 }
 export function transfer(s: Game, from: Actor, key: ItemKey, at?: number) {
@@ -112,7 +116,7 @@ export function useProvision(s: Game, a: Actor, item: ItemKey, at: number) {
   if (!s.survey || !d || !change || m.health === 0 || sleeping(m.rest))
     return false
   const lastDrink =
-    item === 'water' && layout(m)?.some((t) => t.at === at && t.count === 1)
+    isWater(item) && layout(m)?.some((t) => t.at === at && t.count === 1)
   if (item === 'food' ? !emptyCan(m, at) : !consume(m, item, at)) return false
   const previous = { ...d }
   for (const key of needs) d[key] += change[key]

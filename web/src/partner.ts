@@ -50,7 +50,7 @@ function priority(s: Game, item: ItemKey) {
     return !ally.bag.kit && Math.min(player.health, ally.health) <= danger
       ? 22
       : 3
-  const key = item === 'water' ? 'water' : 'food'
+  const key = item === 'water' || item === 'boiled' ? 'water' : 'food'
   for (const a of ['ally', 'player'] as const) {
     const base = a === 'ally' ? 40 : 32
     if (!s.survey) {

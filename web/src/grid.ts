@@ -1,12 +1,27 @@
 import { z } from 'zod'
 import {
   items as basics,
+  crafting,
   pack,
   scavengingData,
   pockets,
   clothes,
 } from './content.json'
-export const items = { ...basics, ...scavengingData.cargo }
+// The identified variant has the same XML definition and bottle footprint.
+export const items = {
+  ...basics,
+  ...scavengingData.cargo,
+  boiled: { ...basics.water, name: basics.water.description },
+}
+export function isWater(key?: string): key is 'water' | 'boiled' {
+  return key === 'water' || key === 'boiled'
+}
+export function isTool(key: string): key is keyof typeof crafting.tools {
+  return Object.hasOwn(crafting.tools, key)
+}
+export function durable(key: string) {
+  return isGarment(key) || (isTool(key) && crafting.tools[key].use > 0)
+}
 export type ItemKey = keyof typeof items
 export type Garment = keyof typeof clothes
 export function isGarment(key: string): key is Garment {
@@ -195,7 +210,7 @@ export function validPocket(owner: string, pocket?: Pocket): boolean {
     pocket.every(
       (s, i) =>
         accepts(owner, s) &&
-        (s.durability === undefined || isGarment(s.item)) &&
+        (s.durability === undefined || durable(s.item)) &&
         s.count <= items[s.item].limit &&
         fits(pocket.slice(0, i), s.item, s.at, grid, s) &&
         validPocket(s.item, s.pocket),

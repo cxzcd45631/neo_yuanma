@@ -1,3 +1,4 @@
+import { isWater } from './grid'
 import { bottle, loadRules, pack } from './content.json'
 import { items, layout, supplies, type Carrier, type Stack } from './inventory'
 import { restLevel } from './rest'
@@ -12,7 +13,7 @@ export function stackGrams({
   pocket,
 }: Pick<Stack, 'item' | 'count' | 'pocket'>): number {
   const contents = item === 'food' ? grams(loadRules.soupWeight) : 0
-  const shell = item === 'water' ? grams(bottle.weight) : 0
+  const shell = isWater(item) ? grams(bottle.weight) : 0
   return (
     (pocket ?? []).reduce((g, t) => g + stackGrams(t), 0) +
     shell +

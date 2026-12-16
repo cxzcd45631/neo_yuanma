@@ -4,7 +4,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   processEntities: false,
 })
-function rows(table) {
+function rows(table, primary = 'id') {
   const source = readFileSync('../data/' + table + '.xml', 'utf8')
   const tables = parser.parse(source).pma_xml_export.database.table
   return Object.fromEntries(
@@ -12,7 +12,7 @@ function rows(table) {
       const row = Object.fromEntries(
         t.column.map((c) => [c['@_name'], c['#text']]),
       )
-      return [row.id ?? row.strName, row]
+      return [row[primary] ?? row.strName, row]
     }),
   )
 }
@@ -334,6 +334,7 @@ function scavenging() {
     throw new Error('Invalid scavenging AP cost')
   // Carry ordinary finds only when their format and unrotated footprint
   // are supported. Specialized items remain on the ground under their ID.
+  labels['87.0'] = byDefinition.get('87.0').strDesc
   const cargo = {}
   const basic = new Set(Object.values(items).map((item) => item.definition))
   basic.delete(items.food.definition)
@@ -593,11 +594,162 @@ if (
   )
 )
   throw new Error('Invalid game clock, movement or lighting data')
+// Only deterministic yields are supported by the workshop. Do not roll loot
+// when the player opens a preview or when a save is loaded.
+function workshop() {
+  const recipes = rows('recipes', 'nID')
+  const ingredients = rows('ingredients', 'nID')
+  const tables = rows('treasuretable')
+  const defs = Object.fromEntries(
+    Object.values(item).map((r) => [r.nGroupID + '.' + r.nSubgroupID, r]),
+  )
+  function fixed(id) {
+    return tables[id].aTreasures.split(',').flatMap((entry) => {
+      const [ref, chance, range] = entry.split('x')
+      if (+chance === 0) return []
+      const [count, max = count] = range.split('-').map(Number)
+      if (
+        +chance !== 1 ||
+        !defs[ref] ||
+        count !== max ||
+        !Number.isInteger(count)
+      )
+        throw new Error('Unsupported workshop yield ' + entry)
+      return [{ ref, count }]
+    })
+  }
+  // Whitelist portable inputs with implemented semantics. Ingredient.ItemMatches
+  // still requires every required property and rejects any forbidden property.
+  const supported = [
+    '86.1',
+    '86.2',
+    '39.0',
+    '13.2',
+    '13.0',
+    '4.0',
+    '4.2',
+    '7.0',
+    '9.0',
+    '32.0',
+    '32.1',
+    '97.0',
+    '97.1',
+    '98.1',
+    '98.2',
+  ]
+  const props = (v) =>
+    v == null
+      ? []
+      : String(v)
+          .split(/&amp;|&/)
+          .map(Number)
+  function inputs(str, tool) {
+    if (!str) return []
+    return str.split('+').map((pair) => {
+      const [count, id] = pair.split('x').map(Number)
+      const r = ingredients[id]
+      const matches = supported.filter((key) => {
+        const p = defs[key].vProperties.split(',').map(Number)
+        return (
+          props(r.strRequiredProps).every((x) => p.includes(x)) &&
+          !props(r.strForbidProps).some((x) => p.includes(x))
+        )
+      })
+      if (!matches.length) throw new Error('No material for ' + pair)
+      return { id, count, tool, name: r.strName, matches }
+    })
+  }
+  const plans = Object.fromEntries(
+    [35, 1, 2, 4].map((id) => {
+      const r = recipes[id]
+      const output = fixed(r.nTreasureID)
+      if (r.strDestroyed || output.length !== 1 || output[0].count !== 1)
+        throw new Error('Unsupported recipe ' + id)
+      return [
+        id,
+        {
+          name: r.strName,
+          hours: r.fHours,
+          reverse: r.nReverse,
+          identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
+          degradeOutput: !!r.bDegradeOutput,
+          output: output[0].ref,
+          inputs: [
+            ...inputs(r.strConsumed, false),
+            ...inputs(r.strTools, true),
+          ],
+        },
+      ]
+    }),
+  )
+  const components = fixed(defs[plans[35].output].nComponentID)
+  if (
+    !plans[35].reverse ||
+    components.length !== 1 ||
+    components[0].ref !== '86.1' ||
+    components[0].count !== plans[35].inputs[0].count ||
+    plans[35].output !== '86.2' ||
+    !plans[4].identify ||
+    plans[4].output !== '98.1' ||
+    plans[1].output !== '97.0' ||
+    plans[2].output !== '97.1'
+  )
+    throw new Error('Workshop definitions changed')
+  function wear(key) {
+    const r = defs[key]
+    return {
+      use: r.fDegradePerUse,
+      hour: r.fDegradePerHour,
+      equip: r.fEquipDegradePerHour,
+      remains: fixed(r.vDegradeTreasureIDs.split(',')[0]),
+    }
+  }
+  const tools = Object.fromEntries(
+    ['39.0', '32.0', '32.1'].map((key) => {
+      const w = wear(key)
+      if (
+        !scavengingData.cargo[key] ||
+        defs[key].nStackLimit !== 1 ||
+        w.hour ||
+        w.equip ||
+        w.remains.length
+      )
+        throw new Error('Unsupported tool ' + key)
+      return [key, w]
+    }),
+  )
+  const fires = Object.fromEntries(
+    ['97.0', '97.1'].map((key) => {
+      const r = defs[key]
+      const id = Number(
+        r.aPossessConditions
+          .split(',')
+          .find((x) => x.startsWith('200='))
+          .slice(4),
+      )
+      const w = wear(key)
+      if (!w.hour || w.remains.some((x) => !['87.0', '97.1'].includes(x.ref)))
+        throw new Error('Invalid fire ' + key)
+      return [
+        key,
+        {
+          ...w,
+          name: r.strDesc,
+          ...bounds(id),
+          visibility: modifier(id, 'm_fVisibility'),
+        },
+      ]
+    }),
+  )
+  return { plans, components: components[0], tools, fires }
+}
+const crafting = workshop()
 writeFileSync(
   'src/content.json',
   JSON.stringify(
     {
       terrains,
+      crafting,
       items,
       pack,
       bottle,

@@ -1,4 +1,5 @@
 import {
+  isWater,
   type Shape,
   type Angle,
   angleFields,
@@ -27,13 +28,33 @@ import {
 import { carried, stackGrams } from './load'
 export const groundKey = z.union([
   stackSchema.shape.item,
-  z.enum(['bottle1', 'bottle2']),
+  z.enum(['bottle1', 'bottle2', 'boiled1', 'boiled2']),
 ])
 export type GroundKey = z.infer<typeof groundKey>
+export function bottleKey(item: 'water' | 'boiled', count: number) {
+  return item === 'boiled'
+    ? count === 1
+      ? 'boiled1'
+      : 'boiled2'
+    : count === 1
+      ? 'bottle1'
+      : 'bottle2'
+}
+function packagedWater(key: GroundKey) {
+  return (
+    key === 'bottle1' ||
+    key === 'bottle2' ||
+    key === 'boiled1' ||
+    key === 'boiled2'
+  )
+}
 export function contentKey(key: GroundKey): ItemKey {
+  if (key === 'boiled1' || key === 'boiled2') return 'boiled'
   return key === 'bottle1' || key === 'bottle2' ? 'water' : key
 }
 export function groundName(key: GroundKey) {
+  if (key === 'boiled1' || key === 'boiled2')
+    return key === 'boiled1' ? '半瓶煮沸水' : '整瓶煮沸水'
   return key === 'bottle1'
     ? '半瓶饮用水'
     : key === 'bottle2'
@@ -59,6 +80,8 @@ export const cost = data.cost
 const portable = new Map<string, GroundKey>(
   (Object.keys(items) as ItemKey[]).map((k) => [items[k].definition, k]),
 )
+// Ordinary loot is unidentified. Only the boiling recipe identifies water.
+portable.set('98.1', 'water')
 // Keep the existing "food" key for a filled can. A bare shell is cargo.
 portable.set('32.1', '32.1')
 portable.set('101.0', 'food')
@@ -227,13 +250,13 @@ export function pickupIssue(
   shape: Shape = {},
 ) {
   const m = s.team[actor]
-  const packaged = item === 'bottle1' || item === 'bottle2'
+  const packaged = packagedWater(item)
   if (
     packaged
       ? !m.debt || !fitsBottle(m, shape.angle)
       : !canReceive(m, item, shape)
   )
-    return item === 'water' && m.debt ? '需空瓶或半瓶水' : '背包装不下'
+    return isWater(item) && m.debt ? '需空瓶或半瓶水' : '背包装不下'
   if (automatic && m.debt && tooHeavy(m, item, shape.pocket))
     return '会达到负重上限'
 }
@@ -243,14 +266,13 @@ export function tooHeavy(
   pocket?: Pocket,
 ) {
   const { weight, capacity } = carried(m)
-  const added =
-    item === 'water'
-      ? Math.round(items.water.weight * 1000)
-      : stackGrams({
-          item: contentKey(item),
-          pocket,
-          count: item === 'bottle2' ? 2 : 1,
-        })
+  const added = isWater(item)
+    ? Math.round(items.water.weight * 1000)
+    : stackGrams({
+        item: contentKey(item),
+        pocket,
+        count: item === 'bottle2' || item === 'boiled2' ? 2 : 1,
+      })
   return weight + added >= capacity
 }
 export function pickup(
@@ -264,10 +286,14 @@ export function pickup(
   const pile = groundPile(s, s[actor], item, durability, key)
   if (!pile || pickupIssue(s, actor, item, automatic, pile)) return false
   const m = s.team[actor]
-  const taken =
-    item === 'bottle1' || item === 'bottle2'
-      ? receiveBottle(m, item === 'bottle1' ? 1 : 2, pile.angle)
-      : receive(m, item, pile.durability, structuredClone(pile))
+  const taken = packagedWater(item)
+    ? receiveBottle(
+        m,
+        item.endsWith('1') ? 1 : 2,
+        pile.angle,
+        item.startsWith('boiled') ? 'boiled' : 'water',
+      )
+    : receive(m, item, pile.durability, structuredClone(pile))
   if (!taken) return false
   if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
   return true

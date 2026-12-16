@@ -1,4 +1,4 @@
-import { angleLabel, pocketKey } from './grid'
+import { angleLabel, pocketKey, durable } from './grid'
 import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
@@ -144,7 +144,7 @@ export function SearchPanel({
               {groundName(g.item)} ×{g.count}
               {angleLabel(g.angle)}
               {!isGarment(g.item) && pocketLabel(g.pocket)}
-              {isGarment(g.item) && (
+              {durable(g.item) && (
                 <span className="garment-life">
                   {durabilityLabel(g.durability)}
                   {pocketLabel(g.pocket)}

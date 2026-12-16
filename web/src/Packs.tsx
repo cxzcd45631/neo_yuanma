@@ -1,4 +1,6 @@
 import {
+  isWater,
+  durable,
   angleLabel,
   turn,
   type Angle,
@@ -57,6 +59,7 @@ import water from '../../img/x2_ItmBottleWater.png'
 import food from '../../img/x2_ItmSoupCan.png'
 import parts from '../../img/x2_ItmSmallParts.png'
 import kit from '../../img/x2_ItmFirstAidKit.png'
+import { Workshop } from './Workshop'
 import { durabilityLabel, isGarment } from './clothing'
 import { Clothes, WearButtons, pocketLabel } from './Clothes'
 import './packs.css'
@@ -225,6 +228,7 @@ export function Packs({ game, send, close }: Props) {
             ? '可互递物资和急救'
             : '靠近至 1 格内才能交接和互助'}
       </p>
+      {game.survey && <Workshop game={game} send={send} />}
       <div className="pair">
         {actors.map((a) => {
           const m = game.team[a]
@@ -374,7 +378,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   }
   const debt = game.team[from].debt
   const use = source && debt && effect(source.item)
-  const bottled = !!debt && source?.item === 'water'
+  const bottled = !!debt && isWater(source?.item)
   const splittable =
     source && stacks && canSplit(game.team[from], stacks, source)
   const used = stacks?.reduce((n, s) => {
@@ -490,9 +494,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 ' ×' +
                 s.count +
                 angleLabel(s.angle) +
-                (isGarment(s.item)
-                  ? ' · ' + durabilityLabel(s.durability)
-                  : '') +
+                (durable(s.item) ? ' · ' + durabilityLabel(s.durability) : '') +
                 pocketLabel(s.pocket)
               return (
                 <button
@@ -572,7 +574,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                       {pocketLabel(source.pocket, '袋内 ')}
                     </span>
                   )}
-                  {isGarment(source.item) && (
+                  {durable(source.item) && (
                     <span className="garment-life">
                       {durabilityLabel(source.durability)}
                       {pocketLabel(source.pocket)}
@@ -679,7 +681,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                         if (source.count === 1) select(null)
                       }}
                     >
-                      {source.item === 'water'
+                      {isWater(source.item)
                         ? '喝水'
                         : source.item === 'food'
                           ? '喝汤'
@@ -875,7 +877,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 >
                   {groundName(item)} ×{count}
                   {angleLabel(angle)} ·{' '}
-                  {isGarment(item) && durabilityLabel(durability) + ' · '}
+                  {durable(item) && durabilityLabel(durability) + ' · '}
                   {pocket && pocketLabel(pocket, '袋内 ') + ' · '}
                   {issue === '背包装不下'
                     ? '装不下'
@@ -916,6 +918,7 @@ function imageStyle(s: Stack) {
   }
 }
 function stackImage(s: Stack) {
+  if (s.item === 'boiled') return icons.water
   if (isSupply(s.item)) return icons[s.item]
   return (s.pocket && pocketOf(s.item)?.image) || items[s.item].image
 }
@@ -961,7 +964,7 @@ function Stow({
         : (rotateFirst ? '右转后' : '') +
           (worn ? '放进' : '放入') +
           name +
-          (source.item === 'water' ? ' · 整瓶' : ' ×1')}
+          (isWater(source.item) ? ' · 整瓶' : ' ×1')}
     </button>
   )
 }
@@ -1097,13 +1100,13 @@ function Contents({
                 onClick={() => send({ ...action, to: 'pack' })}
               >
                 {fits
-                  ? t.item === 'water'
+                  ? isWater(t.item)
                     ? '整瓶取回'
                     : '取回背包 ×1'
                   : '背包装不下'}
               </button>
               <button onClick={() => send({ ...action, to: 'ground' })}>
-                {t.item === 'water' ? '整瓶放下' : '放到脚下 ×1'}
+                {isWater(t.item) ? '整瓶放下' : '放到脚下 ×1'}
               </button>
             </div>
           )

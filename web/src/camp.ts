@@ -3,7 +3,7 @@ import { clothingStats } from './clothing'
 import { random } from './random'
 import { thermal } from './weather'
 import { z } from 'zod'
-import { campTypes, campGear } from './content.json'
+import { crafting, campTypes, campGear } from './content.json'
 import {
   takeOne,
   layout,
@@ -41,6 +41,12 @@ const siteSchema = z.object({
 })
 export type Camp = z.infer<typeof siteSchema>
 const localSchema = z.object({
+  fire: z
+    .object({
+      item: z.enum(['97.0', '97.1']),
+      life: z.number().positive().max(1),
+    })
+    .optional(),
   sites: z.array(siteSchema).min(1).max(5),
   player: index,
   ally: index,
@@ -108,6 +114,48 @@ export function currentCamp(s: Game, a: Actor) {
   const local = s.camps?.cells[s[a]]
   return local?.sites[local[a]]
 }
+// One ground fire per hex. Both occupants benefit before its single hourly
+// tick, even in separate camps. Unoccupied hexes also age while away.
+export function fireAt(s: Game, cell: number) {
+  return s.camps?.cells[cell]?.fire
+}
+export function fireLabel(s: Game, cell: number) {
+  const fire = fireAt(s, cell)
+  if (!fire) return '无营火'
+  const def = crafting.fires[fire.item]
+  return (
+    def.name +
+    ' · 剩余 ' +
+    Math.ceil(fire.life / def.hour) +
+    (fire.item === '97.0' ? ' 回合后减弱' : ' 回合后熄灭') +
+    ' · 安全温度下限变化 ' +
+    def.min +
+    ' °F'
+  )
+}
+export function advanceFires(s: Game) {
+  if (!s.camps) return
+  for (const [id, local] of Object.entries(s.camps.cells)) {
+    const fire = local.fire
+    if (!fire) continue
+    const def = crafting.fires[fire.item]
+    fire.life = Math.round((fire.life - def.hour) * 1e6) / 1e6
+    if (fire.life > 0) continue
+    delete local.fire
+    for (const part of def.remains) {
+      if (part.ref === '97.1') local.fire = { item: part.ref, life: 1 }
+      if (part.ref === '87.0') put(s, Number(id), part.ref, part.count)
+    }
+    if (Number(id) === s.player || Number(id) === s.ally) {
+      s.log.unshift(
+        tiles[Number(id)].name +
+          '的营火' +
+          (local.fire ? '减弱了。' : '熄灭了。'),
+      )
+      s.log.length = Math.min(30, s.log.length)
+    }
+  }
+}
 export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const rest = restLevel(s.team[a].rest)
   const baseQuality = rest.quality + thermal(s.team[a].core).quality
@@ -125,6 +173,10 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
       heal: 0,
       bonus: 0,
     }
+  const fire = fireAt(s, s[a])
+  const heat = fire && crafting.fires[fire.item]
+  min += heat?.min ?? 0
+  max += heat?.max ?? 0
   const def = campTypes[site.type]
   const [awareness, visibility, wet, recovery, sleep] = site.factors
   let alert = def.alert * awareness,
@@ -160,7 +212,7 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
     bonus,
     alert,
     heal,
-    concealment: -def.visibility * visibility,
+    concealment: -def.visibility * visibility - (heat?.visibility ?? 0),
     shelter: (-def.wet * wet) / 15,
   }
 }

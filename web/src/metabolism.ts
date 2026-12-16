@@ -11,6 +11,7 @@ export const limit = {
 const uses: Partial<Record<ItemKey, typeof nutrition.uses.water>> =
   nutrition.uses
 export function effect(item: ItemKey) {
+  if (item === 'boiled') return uses.water
   return Object.hasOwn(uses, item) ? uses[item] : undefined
 }
 // A meal can temporarily reduce debt below zero. EndTurn floors it only

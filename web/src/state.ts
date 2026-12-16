@@ -1,4 +1,5 @@
 import {
+  durable,
   type Pocket,
   angleSchema,
   pocketSchema,
@@ -29,7 +30,7 @@ const shared = z.object({
   turn: count.min(1),
   player: cell,
   ally: cell,
-  ap: count.max(movement.base),
+  ap: z.number().min(0).max(movement.base).multipleOf(0.01),
   mode: z.enum(modes),
   target: cell.nullable().default(null),
   seen: z.array(cell),
@@ -75,6 +76,7 @@ const current = shared.extend({
 })
 const legacy = shared.extend({
   version: z.literal(1),
+  ap: count.max(movement.base),
   health: gauge,
   bag: oldBag,
 })
@@ -119,7 +121,8 @@ export const saveSchema = z
               !s.team[a].debt &&
               !s.team[a].rest &&
               !s.team[a].worn &&
-              !s.team[a].layout?.some((t) => t.pocket),
+              Number.isInteger(s.ap) &&
+              !s.team[a].layout?.some((t) => t.pocket || t.item === 'boiled'),
           )) &&
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
@@ -134,11 +137,14 @@ export const saveSchema = z
       actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
       s.ground.every(
         (g) =>
-          (g.durability === undefined || (!!s.survey && isGarment(g.item))) &&
+          (g.durability === undefined || (!!s.survey && durable(g.item))) &&
           (!g.pocket || (!!s.survey && validPocket(g.item, g.pocket))) &&
           s.seen.includes(g.cell) &&
           tiles[g.cell]?.passable &&
-          (s.survey || (g.item !== 'bottle1' && g.item !== 'bottle2')),
+          (s.survey ||
+            !['bottle1', 'bottle2', 'boiled', 'boiled1', 'boiled2'].includes(
+              g.item,
+            )),
       ) &&
       new Set(
         s.ground.map(

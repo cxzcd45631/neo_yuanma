@@ -2,7 +2,7 @@ import { angleLabel } from './grid'
 import { useState } from 'react'
 import { BedDouble, Check, Tent, X, MapPin } from 'lucide-react'
 import { campTypes } from './content.json'
-import { campStats, campSlot, isGear } from './camp'
+import { fireLabel, campStats, campSlot, isGear } from './camp'
 import { tiles } from './world'
 import { layout, canReceive, items } from './inventory'
 import { ThermalStatus } from './WeatherDisplay'
@@ -69,6 +69,7 @@ export function CampPanel({ game, send, close, start }: Props) {
       </div>
       <div className="camp-main">
         <section aria-label="可用营地">
+          <p>{fireLabel(game, cell)} · 同格共享，背包内可生火</p>
           <h3>
             {tiles[cell].name} · {local.sites.length} 处营地
             <button

@@ -140,12 +140,17 @@ export function turnBudget(origin: number, turn: number, modifier = 0) {
 export function canStep(origin: number, id: number, ap: number) {
   return ap > 0 && neighbors[origin].includes(id) && tiles[id].passable
 }
+// XML recipe times are in hundredths. Subtract integer units before
+// converting back to the number stored in both new and legacy saves.
+export function remainingAP(balance: number, cost: number) {
+  return Math.max(0, Math.round(balance * 100) - Math.round(cost * 100)) / 100
+}
 export function afterStep(id: number, turn: number, budget: number) {
   // PlayState.MovePlayer calls AlignPlayerToHex (including UpdateVisibility)
   // before subtracting the cost. A positive balance permits a last expensive step.
   const cost = tiles[id].cost
   const available = dark(id, turn) ? Math.min(budget, 1 + cost) : budget
-  return Math.max(0, available - cost)
+  return remainingAP(available, cost)
 }
 export function dist(a: number, b: number) {
   const dx = Math.abs(tiles[a].col - tiles[b].col),

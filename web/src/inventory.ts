@@ -1,7 +1,8 @@
 import { conditionFields, type Worn } from './clothing'
 import {
   items,
-  isGarment,
+  durable,
+  isWater,
   fits,
   slot,
   validPocket,
@@ -29,6 +30,9 @@ import { names, type Supply } from './world'
 export const supplies = ['kit', 'food', 'water', 'parts'] as const
 export function isSupply(key: ItemKey): key is Supply {
   return Object.hasOwn(names, key)
+}
+function supplyKey(item: ItemKey) {
+  return item === 'boiled' ? 'water' : isSupply(item) ? item : undefined
 }
 export function itemName(key: ItemKey) {
   return isSupply(key) ? names[key] : items[key].name
@@ -84,14 +88,15 @@ export function validLayout(m: Carrier) {
   const placed: Stack[] = []
   for (const stack of m.layout) {
     const { item, count, at } = stack
-    if (stack.durability !== undefined && !isGarment(item)) return false
+    if (stack.durability !== undefined && !durable(item)) return false
     if (
       count > items[item].limit ||
       !validPocket(item, stack.pocket) ||
       !fits(placed, item, at, undefined, stack)
     )
       return false
-    if (isSupply(item)) remaining[item] -= count
+    const key = supplyKey(item)
+    if (key) remaining[key] -= count
     placed.push(stack)
   }
   return supplies.every((k) => remaining[k] === 0)
@@ -129,7 +134,7 @@ export function destination(stacks: Stack[], item: ItemKey, except?: Stack) {
 function receiver(m: Carrier, stacks: Stack[], item: ItemKey) {
   return (
     destination(stacks, item) ??
-    (m.debt && item === 'water'
+    (m.debt && isWater(item)
       ? stacks.find((t) => t.item === '11.4')
       : undefined)
   )
@@ -138,9 +143,7 @@ export function canReceive(m: Carrier, item: ItemKey, shape: Shape = {}) {
   const stacks = layout(m)
   if (!stacks) return false
   if (receiver(m, stacks, item)) return true
-  return (
-    !(m.debt && item === 'water') && slot(stacks, item, undefined, shape) >= 0
-  )
+  return !(m.debt && isWater(item)) && slot(stacks, item, undefined, shape) >= 0
 }
 function append(
   m: Carrier,
@@ -160,7 +163,8 @@ function append(
     ...pocketFields(shape.pocket),
     ...angleFields(shape.angle),
   })
-  if (isSupply(item)) m.bag[item] += count
+  const key = supplyKey(item)
+  if (key) m.bag[key] += count
   commit(m, stacks)
   return true
 }
@@ -174,12 +178,13 @@ export function receive(
   if (!stacks) return false
   const target = receiver(m, stacks, item)
   if (!target) {
-    if (m.debt && item === 'water') return false
+    if (m.debt && isWater(item)) return false
     return append(m, stacks, item, 1, durability, shape)
   }
-  if (target.item === '11.4') target.item = 'water'
+  if (target.item === '11.4') target.item = item
   else target.count++
-  if (isSupply(item)) m.bag[item]++
+  const key = supplyKey(item)
+  if (key) m.bag[key]++
   commit(m, stacks)
   return true
 }
@@ -187,23 +192,27 @@ export function fitsBottle(m: Carrier, angle?: Angle) {
   const stacks = layout(m)
   return !!stacks && slot(stacks, 'water', undefined, { angle }) >= 0
 }
-export function receiveBottle(m: Carrier, count: 1 | 2, angle?: Angle) {
+export function receiveBottle(
+  m: Carrier,
+  count: 1 | 2,
+  angle?: Angle,
+  item: 'water' | 'boiled' = 'water',
+) {
   const stacks = layout(m)
   return (
-    !!m.debt &&
-    !!stacks &&
-    append(m, stacks, 'water', count, undefined, { angle })
+    !!m.debt && !!stacks && append(m, stacks, item, count, undefined, { angle })
   )
 }
 // Moving a bottle moves all its contents. Taking the last portion instead
 // leaves the same bottle at the same offset, even in a completely full bag.
 export function removeBottle(m: Carrier, at: number) {
   const stacks = layout(m)
-  const bottle = stacks?.find((t) => t.at === at && t.item === 'water')
+  const bottle = stacks?.find((t) => t.at === at && isWater(t.item))
   if (
     !m.debt ||
     !stacks ||
     !bottle ||
+    !isWater(bottle.item) ||
     (bottle.count !== 1 && bottle.count !== 2)
   )
     return
@@ -212,10 +221,14 @@ export function removeBottle(m: Carrier, at: number) {
     m,
     stacks.filter((t) => t !== bottle),
   )
-  return { count: bottle.count, ...angleFields(bottle.angle) } as const
+  return {
+    item: bottle.item,
+    count: bottle.count,
+    ...angleFields(bottle.angle),
+  } as const
 }
 function retainBottle(m: Carrier, source: Stack) {
-  if (m.debt && source.item === 'water' && source.count === 0) {
+  if (m.debt && isWater(source.item) && source.count === 0) {
     source.item = '11.4'
     source.count = 1
   }
@@ -244,7 +257,8 @@ export function takeOne(
     (source?.durability ?? 1) !== expectedDurability
   )
     return
-  if (isSupply(item)) m.bag[item]--
+  const key = supplyKey(item)
+  if (key) m.bag[key]--
   if (stacks && source) {
     source.count--
     retainBottle(m, source)
@@ -262,44 +276,67 @@ export function takeOne(
 
 // Quick handoff pours one serving if possible. With no receiving bottle,
 // only an intact single-serving bottle may be handed over this way.
+function handoff(
+  from: Carrier,
+  to: Carrier,
+  item: ItemKey,
+  at?: number,
+): { item: ItemKey; at?: number; whole?: boolean } | undefined {
+  if (from === to) return
+  const stacks = layout(from)
+  // The summary row includes both water variants. A specific slot must
+  // always keep its identity, even if another bottle would be easier to give.
+  if (
+    item === 'water' &&
+    at === undefined &&
+    stacks?.some((t) => t.item === 'boiled')
+  ) {
+    for (const t of stacks) {
+      if (!isWater(t.item)) continue
+      const choice = handoff(from, to, t.item, t.at)
+      if (choice) return choice
+    }
+    return
+  }
+  const source = portion(stacks, item, at)
+  if (
+    !source &&
+    (stacks || at !== undefined || !isSupply(item) || !from.bag[item])
+  )
+    return
+  if (canReceive(to, item, source)) return { item, at: source?.at }
+  if (
+    isWater(item) &&
+    from.debt &&
+    to.debt &&
+    source?.count === 1 &&
+    fitsBottle(to, source.angle)
+  )
+    return { item, at: source.at, whole: true }
+}
 export function canGive(
   from: Carrier,
   to: Carrier,
   item: ItemKey,
   at?: number,
 ) {
-  if (from === to) return false
-  const stacks = layout(from)
-  const source = portion(stacks, item, at)
-  if (
-    !source &&
-    (stacks || at !== undefined || !isSupply(item) || !from.bag[item])
-  )
-    return false
-  return (
-    canReceive(to, item, source) ||
-    (item === 'water' &&
-      !!from.debt &&
-      !!to.debt &&
-      source?.count === 1 &&
-      fitsBottle(to, source.angle))
-  )
+  return !!handoff(from, to, item, at)
 }
 export function give(from: Carrier, to: Carrier, item: ItemKey, at?: number) {
-  if (!canGive(from, to, item, at)) return false
-  if (item === 'water' && from.debt && !canReceive(to, item)) {
-    const source = portion(layout(from), item, at)!
+  const choice = handoff(from, to, item, at)
+  if (!choice) return false
+  if (choice.whole) {
+    const bottle = removeBottle(from, choice.at!)
     return (
-      removeBottle(from, source.at)?.count === 1 &&
-      receiveBottle(to, 1, source.angle)
+      !!bottle && receiveBottle(to, bottle.count, bottle.angle, bottle.item)
     )
   }
-  const taken = takeOne(from, item, at)
-  return !!taken && receive(to, item, taken.durability, taken)
+  const taken = takeOne(from, choice.item, choice.at)
+  return !!taken && receive(to, choice.item, taken.durability, taken)
 }
 export function canSplit(m: Carrier, stacks: Stack[], source: Stack) {
   if (source.count <= 1) return false
-  return m.debt && source.item === 'water'
+  return m.debt && isWater(source.item)
     ? stacks.some((t) => t.item === '11.4')
     : slot(stacks, source.item, undefined, source) >= 0
 }
@@ -307,8 +344,8 @@ export function split(m: Carrier, at: number) {
   const stacks = layout(m)
   const source = stacks?.find((s) => s.at === at)
   if (!stacks || !source || !canSplit(m, stacks, source)) return false
-  if (m.debt && source.item === 'water') {
-    stacks.find((t) => t.item === '11.4')!.item = 'water'
+  if (m.debt && isWater(source.item)) {
+    stacks.find((t) => t.item === '11.4')!.item = source.item
   } else {
     stacks.push({
       at: slot(stacks, source.item, undefined, source),
@@ -343,8 +380,11 @@ export function merge(from: Carrier, at: number, to: Carrier, into: number) {
   if (!moved) return 0
   target.count += moved
   source.count -= moved
-  if (isSupply(source.item)) from.bag[source.item] -= moved
-  if (isSupply(target.item)) to.bag[target.item] += moved
+  const key = supplyKey(source.item)
+  if (key) {
+    from.bag[key] -= moved
+    to.bag[key] += moved
+  }
   retainBottle(from, source)
   if (from !== to) commit(to, targets)
   commit(

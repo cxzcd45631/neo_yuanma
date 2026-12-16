@@ -1,0 +1,57 @@
+.packs .workshop {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #101e20;
+  border: 1px solid #37534f;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.packs .workshop summary {
+  color: var(--mint);
+  font-weight: 700;
+  cursor: pointer;
+}
+.workshop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.workshop-tabs button {
+  flex: 1 0 auto;
+  padding: 6px 10px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.workshop-tabs [aria-pressed='true'],
+.workshop-tabs .make:enabled {
+  background: var(--mint);
+  color: #0d191d;
+}
+.materials {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 8px;
+}
+.materials label {
+  min-width: 0;
+  color: var(--gold);
+}
+.materials select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  font-size: 14px;
+  color: #ebf3ef;
+  background: #172829;
+  border: 1px solid #44605c;
+  border-radius: 5px;
+  padding: 6px;
+}
+.workshop p {
+  margin: 8px 0;
+}
+.workshop small {
+  color: var(--mint);
+}
