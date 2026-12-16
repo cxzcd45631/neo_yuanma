@@ -22,7 +22,7 @@ import { clock } from './clock'
 import tent from '../../img/IcoCamp.png'
 import walker from '../../img/CreBandit02.png'
 import friend from '../../companion_100x77.png'
-import { tiles, home, canStep } from './world'
+import { allTiles, baseFor, regionAt, canStep } from './world'
 import { type Game, teamSight } from './state'
 import { plan } from './partner'
 import { Crosshair, Minus, Plus } from 'lucide-react'
@@ -59,7 +59,9 @@ function draw(stage: Stage, props: Props) {
   const lit = teamSight(g)
   const { atlas, blank, frames } =
     landscapes[sheetByPeriod[clock(g.turn).period]]
-  const ordered = tiles.slice().sort((a, b) => a.y - b.y)
+  const ordered = regionAt(g.player)
+    .slice()
+    .sort((a, b) => a.y - b.y)
   // FlxHexmap.drawMap uses the second row of each pair for explored fog.
   function frame(terrain: number, remembered: boolean) {
     const index = terrain - 1
@@ -118,9 +120,9 @@ function draw(stage: Stage, props: Props) {
     root.addChild(shape)
   }
   function line(from: number, path: number[], color: number) {
-    let a = tiles[from]
+    let a = allTiles[from]
     for (const id of path) {
-      const b = tiles[id]
+      const b = allTiles[id]
       for (let i = 1; i < 9; i++)
         grid
           .circle(
@@ -164,7 +166,7 @@ function draw(stage: Stage, props: Props) {
     if (!lit.has(t.id) || !t.passable) continue
     const marker = new Graphics()
     marker.position.set(t.x - 26, t.y + 7)
-    if (t.id === home) {
+    if (t.id === baseFor(g.player)) {
       marker
         .circle(0, 0, 7)
         .fill(0x11191b)
@@ -223,7 +225,7 @@ function draw(stage: Stage, props: Props) {
     root.addChild(marker)
   }
   for (const actor of ['player', 'ally'] as const) {
-    const t = tiles[g[actor]],
+    const t = allTiles[g[actor]],
       friend = actor === 'ally'
     const x = t.x + (g.player === g.ally ? (friend ? 14 : -11) : 0)
     const y = t.y + 4
@@ -321,7 +323,7 @@ export function HexMap(props: Props) {
         app.screen.height !== el.clientHeight
       )
         app.renderer.resize(el.clientWidth, el.clientHeight)
-      const center = tiles[props.game.player]
+      const center = allTiles[props.game.player]
       const size = Math.min(2.2, Math.max(1.22, app.screen.width / 580)) * zoom
       app.stage.scale.set(size)
       app.stage.position.set(
@@ -350,15 +352,16 @@ export function HexMap(props: Props) {
           const x = e.clientX - start.x,
             y = e.clientY - start.y
           if (Math.hypot(x, y) > 5) {
-            const c = tiles[props.game.player],
-              scale = stage.app.stage.scale.x
+            const c = allTiles[props.game.player],
+              scale = stage.app.stage.scale.x,
+              area = regionAt(c.id)
             setPan({
               x: Math.max(
-                (c.x - 960) * scale,
+                (c.x - Math.max(...area.map((t) => t.x))) * scale,
                 Math.min(c.x * scale, start.dx + x),
               ),
               y: Math.max(
-                (c.y - 500) * scale,
+                (c.y - Math.max(...area.map((t) => t.y))) * scale,
                 Math.min(c.y * scale, start.dy + y),
               ),
             })
@@ -379,7 +382,7 @@ export function HexMap(props: Props) {
             x: e.clientX - bounds.left,
             y: e.clientY - bounds.top,
           })
-          const t = tiles.find(
+          const t = regionAt(props.game.player).find(
             (t) =>
               Math.abs(pt.y - t.y) <= 20 &&
               Math.abs(pt.x - t.x) + Math.abs(pt.y - t.y) <= 50,

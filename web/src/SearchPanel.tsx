@@ -2,6 +2,9 @@ import { angleLabel, pocketKey, durable } from './grid'
 import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
+  lights,
+  lightWear,
+  type SearchOptions,
   chances,
   sites,
   labels,
@@ -11,7 +14,7 @@ import {
 } from './scavenge'
 import type { Game } from './state'
 import type { Action } from './game'
-import { tiles, dark } from './world'
+import { allTiles, dark } from './world'
 import { durabilityLabel, isGarment } from './clothing'
 import { WearButtons, pocketLabel } from './Clothes'
 import './search.css'
@@ -34,6 +37,8 @@ export function SearchPanel({
   const dialog = useRef<HTMLDialogElement>(null)
   const cell = game.survey!.cells[game.player]
   const [choice, setChoice] = useState<number | null>(null)
+  const [options, choose] = useState<SearchOptions>({})
+  const lamps = lights(game, 'player')
   const [acted, setActed] = useState(false)
   const loc = cell.locations.find((l) => l.id === choice)
   const ground = game.ground.filter((g) => g.cell === game.player)
@@ -55,14 +60,21 @@ export function SearchPanel({
       </button>
       <h2>
         <Search />
-        {tiles[game.player].name} · 搜刮
+        {allTiles[game.player].name} · 搜刮
       </h2>
       <p>
         剩余 {game.ap} AP　·　
         {dark(game.player, game.turn)
           ? '光线不足，收益降低、风险升高'
           : '光线充足'}
-        　·　徒手
+        　·　
+        {options.strong
+          ? options.light
+            ? '粗暴 · 借光'
+            : '粗暴'
+          : options.light
+            ? '借光'
+            : '徒手'}
       </p>
       {acted && (
         <div role="status" className="receipt">
@@ -77,14 +89,22 @@ export function SearchPanel({
       )}
       {cell.locations.map(({ type, id }) => {
         const site = sites[type],
-          odds = chances(type, game.player, game.turn)
+          odds = chances(
+            type,
+            game.player,
+            game.turn,
+            id === choice ? options : {},
+          )
         return (
           <button
             key={id}
             className="site"
             aria-pressed={choice === id}
             disabled={site.loot === null}
-            onClick={() => setChoice(id)}
+            onClick={() => {
+              if (choice !== id) choose({})
+              setChoice(id)
+            }}
           >
             <img alt="" src={pictures['../../img/' + site.image]} />
             <span>
@@ -103,8 +123,60 @@ export function SearchPanel({
       })}
       {cell.locations.length > 0 && (
         <>
+          {loc && (sites[loc.type].strong || sites[loc.type].light) && (
+            <div className="search-kit">
+              {sites[loc.type].strong && (
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={!!options.strong}
+                    disabled={game.team.player.build !== 'strong'}
+                    onChange={(e) =>
+                      choose({ ...options, strong: e.target.checked })
+                    }
+                  />
+                  粗暴搜刮
+                  {game.team.player.build !== 'strong' ? ' · 需要身材魁梧' : ''}
+                </label>
+              )}
+              {sites[loc.type].light && (
+                <label>
+                  手持光源
+                  <select
+                    value={options.light?.at ?? ''}
+                    onChange={(e) => {
+                      const lamp = lamps.find(
+                        (t) => String(t.at) === e.target.value,
+                      )
+                      choose({
+                        ...options,
+                        light: lamp
+                          ? { at: lamp.at, life: lamp.durability ?? 1 }
+                          : undefined,
+                      })
+                    }}
+                  >
+                    <option value="">
+                      不使用{!lamps.length ? ' · 背包缺少可用打火机' : ''}
+                    </option>
+                    {lamps.map((t) => (
+                      <option key={t.at} value={t.at}>
+                        打火机 #{t.at + 1} · {durabilityLabel(t.durability)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {options.light && (
+                <p>
+                  打火机耐久消耗 {percent(lightWear(loc.type))}
+                  ，借光更容易惊动附近生物。
+                </p>
+              )}
+            </div>
+          )}
           <p>
-            先判定意外，再判定掉落。通过后仍可能空手而归。意外与惊动暂只记录事件。
+            先判定意外，再判定掉落。碎玻璃可能造成左下臂割伤，其他意外和惊动暂只记录。
           </p>
           <div className="search-buttons">
             <button onClick={close}>取消</button>
@@ -113,7 +185,8 @@ export function SearchPanel({
               disabled={!loc || game.ap < cost}
               onClick={() => {
                 if (!loc) return
-                send({ type: 'scavenge', site: loc.id })
+                send({ type: 'scavenge', site: loc.id, options })
+                choose({})
                 setChoice(null)
                 setActed(true)
               }}

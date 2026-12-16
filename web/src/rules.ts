@@ -5,7 +5,7 @@ import { exert, sleeping, restName } from './rest'
 import { observe } from './scavenge'
 import { receive } from './inventory'
 import { type Actor, type Game, record, who } from './state'
-import { canStep, afterStep, names, reveal, tiles, visible } from './world'
+import { canStep, afterStep, names, reveal, allTiles, visible } from './world'
 // The player and companion use the same movement, visibility and loot rules.
 
 export function travel(s: Game, actor: Actor, path: number[], budget: number) {
@@ -23,7 +23,8 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
       const before = restName(rest)
       exert(
         rest,
-        tiles[id].cost * (carried(m).level.fatigue + thermal(m.core).fatigue),
+        allTiles[id].cost *
+          (carried(m).level.fatigue + thermal(m.core).fatigue),
       )
       if (before !== restName(rest))
         record(s, who[actor] + '的状态变为「' + restName(rest) + '」。')
@@ -34,7 +35,7 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
 }
 export function search(s: Game, actor: Actor) {
   const id = s[actor],
-    tile = tiles[id]
+    tile = allTiles[id]
   if (s.survey || s.searched.includes(id) || !tile.passable) return false
   if (!receive(s.team[actor], tile.loot)) return false
   s.searched.push(id)

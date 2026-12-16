@@ -30,6 +30,7 @@ import './style.css'
 import { act, type Action } from './game'
 import {
   initial,
+  type Builds,
   expedition,
   teamSight,
   refreshExploration,
@@ -40,12 +41,14 @@ import {
   status,
   parts,
 } from './state'
+import { bloodState } from './blood'
+import { FieldSetup, Visit } from './FieldPanel'
 import { movement } from './content.json'
 import { clock } from './clock'
 import {
-  tiles,
+  allTiles,
   names,
-  home,
+  type Region,
   turnBudget,
   goal,
   routes,
@@ -76,8 +79,12 @@ const modesUI = {
   stay: [Hand, '留守', '留在当前地格，停止移动与搜索。'],
 } as const
 const pad = (n: number) => String(n).padStart(2, '0')
-function newExpedition() {
-  return expedition(crypto.getRandomValues(new Uint32Array(1))[0])
+function newExpedition(region: Region = 'demo', builds: Builds = {}) {
+  return expedition(
+    crypto.getRandomValues(new Uint32Array(1))[0],
+    region,
+    builds,
+  )
 }
 function load() {
   try {
@@ -108,16 +115,18 @@ function App() {
   const temperature = thermal(game.team[fallen].core)
   const cause =
     lastDebt && needs.map((k) => stage(k, lastDebt[k])).find((l) => l.fatal)
-  const lossReason = temperature.fatal
-    ? temperature.id === 9
-      ? '被冻死了'
-      : '因中暑导致器官衰竭'
-    : cause
-      ? cause.id === 32
-        ? '因脱水倒下了'
-        : '因饥饿倒下了'
-      : '的生命值降至零'
-  const tile = tiles[selected],
+  const lossReason = bloodState(game.team[fallen].blood).fatal
+    ? '因失血倒下了'
+    : temperature.fatal
+      ? temperature.id === 9
+        ? '被冻死了'
+        : '因中暑导致器官衰竭'
+      : cause
+        ? cause.id === 32
+          ? '因脱水倒下了'
+          : '因饥饿倒下了'
+        : '的生命值降至零'
+  const tile = allTiles[selected],
     known = game.seen.includes(selected),
     here = selected === game.player
   const time = clock(game.turn)
@@ -177,9 +186,14 @@ function App() {
     const timer = setTimeout(() => setTip(''), 3000)
     return () => clearTimeout(timer)
   }, [tip])
-  function reset(classic = false) {
-    setGame(classic ? initial() : newExpedition())
-    setSelected(home)
+  function reset(
+    classic = false,
+    region: Region = 'demo',
+    builds: Builds = {},
+  ) {
+    const next = classic ? initial() : newExpedition(region, builds)
+    setGame(next)
+    setSelected(next.player)
     setModal(null)
     setFailed(false)
   }
@@ -255,14 +269,26 @@ function App() {
       <div className="layout">
         <section className="field">
           <div className="world">
-            <HexMap game={game} selected={selected} select={setSelected} />
+            <HexMap
+              key={game.region ?? 'demo'}
+              game={game}
+              selected={selected}
+              select={setSelected}
+            />
             {game.weather?.precip && (
               <Precipitation frozen={game.weather.temp <= 32} />
             )}
             <div className="mission">
               <Radio size={23} />
               <div>
-                <small>当前任务</small>
+                <small>
+                  {game.region === 'cryo'
+                    ? '密歇根 · ' +
+                      allTiles[game.player].col +
+                      ' / ' +
+                      allTiles[game.player].row
+                    : '当前任务'}
+                </small>
                 <b>修复求救电台</b>
               </div>
               <i />
@@ -431,8 +457,8 @@ function App() {
                 </h2>
                 <span>
                   <MapPin />
-                  {tiles[game.ally].name} · 相距 {dist(game.ally, game.player)}{' '}
-                  格
+                  {allTiles[game.ally].name} · 相距{' '}
+                  {dist(game.ally, game.player)} 格
                 </span>
               </div>
             </div>
@@ -440,7 +466,8 @@ function App() {
             {game.target !== null && (
               <div className="order">
                 {game.support ? '已暂停' : '指派中'} ·{' '}
-                {pad(tiles[game.target].col)} / {pad(tiles[game.target].row)}{' '}
+                {pad(allTiles[game.target].col)} /{' '}
+                {pad(allTiles[game.target].row)}{' '}
                 <button onClick={() => send({ type: 'mode', mode })}>
                   {game.support ? '取消所有指令' : '取消指派'}
                 </button>
@@ -483,7 +510,9 @@ function App() {
           </section>
         </aside>
       </div>
-      {(modal === 'rest' || asleep) && end === 'active' ? (
+      {game.returnVisit === 'pending' && end === 'active' ? (
+        <Visit send={send} />
+      ) : (modal === 'rest' || asleep) && end === 'active' ? (
         <SleepPanel game={game} send={send} close={() => setModal(null)} />
       ) : modal === 'survey' && end === 'active' ? (
         <SearchPanel game={game} send={send} close={() => setModal(null)} />
@@ -521,7 +550,7 @@ function App() {
                   )}
                   <p>
                     {game.survey
-                      ? '点「搜刮」查看脚下地点和地面物品。金色菱形表示有搜刮点。选中地点并确认消耗 1 点，取消免费。地点可能随时间刷新，地面物品保留。在城区寻找零件，普通物品也能拾取和转交。收集'
+                      ? '点「搜刮」查看脚下地点和地面物品。金色菱形表示有搜刮点。选中地点并确认消耗 1 点，取消免费。地点可能随时间刷新，地面物品保留。部分地点可用打火机照明或凭魁梧体格粗暴搜刮。割伤时在「管理背包」中用干净的布包扎。重新开始时可选择地图和个人体质。在城区寻找零件，普通物品也能拾取和转交。收集'
                       : '演示模式每格搜索一次，消耗 1 点。去金色菱形标记的废墟收集'}
                     {goal}{' '}
                     枚零件，回到基地，让小尾在同格或相邻地格，即可修复电台。
@@ -623,10 +652,10 @@ function App() {
                           (game.turn - 1) +
                           ' 小时。'}
                   </p>
+                  <FieldSetup
+                    start={(region, builds) => reset(false, region, builds)}
+                  />
                   <div className="search-buttons">
-                    <button className="primary" onClick={() => reset()}>
-                      新局 · 地点搜刮
-                    </button>
                     <button onClick={() => reset(true)}>旧版固定掉落</button>
                   </div>
                 </>

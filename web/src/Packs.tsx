@@ -59,6 +59,7 @@ import water from '../../img/x2_ItmBottleWater.png'
 import food from '../../img/x2_ItmSoupCan.png'
 import parts from '../../img/x2_ItmSmallParts.png'
 import kit from '../../img/x2_ItmFirstAidKit.png'
+import { Care } from './FieldPanel'
 import { Workshop } from './Workshop'
 import { durabilityLabel, isGarment } from './clothing'
 import { Clothes, WearButtons, pocketLabel } from './Clothes'
@@ -174,6 +175,11 @@ export function Team({ game, open }: { game: Game; open: () => void }) {
               <small>{condition(game, a)}</small>
             </span>
             <div className="stats">
+              {game.team[a].cut && (
+                <small>
+                  左下臂{game.team[a].cut.dressed ? '已包扎' : '割伤'}
+                </small>
+              )}
               {meters.map(([key, label, Icon]) => (
                 <span className={key} key={key} title={label}>
                   <Icon />
@@ -243,6 +249,7 @@ export function Packs({ game, send, close }: Props) {
                 {who[a]}
                 <small>{condition(game, a)}</small>
               </h3>
+              {game.survey && <Care game={game} actor={a} send={send} />}
               {meters.map(([key, label, Icon]) => (
                 <div key={key} className={'gauge ' + key}>
                   <Icon />

@@ -1,0 +1,56 @@
+.field-panel label,
+.search-kit label,
+.injury {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--mint);
+  line-height: 1.5;
+}
+.field-panel select,
+.search-kit select {
+  width: 100%;
+  min-width: 0;
+  color: #edf2ee;
+  background: #132328;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #46585e;
+  font-size: 14px;
+  min-height: 40px;
+}
+.field-panel button {
+  width: 100%;
+  margin: 4px 0;
+  min-height: 40px;
+}
+.search-kit {
+  background: #102025;
+  border: 1px solid #345157;
+  padding: 8px 12px;
+  margin: 12px 0;
+  border-radius: 8px;
+}
+.search-kit label.toggle {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+}
+.search-kit input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--mint);
+}
+.injury strong {
+  color: #ffb593;
+}
+.injury span {
+  font-size: 12px;
+}
+.packs .injury button {
+  min-height: 36px;
+  height: auto;
+  padding: 5px;
+  white-space: normal;
+}

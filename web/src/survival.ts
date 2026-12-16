@@ -1,5 +1,6 @@
 import { isWater } from './grid'
 import { clothes } from './content.json'
+import { healCut } from './care'
 import { put } from './scavenge'
 import { clothingStats } from './clothing'
 import { random } from './random'
@@ -216,6 +217,7 @@ function settleNeeds(s: Game) {
     const member = s.team[a]
     wearDown(s, a)
     const stats = campStats(s, a)
+    if (healCut(member, stats.heal)) record(s, who[a] + '的左下臂割伤愈合了。')
     const last = thermal(member.core)
     d.moves = refillModifier(s, a)
     for (const key of needs)

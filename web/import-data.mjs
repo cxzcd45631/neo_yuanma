@@ -222,7 +222,7 @@ function scavenging() {
     )
     visiting.delete(id)
   }
-  for (const id of [4, 5, 6, 9, 12, 28]) {
+  for (const id of [4, 5, 6, 9, 12, 28, 8, 37]) {
     const t = terrains[id]
     for (const table of [
       t.groundTable,
@@ -245,7 +245,39 @@ function scavenging() {
     const r = encounters[id]
     const loot = r.nType === 1 ? Number(String(r.vLoot).split(',')[0]) : null
     if (loot !== null) visit(loot)
+    // Encounter.HandleScavengeResponse adds these adjustments AFTER lighting.
+    const choices = String(r.aResponses).split(',')
+    function bonus(prefix, output) {
+      const response = choices.find((v) =>
+        v.startsWith(prefix + 'x1=' + output + 'x'),
+      )
+      if (!response) return null
+      const mod = encounters[output]
+      const [, chance, uses, hours] = response
+        .split('=')[1]
+        .split('x')
+        .map(Number)
+      if (chance !== 1 || +mod.vLoot !== 3 || mod.nType !== 1)
+        throw new Error('Unsupported search bonus')
+      return {
+        loot: mod.fLootChance,
+        accident: mod.fAccidentChance,
+        alert: mod.fCreatureChance,
+        uses,
+        hours,
+        risks: String(mod.vAccidents ?? '')
+          .split(',')
+          .filter((v) => v && v !== '1')
+          .map((v) => encounters[v].strName),
+      }
+    }
     sites[key] = {
+      strong: bonus('91.8', 47),
+      light: bonus('49', 930),
+      cutIndex: String(r.vAccidents ?? '')
+        .split(',')
+        .filter((v) => v && v !== '1')
+        .indexOf('104'),
       id,
       name: labels[key],
       image: r.strImg,
@@ -659,6 +691,13 @@ function workshop() {
       return { id, count, tool, name: r.strName, matches }
     })
   }
+  const light = props(ingredients[49].strRequiredProps)
+  if (
+    !light.every((id) =>
+      defs['39.0'].vProperties.split(',').map(Number).includes(id),
+    )
+  )
+    throw new Error('Invalid light tool')
   const plans = Object.fromEntries(
     [35, 1, 2, 4].map((id) => {
       const r = recipes[id]
@@ -744,12 +783,107 @@ function workshop() {
   return { plans, components: components[0], tools, fires }
 }
 const crafting = workshop()
+// FlxHexmap stores zero-based atlas indices. Keep the original even-column
+// alignment when cropping, and use the trigger coordinates as the origin.
+function fieldData() {
+  const triggers = rows('encountertriggers'),
+    events = rows('encounters')
+  const trigger = triggers[7]
+  const [x, y, radius] = trigger.aArea.split(',').map(Number)
+  const source = rows('maps')[2]
+  const lines = source.strDef
+    .trim()
+    .split(/\r?\n/)
+    .map((row) => row.split(',').map(Number))
+  const left = x - 4,
+    top = y - 4
+  const grid = lines
+    .slice(top, top + 9)
+    .map((row) => row.slice(left, left + 9).map((n) => n + 1))
+  if (
+    source.strName !== 'MapMiniMichigan.png' ||
+    grid[4][4] !== 9 ||
+    grid.length !== 9 ||
+    grid.some(
+      (row) =>
+        row.length !== 9 || row.some((n) => ![4, 5, 8, 9, 37].includes(n)),
+    )
+  )
+    throw new Error('Unexpected cryo region')
+  const defs = Object.fromEntries(
+    Object.values(item).map((r) => [r.nGroupID + '.' + r.nSubgroupID, r]),
+  )
+  function build(ref, condition) {
+    const r = defs[ref]
+    if (!r.aPossessConditions.includes('214=' + condition))
+      throw new Error('Missing trait condition')
+    return {
+      name: r.strName,
+      points: r.fWeight,
+      capacity: modifier(condition, 'm_fEncumberanceLimit'),
+    }
+  }
+  const skill = {
+    strong: build('91.8', 60),
+    frail: build('96.2', 61),
+    budget: Number(vars.nSkillPoints.strValue),
+  }
+  const cut = modifier(67, 'WoundCut')
+  if (
+    +events[104].aConditions !== 67 ||
+    cut !== 0.1 ||
+    !defs['4.2'].aEquipConditions.includes('102=160') ||
+    modifier(160, 'Bandaged') !== 1
+  )
+    throw new Error('Unsupported cut or dressing')
+  const blood = [173, 174, 175, 176].map((id, i) => ({
+    id,
+    at: [0.66, 0.33, 0.1, 0][i],
+    name: conditions[id].strName,
+    heal: modifier(id, 'm_fHealPerHourMod'),
+    capacity: modifier(id, 'm_fEncumberanceLimit'),
+    fatal: !!conditions[id].bFatal,
+  }))
+  const wound = {
+    blood,
+    cut,
+    sleepHeal: modifier(18, 'm_fHealPerHourMod'),
+    sleepBlood: modifier(18, 'm_fBloodRestoreRate'),
+  }
+  const lab = events[238]
+  if (
+    !trigger.bUnique ||
+    !trigger.bLocBased ||
+    radius !== 0 ||
+    trigger.fChance !== 1 ||
+    !events[trigger.nEncounterID].aResponses.includes('=237x') ||
+    !['238', '240'].every((id) =>
+      events[237].aResponses.includes('=' + id + 'x'),
+    ) ||
+    !rows('treasuretable')[lab.nTreasureID].aTreasures.startsWith('12.8x')
+  )
+    throw new Error('Unexpected cryo event')
+  return {
+    skill,
+    wound,
+    region: { left, top, grid, x, y },
+    story: {
+      title: events[237].strName,
+      body: events[237].strDesc,
+      lab: lab.strName,
+      leave: events[240].strName,
+    },
+  }
+}
+const field = fieldData()
+
 writeFileSync(
   'src/content.json',
   JSON.stringify(
     {
       terrains,
       crafting,
+      field,
       items,
       pack,
       bottle,

@@ -1,5 +1,5 @@
 import { clock } from './clock'
-import { terrains, items, movement } from './content.json'
+import { field, terrains, items, movement } from './content.json'
 export type Supply = keyof typeof items
 export const names = {
   food: items.food.name,
@@ -44,28 +44,61 @@ const resources: Record<string, Supply> = {
   '.': 'food',
   '^': 'kit',
 }
-export const tiles = layout
-  .join('')
-  .split('')
-  .map((kind, id) => {
-    const terrain = ids[kind]
-    const col = id % width,
-      row = Math.floor(id / width)
-    // The original sheet uses flat hexes with a 20px stagger.
-    return {
-      id,
-      kind,
-      col,
-      row,
-      x: col * 80,
-      y: row * 40 + (col % 2) * 20,
-      terrain,
-      ...terrains[String(terrain) as keyof typeof terrains],
-      loot: resources[kind],
-    }
-  })
-export const neighbors = tiles.map((a) =>
-  tiles
+export type Region = 'demo' | 'cryo'
+function tile(
+  id: number,
+  kind: string,
+  terrain: number,
+  col: number,
+  row: number,
+  region: Region,
+) {
+  const offset = region === 'cryo' ? field.region : { left: 0, top: 0 }
+  return {
+    id,
+    kind,
+    region,
+    col: col + offset.left,
+    row: row + offset.top,
+    x: col * 80,
+    y: row * 40 + (col % 2) * 20,
+    terrain,
+    ...terrains[String(terrain) as keyof typeof terrains],
+    loot: resources[kind] ?? 'food',
+  }
+}
+// Preserve all legacy ids and the public demo grid. The second grid uses
+// disjoint ids so no operation can reinterpret a saved demo cell as Michigan.
+export const tiles = layout.flatMap((line, row) =>
+  Array.from(line, (kind, col) =>
+    tile(row * width + col, kind, ids[kind], col, row, 'demo'),
+  ),
+)
+const regionWidth = field.region.grid[0].length
+const cryo = field.region.grid.flatMap((line, row) =>
+  line.map((terrain, col) =>
+    tile(tiles.length + row * regionWidth + col, '', terrain, col, row, 'cryo'),
+  ),
+)
+export const allTiles = [...tiles, ...cryo]
+export const regions = { demo: tiles, cryo }
+export const cryoHome = cryo.find(
+  (t) => t.col === field.region.x && t.row === field.region.y,
+)!.id
+export function baseFor(id: number) {
+  return allTiles[id].region === 'cryo' ? cryoHome : home
+}
+export function regionAt(id: number) {
+  return regions[allTiles[id].region]
+}
+const coordinate = new Map(
+  allTiles.map((t) => [t.region + ':' + t.col + ',' + t.row, t.id]),
+)
+export function indexAt(region: Region, col: number, row: number) {
+  return coordinate.get(region + ':' + col + ',' + row)
+}
+export const neighbors = allTiles.map((a) =>
+  regionAt(a.id)
     .filter(
       (b) =>
         a !== b &&
@@ -85,14 +118,13 @@ const directions = [
   [1, -1],
 ]
 function ring(origin: number, radius: number) {
-  let { col, row } = tiles[origin]
+  let { col, row } = allTiles[origin]
   let y = 2 * row + (col % 2) - 2 * radius
   const ids: number[] = []
   for (const [dx, dy] of directions) {
     for (let i = 0; i < radius; i++) {
       const row = Math.floor(y / 2)
-      const id = row * width + col
-      ids.push(col >= 0 && col < width && tiles[id] ? id : -1)
+      ids.push(indexAt(allTiles[origin].region, col, row) ?? -1)
       col += dx
       y += dy
     }
@@ -102,13 +134,13 @@ function ring(origin: number, radius: number) {
 export const minLight = 0.5,
   vision = 2
 export function dark(id: number, turn: number) {
-  return tiles[id].light[clock(turn).period] < minLight
+  return allTiles[id].light[clock(turn).period] < minLight
 }
 // MapUtils.GetVisibleHexes always checks the immediate ring, even at range 0.
 // At each outer ring the last ray on each side splits into two.
 export function visible(origin: number, turn: number) {
   const period = clock(turn).period,
-    tile = tiles[origin]
+    tile = allTiles[origin]
   const range = Math.floor(tile.light[period] * vision + tile.visionBonus)
   const result = [origin]
   let rays = [true]
@@ -120,11 +152,11 @@ export function visible(origin: number, turn: number) {
       if (
         id < 0 ||
         (r > 1 && !previous[parent]) ||
-        tiles[id].light[period] < minLight
+        allTiles[id].light[period] < minLight
       )
         return false
       result.push(id)
-      return !tiles[id].blocksSight
+      return !allTiles[id].blocksSight
     })
   }
   return result
@@ -138,7 +170,7 @@ export function turnBudget(origin: number, turn: number, modifier = 0) {
   return budget < -50 ? 0 : Math.max(1, budget)
 }
 export function canStep(origin: number, id: number, ap: number) {
-  return ap > 0 && neighbors[origin].includes(id) && tiles[id].passable
+  return ap > 0 && neighbors[origin].includes(id) && allTiles[id].passable
 }
 // XML recipe times are in hundredths. Subtract integer units before
 // converting back to the number stored in both new and legacy saves.
@@ -148,26 +180,27 @@ export function remainingAP(balance: number, cost: number) {
 export function afterStep(id: number, turn: number, budget: number) {
   // PlayState.MovePlayer calls AlignPlayerToHex (including UpdateVisibility)
   // before subtracting the cost. A positive balance permits a last expensive step.
-  const cost = tiles[id].cost
+  const cost = allTiles[id].cost
   const available = dark(id, turn) ? Math.min(budget, 1 + cost) : budget
   return remainingAP(available, cost)
 }
 export function dist(a: number, b: number) {
-  const dx = Math.abs(tiles[a].col - tiles[b].col),
-    dy = Math.abs(tiles[a].y - tiles[b].y)
+  if (allTiles[a].region !== allTiles[b].region) return Infinity
+  const dx = Math.abs(allTiles[a].col - allTiles[b].col),
+    dy = Math.abs(allTiles[a].y - allTiles[b].y)
   return Math.max(dx, dx / 2 + dy / 40)
 }
 export function routes(origin: number, seen: number[]) {
   const allowed = new Set(seen)
-  const cost = tiles.map(() => Infinity),
-    prev = tiles.map(() => -1)
+  const cost = allTiles.map(() => Infinity),
+    prev = allTiles.map(() => -1)
   const queue = new Set([origin])
   cost[origin] = 0
   while (queue.size) {
     const at = [...queue].reduce((a, b) => (cost[a] <= cost[b] ? a : b))
     queue.delete(at)
     for (const id of neighbors[at]) {
-      const t = tiles[id],
+      const t = allTiles[id],
         next = cost[at] + t.cost
       if (allowed.has(id) && t.passable && next < cost[id]) {
         cost[id] = next

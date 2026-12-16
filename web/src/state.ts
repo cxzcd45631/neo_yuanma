@@ -14,8 +14,19 @@ import { debtSchema, initDebt, updateMeters } from './metabolism'
 import { surveySchema, validSurvey, observe, groundKey, put } from './scavenge'
 import { stackSchema, validLayout } from './inventory'
 import { movement } from './content.json'
+import { bloodState } from './blood'
 import { z } from 'zod'
-import { dist, goal, home, visible, start, tiles } from './world'
+import {
+  baseFor,
+  cryoHome,
+  type Region,
+  dist,
+  goal,
+  home,
+  visible,
+  start,
+  allTiles,
+} from './world'
 
 export const modes = ['auto', 'follow', 'gather', 'stay'] as const
 export type Mode = (typeof modes)[number]
@@ -25,7 +36,7 @@ export const who = { player: '你', ally: '小尾' }
 export const other = { player: 'ally', ally: 'player' } as const
 const count = z.number().int().nonnegative()
 const gauge = count.max(100)
-const cell = count.max(tiles.length - 1)
+const cell = count.max(allTiles.length - 1)
 const shared = z.object({
   turn: count.min(1),
   player: cell,
@@ -40,6 +51,15 @@ const shared = z.object({
 const oldBag = z.object({ food: count, water: count, parts: count })
 const survivor = z
   .object({
+    build: z.enum(['strong', 'frail']).optional(),
+    cut: z
+      .object({
+        severity: z.number().min(0.01).max(1),
+        bleed: z.number().min(0).max(1),
+        dressed: z.boolean(),
+      })
+      .optional(),
+    blood: z.number().min(0).max(1).optional(),
     health: gauge,
     core: z.number().finite().optional(),
     debt: debtSchema.optional(),
@@ -53,6 +73,8 @@ const survivor = z
   .refine(validLayout)
 const current = shared.extend({
   version: z.literal(2),
+  region: z.enum(['demo', 'cryo']).optional(),
+  returnVisit: z.enum(['away', 'pending', 'lab', 'left']).optional(),
   survey: surveySchema.optional(),
   camps: campsSchema.optional(),
   weather: weatherSchema.optional(),
@@ -107,6 +129,29 @@ function upgrade({ health, bag, ...rest }: z.infer<typeof legacy>): Game {
     },
   }
 }
+function validVisit(s: Game) {
+  if (s.region !== 'cryo') return !s.returnVisit
+  if (
+    Object.entries(s.camps?.cells ?? {}).some(
+      ([id, cell]) =>
+        Number(id) !== cryoHome && cell.sites.some((site) => site.type === '8'),
+    )
+  )
+    return false
+  if (!s.survey || !s.camps?.cells[cryoHome] || !s.seen.includes(cryoHome))
+    return false
+  const labs = s.camps.cells[cryoHome].sites.filter(
+    (t) => t.type === '8',
+  ).length
+  if (labs !== Number(s.returnVisit === 'lab')) return false
+  if (s.returnVisit === 'pending')
+    return (
+      s.player === cryoHome &&
+      s.camps.cells[cryoHome].sites.length < allTiles[cryoHome].campLimit &&
+      !sleeping(s.team.player.rest)
+    )
+  return !!s.returnVisit || s.player === cryoHome
+}
 export const saveSchema = z
   .union([current, legacy.transform(upgrade)])
   .refine(
@@ -118,6 +163,9 @@ export const saveSchema = z
           (!sleeping(s.team.player.rest) || s.ap === 0)
         : actors.every(
             (a) =>
+              !s.team[a].build &&
+              !s.team[a].cut &&
+              s.team[a].blood === undefined &&
               !s.team[a].debt &&
               !s.team[a].rest &&
               !s.team[a].worn &&
@@ -127,20 +175,23 @@ export const saveSchema = z
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
         const { core, health, rest } = s.team[a]
+        if (bloodState(s.team[a].blood).fatal && health !== 0) return false
         if ((rest?.hours ?? 0) > s.turn) return false
         return core === undefined
           ? !s.weather
           : !!s.weather && (!thermal(core).fatal || health === 0)
       }) &&
+      s.seen.every((id) => allTiles[id]?.region === (s.region ?? 'demo')) &&
+      validVisit(s) &&
       validSurvey(s) &&
       validCamps(s) &&
-      actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
+      actors.every((a) => allTiles[s[a]]?.passable && s.seen.includes(s[a])) &&
       s.ground.every(
         (g) =>
           (g.durability === undefined || (!!s.survey && durable(g.item))) &&
           (!g.pocket || (!!s.survey && validPocket(g.item, g.pocket))) &&
           s.seen.includes(g.cell) &&
-          tiles[g.cell]?.passable &&
+          allTiles[g.cell]?.passable &&
           (s.survey ||
             !['bottle1', 'bottle2', 'boiled', 'boiled1', 'boiled2'].includes(
               g.item,
@@ -160,7 +211,7 @@ export const saveSchema = z
       ).size === s.ground.length &&
       s.searched.every((id) => s.seen.includes(id)) &&
       (s.target === null ||
-        (s.seen.includes(s.target) && tiles[s.target]?.passable)),
+        (s.seen.includes(s.target) && allTiles[s.target]?.passable)),
   )
   .transform((s) => {
     if (s.survey) {
@@ -239,7 +290,8 @@ export function together(s: Game) {
 }
 export function status(s: Game) {
   if (actors.some((a) => s.team[a].health === 0)) return 'lost'
-  if (parts(s) >= goal && s.player === home && together(s)) return 'won'
+  if (parts(s) >= goal && s.player === baseFor(s.player) && together(s))
+    return 'won'
   return 'active'
 }
 export function record(s: Game, text: string) {
@@ -252,8 +304,21 @@ export function remember(s: Game, message: string) {
   s.memories.length = Math.min(s.memories.length, 20)
 }
 
-export function expedition(seed: number): Game {
+export type Builds = Partial<Record<Actor, 'strong' | 'frail'>>
+export function expedition(
+  seed: number,
+  region: Region = 'demo',
+  builds: Builds = {},
+): Game {
   const s = initial()
+  s.region = region
+  if (region === 'cryo') {
+    s.player = cryoHome
+    s.ally = cryoHome + 1
+    s.seen = [...teamSight(s)]
+    s.log.unshift('密歇根 · 冷冻机构。离开后再回来，可以调查走廊。')
+  }
+  for (const a of actors) if (builds[a]) s.team[a].build = builds[a]
   s.weather = weatherAt(s.turn, seed)
   s.survey = { seed: seed >>> 0, nextId: 1, cells: {} }
   for (const a of actors) {

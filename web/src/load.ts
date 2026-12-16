@@ -1,5 +1,6 @@
+import { bloodState } from './blood'
 import { isWater } from './grid'
-import { bottle, loadRules, pack } from './content.json'
+import { field, bottle, loadRules, pack } from './content.json'
 import { items, layout, supplies, type Carrier, type Stack } from './inventory'
 import { restLevel } from './rest'
 import { needs, stage } from './metabolism'
@@ -33,6 +34,8 @@ export function carried(m: Carrier) {
     0,
     grams(
       loadRules.capacity +
+        bloodState(m.blood).capacity +
+        (m.build ? field.skill[m.build].capacity : 0) +
         restLevel(m.rest).capacity +
         (d ? needs.reduce((sum, k) => sum + stage(k, d[k]).capacity, 0) : 0),
     ),

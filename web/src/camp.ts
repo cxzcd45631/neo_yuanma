@@ -15,7 +15,7 @@ import {
 } from './inventory'
 import { generate, put } from './scavenge'
 import type { Game, Actor } from './state'
-import { tiles } from './world'
+import { allTiles } from './world'
 import { sleeping, restLevel } from './rest'
 
 type Gear = keyof typeof campGear
@@ -61,7 +61,7 @@ export function validCamps(s: Game) {
   if (!s.survey) return false
   return Object.entries(s.camps.cells).every(([key, local]) => {
     const id = Number(key),
-      tile = tiles[id]
+      tile = allTiles[id]
     if (
       !tile?.passable ||
       !s.seen.includes(id) ||
@@ -81,6 +81,30 @@ export function validCamps(s: Game) {
     })
   })
 }
+function makeCamp(type: Camp['type'], roll: () => number): Camp {
+  const factor = () => 0.5 * (1 + roll())
+  return {
+    type,
+    factors: [factor(), factor(), factor(), factor(), factor()],
+    gear: [],
+  }
+}
+// Treasure 157 grants camp 12.8. The existing shelter and its contents
+// remain intact and both actors can independently choose the new site.
+export function discoverLab(s: Game) {
+  const camps = s.camps,
+    local = camps?.cells[s.player]
+  if (
+    !camps ||
+    !local ||
+    local.sites.length >= allTiles[s.player].campLimit ||
+    local.sites.some((site) => site.type === '8')
+  )
+    return false
+  local.sites.push(makeCamp('8', () => random(camps)))
+  local.marked = true
+  return true
+}
 // FlxHexTile.GetCampObject and ItemCamp.Randomize. Store the actual rolls
 // once per tile, independent of loot rolls and UI reads.
 export function visitCamp(s: Game, id: number) {
@@ -91,18 +115,13 @@ export function visitCamp(s: Game, id: number) {
   })
   if (camps.cells[id]) return
   const roll = () => random(camps)
-  const finds = generate(tiles[id].campTable, roll)
+  const finds = generate(allTiles[id].campTable, roll)
   const sites: Camp[] = []
   if (!Object.keys(finds).length) Object.assign(finds, generate(517, roll))
-  const factor = () => 0.5 * (1 + roll())
+
   for (const [ref, n] of Object.entries(finds)) {
     const type = ref.slice(3) as Camp['type']
-    for (let i = 0; i < n; i++)
-      sites.push({
-        type,
-        factors: [factor(), factor(), factor(), factor(), factor()],
-        gear: [],
-      })
+    for (let i = 0; i < n; i++) sites.push(makeCamp(type, roll))
   }
   for (let i = sites.length - 1; i > 0; i--) {
     const j = Math.floor(roll() * (i + 1))
@@ -148,7 +167,7 @@ export function advanceFires(s: Game) {
     }
     if (Number(id) === s.player || Number(id) === s.ally) {
       s.log.unshift(
-        tiles[Number(id)].name +
+        allTiles[Number(id)].name +
           '的营火' +
           (local.fire ? '减弱了。' : '熄灭了。'),
       )

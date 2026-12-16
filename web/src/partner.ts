@@ -1,5 +1,6 @@
 import { pocketKey, type Shape } from './grid'
 import {
+  sites,
   available,
   cost,
   pickup,
@@ -25,11 +26,11 @@ import {
   turnBudget,
   dist,
   goal,
-  home,
+  baseFor,
   names,
   neighbors,
   routes,
-  tiles,
+  allTiles,
   visible,
 } from './world'
 import { fallAsleep, sleeping } from './rest'
@@ -155,6 +156,7 @@ function refusal(s: Game, id: GroundKey) {
   return '背包装不下' + groundName(id)
 }
 export function plan(s: Game) {
+  const home = baseFor(s.player)
   const route = routes(s.ally, s.seen)
   const sight = visible(s.ally, s.turn)
   const target = (
@@ -189,7 +191,7 @@ export function plan(s: Game) {
     return approach(line, canHeal ? 'player' : null)
   }
   if (s.target !== null) {
-    const t = tiles[s.target]
+    const t = allTiles[s.target]
     if (s.survey) {
       // An order can use a remembered route, never remote loot information.
       if (sight.includes(t.id)) {
@@ -275,7 +277,7 @@ export function plan(s: Game) {
       item = loot.item
       rank = item ? loot.rank : 5
     } else {
-      item = tiles[id].loot
+      item = allTiles[id].loot
       if (s.searched.includes(id) || !canReceive(ally, item)) continue
       rank = priority(s, item)
     }
@@ -292,8 +294,8 @@ export function plan(s: Game) {
       ? item
         ? takeTask(item)
         : '查看搜刮点'
-      : '找' + names[tiles[id].loot] + '，你可以先去别处'
-    return target(id, '我去' + tiles[id].name + task + '。', true)
+      : '找' + names[allTiles[id].loot] + '，你可以先去别处'
+    return target(id, '我去' + allTiles[id].name + task + '。', true)
   }
   const edge = s.seen
     .filter(
@@ -306,8 +308,18 @@ export function plan(s: Game) {
     ? follow()
     : target(edge, '附近物资不多了，我去探探路。')
 }
+// Strong companions opt into the extra risk only when explicitly sent gathering.
+function allyBuild(s: Game, type: string) {
+  return (
+    s.mode === 'gather' &&
+    s.team.ally.build === 'strong' &&
+    !!sites[type].strong &&
+    !s.team.ally.cut
+  )
+}
 export function companionTurn(state: Game) {
   const s = structuredClone(state)
+  const home = baseFor(s.player)
   const decision = plan(s),
     before = s.ally
   const rest = s.team.ally.rest
@@ -355,7 +367,9 @@ export function companionTurn(state: Game) {
         record(s, '小尾已到达，行动点不足，下回合再搜刮。')
         return s
       }
-      const result = resolveSite(s, 'ally', loc.id, remaining)
+      const result = resolveSite(s, 'ally', loc.id, remaining, undefined, {
+        strong: allyBuild(s, loc.type),
+      })
       if (result) record(s, '小尾' + result)
       loot = findLoot(s, s.ally)
     }
@@ -399,7 +413,7 @@ export function companionTurn(state: Game) {
   if (s.ally === decision.id && decision.gather && remaining >= 1) {
     if (!search(s, 'ally')) record(s, '小尾的背包装不下，物资留在原处。')
   } else if (before !== s.ally)
-    record(s, '小尾移动到了' + tiles[s.ally].name + '。')
+    record(s, '小尾移动到了' + allTiles[s.ally].name + '。')
   else record(s, s.mode === 'stay' ? '小尾在原地留守。' : '小尾在附近警戒。')
   if (s.target === s.ally && s.searched.includes(s.ally)) {
     s.target = null

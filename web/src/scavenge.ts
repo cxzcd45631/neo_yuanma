@@ -10,12 +10,15 @@ import {
 import { isGarment, conditionFields, type Garment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
-import { clothes, scavengingData as data } from './content.json'
+import { glassCut } from './care'
+import { crafting, clothes, scavengingData as data } from './content.json'
 import { clock } from './clock'
-import { minLight, tiles } from './world'
+import { minLight, allTiles } from './world'
 import type { Game, Actor } from './state'
 import {
   receive,
+  layout,
+  takeOne,
   canReceive,
   receiveBottle,
   fitsBottle,
@@ -64,6 +67,14 @@ export function groundName(key: GroundKey) {
 type Entry = { ref: string; chance: number; min: number; max: number }
 const groups: Record<string, Entry[][]> = data.groups
 export const labels: Record<string, string> = data.labels
+type Bonus = {
+  loot: number
+  accident: number
+  alert: number
+  uses: number
+  hours: number
+  risks: string[]
+}
 export const sites: Record<
   string,
   {
@@ -74,6 +85,9 @@ export const sites: Record<
     accident: number
     alert: number
     accidents: string[]
+    cutIndex: number
+    strong: Bonus | null
+    light: Bonus | null
   }
 > = data.sites
 export const cost = data.cost
@@ -121,11 +135,11 @@ export function validSurvey(s: Game) {
   const ids = new Set<number>()
   return (
     !s.searched.length &&
-    s.seen.every((id) => !tiles[id]?.passable || cells[id]) &&
+    s.seen.every((id) => !allTiles[id]?.passable || cells[id]) &&
     Object.entries(cells).every(
       ([id, cell]) =>
         s.seen.includes(Number(id)) &&
-        tiles[Number(id)]?.passable &&
+        allTiles[Number(id)]?.passable &&
         cell.updated <= s.turn &&
         cell.locations.every((loc) => {
           if (ids.has(loc.id) || loc.id >= nextId) return false
@@ -318,7 +332,7 @@ export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
   if (!survey) return
   const draw = roll ?? (() => random(survey))
   for (const id of visible) {
-    const t = tiles[id]
+    const t = allTiles[id]
     if (!t.passable) continue
     let cell = survey.cells[id]
     function add(table: number) {
@@ -339,13 +353,61 @@ export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
     }
   }
 }
-export function chances(type: string, id: number, turn: number) {
+export type SearchOptions = {
+  strong?: boolean
+  light?: { at: number; life: number }
+}
+export function lights(s: Game, actor: Actor) {
+  return (layout(s.team[actor]) ?? []).filter(
+    (t) => t.item === '39.0' && (t.durability ?? 1) > 0,
+  )
+}
+export function lightWear(type: string) {
+  const bonus = sites[type].light
+  const wear = crafting.tools['39.0']
+  return bonus ? bonus.uses * wear.use + bonus.hours * wear.equip : 0
+}
+export function searchAllowed(
+  s: Game,
+  actor: Actor,
+  type: string,
+  options: SearchOptions,
+) {
   const site = sites[type]
-  const light = Math.min(1, tiles[id].light[clock(turn).period] / minLight)
+  if (!site || site.loot === null) return false
+  if (options.strong && (!site.strong || s.team[actor].build !== 'strong'))
+    return false
+  const lamp = options.light
+  return (
+    !lamp ||
+    (!!site.light &&
+      lights(s, actor).some(
+        (t) => t.at === lamp.at && (t.durability ?? 1) === lamp.life,
+      ))
+  )
+}
+export function chances(
+  type: string,
+  id: number,
+  turn: number,
+  options: SearchOptions = {},
+) {
+  const site = sites[type]
+  const light = Math.min(1, allTiles[id].light[clock(turn).period] / minLight)
+  const mods = [options.strong && site.strong, options.light && site.light]
+  function adjust(key: 'loot' | 'accident' | 'alert', base: number) {
+    return Math.min(
+      1,
+      Math.max(
+        0,
+        mods.reduce((n, m) => n + (m ? m[key] : 0), base),
+      ),
+    )
+  }
   return {
-    loot: site.chance * light,
-    accident: Math.min(1, site.accident * (2 - light)),
-    alert: Math.min(1, site.alert * (2 - light)),
+    loot: adjust('loot', site.chance * light),
+    accident: adjust('accident', site.accident * (2 - light)),
+    alert: adjust('alert', site.alert * (2 - light)),
   }
 }
 export function available(s: Game, id: number) {
@@ -355,7 +417,7 @@ export function available(s: Game, id: number) {
     ) ?? []
   )
 }
-// Encounter.HandleScavengeResponse, ordinary unassisted search only.
+// Encounter.HandleScavengeResponse, apply the chosen actor’s modifiers.
 // Callers own the actor's AP budget. A confirmed attempt consumes one site.
 export function resolveSite(
   s: Game,
@@ -363,6 +425,7 @@ export function resolveSite(
   siteId: number,
   budget: number,
   roll?: Roll,
+  options: SearchOptions = {},
 ) {
   const survey = s.survey,
     id = s[actor],
@@ -370,16 +433,35 @@ export function resolveSite(
   const loc = cell?.locations.find((l) => l.id === siteId)
   if (!survey || !cell || !loc || budget < cost) return null
   const site = sites[loc.type]
-  if (site.loot === null) return null
+  if (site.loot === null || !searchAllowed(s, actor, loc.type, options))
+    return null
+  let tool = ''
+  if (options.light && site.light) {
+    const source = lights(s, actor).find((t) => t.at === options.light!.at)!
+    const life = Number(
+      (options.light.life - lightWear(loc.type)).toPrecision(15),
+    )
+    if (life <= 0) {
+      if (!takeOne(s.team[actor], '39.0', source.at)) return null
+      tool = '打火机已损坏。'
+    } else source.durability = life
+  }
   const draw = roll ?? (() => random(survey))
-  const odds = chances(loc.type, id, s.turn)
+  const odds = chances(loc.type, id, s.turn, options)
   cell.locations.splice(cell.locations.indexOf(loc), 1)
   let result = '没有发现物品。'
-  if (site.accidents.length && draw() < odds.accident) {
-    result =
-      '遭遇意外：' +
-      site.accidents[Math.floor(draw() * site.accidents.length)] +
-      '。'
+  const risks = [
+    ...site.accidents,
+    ...(options.strong && site.strong ? site.strong.risks : []),
+    ...(options.light && site.light ? site.light.risks : []),
+  ]
+  if (risks.length && draw() < odds.accident) {
+    const index = Math.floor(draw() * risks.length)
+    result = '遭遇意外：' + risks[index] + '。'
+    if (index === site.cutIndex) {
+      glassCut(s.team[actor])
+      result += '左下臂割伤，可在背包中包扎。'
+    }
   } else if (draw() < odds.loot) {
     const finds = deposit(s, id, cell, site.loot, draw)
     const list = Object.entries(finds).map(([key, n]) => {
@@ -389,5 +471,13 @@ export function resolveSite(
     if (list.length) result = '发现 ' + list.join('、') + '，已留在地面。'
   }
   if (draw() < odds.alert) result += '动静可能惊动了附近的生物。'
-  return '搜刮了' + site.name + '。' + result
+  return (
+    (options.strong ? '粗暴' : '') +
+    (options.light ? '借光' : '') +
+    '搜刮了' +
+    site.name +
+    '。' +
+    result +
+    tool
+  )
 }

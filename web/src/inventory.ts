@@ -42,6 +42,8 @@ export type Carrier = {
   layout?: Stack[]
   worn?: Worn[]
   debt?: Debt
+  blood?: number
+  build?: 'strong' | 'frail'
   rest?: Rest
 }
 type Definition = Pick<

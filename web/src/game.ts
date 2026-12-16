@@ -1,11 +1,19 @@
+import { dressCut } from './care'
 import { craft, type CraftAction } from './craft'
 import { managePocket, type PocketAction } from './pocket'
 import { isWater, type Pocket, type Angle } from './grid'
 import { dress, type DressAction } from './dress'
 import { random } from './random'
 import { weatherAt } from './weather'
-import { advanceFires, campStats, manageCamp, type CampAction } from './camp'
 import {
+  discoverLab,
+  advanceFires,
+  campStats,
+  manageCamp,
+  type CampAction,
+} from './camp'
+import {
+  type SearchOptions,
   bottleKey,
   cost,
   resolveSite,
@@ -44,7 +52,14 @@ import {
   refillModifier,
 } from './survival'
 import { clock } from './clock'
-import { remainingAP, canStep, turnBudget, routes, tiles } from './world'
+import {
+  cryoHome,
+  remainingAP,
+  canStep,
+  turnBudget,
+  routes,
+  allTiles,
+} from './world'
 import { companionTurn } from './partner'
 export type Action =
   | CraftAction
@@ -52,7 +67,9 @@ export type Action =
   | DressAction
   | CampAction
   | { type: 'move' | 'assign'; id: number }
-  | { type: 'scavenge'; site: number }
+  | { type: 'visit'; choice: 'lab' | 'leave' }
+  | { type: 'dressCut'; from: Actor; to: Actor }
+  | { type: 'scavenge'; site: number; options?: SearchOptions }
   | { type: 'mode'; mode: Mode }
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
   | { type: 'drop'; actor: Actor; item: ItemKey; at: number }
@@ -70,8 +87,22 @@ export type Action =
   | { type: 'merge'; from: Actor; at: number; to: Actor; into: number }
   | { type: 'aid'; to: Actor }
   | { type: 'search' | 'end' | 'support' | 'sleep' | 'wake' }
+// Trigger 7 leads to 249, whose XML both requires and excludes 212.
+// Use the observable departure (212) and first return (237) on this map.
+function triggerReturn(s: Game) {
+  if (
+    s.region === 'cryo' &&
+    s.returnVisit === 'away' &&
+    s.player === cryoHome &&
+    !sleeping(s.team.player.rest) &&
+    status(s) === 'active'
+  )
+    s.returnVisit = 'pending'
+}
 export function act(state: Game, action: Action): Game {
   if (status(state) !== 'active') return state
+  if ((state.returnVisit === 'pending') !== (action.type === 'visit'))
+    return state
   if (
     sleeping(state.team.player.rest) &&
     action.type !== 'end' &&
@@ -89,6 +120,29 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'visit': {
+      if (s.region !== 'cryo' || s.player !== cryoHome) return state
+      if (action.choice === 'lab') {
+        if (!discoverLab(s)) return state
+        s.returnVisit = 'lab'
+        record(s, '你穿过走廊，发现了17号实验室。可以在营地中选用。')
+      } else if (action.choice === 'leave') {
+        s.returnVisit = 'left'
+        record(s, '你放弃了调查冷冻室的机会。')
+      } else return state
+      break
+    }
+    case 'dressCut': {
+      if (!dressCut(s, action.from, action.to)) return state
+      record(
+        s,
+        who[action.from] +
+          '用干净的布包扎了' +
+          (action.from === action.to ? '自己' : who[action.to]) +
+          '的左下臂。',
+      )
+      break
+    }
     case 'craft': {
       const message = craft(s, action)
       if (!message) return state
@@ -116,7 +170,14 @@ export function act(state: Game, action: Action): Game {
       break
     }
     case 'scavenge': {
-      const result = resolveSite(s, 'player', action.site, s.ap)
+      const result = resolveSite(
+        s,
+        'player',
+        action.site,
+        s.ap,
+        undefined,
+        action.options,
+      )
       if (!result) return state
       s.ap = remainingAP(s.ap, cost)
       record(s, '你' + result)
@@ -230,13 +291,16 @@ export function act(state: Game, action: Action): Game {
       if (!Number.isFinite(routes(s.ally, s.seen).cost[action.id])) return state
       s.support = false
       s.target = action.id
-      record(s, '你指派小尾前往' + tiles[action.id].name + '。')
+      record(s, '你指派小尾前往' + allTiles[action.id].name + '。')
       break
     }
     case 'move': {
       if (!canStep(s.player, action.id, s.ap)) return state
       s.ap = travel(s, 'player', [action.id], s.ap)
-      record(s, '你抵达了' + tiles[s.player].name + '。')
+      if (s.region === 'cryo' && !s.returnVisit && s.player !== cryoHome)
+        s.returnVisit = 'away'
+      record(s, '你抵达了' + allTiles[s.player].name + '。')
+      triggerReturn(s)
       break
     }
     case 'search':
@@ -262,6 +326,7 @@ export function act(state: Game, action: Action): Game {
           s.team.player.debt!.moves = moves
           s.ap = turnBudget(s.player, s.turn, moves)
           refreshExploration(s)
+          triggerReturn(s)
           record(s, '你醒来了。')
           return s
         }
@@ -282,6 +347,7 @@ export function act(state: Game, action: Action): Game {
         ? 0
         : turnBudget(result.player, result.turn, result.team.player.debt?.moves)
       refreshExploration(result)
+      triggerReturn(result)
       const time = clock(result.turn)
       if (time.period !== clock(s.turn).period)
         record(result, '现在是' + time.label + '。')
