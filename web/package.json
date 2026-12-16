@@ -1,0 +1,35 @@
+{
+  "name": "neo-companion",
+  "version": "0.2.1",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "preview": "vite preview",
+    "prepare-data": "node import-data.mjs",
+    "predev": "npm run prepare-data",
+    "pretest": "npm run prepare-data",
+    "prebuild": "npm run prepare-data",
+    "bundle": "npm run prepare-data && tsc --noEmit && vite build --mode standalone --outDir standalone"
+  },
+  "dependencies": {
+    "lucide-react": "^1.93.0",
+    "pixi.js": "^8.23.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "fast-xml-parser": "^5.12.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^4.1.12"
+  }
+}
