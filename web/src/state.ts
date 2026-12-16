@@ -1,3 +1,4 @@
+import { pocketSchema, pocketKey, validPocket } from './grid'
 import { durabilitySchema, isGarment, wornSchema } from './clothing'
 import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
@@ -55,6 +56,7 @@ const current = shared.extend({
         item: groundKey,
         count: count.min(1),
         durability: durabilitySchema,
+        pocket: pocketSchema,
       }),
     )
     .default([]),
@@ -106,7 +108,11 @@ export const saveSchema = z
           !s.team.player.rest?.returning &&
           (!sleeping(s.team.player.rest) || s.ap === 0)
         : actors.every(
-            (a) => !s.team[a].debt && !s.team[a].rest && !s.team[a].worn,
+            (a) =>
+              !s.team[a].debt &&
+              !s.team[a].rest &&
+              !s.team[a].worn &&
+              !s.team[a].layout?.some((t) => t.pocket),
           )) &&
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
@@ -122,12 +128,22 @@ export const saveSchema = z
       s.ground.every(
         (g) =>
           (g.durability === undefined || (!!s.survey && isGarment(g.item))) &&
+          (!g.pocket || (!!s.survey && validPocket(g.item, g.pocket))) &&
           s.seen.includes(g.cell) &&
           tiles[g.cell]?.passable &&
           (s.survey || (g.item !== 'bottle1' && g.item !== 'bottle2')),
       ) &&
       new Set(
-        s.ground.map((g) => g.cell + ':' + g.item + ':' + (g.durability ?? 1)),
+        s.ground.map(
+          (g) =>
+            g.cell +
+            ':' +
+            g.item +
+            ':' +
+            (g.durability ?? 1) +
+            ':' +
+            pocketKey(g.pocket),
+        ),
       ).size === s.ground.length &&
       s.searched.every((id) => s.seen.includes(id)) &&
       (s.target === null ||
@@ -190,7 +206,14 @@ export function initial(): Game {
   }
 }
 export function parts(s: Game) {
-  return s.team.player.bag.parts + s.team.ally.bag.parts
+  return actors.reduce((sum, a) => {
+    const m = s.team[a]
+    let n = sum + m.bag.parts
+    for (const piece of [...(m.worn ?? []), ...(m.layout ?? [])])
+      for (const stack of piece.pocket ?? [])
+        if (stack.item === 'parts') n += stack.count
+    return n
+  }, 0)
 }
 export function together(s: Game) {
   return dist(s.player, s.ally) <= 1

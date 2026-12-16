@@ -1,3 +1,4 @@
+import { pocketKey } from './grid'
 import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
@@ -12,7 +13,7 @@ import type { Game } from './state'
 import type { Action } from './game'
 import { tiles, dark } from './world'
 import { durabilityLabel, isGarment } from './clothing'
-import { WearButtons } from './Clothes'
+import { WearButtons, pocketLabel } from './Clothes'
 import './search.css'
 
 const pictures: Record<string, string> = import.meta.glob(
@@ -127,14 +128,18 @@ export function SearchPanel({
       </h3>
       {!ground.length && !loose.length && <p>脚下没有物品。</p>}
       {ground.map((g) => {
-        const issue = pickupIssue(game, 'player', g.item)
+        const issue = pickupIssue(game, 'player', g.item, false, g.pocket)
         return (
-          <div className="find" key={g.item + ':' + (g.durability ?? 1)}>
+          <div
+            className="find"
+            key={g.item + ':' + (g.durability ?? 1) + ':' + pocketKey(g.pocket)}
+          >
             <span>
               {groundName(g.item)} ×{g.count}
               {isGarment(g.item) && (
                 <span className="garment-life">
                   {durabilityLabel(g.durability)}
+                  {pocketLabel(g.pocket)}
                 </span>
               )}
             </span>
@@ -149,6 +154,7 @@ export function SearchPanel({
                 item={g.item}
                 from="ground"
                 durability={g.durability}
+                pocket={g.pocket}
               />
             )}
             <button
@@ -159,6 +165,7 @@ export function SearchPanel({
                   actor: 'player',
                   item: g.item,
                   durability: g.durability ?? 1,
+                  pocketKey: pocketKey(g.pocket),
                 })
                 setActed(true)
               }}

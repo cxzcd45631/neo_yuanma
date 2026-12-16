@@ -179,6 +179,10 @@ function wearDown(s: Game, a: Actor) {
       put(s, s[a], key, part.count)
       return itemName(key) + ' ×' + part.count
     })
+    for (const t of piece.pocket ?? []) {
+      put(s, s[a], t.item, t.count, t.durability)
+      drops.push(itemName(t.item) + ' ×' + t.count)
+    }
     record(
       s,
       who[a] +

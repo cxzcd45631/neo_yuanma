@@ -6,10 +6,18 @@ import { needs, stage } from './metabolism'
 // All imported weights are exact to the gram. Sum integers so the threshold
 // comparison is independent of item order and fractional stack weights.
 const grams = (kg: number) => Math.round(kg * 1000)
-export function stackGrams({ item, count }: Pick<Stack, 'item' | 'count'>) {
+export function stackGrams({
+  item,
+  count,
+  pocket,
+}: Pick<Stack, 'item' | 'count' | 'pocket'>): number {
   const contents = item === 'food' ? grams(loadRules.soupWeight) : 0
   const shell = item === 'water' ? grams(bottle.weight) : 0
-  return shell + count * (grams(items[item].weight) + contents)
+  return (
+    (pocket ?? []).reduce((g, t) => g + stackGrams(t), 0) +
+    shell +
+    count * (grams(items[item].weight) + contents)
+  )
 }
 export function loadLevel(weight: number, capacity: number) {
   for (let i = loadRules.levels.length - 1; i > 0; i--) {
@@ -44,7 +52,7 @@ export function carried(m: Carrier) {
       }, grams(pack.weight))
   const weight =
     packedWeight +
-    (m.worn ?? []).reduce((g, w) => g + grams(items[w.item].weight), 0)
+    (m.worn ?? []).reduce((g, w) => g + stackGrams({ ...w, count: 1 }), 0)
   const level = loadLevel(weight, capacity)
   return { weight, capacity, level }
 }

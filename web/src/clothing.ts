@@ -1,11 +1,14 @@
 import { z } from 'zod'
 import { clothes, movement, wearEffects } from './content.json'
 
-export type Garment = keyof typeof clothes
-export function isGarment(key: string): key is Garment {
-  return Object.hasOwn(clothes, key)
-}
-
+import {
+  durabilitySchema,
+  isGarment,
+  pocketSchema,
+  validPocket,
+  type Garment,
+} from './grid'
+export { durabilitySchema, isGarment, type Garment } from './grid'
 // GUIInventory.AddSlot and AICreature.Initialize. Only depths 0–2
 // of the torso are used by garments in the current loot tables.
 export const layers = [
@@ -16,9 +19,6 @@ export const layers = [
   { slot: 2, depth: 0, name: '左脚', limit: 1 },
   { slot: 3, depth: 0, name: '右脚', limit: 1 },
 ]
-// Saves before stage 10 have no durability. Missing means factory condition.
-// Store the raw fraction; display rounding must never change the next tick.
-export const durabilitySchema = z.number().min(0).max(1).optional()
 export function durabilityLabel(value = 1) {
   return '耐久 ' + (value > 0 ? Math.max(0.1, value * 100) : 0).toFixed(1) + '%'
 }
@@ -26,6 +26,7 @@ export function conditionFields(durability?: number) {
   return durability === undefined || durability === 1 ? {} : { durability }
 }
 const piece = z.object({
+  pocket: pocketSchema,
   durability: durabilitySchema,
   item: z.custom<Garment>((v) => typeof v === 'string' && isGarment(v)),
   slot: z.number().int(),
@@ -48,7 +49,11 @@ export function fitsLayer(worn: Worn[] = [], piece: Worn) {
 export const wornSchema = z
   .array(piece)
   .max(layers.reduce((n, l) => n + l.limit, 0))
-  .refine((worn) => worn.every((w, i) => fitsLayer(worn.slice(0, i), w)))
+  .refine((worn) =>
+    worn.every(
+      (w, i) => validPocket(w.item, w.pocket) && fitsLayer(worn.slice(0, i), w),
+    ),
+  )
 
 // Recompute from the occupied slots. Never persist or reapply a running
 // sum of condition modifiers when loading a save or removing one shirt.

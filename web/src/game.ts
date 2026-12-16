@@ -1,3 +1,5 @@
+import { managePocket, type PocketAction } from './pocket'
+import type { Pocket } from './grid'
 import { dress, type DressAction } from './dress'
 import { random } from './random'
 import { weatherAt } from './weather'
@@ -44,6 +46,7 @@ import { clock } from './clock'
 import { canStep, turnBudget, routes, tiles } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | PocketAction
   | DressAction
   | CampAction
   | { type: 'move' | 'assign'; id: number }
@@ -52,7 +55,13 @@ export type Action =
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
   | { type: 'drop'; actor: Actor; item: ItemKey; at: number }
   | { type: 'use'; actor: Actor; item: ItemKey; at: number }
-  | { type: 'pickup'; actor: Actor; item: GroundKey; durability?: number }
+  | {
+      type: 'pickup'
+      actor: Actor
+      item: GroundKey
+      durability?: number
+      pocketKey?: string
+    }
   | { type: 'passBottle'; from: Actor; at: number }
   | { type: 'place'; from: Actor; at: number; into: number }
   | { type: 'split'; from: Actor; at: number }
@@ -78,6 +87,12 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'pocket': {
+      const result = managePocket(s, action)
+      if (!result) return state
+      record(s, who[action.actor] + result + '。')
+      break
+    }
     case 'wear':
     case 'remove': {
       const result = dress(s, action)
@@ -115,7 +130,7 @@ export function act(state: Game, action: Action): Game {
       const { actor } = action
       if (action.type === 'drop') {
         let item: GroundKey = action.item
-        let durability: number | undefined
+        let durability: number | undefined, pocket: Pocket
         if (s.survey && item === 'water') {
           const count = removeBottle(s.team[actor], action.at)
           if (!count) return state
@@ -124,11 +139,21 @@ export function act(state: Game, action: Action): Game {
           const taken = takeOne(s.team[actor], item, action.at)
           if (!taken) return state
           durability = taken.durability
+          pocket = taken.pocket
         }
-        put(s, s[actor], item, 1, durability)
+        put(s, s[actor], item, 1, durability, pocket)
         record(s, who[actor] + '放下了' + groundName(item) + ' ×1。')
       } else {
-        if (!pickup(s, actor, action.item, false, action.durability))
+        if (
+          !pickup(
+            s,
+            actor,
+            action.item,
+            false,
+            action.durability,
+            action.pocketKey,
+          )
+        )
           return state
         record(s, who[actor] + '捡起了' + groundName(action.item) + ' ×1。')
       }

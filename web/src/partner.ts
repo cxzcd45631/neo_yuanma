@@ -1,3 +1,4 @@
+import { pocketKey, type Pocket } from './grid'
 import {
   available,
   cost,
@@ -88,6 +89,7 @@ function takeTask(item: GroundKey) {
   return (isGarment(item) ? '穿上' : '捡起') + groundName(item)
 }
 function findLoot(s: Game, id: number) {
+  let pocket: Pocket
   let item: GroundKey | undefined, blocked: GroundKey | undefined
   let rank = -1,
     durability: number | undefined
@@ -104,7 +106,9 @@ function findLoot(s: Game, id: number) {
       if (pile.durability === 0 || ownSlot(s, key) === undefined) continue
     } else if (!empty && !isSupply(contents) && !effect(contents)) continue
     if (
-      garment ? tooHeavy(s.team.ally, key) : pickupIssue(s, 'ally', key, true)
+      garment
+        ? tooHeavy(s.team.ally, key, pile.pocket)
+        : pickupIssue(s, 'ally', key, true)
     ) {
       blocked ??= key
       continue
@@ -114,19 +118,20 @@ function findLoot(s: Game, id: number) {
       : empty
         ? priority(s, 'water') - 1
         : priority(s, contents)
-    // Same definition and weight: higher condition retains more value.
+    // Prefer higher condition among copies that pass the load check.
     const betterCopy =
       key === item && (pile.durability ?? 1) > (durability ?? 1)
     if (
       value > rank ||
       (value === rank && item && (key < item || betterCopy))
     ) {
+      pocket = pile.pocket
       durability = pile.durability ?? 1
       item = key
       rank = value
     }
   }
-  return { item, blocked, rank, durability }
+  return { item, blocked, rank, durability, pocket }
 }
 
 // Try each gift in delivery order. Both might fit separately but compete
@@ -141,10 +146,9 @@ function supportGoods(s: Game) {
 }
 
 function refusal(s: Game, id: GroundKey) {
-  const reason =
-    isGarment(id) && tooHeavy(s.team.ally, id)
-      ? '会达到负重上限'
-      : pickupIssue(s, 'ally', id, true)
+  const reason = isGarment(id)
+    ? '会达到负重上限'
+    : pickupIssue(s, 'ally', id, true)
   if (reason === '会达到负重上限')
     return '拿上' + groundName(id) + '会达到负重上限'
   if (reason === '需空瓶或半瓶水') return '背包装不下饮用水，需要空瓶或半瓶水'
@@ -358,7 +362,7 @@ export function companionTurn(state: Game) {
     const { item, blocked } = loot
     if (item && isGarment(item)) {
       const slot = ownSlot(s, item)
-      if (slot !== undefined && !tooHeavy(s.team.ally, item)) {
+      if (slot !== undefined && !tooHeavy(s.team.ally, item, loot.pocket)) {
         const result = dress(s, {
           type: 'wear',
           actor: 'ally',
@@ -367,6 +371,7 @@ export function companionTurn(state: Game) {
           slot,
           from: 'ground',
           durability: loot.durability,
+          pocketKey: pocketKey(loot.pocket),
         })
         if (result) record(s, '小尾' + result + '。')
       }

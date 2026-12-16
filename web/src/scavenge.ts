@@ -1,3 +1,4 @@
+import { pocketFields, pocketKey, type Pocket } from './grid'
 import { isGarment, conditionFields, type Garment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
@@ -172,11 +173,13 @@ export function groundPile(
   cell: number,
   item: GroundKey,
   durability?: number,
+  key?: string,
 ) {
   return s.ground.find(
     (g) =>
       g.cell === cell &&
       g.item === item &&
+      (key === undefined || pocketKey(g.pocket) === key) &&
       (durability === undefined || (g.durability ?? 1) === durability),
   )
 }
@@ -186,10 +189,18 @@ export function put(
   item: GroundKey,
   count = 1,
   durability?: number,
+  pocket?: Pocket,
 ) {
-  const pile = groundPile(s, cell, item, durability ?? 1)
+  const pile = groundPile(s, cell, item, durability ?? 1, pocketKey(pocket))
   if (pile) pile.count += count
-  else s.ground.push({ cell, item, count, ...conditionFields(durability) })
+  else
+    s.ground.push({
+      cell,
+      item,
+      count,
+      ...conditionFields(durability),
+      ...pocketFields(pocket),
+    })
 }
 // The weight check in AICreature applies to autonomous collection.
 // Manual inventory actions are allowed to overload a character.
@@ -198,20 +209,26 @@ export function pickupIssue(
   actor: Actor,
   item: GroundKey,
   automatic = false,
+  pocket?: Pocket,
 ) {
   const m = s.team[actor]
   const packaged = item === 'bottle1' || item === 'bottle2'
-  if (packaged ? !m.debt || !fitsBottle(m) : !canReceive(m, item))
+  if (packaged ? !m.debt || !fitsBottle(m) : !canReceive(m, item, pocket))
     return item === 'water' && m.debt ? '需空瓶或半瓶水' : '背包装不下'
-  if (automatic && m.debt && tooHeavy(m, item)) return '会达到负重上限'
+  if (automatic && m.debt && tooHeavy(m, item, pocket)) return '会达到负重上限'
 }
-export function tooHeavy(m: Game['team'][Actor], item: GroundKey) {
+export function tooHeavy(
+  m: Game['team'][Actor],
+  item: GroundKey,
+  pocket?: Pocket,
+) {
   const { weight, capacity } = carried(m)
   const added =
     item === 'water'
       ? Math.round(items.water.weight * 1000)
       : stackGrams({
           item: contentKey(item),
+          pocket,
           count: item === 'bottle2' ? 2 : 1,
         })
   return weight + added >= capacity
@@ -222,14 +239,15 @@ export function pickup(
   item: GroundKey,
   automatic = false,
   durability?: number,
+  key?: string,
 ) {
-  const pile = groundPile(s, s[actor], item, durability)
-  if (!pile || pickupIssue(s, actor, item, automatic)) return false
+  const pile = groundPile(s, s[actor], item, durability, key)
+  if (!pile || pickupIssue(s, actor, item, automatic, pile.pocket)) return false
   const m = s.team[actor]
   const taken =
     item === 'bottle1' || item === 'bottle2'
       ? receiveBottle(m, item === 'bottle1' ? 1 : 2)
-      : receive(m, item, pile.durability)
+      : receive(m, item, pile.durability, structuredClone(pile.pocket))
   if (!taken) return false
   if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
   return true

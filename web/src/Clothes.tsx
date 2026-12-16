@@ -1,3 +1,4 @@
+import { pocketOf, pocketKey, type Pocket } from './grid'
 import { useState } from 'react'
 import { Shirt } from 'lucide-react'
 import body from '../../img/btn_inv_body.png'
@@ -11,7 +12,7 @@ import {
   type Worn,
   type Garment,
 } from './clothing'
-import { canReceive, items } from './inventory'
+import { canReceive, items, itemName } from './inventory'
 import { who, type Actor, type Game } from './state'
 import type { Action } from './game'
 import { environment } from './WeatherDisplay'
@@ -26,7 +27,13 @@ export function WearButtons({
   item,
   from,
   durability,
-}: Props & { durability?: number; item: Garment; from: number | 'ground' }) {
+  pocket,
+}: Props & {
+  pocket?: Pocket
+  durability?: number
+  item: Garment
+  from: number | 'ground'
+}) {
   const { slots } = clothes[item]
   return (
     <div className="wear-buttons">
@@ -59,6 +66,7 @@ export function WearButtons({
                 item,
                 slot,
                 durability: durability ?? 1,
+                pocketKey: pocketKey(pocket),
               })
             }
           >
@@ -68,6 +76,28 @@ export function WearButtons({
       })}
     </div>
   )
+}
+
+export function storedImage(piece: Pick<Worn, 'item' | 'pocket'>) {
+  return (
+    (piece.pocket && pocketOf(piece.item)?.image) || items[piece.item].image
+  )
+}
+export function pocketLabel(pocket: Pocket) {
+  return pocket
+    ? ' · 袋内 ' +
+        pocket
+          .map(
+            (t) =>
+              itemName(t.item) +
+              ' ×' +
+              t.count +
+              (t.durability === undefined
+                ? ''
+                : ' ' + durabilityLabel(t.durability)),
+          )
+          .join('、')
+    : ''
 }
 
 const images: Record<string, string> = garmentImages
@@ -96,7 +126,7 @@ export function Clothes({ game, actor, send }: Props) {
   const [selected, select] = useState<number | null>(null)
   const source = selected === null ? undefined : worn[selected]
   const feet = worn.filter((w) => conditions(w)?.includes(-210)).length
-  const fitsPack = source && canReceive(member, source.item)
+  const fitsPack = source && canReceive(member, source.item, source.pocket)
   const ordered = layers.flatMap((l) => {
     const pieces = worn.filter((w) => layerOf(w) === l)
     return Array.from({ length: l.limit }, (_, i) => ({
@@ -147,7 +177,7 @@ export function Clothes({ game, actor, send }: Props) {
                 onClick={() => select(index === selected ? null : index)}
               >
                 <img
-                  src={items[piece.item].image}
+                  src={storedImage(piece)}
                   alt=""
                   style={{
                     transform: clothes[piece.item].mirrored
@@ -177,6 +207,7 @@ export function Clothes({ game, actor, send }: Props) {
             {conditions(source)?.includes(715) && '（穿反）'} ·{' '}
             {durabilityLabel(source.durability)}
           </b>
+          {source.pocket && <span>连同袋内物品一起脱下</span>}
           <button disabled={!fitsPack} onClick={() => remove(source, 'pack')}>
             {fitsPack ? '脱下收进背包' : '背包装不下'}
           </button>

@@ -1,37 +1,34 @@
+import { conditionFields, type Worn } from './clothing'
 import {
-  conditionFields,
-  durabilitySchema,
+  items,
   isGarment,
-  type Worn,
-} from './clothing'
-import { z } from 'zod'
-import { items as basics, pack, scavengingData } from './content.json'
+  fits,
+  slot,
+  validPocket,
+  pocketFields,
+  type Pocket,
+  type ItemKey,
+  type Stack,
+} from './grid'
+export {
+  items,
+  stackSchema,
+  fits,
+  slot,
+  type Stack,
+  type ItemKey,
+} from './grid'
 import type { Rest } from './rest'
 import type { Debt } from './metabolism'
 import { names, type Supply } from './world'
 
 export const supplies = ['kit', 'food', 'water', 'parts'] as const
-export const items = { ...basics, ...scavengingData.cargo }
-export type ItemKey = keyof typeof items
 export function isSupply(key: ItemKey): key is Supply {
-  return Object.hasOwn(basics, key)
+  return Object.hasOwn(names, key)
 }
 export function itemName(key: ItemKey) {
   return isSupply(key) ? names[key] : items[key].name
 }
-export const stackSchema = z.object({
-  at: z
-    .number()
-    .int()
-    .min(0)
-    .max(pack.width * pack.height - 1),
-  item: z.custom<ItemKey>(
-    (key) => typeof key === 'string' && Object.hasOwn(items, key),
-  ),
-  count: z.number().int().positive(),
-  durability: durabilitySchema,
-})
-export type Stack = z.infer<typeof stackSchema>
 export type Carrier = {
   bag: Record<Supply, number>
   layout?: Stack[]
@@ -55,39 +52,6 @@ export function stackRoom(
   return group === other && (source.ignoreSubgroup || sub === otherSub)
     ? Math.max(0, target.limit - count)
     : 0
-}
-
-export function fits(
-  stacks: Stack[],
-  item: ItemKey,
-  at: number,
-  grid: { width: number; height: number } = pack,
-) {
-  const { width, height } = items[item].outer
-  const x = at % grid.width,
-    y = Math.floor(at / grid.width)
-  if (x + width > grid.width || y + height > grid.height) return false
-  return stacks.every((s) => {
-    const left = s.at % grid.width,
-      top = Math.floor(s.at / grid.width)
-    const size = items[s.item].outer
-    return (
-      x + width <= left ||
-      left + size.width <= x ||
-      y + height <= top ||
-      top + size.height <= y
-    )
-  })
-}
-
-export function slot(
-  stacks: Stack[],
-  item: ItemKey,
-  grid: { width: number; height: number } = pack,
-) {
-  for (let at = 0; at < grid.width * grid.height; at++)
-    if (fits(stacks, item, at, grid)) return at
-  return -1
 }
 
 // Old saves only have totals. Never discard excess from an unbounded legacy bag.
@@ -117,7 +81,12 @@ export function validLayout(m: Carrier) {
   for (const stack of m.layout) {
     const { item, count, at } = stack
     if (stack.durability !== undefined && !isGarment(item)) return false
-    if (count > items[item].limit || !fits(placed, item, at)) return false
+    if (
+      count > items[item].limit ||
+      !validPocket(item, stack.pocket) ||
+      !fits(placed, item, at, undefined, stack.pocket)
+    )
+      return false
     if (isSupply(item)) remaining[item] -= count
     placed.push(stack)
   }
@@ -160,11 +129,13 @@ function receiver(m: Carrier, stacks: Stack[], item: ItemKey) {
       : undefined)
   )
 }
-export function canReceive(m: Carrier, item: ItemKey) {
+export function canReceive(m: Carrier, item: ItemKey, pocket?: Pocket) {
   const stacks = layout(m)
   if (!stacks) return false
   if (receiver(m, stacks, item)) return true
-  return !(m.debt && item === 'water') && slot(stacks, item) >= 0
+  return (
+    !(m.debt && item === 'water') && slot(stacks, item, undefined, pocket) >= 0
+  )
 }
 function append(
   m: Carrier,
@@ -172,21 +143,33 @@ function append(
   item: ItemKey,
   count: number,
   durability?: number,
+  pocket?: Pocket,
 ) {
-  const at = slot(stacks, item)
+  const at = slot(stacks, item, undefined, pocket)
   if (at < 0) return false
-  stacks.push({ item, at, count, ...conditionFields(durability) })
+  stacks.push({
+    item,
+    at,
+    count,
+    ...conditionFields(durability),
+    ...pocketFields(pocket),
+  })
   if (isSupply(item)) m.bag[item] += count
   commit(m, stacks)
   return true
 }
-export function receive(m: Carrier, item: ItemKey, durability?: number) {
+export function receive(
+  m: Carrier,
+  item: ItemKey,
+  durability?: number,
+  pocket?: Pocket,
+) {
   const stacks = layout(m)
   if (!stacks) return false
   const target = receiver(m, stacks, item)
   if (!target) {
     if (m.debt && item === 'water') return false
-    return append(m, stacks, item, 1, durability)
+    return append(m, stacks, item, 1, durability, pocket)
   }
   if (target.item === '11.4') target.item = 'water'
   else target.count++
@@ -260,7 +243,7 @@ export function takeOne(
       stacks.filter((s) => s.count > 0),
     )
   }
-  return { durability: source?.durability }
+  return { durability: source?.durability, ...pocketFields(source?.pocket) }
 }
 
 // Quick handoff pours one serving if possible. With no receiving bottle,
@@ -280,7 +263,7 @@ export function canGive(
   )
     return false
   return (
-    canReceive(to, item) ||
+    canReceive(to, item, source?.pocket) ||
     (item === 'water' &&
       !!from.debt &&
       !!to.debt &&
@@ -295,7 +278,7 @@ export function give(from: Carrier, to: Carrier, item: ItemKey, at?: number) {
     return removeBottle(from, source.at) === 1 && receiveBottle(to, 1)
   }
   const taken = takeOne(from, item, at)
-  return !!taken && receive(to, item, taken.durability)
+  return !!taken && receive(to, item, taken.durability, taken.pocket)
 }
 export function canSplit(m: Carrier, stacks: Stack[], source: Stack) {
   if (source.count <= 1) return false
@@ -358,6 +341,8 @@ export function canMoveStack(stacks: Stack[], source: Stack, at: number) {
       stacks.filter((s) => s !== source),
       source.item,
       at,
+      undefined,
+      source.pocket,
     )
   )
 }

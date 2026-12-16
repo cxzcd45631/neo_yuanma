@@ -108,6 +108,7 @@ const conditions = rows('conditions')
 // GUIInventory and AICreature both use slots 2/3 (feet), 4 (legs)
 // and 11 (torso). Hand slots on the same items do not apply clothing effects.
 const clothes = {}
+const pockets = {}
 const garmentImages = {}
 const wearEffects = {}
 function clothing(row, definition) {
@@ -135,6 +136,20 @@ function clothing(row, definition) {
   garmentImages[image] ??=
     'data:image/png;base64,' +
     readFileSync('../img/' + image).toString('base64')
+  if (row.aCapacities) {
+    const [empty, full] = row.vImageUsage.split(',').map(Number)
+    const png = readFileSync('../img/' + row.vImageList.split(',')[full])
+    const width = png.readUInt32BE(16) / 10
+    const height = png.readUInt32BE(20) / 10
+    if (!Number.isInteger(width) || !Number.isInteger(height))
+      throw new Error('Invalid filled garment ' + definition)
+    pockets[definition] = {
+      ...container(row.id),
+      filled: { width, height, format: row.nFormatID },
+      image:
+        empty === full ? '' : 'data:image/png;base64,' + png.toString('base64'),
+    }
+  }
   clothes[definition] = {
     image,
     mirrored: !!row.bMirrored,
@@ -591,6 +606,7 @@ writeFileSync(
       clothes,
       wearEffects,
       garmentImages,
+      pockets,
     },
     null,
     2,
