@@ -1,5 +1,5 @@
 import { managePocket, type PocketAction } from './pocket'
-import type { Pocket } from './grid'
+import type { Pocket, Angle } from './grid'
 import { dress, type DressAction } from './dress'
 import { random } from './random'
 import { weatherAt } from './weather'
@@ -29,7 +29,6 @@ import {
   takeOne,
   removeBottle,
   receiveBottle,
-  fitsBottle,
   itemName,
   type ItemKey,
 } from './inventory'
@@ -63,7 +62,7 @@ export type Action =
       pocketKey?: string
     }
   | { type: 'passBottle'; from: Actor; at: number }
-  | { type: 'place'; from: Actor; at: number; into: number }
+  | { type: 'place'; from: Actor; at: number; into: number; angle?: Angle }
   | { type: 'split'; from: Actor; at: number }
   | { type: 'merge'; from: Actor; at: number; to: Actor; into: number }
   | { type: 'aid'; to: Actor }
@@ -119,10 +118,19 @@ export function act(state: Game, action: Action): Game {
     case 'passBottle': {
       const { from, at } = action
       const to = from === 'player' ? 'ally' : 'player'
-      if (!s.survey || !together(s) || !fitsBottle(s.team[to])) return state
-      const n = removeBottle(s.team[from], at)
-      if (!n || !receiveBottle(s.team[to], n)) return state
-      record(s, who[from] + '把水瓶连同 ' + n + ' 份水递给了' + who[to] + '。')
+      if (!s.survey || !together(s)) return state
+      const bottle = removeBottle(s.team[from], at)
+      if (!bottle || !receiveBottle(s.team[to], bottle.count, bottle.angle))
+        return state
+      record(
+        s,
+        who[from] +
+          '把水瓶连同 ' +
+          bottle.count +
+          ' 份水递给了' +
+          who[to] +
+          '。',
+      )
       break
     }
     case 'drop':
@@ -130,18 +138,22 @@ export function act(state: Game, action: Action): Game {
       const { actor } = action
       if (action.type === 'drop') {
         let item: GroundKey = action.item
-        let durability: number | undefined, pocket: Pocket
+        let durability: number | undefined,
+          pocket: Pocket,
+          angle: Angle | undefined
         if (s.survey && item === 'water') {
-          const count = removeBottle(s.team[actor], action.at)
-          if (!count) return state
-          item = count === 1 ? 'bottle1' : 'bottle2'
+          const bottle = removeBottle(s.team[actor], action.at)
+          if (!bottle) return state
+          angle = bottle.angle
+          item = bottle.count === 1 ? 'bottle1' : 'bottle2'
         } else {
           const taken = takeOne(s.team[actor], item, action.at)
           if (!taken) return state
           durability = taken.durability
           pocket = taken.pocket
+          angle = taken.angle
         }
-        put(s, s[actor], item, 1, durability, pocket)
+        put(s, s[actor], item, 1, durability, pocket, angle)
         record(s, who[actor] + '放下了' + groundName(item) + ' ×1。')
       } else {
         if (
@@ -160,7 +172,10 @@ export function act(state: Game, action: Action): Game {
       break
     }
     case 'place':
-      if (!reposition(s.team[action.from], action.at, action.into)) return state
+      if (
+        !reposition(s.team[action.from], action.at, action.into, action.angle)
+      )
+        return state
       break
     case 'split':
       if (!split(s.team[action.from], action.at)) return state

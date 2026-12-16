@@ -3,6 +3,7 @@ import { clothes, movement, wearEffects } from './content.json'
 
 import {
   durabilitySchema,
+  angleSchema,
   isGarment,
   pocketSchema,
   validPocket,
@@ -27,6 +28,7 @@ export function conditionFields(durability?: number) {
 }
 const piece = z.object({
   pocket: pocketSchema,
+  angle: angleSchema,
   durability: durabilitySchema,
   item: z.custom<Garment>((v) => typeof v === 'string' && isGarment(v)),
   slot: z.number().int(),

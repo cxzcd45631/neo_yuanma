@@ -1,11 +1,11 @@
-import { pocketFields, type Pocket } from './grid'
+import { angleFields, type Angle, pocketFields, type Pocket } from './grid'
 import { conditionFields, fitsLayer, isGarment, type Worn } from './clothing'
 import { takeOne, items, receive } from './inventory'
 import { sleeping } from './rest'
 import { groundPile, put } from './scavenge'
 import type { Game, Actor } from './state'
 
-export type DressAction = Omit<Worn, 'pocket'> & {
+export type DressAction = Omit<Worn, 'pocket' | 'angle'> & {
   actor: Actor
   cell: number
 } & (
@@ -26,7 +26,7 @@ export function dress(s: Game, action: DressAction) {
   const worn = member.worn ?? []
   if (action.type === 'wear') {
     if (!fitsLayer(worn, action)) return false
-    let durability: number | undefined, pocket: Pocket
+    let durability: number | undefined, pocket: Pocket, angle: Angle | undefined
     if (action.from === 'ground') {
       const pile = groundPile(
         s,
@@ -38,6 +38,7 @@ export function dress(s: Game, action: DressAction) {
       if (!pile) return false
       durability = pile.durability
       pocket = structuredClone(pile.pocket)
+      angle = pile.angle
       if (!--pile.count) s.ground.splice(s.ground.indexOf(pile), 1)
     } else {
       if (!Number.isInteger(action.from)) return false
@@ -45,12 +46,14 @@ export function dress(s: Game, action: DressAction) {
       if (!taken) return false
       durability = taken.durability
       pocket = taken.pocket
+      angle = taken.angle
     }
     worn.push({
       item,
       slot,
       ...conditionFields(durability),
       ...pocketFields(pocket),
+      ...angleFields(angle),
     })
     member.worn = worn
     return '穿上了' + items[item].name
@@ -64,9 +67,9 @@ export function dress(s: Game, action: DressAction) {
         (w.durability ?? 1) === action.durability),
   )
   if (i < 0) return false
-  const { durability, pocket } = worn[i]
-  if (action.to === 'ground') put(s, cell, item, 1, durability, pocket)
-  else if (!receive(member, item, durability, pocket)) return false
+  const { durability, pocket, angle } = worn[i]
+  if (action.to === 'ground') put(s, cell, item, 1, durability, pocket, angle)
+  else if (!receive(member, item, durability, worn[i])) return false
   worn.splice(i, 1)
   if (!worn.length) delete member.worn
   return (

@@ -1,4 +1,4 @@
-import { pocketSchema, pocketKey, validPocket } from './grid'
+import { angleSchema, pocketSchema, pocketKey, validPocket } from './grid'
 import { durabilitySchema, isGarment, wornSchema } from './clothing'
 import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
@@ -57,6 +57,7 @@ const current = shared.extend({
         count: count.min(1),
         durability: durabilitySchema,
         pocket: pocketSchema,
+        angle: angleSchema,
       }),
     )
     .default([]),
@@ -142,7 +143,7 @@ export const saveSchema = z
             ':' +
             (g.durability ?? 1) +
             ':' +
-            pocketKey(g.pocket),
+            pocketKey(g.pocket, g.angle),
         ),
       ).size === s.ground.length &&
       s.searched.every((id) => s.seen.includes(id)) &&

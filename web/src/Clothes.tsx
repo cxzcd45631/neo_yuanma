@@ -1,4 +1,10 @@
-import { pocketOf, pocketKey, type Pocket } from './grid'
+import {
+  pocketOf,
+  pocketKey,
+  type Angle,
+  angleLabel,
+  type Pocket,
+} from './grid'
 import { useState } from 'react'
 import { Shirt } from 'lucide-react'
 import body from '../../img/btn_inv_body.png'
@@ -28,8 +34,10 @@ export function WearButtons({
   from,
   durability,
   pocket,
+  angle,
 }: Props & {
   pocket?: Pocket
+  angle?: Angle
   durability?: number
   item: Garment
   from: number | 'ground'
@@ -55,7 +63,9 @@ export function WearButtons({
               ' ' +
               items[item].name +
               ' · ' +
-              durabilityLabel(durability)
+              durabilityLabel(durability) +
+              angleLabel(angle) +
+              pocketLabel(pocket)
             }
             onClick={() =>
               send({
@@ -66,7 +76,7 @@ export function WearButtons({
                 item,
                 slot,
                 durability: durability ?? 1,
-                pocketKey: pocketKey(pocket),
+                pocketKey: pocketKey(pocket, angle),
               })
             }
           >
@@ -92,6 +102,7 @@ export function pocketLabel(pocket: Pocket) {
               itemName(t.item) +
               ' ×' +
               t.count +
+              angleLabel(t.angle) +
               (t.durability === undefined
                 ? ''
                 : ' ' + durabilityLabel(t.durability)),
@@ -126,7 +137,7 @@ export function Clothes({ game, actor, send }: Props) {
   const [selected, select] = useState<number | null>(null)
   const source = selected === null ? undefined : worn[selected]
   const feet = worn.filter((w) => conditions(w)?.includes(-210)).length
-  const fitsPack = source && canReceive(member, source.item, source.pocket)
+  const fitsPack = source && canReceive(member, source.item, source)
   const ordered = layers.flatMap((l) => {
     const pieces = worn.filter((w) => layerOf(w) === l)
     return Array.from({ length: l.limit }, (_, i) => ({

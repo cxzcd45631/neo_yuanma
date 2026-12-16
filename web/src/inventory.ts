@@ -6,7 +6,11 @@ import {
   slot,
   validPocket,
   pocketFields,
-  type Pocket,
+  type Shape,
+  type Angle,
+  angleFields,
+  canPlace,
+  setAngle,
   type ItemKey,
   type Stack,
 } from './grid'
@@ -84,7 +88,7 @@ export function validLayout(m: Carrier) {
     if (
       count > items[item].limit ||
       !validPocket(item, stack.pocket) ||
-      !fits(placed, item, at, undefined, stack.pocket)
+      !fits(placed, item, at, undefined, stack)
     )
       return false
     if (isSupply(item)) remaining[item] -= count
@@ -103,7 +107,8 @@ function commit(m: Carrier, stacks: Stack[]) {
       (s, i) =>
         s.at === stacks[i].at &&
         s.item === stacks[i].item &&
-        s.count === stacks[i].count,
+        s.count === stacks[i].count &&
+        !stacks[i].angle,
     )
   )
     delete m.layout
@@ -129,12 +134,12 @@ function receiver(m: Carrier, stacks: Stack[], item: ItemKey) {
       : undefined)
   )
 }
-export function canReceive(m: Carrier, item: ItemKey, pocket?: Pocket) {
+export function canReceive(m: Carrier, item: ItemKey, shape: Shape = {}) {
   const stacks = layout(m)
   if (!stacks) return false
   if (receiver(m, stacks, item)) return true
   return (
-    !(m.debt && item === 'water') && slot(stacks, item, undefined, pocket) >= 0
+    !(m.debt && item === 'water') && slot(stacks, item, undefined, shape) >= 0
   )
 }
 function append(
@@ -143,16 +148,17 @@ function append(
   item: ItemKey,
   count: number,
   durability?: number,
-  pocket?: Pocket,
+  shape: Shape = {},
 ) {
-  const at = slot(stacks, item, undefined, pocket)
+  const at = slot(stacks, item, undefined, shape)
   if (at < 0) return false
   stacks.push({
     item,
     at,
     count,
     ...conditionFields(durability),
-    ...pocketFields(pocket),
+    ...pocketFields(shape.pocket),
+    ...angleFields(shape.angle),
   })
   if (isSupply(item)) m.bag[item] += count
   commit(m, stacks)
@@ -162,14 +168,14 @@ export function receive(
   m: Carrier,
   item: ItemKey,
   durability?: number,
-  pocket?: Pocket,
+  shape: Shape = {},
 ) {
   const stacks = layout(m)
   if (!stacks) return false
   const target = receiver(m, stacks, item)
   if (!target) {
     if (m.debt && item === 'water') return false
-    return append(m, stacks, item, 1, durability, pocket)
+    return append(m, stacks, item, 1, durability, shape)
   }
   if (target.item === '11.4') target.item = 'water'
   else target.count++
@@ -177,13 +183,17 @@ export function receive(
   commit(m, stacks)
   return true
 }
-export function fitsBottle(m: Carrier) {
+export function fitsBottle(m: Carrier, angle?: Angle) {
   const stacks = layout(m)
-  return !!stacks && slot(stacks, 'water') >= 0
+  return !!stacks && slot(stacks, 'water', undefined, { angle }) >= 0
 }
-export function receiveBottle(m: Carrier, count: 1 | 2) {
+export function receiveBottle(m: Carrier, count: 1 | 2, angle?: Angle) {
   const stacks = layout(m)
-  return !!m.debt && !!stacks && append(m, stacks, 'water', count)
+  return (
+    !!m.debt &&
+    !!stacks &&
+    append(m, stacks, 'water', count, undefined, { angle })
+  )
 }
 // Moving a bottle moves all its contents. Taking the last portion instead
 // leaves the same bottle at the same offset, even in a completely full bag.
@@ -202,7 +212,7 @@ export function removeBottle(m: Carrier, at: number) {
     m,
     stacks.filter((t) => t !== bottle),
   )
-  return bottle.count
+  return { count: bottle.count, ...angleFields(bottle.angle) } as const
 }
 function retainBottle(m: Carrier, source: Stack) {
   if (m.debt && source.item === 'water' && source.count === 0) {
@@ -243,7 +253,11 @@ export function takeOne(
       stacks.filter((s) => s.count > 0),
     )
   }
-  return { durability: source?.durability, ...pocketFields(source?.pocket) }
+  return {
+    durability: source?.durability,
+    ...pocketFields(source?.pocket),
+    ...angleFields(source?.angle),
+  }
 }
 
 // Quick handoff pours one serving if possible. With no receiving bottle,
@@ -263,28 +277,31 @@ export function canGive(
   )
     return false
   return (
-    canReceive(to, item, source?.pocket) ||
+    canReceive(to, item, source) ||
     (item === 'water' &&
       !!from.debt &&
       !!to.debt &&
       source?.count === 1 &&
-      fitsBottle(to))
+      fitsBottle(to, source.angle))
   )
 }
 export function give(from: Carrier, to: Carrier, item: ItemKey, at?: number) {
   if (!canGive(from, to, item, at)) return false
   if (item === 'water' && from.debt && !canReceive(to, item)) {
     const source = portion(layout(from), item, at)!
-    return removeBottle(from, source.at) === 1 && receiveBottle(to, 1)
+    return (
+      removeBottle(from, source.at)?.count === 1 &&
+      receiveBottle(to, 1, source.angle)
+    )
   }
   const taken = takeOne(from, item, at)
-  return !!taken && receive(to, item, taken.durability, taken.pocket)
+  return !!taken && receive(to, item, taken.durability, taken)
 }
 export function canSplit(m: Carrier, stacks: Stack[], source: Stack) {
   if (source.count <= 1) return false
   return m.debt && source.item === 'water'
     ? stacks.some((t) => t.item === '11.4')
-    : slot(stacks, source.item) >= 0
+    : slot(stacks, source.item, undefined, source) >= 0
 }
 export function split(m: Carrier, at: number) {
   const stacks = layout(m)
@@ -293,7 +310,12 @@ export function split(m: Carrier, at: number) {
   if (m.debt && source.item === 'water') {
     stacks.find((t) => t.item === '11.4')!.item = 'water'
   } else {
-    stacks.push({ at: slot(stacks, source.item), item: source.item, count: 1 })
+    stacks.push({
+      at: slot(stacks, source.item, undefined, source),
+      item: source.item,
+      count: 1,
+      ...angleFields(source.angle),
+    })
   }
   source.count--
   commit(m, stacks)
@@ -332,26 +354,18 @@ export function merge(from: Carrier, at: number, to: Carrier, into: number) {
   return moved
 }
 
-export function canMoveStack(stacks: Stack[], source: Stack, at: number) {
-  return (
-    Number.isInteger(at) &&
-    at >= 0 &&
-    at !== source.at &&
-    fits(
-      stacks.filter((s) => s !== source),
-      source.item,
-      at,
-      undefined,
-      source.pocket,
-    )
-  )
-}
-
-export function reposition(m: Carrier, at: number, into: number) {
+export { canPlace as canMoveStack } from './grid'
+export function reposition(
+  m: Carrier,
+  at: number,
+  into: number,
+  angle?: Angle,
+) {
   const stacks = layout(m)
   const source = stacks?.find((s) => s.at === at)
-  if (!stacks || !source || !canMoveStack(stacks, source, into)) return false
+  if (!stacks || !source || !canPlace(stacks, source, into, angle)) return false
   source.at = into
+  if (angle !== undefined) setAngle(source, angle)
   commit(m, stacks)
   return true
 }

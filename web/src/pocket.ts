@@ -2,6 +2,10 @@ import { clothes } from './content.json'
 import { conditionFields, type Worn } from './clothing'
 import {
   accepts,
+  angleFields,
+  turn,
+  canPlace,
+  setAngle,
   pocketOf,
   slot,
   type Stack,
@@ -18,7 +22,8 @@ export type PocketAction = {
   garment: Garment
   item: ItemKey
   at: number
-  to: 'pocket' | 'pack' | 'ground'
+  to: 'pocket' | 'pack' | 'ground' | 'rotate'
+  rotateFirst?: boolean
 }
 
 // SocketedItem picks the last item at the highest occupied depth, even
@@ -41,8 +46,8 @@ export function insertion(piece: Worn, source: Stack) {
   const stacks = piece.pocket ?? []
   const target = destination(stacks, source.item)
   if (target) return { target, at: target.at }
-  if (slot([], source.item, grid) < 0) return size
-  const at = slot(stacks, source.item, grid)
+  if (slot([], source.item, grid, source) < 0) return size
+  const at = slot(stacks, source.item, grid, source)
   return at < 0 ? '空间不足' : { at }
 }
 
@@ -56,7 +61,8 @@ export function managePocket(s: Game, action: PocketAction) {
   if (to === 'pocket') {
     const source = layout(member)?.find((t) => t.at === at && t.item === item)
     if (!source) return false
-    const pos = insertion(piece, source)
+    const angle = action.rotateFirst ? turn(source.angle) : source.angle
+    const pos = insertion(piece, { ...source, angle })
     if (typeof pos === 'string') return false
     const taken = takeOne(member, item, at)
     if (!taken) return false
@@ -67,13 +73,22 @@ export function managePocket(s: Game, action: PocketAction) {
         at: pos.at,
         count: 1,
         ...conditionFields(taken.durability),
+        ...angleFields(angle),
       })
     return '把' + itemName(item) + '放进了' + itemName(garment) + '的口袋'
   }
   const stack = piece.pocket?.find((t) => t.at === at && t.item === item)
   if (!stack) return false
-  if (to === 'ground') put(s, s[actor], item, 1, stack.durability)
-  else if (!receive(member, item, stack.durability)) return false
+  if (to === 'rotate') {
+    const angle = turn(stack.angle)
+    if (!canPlace(piece.pocket!, stack, at, angle, pocketOf(garment)))
+      return false
+    setAngle(stack, angle)
+    return '旋转了口袋里的' + itemName(item)
+  }
+  if (to === 'ground')
+    put(s, s[actor], item, 1, stack.durability, undefined, stack.angle)
+  else if (!receive(member, item, stack.durability, stack)) return false
   if (!--stack.count) {
     piece.pocket = piece.pocket!.filter((t) => t !== stack)
     if (!piece.pocket.length) delete piece.pocket

@@ -1,9 +1,18 @@
+import { angleFields, angleSchema, type Angle } from './grid'
 import { clothingStats } from './clothing'
 import { random } from './random'
 import { thermal } from './weather'
 import { z } from 'zod'
 import { campTypes, campGear } from './content.json'
-import { consume, receive, slot, fits, items, type Stack } from './inventory'
+import {
+  takeOne,
+  layout,
+  receive,
+  slot,
+  fits,
+  items,
+  type Stack,
+} from './inventory'
 import { generate, put } from './scavenge'
 import type { Game, Actor } from './state'
 import { tiles } from './world'
@@ -25,6 +34,7 @@ const siteSchema = z.object({
       z.object({
         item: z.custom<Gear>((v) => typeof v === 'string' && isGear(v)),
         at: index,
+        angle: angleSchema,
       }),
     )
     .max(Math.max(...Object.values(campTypes).map((t) => t.width * t.height))),
@@ -57,9 +67,9 @@ export function validCamps(s: Game) {
     return local.sites.every((site) => {
       const grid = campTypes[site.type],
         placed: Stack[] = []
-      for (const { item, at } of site.gear) {
-        if (!fits(placed, item, at, grid)) return false
-        placed.push({ item, at, count: 1 })
+      for (const gear of site.gear) {
+        if (!fits(placed, gear.item, gear.at, grid, gear)) return false
+        placed.push({ ...gear, count: 1 })
       }
       return true
     })
@@ -162,14 +172,21 @@ export type CampAction = {
 } & (
   | { op: 'select' }
   | { op: 'mark' }
-  | { op: 'deploy'; item: Gear; from: 'ground' | 'pack' }
+  | {
+      op: 'deploy'
+      item: Gear
+      from: 'ground' | 'pack'
+      angle?: Angle
+      at?: number
+    }
   | { op: 'remove'; item: Gear; at: number; to: 'ground' | 'pack' }
 )
-export function campSlot(site: Camp, item: Gear) {
+export function campSlot(site: Camp, item: Gear, angle?: Angle) {
   return slot(
     site.gear.map((g) => ({ ...g, count: 1 })),
     item,
     campTypes[site.type],
+    { angle },
   )
 }
 export function manageCamp(s: Game, action: CampAction) {
@@ -203,21 +220,39 @@ export function manageCamp(s: Game, action: CampAction) {
   const { item } = action
   if (!isGear(item)) return false
   if (action.op === 'deploy') {
-    const at = campSlot(site, item)
+    const source =
+      action.from === 'pack'
+        ? layout(member)?.find(
+            (t) =>
+              t.item === item &&
+              (action.at === undefined || action.at === t.at),
+          )
+        : undefined
+    const pile =
+      action.from === 'ground'
+        ? s.ground.find(
+            (g) =>
+              g.cell === cell &&
+              g.item === item &&
+              (action.angle === undefined || (g.angle ?? 0) === action.angle),
+          )
+        : undefined
+    const angle = source?.angle ?? pile?.angle
+    const at = campSlot(site, item, angle)
     if (at < 0) return false
     if (action.from === 'ground') {
-      const pile = s.ground.find((g) => g.cell === cell && g.item === item)
       if (!pile) return false
       if (!--pile.count) s.ground.splice(s.ground.indexOf(pile), 1)
-    } else if (!consume(member, item)) return false
-    site.gear.push({ item, at })
+    } else if (!source || !takeOne(member, item, source.at)) return false
+    site.gear.push({ item, at, ...angleFields(angle) })
     local.marked = true
     return '在营地放置了' + items[item].name
   }
   const i = site.gear.findIndex((g) => g.item === item && g.at === action.at)
   if (i < 0) return false
-  if (action.to === 'ground') put(s, cell, item)
-  else if (!receive(member, item)) return false
+  if (action.to === 'ground')
+    put(s, cell, item, 1, undefined, undefined, site.gear[i].angle)
+  else if (!receive(member, item, undefined, site.gear[i])) return false
   site.gear.splice(i, 1)
   if (!local.sites.some((c) => c.gear.length)) delete local.marked
   return '从营地取出了' + items[item].name

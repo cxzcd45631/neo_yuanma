@@ -1,4 +1,4 @@
-import { pocketKey } from './grid'
+import { angleLabel, pocketKey } from './grid'
 import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
@@ -128,14 +128,21 @@ export function SearchPanel({
       </h3>
       {!ground.length && !loose.length && <p>脚下没有物品。</p>}
       {ground.map((g) => {
-        const issue = pickupIssue(game, 'player', g.item, false, g.pocket)
+        const issue = pickupIssue(game, 'player', g.item, false, g)
         return (
           <div
             className="find"
-            key={g.item + ':' + (g.durability ?? 1) + ':' + pocketKey(g.pocket)}
+            key={
+              g.item +
+              ':' +
+              (g.durability ?? 1) +
+              ':' +
+              pocketKey(g.pocket, g.angle)
+            }
           >
             <span>
               {groundName(g.item)} ×{g.count}
+              {angleLabel(g.angle)}
               {isGarment(g.item) && (
                 <span className="garment-life">
                   {durabilityLabel(g.durability)}
@@ -155,6 +162,7 @@ export function SearchPanel({
                 from="ground"
                 durability={g.durability}
                 pocket={g.pocket}
+                angle={g.angle}
               />
             )}
             <button
@@ -165,7 +173,7 @@ export function SearchPanel({
                   actor: 'player',
                   item: g.item,
                   durability: g.durability ?? 1,
-                  pocketKey: pocketKey(g.pocket),
+                  pocketKey: pocketKey(g.pocket, g.angle),
                 })
                 setActed(true)
               }}

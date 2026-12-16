@@ -180,7 +180,7 @@ function wearDown(s: Game, a: Actor) {
       return itemName(key) + ' ×' + part.count
     })
     for (const t of piece.pocket ?? []) {
-      put(s, s[a], t.item, t.count, t.durability)
+      put(s, s[a], t.item, t.count, t.durability, undefined, t.angle)
       drops.push(itemName(t.item) + ' ×' + t.count)
     }
     record(

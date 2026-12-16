@@ -1,3 +1,4 @@
+import { angleLabel } from './grid'
 import { useState } from 'react'
 import { BedDouble, Check, Tent, X, MapPin } from 'lucide-react'
 import { campTypes } from './content.json'
@@ -126,17 +127,24 @@ export function CampPanel({ game, send, close, start }: Props) {
                 : '无需睡袋也能入睡'}
             </small>
           </h3>
-          {active.gear.map(({ item, at }) => (
+          {active.gear.map(({ item, at, angle }) => (
             <div className="camp-item" key={at}>
-              <img src={items[item].image} alt="" />
-              <span>{items[item].name}</span>
+              <img
+                src={items[item].image}
+                style={{ rotate: (angle ?? 0) + 'deg' }}
+                alt=""
+              />
+              <span>
+                {items[item].name}
+                {angleLabel(angle)}
+              </span>
               <button
-                disabled={asleep || !canReceive(member, item)}
+                disabled={asleep || !canReceive(member, item, { angle })}
                 onClick={() =>
                   send({ ...action, op: 'remove', item, at, to: 'pack' })
                 }
               >
-                {canReceive(member, item) ? '收回' : '背包满'}
+                {canReceive(member, item, { angle }) ? '收回' : '背包满'}
               </button>
               <button
                 disabled={asleep}
@@ -148,18 +156,33 @@ export function CampPanel({ game, send, close, start }: Props) {
               </button>
             </div>
           ))}
-          {gear.map(({ item, count, from }, i) => {
-            const full = campSlot(active, item) < 0
+          {gear.map((entry, i) => {
+            const { item, count, from, angle } = entry
+            const full = campSlot(active, item, angle) < 0
             return (
               <div className="camp-item" key={from + i}>
-                <img src={items[item].image} alt="" />
+                <img
+                  src={items[item].image}
+                  style={{ rotate: (angle ?? 0) + 'deg' }}
+                  alt=""
+                />
                 <span>
                   {items[item].name} ×{count}
+                  {angleLabel(angle)}
                   <small>{from === 'ground' ? '地面' : '背包'}</small>
                 </span>
                 <button
                   disabled={asleep || full}
-                  onClick={() => send({ ...action, op: 'deploy', item, from })}
+                  onClick={() =>
+                    send({
+                      ...action,
+                      op: 'deploy',
+                      item,
+                      from,
+                      angle: angle ?? 0,
+                      at: entry.from === 'pack' ? entry.at : undefined,
+                    })
+                  }
                 >
                   {full ? '放不下' : '放入营地'}
                 </button>

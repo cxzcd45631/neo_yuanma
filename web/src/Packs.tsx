@@ -1,7 +1,17 @@
-import { footprint, pocketKey, pocketOf, type Stack } from './grid'
+import {
+  angleLabel,
+  turn,
+  type Angle,
+  footprint,
+  pocketKey,
+  pocketOf,
+  type Stack,
+} from './grid'
 import { accessible, insertion } from './pocket'
 import { useEffect, useRef, useState } from 'react'
 import {
+  RotateCcw,
+  RotateCw,
   ArrowLeft,
   ArrowRight,
   Backpack,
@@ -335,10 +345,19 @@ export function Packs({ game, send, close }: Props) {
 function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   const [from, setFrom] = useState<Actor>('player')
   const [selected, setSelected] = useState<number | null>(null)
-  const [placing, setPlacing] = useState(false)
+  const [pending, setPending] = useState<Angle | null>(null)
+  const placing = pending !== null
   const canShare = together(game) && !sleeping(game.team.ally.rest)
   const stacks = layout(game.team[from])
   const source = stacks?.find((s) => s.at === selected)
+  const preview = source && placing && footprint({ ...source, angle: pending })
+  function rotate(direction: 1 | -1) {
+    if (!source || !stacks) return
+    const angle = turn(pending ?? source.angle, direction)
+    if (!placing && canMoveStack(stacks, source, source.at, angle))
+      send({ type: 'place', from, at: source.at, into: source.at, angle })
+    else setPending(angle)
+  }
   const debt = game.team[from].debt
   const use = source && debt && effect(source.item)
   const bottled = !!debt && source?.item === 'water'
@@ -350,10 +369,16 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   }, 0)
   function select(at: number | null) {
     setSelected(at)
-    setPlacing(false)
+    setPending(null)
   }
   const ground = game.ground.filter((g) => g.cell === game[from])
   const cells = pack.width * pack.height
+  const targets =
+    placing && stacks && source
+      ? Array.from({ length: cells }, (_, at) => at).filter((at) =>
+          canMoveStack(stacks, source, at, pending),
+        )
+      : []
   return (
     <section className={'storage ' + from} aria-label="物品整理">
       <div className="pack-tabs">
@@ -400,6 +425,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 itemName(s.item) +
                 ' ×' +
                 s.count +
+                angleLabel(s.angle) +
                 (isGarment(s.item)
                   ? ' · ' +
                     durabilityLabel(s.durability) +
@@ -419,49 +445,42 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   }}
                   onClick={() => select(s.at)}
                 >
-                  <img
-                    style={{
-                      transform:
-                        isGarment(s.item) && clothes[s.item].mirrored
-                          ? 'scaleX(-1)'
-                          : undefined,
-                    }}
-                    src={stackImage(s)}
-                    alt=""
-                  />
+                  <img style={imageStyle(s)} src={stackImage(s)} alt="" />
                   {items[s.item].limit > 1 && <b>{s.count}</b>}
                 </button>
               )
             })}
             {placing &&
               source &&
-              Array.from(
-                { length: cells },
-                (_, at) =>
-                  canMoveStack(stacks, source, at) && (
-                    <button
-                      key={'put' + at}
-                      className="place"
-                      aria-label={
-                        '移到第' +
-                        (Math.floor(at / pack.width) + 1) +
-                        '行第' +
-                        ((at % pack.width) + 1) +
-                        '列'
-                      }
-                      style={{
-                        gridColumn: (at % pack.width) + 1,
-                        gridRow: Math.floor(at / pack.width) + 1,
-                      }}
-                      onClick={() => {
-                        send({ type: 'place', from, at: source.at, into: at })
-                        select(at)
-                      }}
-                    >
-                      +
-                    </button>
-                  ),
-              )}
+              targets.map((at) => (
+                <button
+                  key={'put' + at}
+                  className="place"
+                  aria-label={
+                    '移到第' +
+                    (Math.floor(at / pack.width) + 1) +
+                    '行第' +
+                    ((at % pack.width) + 1) +
+                    '列'
+                  }
+                  style={{
+                    gridColumn: (at % pack.width) + 1,
+                    gridRow: Math.floor(at / pack.width) + 1,
+                  }}
+                  onClick={() => {
+                    send({
+                      type: 'place',
+                      from,
+                      at: source.at,
+                      into: at,
+                      angle: pending,
+                    })
+                    select(at)
+                  }}
+                >
+                  +
+                </button>
+              ))}
           </div>
           <div className="stack-tools">
             {!source ? (
@@ -482,8 +501,8 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   {itemName(source.item)} ×{source.count}
                 </strong>
                 <p>
-                  {footprint(source).width} × {footprint(source).height} 格 ·
-                  上限 {items[source.item].limit}
+                  {footprint(source).width} × {footprint(source).height} 格
+                  {angleLabel(source.angle)} · 上限 {items[source.item].limit}
                   {debt && <> · {kilos(stackGrams(source))} kg</>}
                   {isGarment(source.item) && (
                     <span className="garment-life">
@@ -504,6 +523,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     from={source.at}
                     durability={source.durability}
                     pocket={source.pocket}
+                    angle={source.angle}
                   />
                 )}
                 {game.survey &&
@@ -515,7 +535,14 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     )
                       return null
                     const pos = insertion(w, source)
-                    const issue = typeof pos === 'string' ? pos : null
+                    const rotateFirst =
+                      typeof pos === 'string' &&
+                      typeof insertion(w, {
+                        ...source,
+                        angle: turn(source.angle),
+                      }) !== 'string'
+                    const issue =
+                      typeof pos === 'string' && !rotateFirst ? pos : null
                     return (
                       <button
                         className="stow"
@@ -529,13 +556,16 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                             item: source.item,
                             at: source.at,
                             to: 'pocket',
+                            rotateFirst,
                           })
                           if (source.count === 1) select(null)
                         }}
                       >
                         {issue
                           ? itemName(w.item) + ' · ' + issue
-                          : '放进' + itemName(w.item) + '口袋 ×1'}
+                          : (rotateFirst ? '右转后放进' : '放进') +
+                            itemName(w.item) +
+                            '口袋 ×1'}
                       </button>
                     )
                   })}
@@ -583,11 +613,44 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     )}
                   </div>
                 )}
-                <button onClick={() => setPlacing(!placing)}>
-                  {placing ? '取消移动' : '移动位置'}
+                {preview && (
+                  <div className="turn-preview">
+                    <img
+                      src={stackImage(source)}
+                      alt=""
+                      style={{ rotate: pending + 'deg' }}
+                    />
+                    <span>
+                      待放置 · {pending}°<br />
+                      {preview.width} × {preview.height} 格
+                    </span>
+                  </div>
+                )}
+                <div className="turn-tools">
+                  <button onClick={() => rotate(-1)}>
+                    <RotateCcw size={15} />
+                    左转 90°
+                  </button>
+                  <button onClick={() => rotate(1)}>
+                    <RotateCw size={15} />
+                    右转 90°
+                  </button>
+                </div>
+                <button
+                  onClick={() =>
+                    setPending(placing ? null : (source.angle ?? 0))
+                  }
+                >
+                  {placing ? '取消放置' : '移动位置'}
                 </button>
                 {placing ? (
-                  <p>点亮起的 + 号，指定物品左上角。</p>
+                  <p role="status">
+                    {targets.length
+                      ? (pending !== (source.angle ?? 0)
+                          ? '旋转待确认。'
+                          : '') + '点亮起的 + 号，指定物品左上角。'
+                      : '当前方向没有空位，请旋转或取消。'}
+                  </p>
                 ) : (
                   <>
                     {!isSupply(source.item) && (
@@ -597,7 +660,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                           !canReceive(
                             game.team[other[from]],
                             source.item,
-                            source.pocket,
+                            source,
                           )
                         }
                         onClick={() =>
@@ -615,7 +678,8 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     {bottled && (
                       <button
                         disabled={
-                          !canShare || !fitsBottle(game.team[other[from]])
+                          !canShare ||
+                          !fitsBottle(game.team[other[from]], source.angle)
                         }
                         onClick={() => {
                           send({ type: 'passBottle', from, at: source.at })
@@ -703,12 +767,21 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
       {ground.length > 0 && (
         <div className="ground">
           <span>{who[from]}脚下</span>
-          {ground.map(({ item, count, durability, pocket }) => {
-            const issue = pickupIssue(game, from, item, false, pocket)
+          {ground.map(({ item, count, durability, pocket, angle }) => {
+            const issue = pickupIssue(game, from, item, false, {
+              pocket,
+              angle,
+            })
             return (
               <div
                 className="ground-actions"
-                key={item + ':' + (durability ?? 1) + ':' + pocketKey(pocket)}
+                key={
+                  item +
+                  ':' +
+                  (durability ?? 1) +
+                  ':' +
+                  pocketKey(pocket, angle)
+                }
               >
                 <button
                   disabled={!!issue}
@@ -718,11 +791,12 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                       actor: from,
                       item,
                       durability: durability ?? 1,
-                      pocketKey: pocketKey(pocket),
+                      pocketKey: pocketKey(pocket, angle),
                     })
                   }
                 >
-                  {groundName(item)} ×{count} ·{' '}
+                  {groundName(item)} ×{count}
+                  {angleLabel(angle)} ·{' '}
                   {isGarment(item) &&
                     durabilityLabel(durability) + pocketLabel(pocket) + ' · '}
                   {issue === '背包装不下'
@@ -739,6 +813,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     from="ground"
                     durability={durability}
                     pocket={pocket}
+                    angle={angle}
                   />
                 )}
               </div>
@@ -750,6 +825,18 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   )
 }
 
+// Restore the unrotated aspect ratio before turning the artwork inside its new box.
+function imageStyle(s: Stack) {
+  const { width, height } = footprint(s)
+  const sideways = s.angle === 90 || s.angle === 270
+  const mirror = isGarment(s.item) && clothes[s.item].mirrored
+  return {
+    width: (sideways ? (90 * height) / width : 90) + '%',
+    height: (sideways ? (90 * width) / height : 90) + '%',
+    transform:
+      'rotate(' + (s.angle ?? 0) + 'deg)' + (mirror ? ' scaleX(-1)' : ''),
+  }
+}
 function stackImage(s: Stack) {
   if (isSupply(s.item)) return icons[s.item]
   if (isGarment(s.item)) return storedImage({ ...s, item: s.item })
@@ -807,7 +894,7 @@ function Pockets({
                   footprint(t).height,
               }}
             >
-              <img src={stackImage(t)} alt="" />
+              <img style={imageStyle(t)} src={stackImage(t)} alt="" />
               {t.count > 1 && <b>{t.count}</b>}
             </span>
           ))}
@@ -828,13 +915,27 @@ function Pockets({
               item: t.item,
               at: t.at,
             } as const
-            const fits = canReceive(member, t.item)
+            const fits = canReceive(member, t.item, t)
+            const canTurn = canMoveStack(contents, t, t.at, turn(t.angle), grid)
             return (
               <div key={t.at} className="pocket-item">
                 <span>
-                  {itemName(t.item)} ×{t.count} · {kilos(stackGrams(t))} kg{' '}
-                  {t.durability !== undefined && durabilityLabel(t.durability)}
+                  {itemName(t.item)} ×{t.count}
+                  {angleLabel(t.angle)} · {kilos(stackGrams(t))} kg{' '}
+                  {t.durability !== undefined && (
+                    <span className="garment-life">
+                      {durabilityLabel(t.durability)}
+                    </span>
+                  )}
                 </span>
+                <button
+                  disabled={!canTurn}
+                  title={canTurn ? '右转 90°' : '口袋内没有旋转空间'}
+                  aria-label={itemName(t.item) + '在口袋内右转 90°'}
+                  onClick={() => send({ ...action, to: 'rotate' })}
+                >
+                  <RotateCw size={15} />
+                </button>
                 <button
                   disabled={!fits}
                   onClick={() => send({ ...action, to: 'pack' })}

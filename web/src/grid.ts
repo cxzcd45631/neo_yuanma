@@ -16,7 +16,20 @@ export function isGarment(key: string): key is Garment {
 // Saves before stage 10 have no durability. Missing means factory condition.
 // Store the raw fraction; display rounding must never change the next tick.
 export const durabilitySchema = z.number().min(0).max(1).optional()
+// Pre-rotation saves omit angle. Use degrees, clockwise from the stored sprite.
+export const angleSchema = z.literal([0, 90, 180, 270]).optional()
+export type Angle = NonNullable<z.infer<typeof angleSchema>>
+export function angleFields(angle?: Angle) {
+  return angle ? { angle } : {}
+}
+export function turn(angle: Angle = 0, direction: 1 | -1 = 1): Angle {
+  return ((angle + direction * 90 + 360) % 360) as Angle
+}
+export function angleLabel(angle?: Angle) {
+  return angle ? ' · ' + angle + '°' : ''
+}
 const baseStack = z.object({
+  angle: angleSchema,
   at: z
     .number()
     .int()
@@ -39,15 +52,23 @@ export function pocketOf(item: string) {
     ? pockets[item as keyof typeof pockets]
     : undefined
 }
-export function footprint({ item, pocket }: Pick<Stack, 'item' | 'pocket'>) {
-  return (pocket && pocketOf(item)?.filled) || items[item].outer
+export type Shape = Pick<Stack, 'angle' | 'pocket'>
+export function footprint({ item, pocket, angle }: Shape & { item: ItemKey }) {
+  const size = (pocket && pocketOf(item)?.filled) || items[item].outer
+  return angle === 90 || angle === 270
+    ? { ...size, width: size.height, height: size.width }
+    : size
 }
-export function pocketKey(pocket?: Pocket) {
+// Ground piles sharing a definition and condition still differ by facing or pocket layout.
+export function pocketKey(pocket?: Pocket, angle?: Angle) {
   return (
-    pocket
-      ?.map((t) => [t.at, t.item, t.count, t.durability ?? 1].join(':'))
+    (angle ? angle + ';' : '') +
+    (pocket
+      ?.map((t) =>
+        [t.at, t.item, t.count, t.durability ?? 1, t.angle ?? 0].join(':'),
+      )
       .sort()
-      .join('|') ?? ''
+      .join('|') ?? '')
   )
 }
 export function pocketFields(pocket?: Pocket) {
@@ -58,9 +79,14 @@ export function fits(
   item: ItemKey,
   at: number,
   grid: { width: number; height: number } = pack,
-  pocket?: Pocket,
+  shape: Shape = {},
 ) {
-  const { width, height } = footprint({ item, pocket })
+  if (!Number.isInteger(at) || at < 0) return false
+  const { width, height } = footprint({
+    item,
+    angle: shape.angle,
+    pocket: shape.pocket,
+  })
   const x = at % grid.width,
     y = Math.floor(at / grid.width)
   if (x + width > grid.width || y + height > grid.height) return false
@@ -81,11 +107,36 @@ export function slot(
   stacks: Stack[],
   item: ItemKey,
   grid: { width: number; height: number } = pack,
-  pocket?: Pocket,
+  shape: Shape = {},
 ) {
   for (let at = 0; at < grid.width * grid.height; at++)
-    if (fits(stacks, item, at, grid, pocket)) return at
+    if (fits(stacks, item, at, grid, shape)) return at
   return -1
+}
+
+// Validate the whole move against the remaining stacks before changing anything.
+export function canPlace(
+  stacks: Stack[],
+  source: Stack,
+  at: number,
+  angle: Angle = source.angle ?? 0,
+  grid: { width: number; height: number } = pack,
+) {
+  return (
+    (at !== source.at || angle !== (source.angle ?? 0)) &&
+    angleSchema.safeParse(angle).success &&
+    fits(
+      stacks.filter((s) => s !== source),
+      source.item,
+      at,
+      grid,
+      { angle, pocket: source.pocket },
+    )
+  )
+}
+export function setAngle(stack: Stack, angle: Angle) {
+  if (angle) stack.angle = angle
+  else delete stack.angle
 }
 
 export function accepts(owner: string, stack: Stack) {
@@ -114,7 +165,7 @@ export function validPocket(owner: string, pocket?: Pocket) {
         accepts(owner, s) &&
         (s.durability === undefined || isGarment(s.item)) &&
         s.count <= items[s.item].limit &&
-        fits(pocket.slice(0, i), s.item, s.at, grid),
+        fits(pocket.slice(0, i), s.item, s.at, grid, s),
     )
   )
 }

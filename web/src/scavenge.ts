@@ -1,4 +1,11 @@
-import { pocketFields, pocketKey, type Pocket } from './grid'
+import {
+  type Shape,
+  type Angle,
+  angleFields,
+  pocketFields,
+  pocketKey,
+  type Pocket,
+} from './grid'
 import { isGarment, conditionFields, type Garment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
@@ -179,7 +186,7 @@ export function groundPile(
     (g) =>
       g.cell === cell &&
       g.item === item &&
-      (key === undefined || pocketKey(g.pocket) === key) &&
+      (key === undefined || pocketKey(g.pocket, g.angle) === key) &&
       (durability === undefined || (g.durability ?? 1) === durability),
   )
 }
@@ -190,8 +197,15 @@ export function put(
   count = 1,
   durability?: number,
   pocket?: Pocket,
+  angle?: Angle,
 ) {
-  const pile = groundPile(s, cell, item, durability ?? 1, pocketKey(pocket))
+  const pile = groundPile(
+    s,
+    cell,
+    item,
+    durability ?? 1,
+    pocketKey(pocket, angle),
+  )
   if (pile) pile.count += count
   else
     s.ground.push({
@@ -200,6 +214,7 @@ export function put(
       count,
       ...conditionFields(durability),
       ...pocketFields(pocket),
+      ...angleFields(angle),
     })
 }
 // The weight check in AICreature applies to autonomous collection.
@@ -209,13 +224,18 @@ export function pickupIssue(
   actor: Actor,
   item: GroundKey,
   automatic = false,
-  pocket?: Pocket,
+  shape: Shape = {},
 ) {
   const m = s.team[actor]
   const packaged = item === 'bottle1' || item === 'bottle2'
-  if (packaged ? !m.debt || !fitsBottle(m) : !canReceive(m, item, pocket))
+  if (
+    packaged
+      ? !m.debt || !fitsBottle(m, shape.angle)
+      : !canReceive(m, item, shape)
+  )
     return item === 'water' && m.debt ? '需空瓶或半瓶水' : '背包装不下'
-  if (automatic && m.debt && tooHeavy(m, item, pocket)) return '会达到负重上限'
+  if (automatic && m.debt && tooHeavy(m, item, shape.pocket))
+    return '会达到负重上限'
 }
 export function tooHeavy(
   m: Game['team'][Actor],
@@ -242,12 +262,12 @@ export function pickup(
   key?: string,
 ) {
   const pile = groundPile(s, s[actor], item, durability, key)
-  if (!pile || pickupIssue(s, actor, item, automatic, pile.pocket)) return false
+  if (!pile || pickupIssue(s, actor, item, automatic, pile)) return false
   const m = s.team[actor]
   const taken =
     item === 'bottle1' || item === 'bottle2'
-      ? receiveBottle(m, item === 'bottle1' ? 1 : 2)
-      : receive(m, item, pile.durability, structuredClone(pile.pocket))
+      ? receiveBottle(m, item === 'bottle1' ? 1 : 2, pile.angle)
+      : receive(m, item, pile.durability, structuredClone(pile))
   if (!taken) return false
   if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
   return true

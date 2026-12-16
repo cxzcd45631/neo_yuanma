@@ -1,4 +1,4 @@
-import { pocketKey, type Pocket } from './grid'
+import { pocketKey, type Shape } from './grid'
 import {
   available,
   cost,
@@ -89,7 +89,7 @@ function takeTask(item: GroundKey) {
   return (isGarment(item) ? '穿上' : '捡起') + groundName(item)
 }
 function findLoot(s: Game, id: number) {
-  let pocket: Pocket
+  let shape: Shape = {}
   let item: GroundKey | undefined, blocked: GroundKey | undefined
   let rank = -1,
     durability: number | undefined
@@ -108,7 +108,7 @@ function findLoot(s: Game, id: number) {
     if (
       garment
         ? tooHeavy(s.team.ally, key, pile.pocket)
-        : pickupIssue(s, 'ally', key, true)
+        : pickupIssue(s, 'ally', key, true, pile)
     ) {
       blocked ??= key
       continue
@@ -125,13 +125,13 @@ function findLoot(s: Game, id: number) {
       value > rank ||
       (value === rank && item && (key < item || betterCopy))
     ) {
-      pocket = pile.pocket
+      shape = pile
       durability = pile.durability ?? 1
       item = key
       rank = value
     }
   }
-  return { item, blocked, rank, durability, pocket }
+  return { item, blocked, rank, durability, shape }
 }
 
 // Try each gift in delivery order. Both might fit separately but compete
@@ -362,7 +362,10 @@ export function companionTurn(state: Game) {
     const { item, blocked } = loot
     if (item && isGarment(item)) {
       const slot = ownSlot(s, item)
-      if (slot !== undefined && !tooHeavy(s.team.ally, item, loot.pocket)) {
+      if (
+        slot !== undefined &&
+        !tooHeavy(s.team.ally, item, loot.shape.pocket)
+      ) {
         const result = dress(s, {
           type: 'wear',
           actor: 'ally',
@@ -371,11 +374,21 @@ export function companionTurn(state: Game) {
           slot,
           from: 'ground',
           durability: loot.durability,
-          pocketKey: pocketKey(loot.pocket),
+          pocketKey: pocketKey(loot.shape.pocket, loot.shape.angle),
         })
         if (result) record(s, '小尾' + result + '。')
       }
-    } else if (item && pickup(s, 'ally', item, true))
+    } else if (
+      item &&
+      pickup(
+        s,
+        'ally',
+        item,
+        true,
+        loot.durability,
+        pocketKey(loot.shape.pocket, loot.shape.angle),
+      )
+    )
       record(s, '小尾捡起了' + groundName(item) + ' ×1。')
     else if (blocked)
       record(s, '小尾' + refusal(s, blocked) + '，物品留在原地。')
