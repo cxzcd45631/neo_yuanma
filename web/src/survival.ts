@@ -1,3 +1,5 @@
+import { clothes } from './content.json'
+import { put } from './scavenge'
 import { clothingStats } from './clothing'
 import { random } from './random'
 import { thermal, expose } from './weather'
@@ -159,6 +161,36 @@ export function refillModifier(s: Game, a: Actor) {
     clothingStats(m.worn).moves
   )
 }
+// Creature.EndTurn processes equipment before exposure and AP recovery.
+// None of these materials can occupy the broken garment's slot, so
+// ReplaceDegradedItem falls back to the owner's current ground cell.
+function wearDown(s: Game, a: Actor) {
+  const member = s.team[a]
+  if (!member.worn) return
+  member.worn = member.worn.filter((piece) => {
+    const def = clothes[piece.item]
+    const before = piece.durability ?? def.durability
+    piece.durability = Math.max(0, before - def.wear)
+    if (piece.durability > 0) return true
+    // Index 1 is reserved for items already broken at the start of the hour.
+    const remains = def.replacements[before <= 0 ? 1 : 0]
+    const drops = remains.map((part) => {
+      const key = part.item as ItemKey
+      put(s, s[a], key, part.count)
+      return itemName(key) + ' ×' + part.count
+    })
+    record(
+      s,
+      who[a] +
+        '的' +
+        itemName(piece.item) +
+        '损坏了。' +
+        (drops.length ? '脚下留下了' + drops.join('、') + '。' : ''),
+    )
+    return false
+  })
+  if (!member.worn.length) delete member.worn
+}
 function settleNeeds(s: Game) {
   const roll = () => random(s.survey!)
   for (const key of needs) {
@@ -174,6 +206,7 @@ function settleNeeds(s: Game) {
     const asleep = sleeping(rest)
     // The previous temperature condition applies to this refill and hour of sleep.
     const member = s.team[a]
+    wearDown(s, a)
     const stats = campStats(s, a)
     const last = thermal(member.core)
     d.moves = refillModifier(s, a)

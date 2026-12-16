@@ -51,11 +51,18 @@ function range(s: Game, a: Actor) {
   return safeRange(s.team[a].core!, false, false, campStats(s, a))
 }
 test('a real apartment search yields a portable shirt with its stored dimensions', () => {
-  const start = expedition(2323661502)
+  // Each generated garment now consumes one random draw (TreasureGroup).
+  const start = expedition(500282233)
+  const durability = 0.31641412526369095
   const city = act(start, { type: 'move', id: 70 })
-  const s = act(city, { type: 'scavenge', site: 3 })
+  const s = act(city, { type: 'scavenge', site: 5 })
   expect(s.survey!.cells[70].loose[shirt]).toBeUndefined()
-  expect(s.ground).toContainEqual({ cell: 70, item: shirt, count: 1 })
+  expect(s.ground).toContainEqual({
+    cell: 70,
+    item: shirt,
+    count: 1,
+    durability,
+  })
   expect(items[shirt]).toMatchObject({
     name: '棕色衬衫',
     outer: { width: 3, height: 2 },
@@ -63,7 +70,7 @@ test('a real apartment search yields a portable shirt with its stored dimensions
   })
   expect(clothes[shirt].slots).toEqual([{ slot: 11, ids: [19] }])
   expect(wear(s, 'player').team.player.worn).toEqual([
-    { slot: 11, item: shirt },
+    { slot: 11, item: shirt, durability },
   ])
 })
 

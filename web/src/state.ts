@@ -1,4 +1,4 @@
-import { isGarment, wornSchema } from './clothing'
+import { durabilitySchema, isGarment, wornSchema } from './clothing'
 import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
 import { restSchema, freshRest, sleeping } from './rest'
@@ -49,7 +49,14 @@ const current = shared.extend({
   camps: campsSchema.optional(),
   weather: weatherSchema.optional(),
   ground: z
-    .array(z.object({ cell, item: groundKey, count: count.min(1) }))
+    .array(
+      z.object({
+        cell,
+        item: groundKey,
+        count: count.min(1),
+        durability: durabilitySchema,
+      }),
+    )
     .default([]),
   support: z.boolean().default(false),
   team: z.object({ player: survivor, ally: survivor }),
@@ -114,12 +121,14 @@ export const saveSchema = z
       actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
       s.ground.every(
         (g) =>
+          (g.durability === undefined || (!!s.survey && isGarment(g.item))) &&
           s.seen.includes(g.cell) &&
           tiles[g.cell]?.passable &&
           (s.survey || (g.item !== 'bottle1' && g.item !== 'bottle2')),
       ) &&
-      new Set(s.ground.map((g) => g.cell + ':' + g.item)).size ===
-        s.ground.length &&
+      new Set(
+        s.ground.map((g) => g.cell + ':' + g.item + ':' + (g.durability ?? 1)),
+      ).size === s.ground.length &&
       s.searched.every((id) => s.seen.includes(id)) &&
       (s.target === null ||
         (s.seen.includes(s.target) && tiles[s.target]?.passable)),

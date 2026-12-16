@@ -11,7 +11,7 @@ import {
 import type { Game } from './state'
 import type { Action } from './game'
 import { tiles, dark } from './world'
-import { isGarment } from './clothing'
+import { durabilityLabel, isGarment } from './clothing'
 import { WearButtons } from './Clothes'
 import './search.css'
 
@@ -129,9 +129,14 @@ export function SearchPanel({
       {ground.map((g) => {
         const issue = pickupIssue(game, 'player', g.item)
         return (
-          <div className="find" key={g.item}>
+          <div className="find" key={g.item + ':' + (g.durability ?? 1)}>
             <span>
               {groundName(g.item)} ×{g.count}
+              {isGarment(g.item) && (
+                <span className="garment-life">
+                  {durabilityLabel(g.durability)}
+                </span>
+              )}
             </span>
             {isGarment(g.item) && (
               <WearButtons
@@ -143,12 +148,18 @@ export function SearchPanel({
                 }}
                 item={g.item}
                 from="ground"
+                durability={g.durability}
               />
             )}
             <button
               disabled={!!issue}
               onClick={() => {
-                send({ type: 'pickup', actor: 'player', item: g.item })
+                send({
+                  type: 'pickup',
+                  actor: 'player',
+                  item: g.item,
+                  durability: g.durability ?? 1,
+                })
                 setActed(true)
               }}
             >

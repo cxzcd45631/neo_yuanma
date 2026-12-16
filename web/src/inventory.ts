@@ -1,4 +1,9 @@
-import type { Worn } from './clothing'
+import {
+  conditionFields,
+  durabilitySchema,
+  isGarment,
+  type Worn,
+} from './clothing'
 import { z } from 'zod'
 import { items as basics, pack, scavengingData } from './content.json'
 import type { Rest } from './rest'
@@ -24,6 +29,7 @@ export const stackSchema = z.object({
     (key) => typeof key === 'string' && Object.hasOwn(items, key),
   ),
   count: z.number().int().positive(),
+  durability: durabilitySchema,
 })
 export type Stack = z.infer<typeof stackSchema>
 export type Carrier = {
@@ -110,6 +116,7 @@ export function validLayout(m: Carrier) {
   const placed: Stack[] = []
   for (const stack of m.layout) {
     const { item, count, at } = stack
+    if (stack.durability !== undefined && !isGarment(item)) return false
     if (count > items[item].limit || !fits(placed, item, at)) return false
     if (isSupply(item)) remaining[item] -= count
     placed.push(stack)
@@ -159,21 +166,27 @@ export function canReceive(m: Carrier, item: ItemKey) {
   if (receiver(m, stacks, item)) return true
   return !(m.debt && item === 'water') && slot(stacks, item) >= 0
 }
-function append(m: Carrier, stacks: Stack[], item: ItemKey, count: number) {
+function append(
+  m: Carrier,
+  stacks: Stack[],
+  item: ItemKey,
+  count: number,
+  durability?: number,
+) {
   const at = slot(stacks, item)
   if (at < 0) return false
-  stacks.push({ item, at, count })
+  stacks.push({ item, at, count, ...conditionFields(durability) })
   if (isSupply(item)) m.bag[item] += count
   commit(m, stacks)
   return true
 }
-export function receive(m: Carrier, item: ItemKey) {
+export function receive(m: Carrier, item: ItemKey, durability?: number) {
   const stacks = layout(m)
   if (!stacks) return false
   const target = receiver(m, stacks, item)
   if (!target) {
     if (m.debt && item === 'water') return false
-    return append(m, stacks, item, 1)
+    return append(m, stacks, item, 1, durability)
   }
   if (target.item === '11.4') target.item = 'water'
   else target.count++
@@ -220,10 +233,24 @@ function portion(stacks: Stack[] | null, item: ItemKey, at?: number) {
     .sort((a, b) => a.count - b.count)[0]
 }
 export function consume(m: Carrier, item: ItemKey, at?: number) {
-  if (isSupply(item) && !m.bag[item]) return false
+  return takeOne(m, item, at) !== undefined
+}
+// Capture the selected instance before rebuilding the source layout.
+export function takeOne(
+  m: Carrier,
+  item: ItemKey,
+  at?: number,
+  expectedDurability?: number,
+) {
+  if (isSupply(item) && !m.bag[item]) return
   const stacks = layout(m)
   const source = portion(stacks, item, at)
-  if (!source && (stacks || at !== undefined)) return false
+  if (!source && (stacks || at !== undefined || !isSupply(item))) return
+  if (
+    expectedDurability !== undefined &&
+    (source?.durability ?? 1) !== expectedDurability
+  )
+    return
   if (isSupply(item)) m.bag[item]--
   if (stacks && source) {
     source.count--
@@ -233,7 +260,7 @@ export function consume(m: Carrier, item: ItemKey, at?: number) {
       stacks.filter((s) => s.count > 0),
     )
   }
-  return true
+  return { durability: source?.durability }
 }
 
 // Quick handoff pours one serving if possible. With no receiving bottle,
@@ -267,7 +294,8 @@ export function give(from: Carrier, to: Carrier, item: ItemKey, at?: number) {
     const source = portion(layout(from), item, at)!
     return removeBottle(from, source.at) === 1 && receiveBottle(to, 1)
   }
-  return consume(from, item, at) && receive(to, item)
+  const taken = takeOne(from, item, at)
+  return !!taken && receive(to, item, taken.durability)
 }
 export function canSplit(m: Carrier, stacks: Stack[], source: Stack) {
   if (source.count <= 1) return false

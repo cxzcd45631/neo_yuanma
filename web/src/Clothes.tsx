@@ -4,6 +4,7 @@ import body from '../../img/btn_inv_body.png'
 import { clothes, garmentImages } from './content.json'
 import {
   conditions,
+  durabilityLabel,
   fitsLayer,
   layerOf,
   layers,
@@ -24,7 +25,8 @@ export function WearButtons({
   send,
   item,
   from,
-}: Props & { item: Garment; from: number | 'ground' }) {
+  durability,
+}: Props & { durability?: number; item: Garment; from: number | 'ground' }) {
   const { slots } = clothes[item]
   return (
     <div className="wear-buttons">
@@ -41,9 +43,23 @@ export function WearButtons({
           <button
             key={slot}
             disabled={!free}
-            aria-label={label + ' ' + items[item].name}
+            aria-label={
+              label +
+              ' ' +
+              items[item].name +
+              ' · ' +
+              durabilityLabel(durability)
+            }
             onClick={() =>
-              send({ type: 'wear', actor, cell: game[actor], from, item, slot })
+              send({
+                type: 'wear',
+                actor,
+                cell: game[actor],
+                from,
+                item,
+                slot,
+                durability: durability ?? 1,
+              })
             }
           >
             {label}
@@ -89,7 +105,14 @@ export function Clothes({ game, actor, send }: Props) {
     }))
   })
   function remove(w: Worn, to: 'ground' | 'pack') {
-    send({ ...w, type: 'remove', actor, cell: game[actor], to })
+    send({
+      ...w,
+      type: 'remove',
+      actor,
+      cell: game[actor],
+      to,
+      index: worn.indexOf(w),
+    })
     select(null)
   }
   return (
@@ -114,12 +137,13 @@ export function Clothes({ game, actor, send }: Props) {
             if (!piece) return <span key={name}>{name}</span>
             const index = worn.indexOf(piece)
             const label = items[piece.item].name
+            const condition = durabilityLabel(piece.durability)
             return (
               <button
                 key={name}
-                aria-label={name + ' · ' + label}
+                aria-label={name + ' · ' + label + ' · ' + condition}
                 aria-pressed={index === selected}
-                title={label}
+                title={label + ' · ' + condition}
                 onClick={() => select(index === selected ? null : index)}
               >
                 <img
@@ -131,12 +155,15 @@ export function Clothes({ game, actor, send }: Props) {
                       : undefined,
                   }}
                 />
-                <span>
-                  {piece.slot === 2 || piece.slot === 3
-                    ? name +
-                      (conditions(piece)?.includes(715) ? '（反）' : ' · ')
-                    : ''}
-                  {label}
+                <span className="piece-info">
+                  <span>
+                    {piece.slot === 2 || piece.slot === 3
+                      ? name +
+                        (conditions(piece)?.includes(715) ? '（反）' : ' · ')
+                      : ''}
+                    {label}
+                  </span>
+                  <small>{condition}</small>
                 </span>
               </button>
             )
@@ -147,7 +174,8 @@ export function Clothes({ game, actor, send }: Props) {
         <div className="undress">
           <b>
             {layerOf(source)!.name} · {items[source.item].name}
-            {conditions(source)?.includes(715) && '（穿反）'}
+            {conditions(source)?.includes(715) && '（穿反）'} ·{' '}
+            {durabilityLabel(source.durability)}
           </b>
           <button disabled={!fitsPack} onClick={() => remove(source, 'pack')}>
             {fitsPack ? '脱下收进背包' : '背包装不下'}

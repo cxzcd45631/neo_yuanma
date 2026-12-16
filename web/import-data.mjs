@@ -239,6 +239,49 @@ function scavenging() {
         .map((v) => encounters[v].strName),
     }
   }
+  // Current clothing tables have fixed, non-degrading components. AS3
+  // returns those components in addition to the selected breakage table.
+  function remnants(table) {
+    visit(table)
+    return groups[table].flatMap((group) => {
+      const [part] = group
+      if (group.length !== 1 || tables[table].bNested)
+        throw new Error('Unsupported replacement table ' + table)
+      if (part.ref === '0.0' && !part.chance) return []
+      const row = byDefinition.get(part.ref)
+      if (
+        !row ||
+        part.chance !== 1 ||
+        part.max !== part.min ||
+        row.fDurability !== 1 ||
+        row.fEquipDegradePerHour ||
+        row.fDegradePerHour ||
+        row.fDegradePerUse
+      )
+        throw new Error('Unsupported garment component ' + part.ref)
+      return [{ item: part.ref, count: part.min }]
+    })
+  }
+  for (const key of Object.keys(labels)) {
+    const row = byDefinition.get(key)
+    if (!clothing(row, key)) continue
+    if (
+      row.fDurability !== 1 ||
+      row.fDegradePerHour !== 0 ||
+      !(row.fEquipDegradePerHour > 0)
+    )
+      throw new Error('Unsupported garment durability ' + key)
+    const [hourly, broken] = row.vDegradeTreasureIDs.split(',').map(Number)
+    const components = remnants(row.nComponentID)
+    Object.assign(clothes[key], {
+      durability: row.fDurability,
+      wear: row.fEquipDegradePerHour,
+      replacements: [hourly, broken].map((id) => [
+        ...remnants(id),
+        ...components,
+      ]),
+    })
+  }
   const suppressed = Object.keys(groups)
     .filter((id) => tables[id].bSuppress)
     .map(Number)
@@ -286,7 +329,7 @@ function scavenging() {
     )
       continue
     // DataHandler.dictImageUsage[0][0] is the stored, unrotated sprite.
-    const wearable = clothing(r, definition)
+    const wearable = clothes[definition]
     const index = wearable
       ? Number(r.vImageUsage.split(',')[0])
       : definition === '11.4'
@@ -321,6 +364,13 @@ function scavenging() {
       outer: { width, height, format: r.nFormatID },
       image: 'data:image/png;base64,' + png.toString('base64'),
     }
+  }
+  for (const [key, def] of Object.entries(clothes)) {
+    if (
+      !cargo[key] ||
+      def.replacements.flat().some((part) => !cargo[part.item])
+    )
+      throw new Error('Unmapped clothing or replacement ' + key)
   }
   return {
     groups,

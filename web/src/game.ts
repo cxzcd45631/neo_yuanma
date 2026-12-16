@@ -24,7 +24,7 @@ import {
   split,
   merge,
   reposition,
-  consume,
+  takeOne,
   removeBottle,
   receiveBottle,
   fitsBottle,
@@ -52,7 +52,7 @@ export type Action =
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
   | { type: 'drop'; actor: Actor; item: ItemKey; at: number }
   | { type: 'use'; actor: Actor; item: ItemKey; at: number }
-  | { type: 'pickup'; actor: Actor; item: GroundKey }
+  | { type: 'pickup'; actor: Actor; item: GroundKey; durability?: number }
   | { type: 'passBottle'; from: Actor; at: number }
   | { type: 'place'; from: Actor; at: number; into: number }
   | { type: 'split'; from: Actor; at: number }
@@ -115,15 +115,21 @@ export function act(state: Game, action: Action): Game {
       const { actor } = action
       if (action.type === 'drop') {
         let item: GroundKey = action.item
+        let durability: number | undefined
         if (s.survey && item === 'water') {
           const count = removeBottle(s.team[actor], action.at)
           if (!count) return state
           item = count === 1 ? 'bottle1' : 'bottle2'
-        } else if (!consume(s.team[actor], item, action.at)) return state
-        put(s, s[actor], item)
+        } else {
+          const taken = takeOne(s.team[actor], item, action.at)
+          if (!taken) return state
+          durability = taken.durability
+        }
+        put(s, s[actor], item, 1, durability)
         record(s, who[actor] + '放下了' + groundName(item) + ' ×1。')
       } else {
-        if (!pickup(s, actor, action.item)) return state
+        if (!pickup(s, actor, action.item, false, action.durability))
+          return state
         record(s, who[actor] + '捡起了' + groundName(action.item) + ' ×1。')
       }
       break

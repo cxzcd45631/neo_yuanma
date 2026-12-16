@@ -44,7 +44,7 @@ import water from '../../img/x2_ItmBottleWater.png'
 import food from '../../img/x2_ItmSoupCan.png'
 import parts from '../../img/x2_ItmSmallParts.png'
 import kit from '../../img/x2_ItmFirstAidKit.png'
-import { isGarment } from './clothing'
+import { durabilityLabel, isGarment } from './clothing'
 import { Clothes, WearButtons } from './Clothes'
 import './packs.css'
 
@@ -391,7 +391,11 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
           >
             {stacks.map((s) => {
               const { width, height } = items[s.item].outer
-              const label = itemName(s.item) + ' ×' + s.count
+              const label =
+                itemName(s.item) +
+                ' ×' +
+                s.count +
+                (isGarment(s.item) ? ' · ' + durabilityLabel(s.durability) : '')
               return (
                 <button
                   key={s.at}
@@ -473,6 +477,11 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   {items[source.item].outer.height} 格 · 上限{' '}
                   {items[source.item].limit}
                   {debt && <> · {kilos(stackGrams(source))} kg</>}
+                  {isGarment(source.item) && (
+                    <span className="garment-life">
+                      {durabilityLabel(source.durability)}
+                    </span>
+                  )}
                 </p>
                 {game.survey && !placing && isGarment(source.item) && (
                   <WearButtons
@@ -484,6 +493,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     }}
                     item={source.item}
                     from={source.at}
+                    durability={source.durability}
                   />
                 )}
                 {bottled && (
@@ -646,15 +656,26 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
       {ground.length > 0 && (
         <div className="ground">
           <span>{who[from]}脚下</span>
-          {ground.map(({ item, count }) => {
+          {ground.map(({ item, count, durability }) => {
             const issue = pickupIssue(game, from, item)
             return (
-              <div className="ground-actions" key={item}>
+              <div
+                className="ground-actions"
+                key={item + ':' + (durability ?? 1)}
+              >
                 <button
                   disabled={!!issue}
-                  onClick={() => send({ type: 'pickup', actor: from, item })}
+                  onClick={() =>
+                    send({
+                      type: 'pickup',
+                      actor: from,
+                      item,
+                      durability: durability ?? 1,
+                    })
+                  }
                 >
                   {groundName(item)} ×{count} ·{' '}
+                  {isGarment(item) && durabilityLabel(durability) + ' · '}
                   {issue === '背包装不下'
                     ? '装不下'
                     : (issue ??
@@ -667,6 +688,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     send={send}
                     item={item}
                     from="ground"
+                    durability={durability}
                   />
                 )}
               </div>

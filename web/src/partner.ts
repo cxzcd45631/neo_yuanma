@@ -89,7 +89,8 @@ function takeTask(item: GroundKey) {
 }
 function findLoot(s: Game, id: number) {
   let item: GroundKey | undefined, blocked: GroundKey | undefined
-  let rank = -1
+  let rank = -1,
+    durability: number | undefined
   for (const pile of s.ground) {
     if (pile.cell !== id) continue
     const key = pile.item
@@ -100,7 +101,7 @@ function findLoot(s: Game, id: number) {
       s.ground.some((g) => g.cell === id && g.item === 'water')
     const garment = isGarment(key)
     if (garment) {
-      if (ownSlot(s, key) === undefined) continue
+      if (pile.durability === 0 || ownSlot(s, key) === undefined) continue
     } else if (!empty && !isSupply(contents) && !effect(contents)) continue
     if (
       garment ? tooHeavy(s.team.ally, key) : pickupIssue(s, 'ally', key, true)
@@ -113,12 +114,19 @@ function findLoot(s: Game, id: number) {
       : empty
         ? priority(s, 'water') - 1
         : priority(s, contents)
-    if (value > rank || (value === rank && item && key < item)) {
+    // Same definition and weight: higher condition retains more value.
+    const betterCopy =
+      key === item && (pile.durability ?? 1) > (durability ?? 1)
+    if (
+      value > rank ||
+      (value === rank && item && (key < item || betterCopy))
+    ) {
+      durability = pile.durability ?? 1
       item = key
       rank = value
     }
   }
-  return { item, blocked, rank }
+  return { item, blocked, rank, durability }
 }
 
 // Try each gift in delivery order. Both might fit separately but compete
@@ -358,6 +366,7 @@ export function companionTurn(state: Game) {
           item,
           slot,
           from: 'ground',
+          durability: loot.durability,
         })
         if (result) record(s, '小尾' + result + '。')
       }

@@ -16,7 +16,17 @@ export const layers = [
   { slot: 2, depth: 0, name: '左脚', limit: 1 },
   { slot: 3, depth: 0, name: '右脚', limit: 1 },
 ]
+// Saves before stage 10 have no durability. Missing means factory condition.
+// Store the raw fraction; display rounding must never change the next tick.
+export const durabilitySchema = z.number().min(0).max(1).optional()
+export function durabilityLabel(value = 1) {
+  return '耐久 ' + (value > 0 ? Math.max(0.1, value * 100) : 0).toFixed(1) + '%'
+}
+export function conditionFields(durability?: number) {
+  return durability === undefined || durability === 1 ? {} : { durability }
+}
 const piece = z.object({
+  durability: durabilitySchema,
   item: z.custom<Garment>((v) => typeof v === 'string' && isGarment(v)),
   slot: z.number().int(),
 })

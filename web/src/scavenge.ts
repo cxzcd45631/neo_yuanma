@@ -1,7 +1,7 @@
-import { isGarment } from './clothing'
+import { isGarment, conditionFields, type Garment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
-import { scavengingData as data } from './content.json'
+import { clothes, scavengingData as data } from './content.json'
 import { clock } from './clock'
 import { minLight, tiles } from './world'
 import type { Game, Actor } from './state'
@@ -109,7 +109,12 @@ type Roll = () => number
 type Finds = Record<string, number>
 // TreasureGroup.GenerateTreasure: one cumulative draw per pipe group,
 // independent comma groups, recursive table IDs and inclusive rounded counts.
-export function generate(table: number, roll: Roll, finds: Finds = {}): Finds {
+export function generate(
+  table: number,
+  roll: Roll,
+  finds: Finds = {},
+  onGarment?: (key: Garment, durability: number) => void,
+): Finds {
   for (const group of groups[table]) {
     const draw = roll()
     let threshold = 0
@@ -144,18 +149,47 @@ export function generate(table: number, roll: Roll, finds: Finds = {}): Finds {
               const key = filled ? '101.0' : '32.1'
               finds[key] = (finds[key] ?? 0) + 1
             }
-        } else if (n > 0 && ref !== '0.0') finds[ref] = (finds[ref] ?? 0) + n
-      } else for (let i = 0; i < n; i++) generate(Number(ref), roll, finds)
+        } else if (n > 0 && ref !== '0.0') {
+          finds[ref] = (finds[ref] ?? 0) + n
+          // GenerateTreasure(true) rolls once per garment before the next group.
+          if (onGarment && isGarment(ref))
+            for (let i = 0; i < n; i++)
+              onGarment(ref, roll() * clothes[ref].durability)
+        }
+      } else
+        for (let i = 0; i < n; i++)
+          generate(Number(ref), roll, finds, onGarment)
       break
     }
   }
   return finds
 }
 
-export function put(s: Game, cell: number, item: GroundKey, count = 1) {
-  const pile = s.ground.find((g) => g.cell === cell && g.item === item)
+// Group identical copies only. Different conditions remain selectable even
+// when their percentages round to the same text.
+export function groundPile(
+  s: Game,
+  cell: number,
+  item: GroundKey,
+  durability?: number,
+) {
+  return s.ground.find(
+    (g) =>
+      g.cell === cell &&
+      g.item === item &&
+      (durability === undefined || (g.durability ?? 1) === durability),
+  )
+}
+export function put(
+  s: Game,
+  cell: number,
+  item: GroundKey,
+  count = 1,
+  durability?: number,
+) {
+  const pile = groundPile(s, cell, item, durability ?? 1)
   if (pile) pile.count += count
-  else s.ground.push({ cell, item, count })
+  else s.ground.push({ cell, item, count, ...conditionFields(durability) })
 }
 // The weight check in AICreature applies to autonomous collection.
 // Manual inventory actions are allowed to overload a character.
@@ -187,24 +221,30 @@ export function pickup(
   actor: Actor,
   item: GroundKey,
   automatic = false,
+  durability?: number,
 ) {
-  const pile = s.ground.find((g) => g.cell === s[actor] && g.item === item)
+  const pile = groundPile(s, s[actor], item, durability)
   if (!pile || pickupIssue(s, actor, item, automatic)) return false
   const m = s.team[actor]
   const taken =
     item === 'bottle1' || item === 'bottle2'
       ? receiveBottle(m, item === 'bottle1' ? 1 : 2)
-      : receive(m, item)
+      : receive(m, item, pile.durability)
   if (!taken) return false
   if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
   return true
 }
-function deposit(s: Game, id: number, cell: Area, finds: Finds) {
+function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
+  const finds = generate(table, roll, {}, (item, durability) =>
+    put(s, id, item, 1, durability),
+  )
   for (const [ref, n] of Object.entries(finds)) {
     const item = portable.get(ref)
+    if (item && isGarment(item)) continue
     if (item) put(s, id, item, n)
     else cell.loose[ref] = (cell.loose[ref] ?? 0) + n
   }
+  return finds
 }
 
 // MapUtils.GetVisibleHexes -> FlxHexTile.UpdateScavengeItems.
@@ -225,7 +265,7 @@ export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
     }
     if (!cell) {
       cell = survey.cells[id] = { updated: s.turn, locations: [], loose: {} }
-      deposit(s, id, cell, generate(t.groundTable, draw))
+      deposit(s, id, cell, t.groundTable, draw)
       add(t.initialTable)
     } else if (cell.updated < s.turn && cell.locations.length < 5) {
       const hours = Math.min(300, s.turn - cell.updated)
@@ -277,8 +317,7 @@ export function resolveSite(
       site.accidents[Math.floor(draw() * site.accidents.length)] +
       '。'
   } else if (draw() < odds.loot) {
-    const finds = generate(site.loot, draw)
-    deposit(s, id, cell, finds)
+    const finds = deposit(s, id, cell, site.loot, draw)
     const list = Object.entries(finds).map(([key, n]) => {
       const item = portable.get(key)
       return (item ? groundName(item) : labels[key]) + ' ×' + n
