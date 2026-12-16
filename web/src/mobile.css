@@ -1,0 +1,287 @@
+.tools .fullscreen {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  main {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .tools .fullscreen {
+    display: inline-flex;
+  }
+  .tools button {
+    min-width: 36px;
+  }
+}
+.rotate-screen {
+  margin: auto;
+  width: min(86vw, 365px);
+  border: 1px solid #466163;
+  background: linear-gradient(155deg, #203c3c, #131e23 64%);
+  border-radius: 16px;
+  color: #ebefe9;
+  padding: 30px 22px 18px;
+  text-align: center;
+}
+.rotate-screen::backdrop {
+  background: #070f13ea;
+  backdrop-filter: blur(8px);
+}
+.rotate-screen div {
+  color: var(--mint);
+  margin-bottom: 10px;
+}
+.rotate-screen svg:first-child {
+  width: 50px;
+  height: 50px;
+  transform: rotate(90deg);
+}
+.rotate-screen svg:last-child {
+  vertical-align: top;
+  margin-left: -5px;
+}
+.rotate-screen h2 {
+  font-size: 20px;
+}
+.rotate-screen p {
+  color: #bdd0cd;
+  line-height: 1.8;
+  margin: 12px 0 22px;
+}
+.rotate-screen button {
+  width: 100%;
+  min-height: 44px;
+}
+.rotate-screen .primary {
+  background: var(--gold);
+  border-color: #ffcd87;
+}
+.rotate-screen button:last-child {
+  margin-top: 8px;
+  background: none;
+  border: 0;
+  color: var(--mint);
+}
+body:has(.rotate-screen[open]) {
+  overflow: hidden;
+}
+
+/* Short landscape viewports keep the action bar pinned while the team scrolls. */
+@media (orientation: landscape) and (max-height: 690px),
+  (orientation: landscape) and (any-pointer: coarse) and (max-width: 1100px) {
+  main {
+    min-height: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  header {
+    height: 44px;
+    flex: none;
+    padding: 0 10px;
+  }
+  .brand {
+    font-size: 15px;
+    letter-spacing: 2px;
+    gap: 6px;
+  }
+  .brand > span {
+    width: 20px;
+    height: 20px;
+  }
+  .brand svg {
+    width: 16px;
+  }
+  .brand small,
+  .tools span:not(.fail),
+  .time i,
+  .legend,
+  .location svg,
+  .actions svg {
+    display: none;
+  }
+  .time,
+  .time strong {
+    font-size: 12px;
+    gap: 7px;
+  }
+  .tools {
+    gap: 2px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(216px, 31vw, 286px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .field {
+    height: auto;
+    min-width: 0;
+  }
+  .mission {
+    top: 7px;
+    left: 7px;
+    padding: 5px 9px;
+    gap: 6px;
+  }
+  .mission small,
+  .mission svg,
+  .mission i {
+    display: none;
+  }
+  .mission b,
+  .mission span,
+  .mission strong {
+    font-size: 12px;
+  }
+  .vitals {
+    bottom: 7px;
+    left: 7px;
+    padding: 5px 8px;
+    width: 178px;
+  }
+  .vitals > div {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .vitals > div + div {
+    margin-top: 2px;
+  }
+  .vitals b {
+    font-size: 12px;
+  }
+  .meter {
+    width: 40px;
+  }
+  .quickpack {
+    bottom: 8px;
+    left: 193px;
+  }
+  .zoom {
+    right: 7px;
+    bottom: 7px;
+    padding: 1px;
+  }
+  .actions {
+    flex: none;
+    height: 54px;
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .actions button {
+    padding: 0 9px;
+    min-height: 40px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .location,
+  .location > div {
+    min-width: 0;
+  }
+  .location b,
+  .location small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .location b {
+    font-size: 13px;
+  }
+  .actions small {
+    font-size: 11px;
+    margin-top: 0;
+  }
+  aside {
+    overscroll-behavior: contain;
+    border-left: 1px solid var(--edge);
+  }
+  aside section {
+    flex: none;
+    padding: 9px;
+  }
+  aside h3 {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .partner .sos {
+    padding: 0 6px;
+    letter-spacing: 0;
+    min-height: 32px;
+  }
+  .identity {
+    height: 57px;
+    margin-top: 6px;
+  }
+  .identity img {
+    width: 77px;
+    margin: 0 -7px;
+  }
+  .identity h2 {
+    font-size: 16px;
+  }
+  .identity span,
+  .identity small {
+    font-size: 10px;
+    margin-top: 0;
+  }
+  .speech {
+    margin: 6px 0;
+    padding: 6px 8px;
+    font-size: 12px;
+    min-height: 0;
+  }
+  .modes {
+    gap: 4px;
+  }
+  .modes button {
+    padding: 5px 1px;
+    gap: 2px;
+  }
+  .modes svg {
+    height: 15px;
+  }
+  .team .pair {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .journal {
+    flex: none;
+    min-height: 0;
+  }
+  .journal ol {
+    overflow: visible;
+  }
+  .survey,
+  .packs,
+  [role='dialog'] {
+    max-height: 92dvh;
+  }
+}
+@media (orientation: landscape) and (max-width: 675px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 198px;
+  }
+  .actions button {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .tools span.fail {
+    font-size: 0;
+    gap: 0;
+  }
+  .actions button small,
+  .time svg {
+    display: none;
+  }
+  .actions button:disabled {
+    max-width: none;
+  }
+  .identity img {
+    width: 67px;
+  }
+  .time {
+    gap: 4px;
+  }
+  .brand > span {
+    display: none;
+  }
+}

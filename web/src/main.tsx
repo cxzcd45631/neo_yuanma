@@ -29,6 +29,7 @@ import './style.css'
 import { act, type Action } from './game'
 import {
   initial,
+  expedition,
   teamSight,
   refreshExploration,
   modes,
@@ -52,9 +53,15 @@ import {
   afterStep,
   canStep,
 } from './world'
+import { canReceive } from './inventory'
 import { plan } from './partner'
 import { HexMap } from './Map'
 import { Team, Packs } from './Packs'
+import { SearchPanel } from './SearchPanel'
+import { stage, needs } from './metabolism'
+import { available } from './scavenge'
+import { MobileView } from './MobileView'
+import './mobile.css'
 import companion from '../../companion_100x77.png'
 const modesUI = {
   auto: [Settings2, '自主', '平衡补给和任务，掉队时跟上你，零件够了就回基地。'],
@@ -63,17 +70,20 @@ const modesUI = {
   stay: [Hand, '留守', '留在当前地格，停止移动与搜索。'],
 } as const
 const pad = (n: number) => String(n).padStart(2, '0')
+function newExpedition() {
+  return expedition(crypto.getRandomValues(new Uint32Array(1))[0])
+}
 function load() {
   try {
     const raw = localStorage.getItem(saveKey) ?? localStorage.getItem(legacyKey)
     if (raw !== null) {
       const state = saveSchema.parse(JSON.parse(raw))
-      refreshExploration(state)
+      if (!state.survey) refreshExploration(state)
       return { state, failed: false }
     }
-    return { state: initial(), failed: false }
+    return { state: newExpedition(), failed: false }
   } catch {
-    return { state: initial(), failed: true }
+    return { state: newExpedition(), failed: true }
   }
 }
 function App() {
@@ -81,10 +91,14 @@ function App() {
   const [game, setGame] = useState(session.state)
   const [failed, setFailed] = useState(session.failed)
   const [selected, setSelected] = useState(game.player)
-  const [modal, setModal] = useState<'reset' | 'help' | 'log' | 'packs' | null>(
-    null,
-  )
+  const [modal, setModal] = useState<
+    'reset' | 'help' | 'log' | 'survey' | 'packs' | null
+  >(null)
   const end = status(game)
+  const fallen = game.team.player.health === 0 ? 'player' : 'ally'
+  const lastDebt = game.team[fallen].debt
+  const cause =
+    lastDebt && needs.map((k) => stage(k, lastDebt[k])).find((l) => l.fatal)
   const tile = tiles[selected],
     known = game.seen.includes(selected),
     here = selected === game.player
@@ -92,9 +106,12 @@ function App() {
   const TimeIcon = [Sunrise, Sun, Sun, Sunset, Sunset, Moon][time.period]
   const inSight = teamSight(game).has(selected)
   const maxAp =
-    game.turn === 1 ? movement.base : turnBudget(game.player, game.turn)
+    game.turn === 1
+      ? movement.base
+      : turnBudget(game.player, game.turn, game.team.player.debt?.moves)
   const stepCost = game.ap - afterStep(selected, game.turn, game.ap)
   const mode = game.mode
+  const intention = plan(game)
   const searched = game.searched.includes(selected)
   const task = parts(game) >= goal
 
@@ -102,7 +119,12 @@ function App() {
   function send(action: Action) {
     const next = act(game, action)
     setGame(next)
-    if (action.type !== 'transfer' && action.type !== 'aid')
+    if (status(next) !== 'active') setModal(null)
+    if (
+      ['move', 'assign', 'mode', 'end', 'support', 'search'].includes(
+        action.type,
+      )
+    )
       setSelected(next.player)
   }
   useEffect(() => {
@@ -118,27 +140,37 @@ function App() {
     const timer = setTimeout(() => setTip(''), 3000)
     return () => clearTimeout(timer)
   }, [tip])
-  function reset() {
-    setGame(initial())
+  function reset(classic = false) {
+    setGame(classic ? initial() : newExpedition())
     setSelected(home)
     setModal(null)
     setFailed(false)
   }
+  const ground = inSight && game.ground.some((g) => g.cell === selected)
+  const field = here && !!game.survey
+  const full =
+    !game.survey &&
+    here &&
+    !searched &&
+    !canReceive(game.team.player, tile.loot)
   const canAct = here
-    ? !searched && game.ap > 0
+    ? field || (!searched && !full && game.ap > 0)
     : canStep(game.player, selected, game.ap)
-  const actionLabel =
-    here && searched
+  const actionLabel = field
+    ? '搜刮'
+    : here && searched
       ? '已搜索'
-      : game.ap === 0
-        ? '行动点不足'
-        : here
-          ? '搜索'
-          : dist(game.player, selected) > 1
-            ? '仅限邻格'
-            : !tile.passable
-              ? '无法通行'
-              : '移动'
+      : full
+        ? '装不下'
+        : game.ap === 0
+          ? '行动点不足'
+          : here
+            ? '搜索'
+            : dist(game.player, selected) > 1
+              ? '仅限邻格'
+              : !tile.passable
+                ? '无法通行'
+                : '移动'
   return (
     <main>
       <header>
@@ -162,6 +194,7 @@ function App() {
             {failed ? <CloudOff /> : <Check />}
             {failed ? '存档异常，未保存' : '已自动保存'}
           </span>
+          <MobileView />
           <button
             title="行动指南"
             aria-label="行动指南"
@@ -206,7 +239,11 @@ function App() {
               </div>
               <div>
                 <Zap />
-                {dark(game.player, game.turn) ? '视野不佳' : '行动点'}
+                {maxAp === 0
+                  ? '负重受限'
+                  : dark(game.player, game.turn)
+                    ? '视野不佳'
+                    : '行动点'}
                 <b>
                   {game.ap} / {maxAp}
                 </b>
@@ -225,9 +262,18 @@ function App() {
               <Backpack />
             </button>
             <div className="legend">
-              <span>◆ 零件</span>
-              <span>● 水源</span>
-              <span>✚ 急救</span>
+              {game.survey ? (
+                <>
+                  <span>◇ 搜刮点</span>
+                  <span>▣ 物品</span>
+                </>
+              ) : (
+                <>
+                  <span>◆ 零件</span>
+                  <span>● 水源</span>
+                  <span>✚ 急救</span>
+                </>
+              )}
               <span>⌂ 基地</span>
             </div>
             {tip && <div className="tip">{tip}</div>}
@@ -242,9 +288,15 @@ function App() {
                   {inSight
                     ? !tile.passable
                       ? '无法通行'
-                      : searched
-                        ? '已搜空'
-                        : '可搜到' + names[tile.loot]
+                      : game.survey
+                        ? available(game, selected).length +
+                          ' 处可搜' +
+                          (ground ? ' · 有物品' : '')
+                        : ground
+                          ? '地面有物品'
+                          : searched
+                            ? '已搜空'
+                            : '可搜到' + names[tile.loot]
                     : known
                       ? '视野之外'
                       : '靠近以探索'}
@@ -268,12 +320,20 @@ function App() {
             <button
               disabled={!canAct}
               onClick={() =>
-                send(here ? { type: 'search' } : { type: 'move', id: selected })
+                field
+                  ? setModal('survey')
+                  : send(
+                      here
+                        ? { type: 'search' }
+                        : { type: 'move', id: selected },
+                    )
               }
             >
               {here ? <Search /> : <Footprints />}
               {actionLabel}
-              {canAct && inSight && <small>−{here ? 1 : stepCost} AP</small>}
+              {!field && canAct && inSight && (
+                <small>−{here ? 1 : stepCost} AP</small>
+              )}
             </button>
             <button className="primary" onClick={() => send({ type: 'end' })}>
               结束回合 <ChevronsRight />
@@ -297,7 +357,8 @@ function App() {
               <img src={companion} alt="" />
               <div>
                 <h2>
-                  小尾 <small>AI 同伴</small>
+                  小尾{' '}
+                  <small title="小尾本回合可用行动点">{intention.ap} AP</small>
                 </h2>
                 <span>
                   <MapPin />
@@ -306,7 +367,7 @@ function App() {
                 </span>
               </div>
             </div>
-            <div className="speech">{plan(game).line}</div>
+            <div className="speech">{intention.line}</div>
             {game.target !== null && (
               <div className="order">
                 {game.support ? '已暂停' : '指派中'} ·{' '}
@@ -353,7 +414,9 @@ function App() {
           </section>
         </aside>
       </div>
-      {modal === 'packs' ? (
+      {modal === 'survey' && end === 'active' ? (
+        <SearchPanel game={game} send={send} close={() => setModal(null)} />
+      ) : modal === 'packs' ? (
         <Packs game={game} send={send} close={() => setModal(null)} />
       ) : (
         (modal || end !== 'active') && (
@@ -380,27 +443,51 @@ function App() {
                     点也能走入相邻的高消耗地格。光线不足时视野和行动力受限。
                   </p>
                   <p>
-                    搜索脚下地格消耗 1 点，每格限一次。去金色菱形标记的废墟收集{' '}
+                    {game.survey
+                      ? '点「搜刮」查看脚下地点和地面物品。金色菱形表示有搜刮点。选中地点并确认消耗 1 点，取消免费。地点可能随时间刷新，地面物品保留。在城区寻找零件，普通物品也能拾取和转交。收集'
+                      : '演示模式每格搜索一次，消耗 1 点。去金色菱形标记的废墟收集'}
                     {goal}{' '}
                     枚零件，回到基地，让小尾在同格或相邻地格，即可修复电台。
                   </p>
                   <p>
-                    青色虚线是小尾的计划路线。选中其他地格后可点「派小尾」，她会前往并搜索，完成后恢复原模式。切换模式可取消指派。结束回合时她独立行动，也受地形和光照影响。自主模式会优先补充紧缺物资，搜集模式允许她远行。自主或跟随时，任一人生命不高于
+                    青色虚线是小尾的计划路线。她名字旁显示本回合可用的行动点。选中其他地格后点「派小尾」，完成后她会恢复原模式。切换模式可取消指派。结束回合时她独立行动，也受地形和光照影响。自主模式会优先补充紧缺物资，搜集模式允许她远行。自主或跟随时，任一人生命不高于
                     50，小尾有急救箱就会尝试救援。指定任务优先。
                   </p>
+                  {game.survey && (
+                    <p>
+                      小尾只能看见自己视野内的物资。她会优先拿能缓解饥渴的补给，每次拾取一件。走完最后一步仍能拾取和交接，搜刮或急救需另有
+                      1 AP。装不下的物品留在地面。
+                    </p>
+                  )}
                   <p>
                     点击「呼叫支援」暂停指派。小尾会追踪你的位置，在相邻格为受伤的你使用急救箱、补充你缺少的食水。支援结束后恢复原计划。
                   </p>
                   <p>
-                    两人各自携带物资，零件总数计入任务。点击「管理背包」转交物品或急救。山丘的红十字代表急救箱。相距不超过
+                    两人各自携带物资，零件总数计入任务。点击「管理背包」可拆分、合并、转交、急救，或在角色脚下放下和拾取物资。相距不超过
                     1
                     格时，如果有人缺粮或缺水，另一人会在保留本回合所需物资后自动分享。
                   </p>
-                  <p>
-                    每回合各减 30 水分和 20
-                    饱腹，降至零时自动消耗对应物资。每缺一项损失 20
-                    生命，补给齐全恢复 5 生命。任一人的生命归零时远征结束。
-                  </p>
+                  {game.survey && (
+                    <p>
+                      负重达到当前上限的 25% 或 50% 时，每回合少恢复 1 或 3
+                      点行动力。达到上限时恢复 0
+                      点，可先放下物品再结束回合。饥渴会降低上限。散装水需要空水瓶或未装满的水瓶，整瓶可以直接拾取。背包里的箭头每次交接一份，选中水瓶也能连瓶转交。
+                    </p>
+                  )}
+                  {game.survey ? (
+                    <p>
+                      点击背包中的饮用水或食物，手动饮食，不耗行动点。小尾在需要时自行补给。每过
+                      1 小时，饥饿和口渴各增加 1 小时。缺水 18 小时、缺食 42
+                      小时开始出现不适，继续累积会减少行动力。缺水 72 小时或缺食
+                      168 小时会致死。
+                    </p>
+                  ) : (
+                    <p>
+                      每回合各减 30 水分和 20
+                      饱腹，降至零时自动消耗对应物资。每缺一项损失 20
+                      生命，补给齐全恢复 5 生命。任一人的生命归零时远征结束。
+                    </p>
+                  )}
                   <p>
                     进度保存在本浏览器。
                     {failed &&
@@ -432,12 +519,21 @@ function App() {
                         ? '第 ' +
                           game.turn +
                           ' 回合，你和小尾在冷冻机构修好了电台。远处传来了回应。'
-                        : (game.team.player.health === 0 ? '你' : '小尾') +
-                          '的生命值降至零。下次分头行动前，记得把食水分好。'}
+                        : (fallen === 'player' ? '你' : '小尾') +
+                          (cause
+                            ? '因' +
+                              (cause.id === 32 ? '脱水' : '饥饿') +
+                              '倒下了。远征持续了 ' +
+                              (game.turn - 1) +
+                              ' 小时。'
+                            : '的生命值降至零。下次分头行动前，记得把食水分好。')}
                   </p>
-                  <button className="primary" onClick={reset}>
-                    {modal === 'reset' ? '确认重新开始' : '再次出发'}
-                  </button>
+                  <div className="search-buttons">
+                    <button className="primary" onClick={() => reset()}>
+                      新局 · 地点搜刮
+                    </button>
+                    <button onClick={() => reset(true)}>旧版固定掉落</button>
+                  </div>
                 </>
               )}
             </section>

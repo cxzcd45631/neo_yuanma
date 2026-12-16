@@ -99,7 +99,7 @@ function ring(origin: number, radius: number) {
   }
   return ids
 }
-const minLight = 0.5,
+export const minLight = 0.5,
   vision = 2
 export function dark(id: number, turn: number) {
   return tiles[id].light[clock(turn).period] < minLight
@@ -132,9 +132,10 @@ export function visible(origin: number, turn: number) {
 export function reveal(visited: number[], origin: number, turn: number) {
   return [...new Set([...visited, ...visible(origin, turn)])]
 }
-export function turnBudget(origin: number, turn: number) {
-  // Creature.EndTurn clamps the movement modifier from condition 109 to at least 1.
-  return Math.max(1, AP + (dark(origin, turn) ? movement.dark : 0))
+export function turnBudget(origin: number, turn: number, modifier = 0) {
+  // Creature.EndTurn gives zero moves below -50, otherwise at least one.
+  const budget = AP + modifier + (dark(origin, turn) ? movement.dark : 0)
+  return budget < -50 ? 0 : Math.max(1, budget)
 }
 export function canStep(origin: number, id: number, ap: number) {
   return ap > 0 && neighbors[origin].includes(id) && tiles[id].passable

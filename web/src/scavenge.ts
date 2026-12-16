@@ -1,0 +1,296 @@
+import { z } from 'zod'
+import { scavengingData as data } from './content.json'
+import { clock } from './clock'
+import { minLight, tiles } from './world'
+import type { Game, Actor } from './state'
+import {
+  receive,
+  canReceive,
+  receiveBottle,
+  fitsBottle,
+  stackSchema,
+  items,
+  itemName,
+  type ItemKey,
+} from './inventory'
+
+import { carried, stackGrams } from './load'
+export const groundKey = z.union([
+  stackSchema.shape.item,
+  z.enum(['bottle1', 'bottle2']),
+])
+export type GroundKey = z.infer<typeof groundKey>
+export function contentKey(key: GroundKey): ItemKey {
+  return key === 'bottle1' || key === 'bottle2' ? 'water' : key
+}
+export function groundName(key: GroundKey) {
+  return key === 'bottle1'
+    ? '半瓶饮用水'
+    : key === 'bottle2'
+      ? '整瓶饮用水'
+      : itemName(key)
+}
+type Entry = { ref: string; chance: number; min: number; max: number }
+const groups: Record<string, Entry[][]> = data.groups
+export const labels: Record<string, string> = data.labels
+export const sites: Record<
+  string,
+  {
+    name: string
+    image: string
+    loot: number | null
+    chance: number
+    accident: number
+    alert: number
+    accidents: string[]
+  }
+> = data.sites
+export const cost = data.cost
+const portable = new Map<string, GroundKey>(
+  (Object.keys(items) as ItemKey[]).map((k) => [items[k].definition, k]),
+)
+// Keep the existing "food" key for a filled can. A bare shell is cargo.
+portable.set('32.1', '32.1')
+portable.set('101.0', 'food')
+portable.set('bottle2', 'bottle2')
+const positive = z.number().int().positive()
+const location = z.object({
+  id: positive,
+  type: z.string().refine((k) => Object.hasOwn(sites, k)),
+})
+export type Location = z.infer<typeof location>
+const area = z.object({
+  updated: positive,
+  locations: z.array(location).max(5),
+  // Keep unsupported finds on the ground by definition.
+  loose: z.record(
+    z
+      .string()
+      .refine(
+        (k) =>
+          Object.hasOwn(labels, k) &&
+          (!portable.has(k) || k === '101.0') &&
+          !Object.hasOwn(sites, k),
+      ),
+    positive,
+  ),
+})
+type Area = z.infer<typeof area>
+export const surveySchema = z.object({
+  seed: z.number().int().min(0).max(0xffffffff),
+  nextId: positive,
+  cells: z.record(z.string().regex(/^(0|[1-9]\d*)$/), area),
+})
+type Survey = z.infer<typeof surveySchema>
+
+export function validSurvey(s: Game) {
+  if (!s.survey) return true
+  const { cells, nextId } = s.survey
+  const ids = new Set<number>()
+  return (
+    !s.searched.length &&
+    s.seen.every((id) => !tiles[id]?.passable || cells[id]) &&
+    Object.entries(cells).every(
+      ([id, cell]) =>
+        s.seen.includes(Number(id)) &&
+        tiles[Number(id)]?.passable &&
+        cell.updated <= s.turn &&
+        cell.locations.every((loc) => {
+          if (ids.has(loc.id) || loc.id >= nextId) return false
+          ids.add(loc.id)
+          return true
+        }),
+    )
+  )
+}
+
+// Persist the PRNG cursor. Opening the menu, rendering and loading never roll.
+function random(s: Survey) {
+  s.seed = (s.seed + 0x6d2b79f5) >>> 0
+  let t = s.seed
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+type Roll = () => number
+type Finds = Record<string, number>
+// TreasureGroup.GenerateTreasure: one cumulative draw per pipe group,
+// independent comma groups, recursive table IDs and inclusive rounded counts.
+export function generate(table: number, roll: Roll, finds: Finds = {}): Finds {
+  for (const group of groups[table]) {
+    const draw = roll()
+    let threshold = 0
+    for (const { ref, chance, min, max } of group) {
+      threshold += chance
+      if (draw >= threshold) continue
+      const n = min + Math.round(roll() * (max - min))
+      if (ref.includes('.')) {
+        if (
+          ref === '11.4' ||
+          (ref === '98.1' && data.filledBottles.includes(table))
+        ) {
+          // Table 196 contains a bottle and two servings as a single find.
+          // Its explicit water entry must not also become loose water.
+          if (ref === '11.4')
+            for (let i = 0; i < n; i++) {
+              const filled =
+                data.filledBottles.includes(table) ||
+                (!data.suppressed.includes(table) &&
+                  generate(data.bottleContents, roll)['98.1'] === 2)
+              const key = filled ? 'bottle2' : '11.4'
+              finds[key] = (finds[key] ?? 0) + 1
+            }
+        } else if (ref === '32.1') {
+          // Table 179 explicitly nests one soup, so its 101.0 entry
+          // represents the whole filled can. Other cans may roll table 17.
+          if (!data.soupCans.includes(table))
+            for (let i = 0; i < n; i++) {
+              const filled =
+                !data.suppressed.includes(table) &&
+                generate(data.contents, roll)['101.0']
+              const key = filled ? '101.0' : '32.1'
+              finds[key] = (finds[key] ?? 0) + 1
+            }
+        } else if (n > 0 && ref !== '0.0') finds[ref] = (finds[ref] ?? 0) + n
+      } else for (let i = 0; i < n; i++) generate(Number(ref), roll, finds)
+      break
+    }
+  }
+  return finds
+}
+
+export function put(s: Game, cell: number, item: GroundKey, count = 1) {
+  const pile = s.ground.find((g) => g.cell === cell && g.item === item)
+  if (pile) pile.count += count
+  else s.ground.push({ cell, item, count })
+}
+// The weight check in AICreature applies to autonomous collection.
+// Manual inventory actions are allowed to overload a character.
+export function pickupIssue(
+  s: Game,
+  actor: Actor,
+  item: GroundKey,
+  automatic = false,
+) {
+  const m = s.team[actor]
+  const packaged = item === 'bottle1' || item === 'bottle2'
+  if (packaged ? !m.debt || !fitsBottle(m) : !canReceive(m, item))
+    return item === 'water' && m.debt ? '需空瓶或半瓶水' : '背包装不下'
+  if (automatic && m.debt) {
+    const { weight, capacity } = carried(m)
+    const added =
+      item === 'water'
+        ? Math.round(items.water.weight * 1000)
+        : stackGrams({
+            item: contentKey(item),
+            count: item === 'bottle2' ? 2 : 1,
+          })
+    if (weight + added >= capacity) return '会达到负重上限'
+  }
+}
+export function pickup(
+  s: Game,
+  actor: Actor,
+  item: GroundKey,
+  automatic = false,
+) {
+  const pile = s.ground.find((g) => g.cell === s[actor] && g.item === item)
+  if (!pile || pickupIssue(s, actor, item, automatic)) return false
+  const m = s.team[actor]
+  const taken =
+    item === 'bottle1' || item === 'bottle2'
+      ? receiveBottle(m, item === 'bottle1' ? 1 : 2)
+      : receive(m, item)
+  if (!taken) return false
+  if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
+  return true
+}
+function deposit(s: Game, id: number, cell: Area, finds: Finds) {
+  for (const [ref, n] of Object.entries(finds)) {
+    const item = portable.get(ref)
+    if (item) put(s, id, item, n)
+    else cell.loose[ref] = (cell.loose[ref] ?? 0) + n
+  }
+}
+
+// MapUtils.GetVisibleHexes -> FlxHexTile.UpdateScavengeItems.
+// The demo grid has no DMC, so use the outside-radius coefficient (1).
+export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
+  const survey = s.survey
+  if (!survey) return
+  const draw = roll ?? (() => random(survey))
+  for (const id of visible) {
+    const t = tiles[id]
+    if (!t.passable) continue
+    let cell = survey.cells[id]
+    function add(table: number) {
+      for (const [type, n] of Object.entries(generate(table, draw))) {
+        for (let i = 0; i < n && cell.locations.length < 5; i++)
+          cell.locations.push({ id: survey!.nextId++, type })
+      }
+    }
+    if (!cell) {
+      cell = survey.cells[id] = { updated: s.turn, locations: [], loose: {} }
+      deposit(s, id, cell, generate(t.groundTable, draw))
+      add(t.initialTable)
+    } else if (cell.updated < s.turn && cell.locations.length < 5) {
+      const hours = Math.min(300, s.turn - cell.updated)
+      for (let i = 0; i < hours && cell.locations.length < 5; i++)
+        add(t.hourlyTable)
+      cell.updated = s.turn
+    }
+  }
+}
+export function chances(type: string, id: number, turn: number) {
+  const site = sites[type]
+  const light = Math.min(1, tiles[id].light[clock(turn).period] / minLight)
+  return {
+    loot: site.chance * light,
+    accident: Math.min(1, site.accident * (2 - light)),
+    alert: Math.min(1, site.alert * (2 - light)),
+  }
+}
+export function available(s: Game, id: number) {
+  return (
+    s.survey?.cells[id]?.locations.filter(
+      (loc) => sites[loc.type].loot !== null,
+    ) ?? []
+  )
+}
+// Encounter.HandleScavengeResponse, ordinary unassisted search only.
+// Callers own the actor's AP budget. A confirmed attempt consumes one site.
+export function resolveSite(
+  s: Game,
+  actor: Actor,
+  siteId: number,
+  budget: number,
+  roll?: Roll,
+) {
+  const survey = s.survey,
+    id = s[actor],
+    cell = survey?.cells[id]
+  const loc = cell?.locations.find((l) => l.id === siteId)
+  if (!survey || !cell || !loc || budget < cost) return null
+  const site = sites[loc.type]
+  if (site.loot === null) return null
+  const draw = roll ?? (() => random(survey))
+  const odds = chances(loc.type, id, s.turn)
+  cell.locations.splice(cell.locations.indexOf(loc), 1)
+  let result = '没有发现物品。'
+  if (site.accidents.length && draw() < odds.accident) {
+    result =
+      '遭遇意外：' +
+      site.accidents[Math.floor(draw() * site.accidents.length)] +
+      '。'
+  } else if (draw() < odds.loot) {
+    const finds = generate(site.loot, draw)
+    deposit(s, id, cell, finds)
+    const list = Object.entries(finds).map(([key, n]) => {
+      const item = portable.get(key)
+      return (item ? groundName(item) : labels[key]) + ' ×' + n
+    })
+    if (list.length) result = '发现 ' + list.join('、') + '，已留在地面。'
+  }
+  if (draw() < odds.alert) result += '动静可能惊动了附近的生物。'
+  return '搜刮了' + site.name + '。' + result
+}

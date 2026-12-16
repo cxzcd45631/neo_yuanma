@@ -1,3 +1,4 @@
+import { carried } from './load'
 import {
   actors,
   type Actor,
@@ -8,40 +9,64 @@ import {
   together,
   who,
 } from './state'
-import { names, type Supply } from './world'
-
+import {
+  consume,
+  emptyCan,
+  layout,
+  give,
+  itemName,
+  type ItemKey,
+} from './inventory'
+import { names } from './world'
+import {
+  effect,
+  needs,
+  needsSupply,
+  penalty,
+  stage,
+  updateMeters,
+  type Debt,
+  type Need,
+} from './metabolism'
+export { needs, type Need } from './metabolism'
 export const drain = { water: 30, food: 20 }
-export const needs = ['water', 'food'] as const
-export type Need = (typeof needs)[number]
 export const aidAmount = 35
 export const danger = 50
 export function due(s: Game, a: Actor, key: Need) {
-  return s.team[a][key] <= drain[key]
+  const d = s.team[a].debt
+  return d ? needsSupply(key, d[key]) : s.team[a][key] <= drain[key]
 }
 export function short(s: Game, a: Actor, key: Need) {
-  return due(s, a, key) && s.team[a].bag[key] === 0
+  return (
+    due(s, a, key) &&
+    (s.survey ? !provision(s, a, key) : s.team[a].bag[key] === 0)
+  )
 }
 // A donor keeps one portion if they will need it this turn.
 export function spare(s: Game, a: Actor, key: Need) {
-  return s.team[a].bag[key] > Number(due(s, a, key))
+  const count = s.team[a].bag[key]
+  if (!count) return false
+  if (!s.survey) return count > Number(due(s, a, key))
+  // A can may be the donor's only drink as well as their only meal.
+  const reserved = needs.filter(
+    (need) => due(s, a, need) && provision(s, a, need)?.item === key,
+  ).length
+  return count > reserved
 }
-export function transfer(s: Game, from: Actor, key: Supply) {
+export function transfer(s: Game, from: Actor, key: ItemKey, at?: number) {
   const to = other[from]
-  if (!together(s) || !s.team[from].bag[key]) return false
-  s.team[from].bag[key]--
-  s.team[to].bag[key]++
-  record(s, who[from] + '递给' + who[to] + names[key] + ' ×1。')
+  if (!together(s) || !give(s.team[from], s.team[to], key, at)) return false
+  record(s, who[from] + '递给' + who[to] + itemName(key) + ' ×1。')
   return true
 }
 export function treat(s: Game, from: Actor, to: Actor) {
   const patient = s.team[to]
   if (
     (from !== to && !together(s)) ||
-    !s.team[from].bag.kit ||
-    patient.health === 100
+    patient.health === 100 ||
+    !consume(s.team[from], 'kit')
   )
     return false
-  s.team[from].bag.kit--
   const amount = Math.min(aidAmount, 100 - patient.health)
   patient.health += amount
   const line =
@@ -55,15 +80,88 @@ export function treat(s: Game, from: Actor, to: Actor) {
   else remember(s, line)
   return true
 }
+function reportChanges(s: Game, a: Actor, previous: Debt) {
+  const m = s.team[a],
+    d = m.debt!
+  updateMeters(m)
+  for (const key of needs) {
+    const after = stage(key, d[key])
+    if (after.id !== stage(key, previous[key]).id)
+      record(s, who[a] + '的状态变为「' + after.name + '」。')
+  }
+}
+export function useProvision(s: Game, a: Actor, item: ItemKey, at: number) {
+  const m = s.team[a],
+    d = m.debt,
+    change = effect(item)
+  if (!s.survey || !d || !change || m.health === 0) return false
+  const lastDrink =
+    item === 'water' && layout(m)?.some((t) => t.at === at && t.count === 1)
+  if (item === 'food' ? !emptyCan(m, at) : !consume(m, item, at)) return false
+  const previous = { ...d }
+  for (const key of needs) d[key] += change[key]
+  reportChanges(s, a, previous)
+  record(
+    s,
+    who[a] +
+      '使用了' +
+      itemName(item) +
+      ' ×1。' +
+      (item === 'food'
+        ? '空罐留在包里。'
+        : lastDrink
+          ? '空水瓶留在包里。'
+          : ''),
+  )
+  return true
+}
+
+// Use the same eligibility and XML effects when choosing food on the
+// ground and in a pack. Do not aggravate an existing thirst with crackers.
+export function relief(s: Game, a: Actor, item: ItemKey, key: Need) {
+  const use = effect(item)
+  if (!use || use[key] >= 0 || (use.water > 0 && due(s, a, 'water'))) return 0
+  return -use[key]
+}
+function provision(s: Game, a: Actor, key: Need) {
+  const stacks = layout(s.team[a])
+  let best,
+    amount = 0
+  for (const stack of stacks ?? []) {
+    const value = relief(s, a, stack.item, key)
+    if (value > amount) {
+      amount = value
+      best = stack
+    }
+  }
+  return best
+}
+function settleNeeds(s: Game) {
+  for (const key of needs) {
+    if (!due(s, 'ally', key)) continue
+    const serving = provision(s, 'ally', key)
+    if (serving) useProvision(s, 'ally', serving.item, serving.at)
+  }
+  for (const a of actors) {
+    const d = s.team[a].debt!
+    const previous = { ...d }
+    d.moves = penalty(d) + carried(s.team[a]).level.moves
+    for (const key of needs) d[key] = Math.max(0, d[key] + 1)
+    reportChanges(s, a, previous)
+  }
+}
+
 export function settle(s: Game) {
   // Decide transfers before eating so the actor iteration order cannot change the outcome.
   if (together(s)) {
     for (const key of needs)
       for (const a of actors) {
         const donor = other[a]
-        if (short(s, a, key) && spare(s, donor, key)) {
-          s.team[donor].bag[key]--
-          s.team[a].bag[key]++
+        if (
+          short(s, a, key) &&
+          spare(s, donor, key) &&
+          give(s.team[donor], s.team[a], key)
+        ) {
           remember(
             s,
             who[donor] + '把备用的' + names[key] + '分给了' + who[a] + '。',
@@ -71,14 +169,14 @@ export function settle(s: Game) {
         }
       }
   }
+  if (s.survey) return settleNeeds(s)
   for (const a of actors) {
     const m = s.team[a]
     let missing = 0
     for (const key of needs) {
       m[key] = Math.max(0, m[key] - drain[key])
       if (m[key] > 0) continue
-      if (m.bag[key]) {
-        m.bag[key]--
+      if (consume(m, key)) {
         m[key] = key === 'water' ? 90 : 80
         record(s, who[a] + (key === 'water' ? '喝了水。' : '吃了一份罐头。'))
       } else {

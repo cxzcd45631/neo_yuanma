@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,11 +9,34 @@ import {
   Salad,
   X,
 } from 'lucide-react'
-import { actors, together, who, type Actor, type Game } from './state'
+import { actors, other, together, who, type Actor, type Game } from './state'
+import {
+  effect,
+  needs,
+  nextStage,
+  penalty,
+  stage,
+  type Debt,
+} from './metabolism'
 import { aidAmount, drain, short, due } from './survival'
 import { type Action } from './game'
 import { dist, names } from './world'
-import { items } from './content.json'
+import {
+  items,
+  isSupply,
+  itemName,
+  canMoveStack,
+  canReceive,
+  destination,
+  layout,
+  canGive,
+  canSplit,
+  fitsBottle,
+  stackRoom,
+} from './inventory'
+import { pack } from './content.json'
+import { carried, kilos, stackGrams } from './load'
+import { pickupIssue, groundName } from './scavenge'
 import water from '../../img/x2_ItmBottleWater.png'
 import food from '../../img/x2_ItmSoupCan.png'
 import parts from '../../img/x2_ItmSmallParts.png'
@@ -29,10 +52,68 @@ const meters = [
 ] as const
 function condition(game: Game, a: Actor) {
   const m = game.team[a]
+  if (m.debt) {
+    const labels = needs
+      .map((k) => stage(k, m.debt![k]))
+      .filter((t) => t.at > 0)
+    const { level } = carried(m)
+    const warnings = labels.map((t) => t.name)
+    if (level.moves < 0) warnings.unshift(level.name)
+    return warnings.join(' · ')
+  }
   if (short(game, a, 'water')) return '缺水'
   if (short(game, a, 'food')) return '缺粮'
   if (m.health <= 50) return '虚弱'
   return ''
+}
+function LoadInfo({ member }: { member: Game['team']['player'] }) {
+  const { weight, capacity, level } = carried(member)
+  const full = weight >= capacity
+  return (
+    <div
+      className="load-info"
+      data-state={full ? 'full' : level.moves ? 'heavy' : 'light'}
+    >
+      <div>
+        <b>{level.name}</b>
+        <span>
+          {kilos(weight)} / {capacity / 1000} kg
+        </span>
+      </div>
+      <div className="load-track" aria-hidden="true">
+        <i style={{ width: Math.min(100, (100 * weight) / capacity) + '%' }} />
+      </div>
+      {level.moves < 0 && (
+        <div>
+          {full
+            ? '过重，减轻负重后结束回合才能恢复行动点。'
+            : '负重影响 ' + level.moves + ' AP / 回合'}
+        </div>
+      )}
+    </div>
+  )
+}
+function StatusLines({ debt }: { debt: Debt }) {
+  const mod = penalty(debt)
+  return (
+    <div className="thresholds">
+      {needs.map((k) => {
+        const level = stage(k, debt[k])
+        const next = nextStage(k, debt[k])
+        return (
+          <div key={k} className={k}>
+            <b>{level.name}</b>
+            {next && (
+              <span className={next.fatal ? 'low' : ''}>
+                {next.remaining} 小时后{next.name}
+              </span>
+            )}
+          </div>
+        )
+      })}
+      {mod < 0 && <span className="low">当前食水状态 {mod} AP / 回合</span>}
+    </div>
+  )
 }
 export function Team({ game, open }: { game: Game; open: () => void }) {
   return (
@@ -124,18 +205,25 @@ export function Packs({ game, send, close }: Props) {
                   <b>{m[key]}</b>
                 </div>
               ))}
-              <div className="needs">
-                {(['water', 'food'] as const).map((k) => (
-                  <span key={k} className={short(game, a, k) ? 'low' : ''}>
-                    {due(game, a, k)
-                      ? m.bag[k]
-                        ? '本回合'
-                        : '需补充'
-                      : Math.ceil(m[k] / drain[k]) + ' 回合内'}
-                    {k === 'water' ? '饮水' : '进食'}
-                  </span>
-                ))}
-              </div>
+              {m.debt ? (
+                <>
+                  <LoadInfo member={m} />
+                  <StatusLines debt={m.debt} />
+                </>
+              ) : (
+                <div className="needs">
+                  {(['water', 'food'] as const).map((k) => (
+                    <span key={k} className={short(game, a, k) ? 'low' : ''}>
+                      {due(game, a, k)
+                        ? m.bag[k]
+                          ? '本回合'
+                          : '需补充'
+                        : Math.ceil(m[k] / drain[k]) + ' 回合内'}
+                      {k === 'water' ? '饮水' : '进食'}
+                    </span>
+                  ))}
+                </div>
+              )}
               <button
                 disabled={locked}
                 onClick={() => send({ type: 'aid', to: a })}
@@ -149,6 +237,7 @@ export function Packs({ game, send, close }: Props) {
       <p className="note">
         急救使用你包里的 1 个急救箱，最多恢复 {aidAmount} 生命。
       </p>
+      <Storage game={game} send={send} />
       <div className="exchange">
         {supplies.map((k) => (
           <div className="item" key={k}>
@@ -156,7 +245,11 @@ export function Packs({ game, send, close }: Props) {
             <button
               title={'从小尾处取回' + names[k]}
               aria-label={'取回' + names[k]}
-              disabled={!near || !game.team.ally.bag[k]}
+              disabled={
+                !near ||
+                !game.team.ally.bag[k] ||
+                !canGive(game.team.ally, game.team.player, k)
+              }
               onClick={() => send({ type: 'transfer', from: 'ally', item: k })}
             >
               <ArrowLeft />
@@ -168,7 +261,11 @@ export function Packs({ game, send, close }: Props) {
             <button
               title={'交给小尾' + names[k]}
               aria-label={'交给小尾' + names[k]}
-              disabled={!near || !game.team.player.bag[k]}
+              disabled={
+                !near ||
+                !game.team.player.bag[k] ||
+                !canGive(game.team.player, game.team.ally, k)
+              }
               onClick={() =>
                 send({ type: 'transfer', from: 'player', item: k })
               }
@@ -196,5 +293,320 @@ export function Packs({ game, send, close }: Props) {
         </details>
       )}
     </dialog>
+  )
+}
+
+function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
+  const [from, setFrom] = useState<Actor>('player')
+  const [selected, setSelected] = useState<number | null>(null)
+  const [placing, setPlacing] = useState(false)
+  const stacks = layout(game.team[from])
+  const source = stacks?.find((s) => s.at === selected)
+  const debt = game.team[from].debt
+  const use = source && debt && effect(source.item)
+  const bottled = !!debt && source?.item === 'water'
+  const splittable =
+    source && stacks && canSplit(game.team[from], stacks, source)
+  const used = stacks?.reduce((n, s) => {
+    const { width, height } = items[s.item].outer
+    return n + width * height
+  }, 0)
+  function select(at: number | null) {
+    setSelected(at)
+    setPlacing(false)
+  }
+  const ground = game.ground.filter((g) => g.cell === game[from])
+  const cells = pack.width * pack.height
+  return (
+    <section className={'storage ' + from} aria-label="物品整理">
+      <div className="pack-tabs">
+        {actors.map((a) => (
+          <button
+            key={a}
+            aria-pressed={a === from}
+            onClick={() => {
+              setFrom(a)
+              select(null)
+            }}
+          >
+            {who[a]}的背包
+          </button>
+        ))}
+        <span>
+          {used === undefined ? '超出容量' : used + ' / ' + cells + ' 格'}
+        </span>
+      </div>
+      {!stacks ? (
+        <p className="low">
+          旧档物品超出容量。可继续消耗或转出，腾出空间后再整理。
+        </p>
+      ) : (
+        <div className="organizer">
+          <div
+            className="pack-grid"
+            style={{
+              gridTemplateColumns: 'repeat(' + pack.width + ',1fr)',
+              gridTemplateRows: 'repeat(' + pack.height + ',1fr)',
+              backgroundSize: 100 / pack.width + '% ' + 100 / pack.height + '%',
+            }}
+          >
+            {stacks.map((s) => {
+              const { width, height } = items[s.item].outer
+              const label = itemName(s.item) + ' ×' + s.count
+              return (
+                <button
+                  key={s.at}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={s === source}
+                  disabled={placing}
+                  style={{
+                    gridColumn: (s.at % pack.width) + 1 + ' / span ' + width,
+                    gridRow:
+                      Math.floor(s.at / pack.width) + 1 + ' / span ' + height,
+                  }}
+                  onClick={() => select(s.at)}
+                >
+                  <img
+                    src={isSupply(s.item) ? icons[s.item] : items[s.item].image}
+                    alt=""
+                  />
+                  {items[s.item].limit > 1 && <b>{s.count}</b>}
+                </button>
+              )
+            })}
+            {placing &&
+              source &&
+              Array.from(
+                { length: cells },
+                (_, at) =>
+                  canMoveStack(stacks, source, at) && (
+                    <button
+                      key={'put' + at}
+                      className="place"
+                      aria-label={
+                        '移到第' +
+                        (Math.floor(at / pack.width) + 1) +
+                        '行第' +
+                        ((at % pack.width) + 1) +
+                        '列'
+                      }
+                      style={{
+                        gridColumn: (at % pack.width) + 1,
+                        gridRow: Math.floor(at / pack.width) + 1,
+                      }}
+                      onClick={() => {
+                        send({ type: 'place', from, at: source.at, into: at })
+                        select(at)
+                      }}
+                    >
+                      +
+                    </button>
+                  ),
+              )}
+          </div>
+          <div className="stack-tools">
+            {!source ? (
+              <>
+                <strong>帆布背包</strong>
+                <p>
+                  {debt
+                    ? '背包自重 ' +
+                      pack.weight +
+                      ' kg。点选物品查看重量和用法。'
+                    : '点选物品查看占格、拆分或合并。'}
+                  下方箭头可逐件交接。
+                </p>
+              </>
+            ) : (
+              <>
+                <strong>
+                  {itemName(source.item)} ×{source.count}
+                </strong>
+                <p>
+                  {items[source.item].outer.width} ×{' '}
+                  {items[source.item].outer.height} 格 · 上限{' '}
+                  {items[source.item].limit}
+                  {debt && <> · {kilos(stackGrams(source))} kg</>}
+                </p>
+                {bottled && (
+                  <p>水瓶内有 {source.count} / 2 份饮用水，喝完保留空瓶。</p>
+                )}
+                {debt && source.item === '11.4' && (
+                  <p>可装 2 份水。拾取散装饮用水可自动装入。</p>
+                )}
+                {debt && source.item === 'food' && (
+                  <p>罐内有 1 份汤，喝完保留空罐。</p>
+                )}
+                {use && !placing && (
+                  <div className="meal">
+                    {needs.map(
+                      (k) =>
+                        use[k] !== 0 && (
+                          <span className={use[k] > 0 ? 'low' : k} key={k}>
+                            {k === 'water' ? '口渴' : '饥饿'}{' '}
+                            {use[k] > 0 ? '+' : '−'}
+                            {Math.abs(use[k])} 小时
+                          </span>
+                        ),
+                    )}
+                    <button
+                      onClick={() => {
+                        send({
+                          type: 'use',
+                          actor: from,
+                          item: source.item,
+                          at: source.at,
+                        })
+                        if (source.count === 1) select(null)
+                      }}
+                    >
+                      {source.item === 'water'
+                        ? '喝水'
+                        : source.item === 'food'
+                          ? '喝汤'
+                          : '进食'}{' '}
+                      · 1 份
+                    </button>
+                    {needs.every((k) => use[k] >= 0 || debt![k] <= 0) && (
+                      <small>当前已满，使用仍会消耗物品。</small>
+                    )}
+                  </div>
+                )}
+                <button onClick={() => setPlacing(!placing)}>
+                  {placing ? '取消移动' : '移动位置'}
+                </button>
+                {placing ? (
+                  <p>点亮起的 + 号，指定物品左上角。</p>
+                ) : (
+                  <>
+                    {!isSupply(source.item) && (
+                      <button
+                        disabled={
+                          !together(game) ||
+                          !canReceive(game.team[other[from]], source.item)
+                        }
+                        onClick={() =>
+                          send({
+                            type: 'transfer',
+                            from,
+                            item: source.item,
+                            at: source.at,
+                          })
+                        }
+                      >
+                        递给{who[other[from]]} 1 件
+                      </button>
+                    )}
+                    {bottled && (
+                      <button
+                        disabled={
+                          !together(game) || !fitsBottle(game.team[other[from]])
+                        }
+                        onClick={() => {
+                          send({ type: 'passBottle', from, at: source.at })
+                          select(null)
+                        }}
+                      >
+                        连瓶递给{who[other[from]]}
+                      </button>
+                    )}
+                    {source.count > 1 && (
+                      <button
+                        disabled={!splittable}
+                        onClick={() =>
+                          send({ type: 'split', from, at: source.at })
+                        }
+                      >
+                        {bottled
+                          ? splittable
+                            ? '倒入空瓶 · 1 份'
+                            : '拆分需要空水瓶'
+                          : splittable
+                            ? '拆出 1 件'
+                            : '无空位拆分'}
+                      </button>
+                    )}
+                    {[from, other[from]].map((to) => {
+                      const targets =
+                        to === from ? stacks : layout(game.team[to])
+                      const dest =
+                        targets && destination(targets, source.item, source)
+                      if (!dest) return null
+                      const n = Math.min(
+                        source.count,
+                        stackRoom(
+                          items[source.item],
+                          items[dest.item],
+                          dest.count,
+                        ),
+                      )
+                      return (
+                        <button
+                          key={to}
+                          disabled={from !== to && !together(game)}
+                          onClick={() => {
+                            send({
+                              type: 'merge',
+                              from,
+                              at: source.at,
+                              to,
+                              into: dest.at,
+                            })
+                            select(
+                              n < source.count
+                                ? source.at
+                                : to === from
+                                  ? dest.at
+                                  : null,
+                            )
+                          }}
+                        >
+                          {from === to ? '合并同类' : '并给' + who[to]} ×{n}
+                        </button>
+                      )
+                    })}
+                    <button
+                      onClick={() => {
+                        send({
+                          type: 'drop',
+                          actor: from,
+                          item: source.item,
+                          at: source.at,
+                        })
+                        if (bottled || source.count === 1) select(null)
+                      }}
+                    >
+                      {bottled ? '连瓶放下' : '放下 1 件'}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {ground.length > 0 && (
+        <div className="ground">
+          <span>{who[from]}脚下</span>
+          {ground.map(({ item, count }) => {
+            const issue = pickupIssue(game, from, item)
+            return (
+              <button
+                key={item}
+                disabled={!!issue}
+                onClick={() => send({ type: 'pickup', actor: from, item })}
+              >
+                {groundName(item)} ×{count} ·{' '}
+                {issue === '背包装不下'
+                  ? '装不下'
+                  : (issue ??
+                    (debt && item === 'water' ? '装水 1 份' : '拾取 1 件'))}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }

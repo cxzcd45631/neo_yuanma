@@ -1,4 +1,14 @@
 import {
+  available,
+  cost,
+  pickup,
+  resolveSite,
+  pickupIssue,
+  groundName,
+  contentKey,
+  type GroundKey,
+} from './scavenge'
+import {
   type Game,
   type Actor,
   record,
@@ -6,7 +16,8 @@ import {
   parts,
   together,
 } from './state'
-import { danger, needs, short, spare, treat } from './survival'
+import { canReceive, canGive, give, isSupply, type ItemKey } from './inventory'
+import { danger, needs, relief, short, spare, treat } from './survival'
 import { search, travel } from './rules'
 import {
   turnBudget,
@@ -19,6 +30,76 @@ import {
   tiles,
   visible,
 } from './world'
+import { effect } from './metabolism'
+
+// The web companion looks for mission supplies and food with modeled effects.
+// Original AICreature checks visibility before targeting and inventory fit
+// when taking an item. Re-evaluate the piles on arrival and after a search.
+function priority(s: Game, item: ItemKey) {
+  const { ally, player } = s.team
+  if (item === 'parts') return parts(s) < goal ? 12 : 0
+  if (item === 'kit')
+    return !ally.bag.kit && Math.min(player.health, ally.health) <= danger
+      ? 22
+      : 3
+  const key = item === 'water' ? 'water' : 'food'
+  for (const a of ['ally', 'player'] as const) {
+    const base = a === 'ally' ? 40 : 32
+    if (!s.survey) {
+      if (short(s, a, key)) return base
+      continue
+    }
+    for (const need of needs) {
+      const amount = relief(s, a, item, need)
+      if (amount && short(s, a, need)) return base + amount
+    }
+  }
+  if (!ally.bag[key]) return 18
+  if (!player.bag[key]) return 15
+  return 5
+}
+function findLoot(s: Game, id: number) {
+  let item: GroundKey | undefined, blocked: GroundKey | undefined
+  let rank = -1
+  for (const pile of s.ground) {
+    if (pile.cell !== id) continue
+    const key = pile.item
+    const contents = contentKey(key)
+    const empty =
+      key === '11.4' &&
+      !canReceive(s.team.ally, 'water') &&
+      s.ground.some((g) => g.cell === id && g.item === 'water')
+    if (!empty && !isSupply(contents) && !effect(contents)) continue
+    if (pickupIssue(s, 'ally', key, true)) {
+      blocked ??= key
+      continue
+    }
+    const value = empty ? priority(s, 'water') - 1 : priority(s, contents)
+    if (value > rank || (value === rank && item && key < item)) {
+      item = key
+      rank = value
+    }
+  }
+  return { item, blocked, rank }
+}
+
+// Try each gift in delivery order. Both might fit separately but compete
+// for the same space. Planning must leave the real inventories untouched.
+function supportGoods(s: Game) {
+  const { player: receiver, ally: donor } = structuredClone(s.team)
+  return needs.filter(
+    (key) =>
+      !receiver.bag[key] && spare(s, 'ally', key) && give(donor, receiver, key),
+  )
+}
+
+function refusal(s: Game, id: GroundKey) {
+  const reason = pickupIssue(s, 'ally', id, true)
+  if (reason === '会达到负重上限')
+    return '拿上' + groundName(id) + '会达到负重上限'
+  if (reason === '需空瓶或半瓶水') return '背包装不下饮用水，需要空瓶或半瓶水'
+  return '背包装不下' + groundName(id)
+}
 export function plan(s: Game) {
   const route = routes(s.ally, s.seen)
   const sight = visible(s.ally, s.turn)
@@ -33,6 +114,7 @@ export function plan(s: Game) {
     line,
     gather,
     path: route.path(id),
+    ap: turnBudget(s.ally, s.turn, s.team.ally.debt?.moves),
   })
   // Meeting on a neighboring tile saves a movement point for first aid.
   const approach = (line: string, aid: Actor | null = null) => ({
@@ -42,9 +124,7 @@ export function plan(s: Game) {
   const { player, ally } = s.team
   if (s.support) {
     const canHeal = player.health < 100 && ally.bag.kit > 0
-    const goods = needs
-      .filter((k) => !player.bag[k] && spare(s, 'ally', k))
-      .map((k) => names[k])
+    const goods = supportGoods(s).map((k) => names[k])
     const line = canHeal
       ? '收到，我带了急救箱，马上来帮你。'
       : goods.length
@@ -54,6 +134,29 @@ export function plan(s: Game) {
   }
   if (s.target !== null) {
     const t = tiles[s.target]
+    if (s.survey) {
+      // An order can use a remembered route, never remote loot information.
+      if (sight.includes(t.id)) {
+        const { item, blocked } = findLoot(s, t.id)
+        if (item)
+          return target(
+            t.id,
+            '收到，我去' + t.name + '捡起' + groundName(item) + '。',
+            true,
+          )
+        if (blocked) {
+          const task = available(s, t.id).length
+            ? '我会去搜刮，发现的物品可以留在地上。'
+            : '可以先帮我整理背包。'
+          return target(
+            t.id,
+            '我这边' + refusal(s, blocked) + '。' + task,
+            true,
+          )
+        }
+      }
+      return target(t.id, '收到，我去' + t.name + '查看地面和搜刮点。', true)
+    }
     const gather = !s.searched.includes(t.id)
     return target(
       t.id,
@@ -82,43 +185,52 @@ export function plan(s: Game) {
     return target(home, '零件够了，我先回冷冻机构等你。')
   if (auto) {
     for (const key of needs) {
-      if (short(s, 'player', key) && spare(s, 'ally', key)) {
+      if (
+        short(s, 'player', key) &&
+        spare(s, 'ally', key) &&
+        canGive(ally, player, key)
+      ) {
         return approach('你需要' + names[key] + '，我会尽量赶到你身边。')
       }
-      if (short(s, 'ally', key) && spare(s, 'player', key)) {
+      if (
+        short(s, 'ally', key) &&
+        spare(s, 'player', key) &&
+        canGive(player, ally, key)
+      ) {
         return approach('我的' + names[key] + '用完了，我来找你补给。')
       }
     }
   }
   if (auto && dist(s.ally, s.player) > 3) return follow()
-  const options = sight.filter(
-    (id) => Number.isFinite(route.cost[id]) && !s.searched.includes(id),
-  )
-  function score(id: number) {
-    const key = tiles[id].loot
-    function priorityForLoot() {
-      if (key === 'parts') return parts(s) < goal ? 12 : 0
-      if (key === 'kit')
-        return !ally.bag.kit && Math.min(player.health, ally.health) <= danger
-          ? 22
-          : 3
-      if (short(s, 'ally', key)) return 40
-      if (short(s, 'player', key)) return 32
-      if (!ally.bag[key]) return 18
-      if (!player.bag[key]) return 15
-      return 5
+  let best: { id: number; score: number; item?: GroundKey } | undefined
+  for (const id of sight) {
+    if (!Number.isFinite(route.cost[id])) continue
+    let item: GroundKey | undefined, rank: number
+    if (s.survey) {
+      const loot = findLoot(s, id)
+      if (!loot.item && !available(s, id).length) continue
+      item = loot.item
+      rank = item ? loot.rank : 5
+    } else {
+      item = tiles[id].loot
+      if (s.searched.includes(id) || !canReceive(ally, item)) continue
+      rank = priority(s, item)
     }
-    const priority = priorityForLoot()
-    return priority - route.cost[id] - 0.3 * dist(s.player, id)
-  }
-  const best = options.sort((a, b) => score(b) - score(a) || a - b)[0]
-  if (best !== undefined && score(best) > 0) {
-    const t = tiles[best]
-    return target(
-      best,
-      '我去' + t.name + '找' + names[t.loot] + '，你可以先去别处。',
-      true,
+    const score = rank - route.cost[id] - 0.3 * dist(s.player, id)
+    if (
+      score > 0 &&
+      (!best || score > best.score || (score === best.score && id < best.id))
     )
+      best = { id, score, item }
+  }
+  if (best) {
+    const { id, item } = best
+    const task = s.survey
+      ? item
+        ? '捡起' + groundName(item)
+        : '查看搜刮点'
+      : '找' + names[tiles[id].loot] + '，你可以先去别处'
+    return target(id, '我去' + tiles[id].name + task + '。', true)
   }
   const edge = s.seen
     .filter(
@@ -135,32 +247,51 @@ export function companionTurn(state: Game) {
   const s = structuredClone(state)
   const decision = plan(s),
     before = s.ally
-  const remaining = travel(s, 'ally', decision.path, turnBudget(s.ally, s.turn))
+  const remaining = travel(s, 'ally', decision.path, decision.ap)
   if (s.support) {
     if (!together(s)) {
       record(s, '小尾正赶来支援，相距 ' + dist(s.player, s.ally) + ' 格。')
       return s
     }
+    if (decision.aid && remaining >= 1) treat(s, 'ally', decision.aid)
+    for (const key of supportGoods(s)) {
+      if (give(s.team.ally, s.team.player, key)) {
+        remember(s, '小尾应呼叫送来' + names[key] + ' ×1。')
+      }
+    }
     if (decision.aid && remaining < 1) {
       record(s, '小尾已赶到，下回合才能急救。')
       return s
-    }
-    if (decision.aid) treat(s, 'ally', decision.aid)
-    for (const key of needs) {
-      if (!s.team.player.bag[key] && spare(s, 'ally', key)) {
-        s.team.ally.bag[key]--
-        s.team.player.bag[key]++
-        remember(s, '小尾应呼叫送来' + names[key] + ' ×1。')
-      }
     }
     s.support = false
     record(s, '小尾已与你会合，支援结束。')
     return s
   }
   if (decision.aid && remaining >= 1 && treat(s, 'ally', decision.aid)) return s
-  if (s.ally === decision.id && decision.gather && remaining >= 1)
-    search(s, 'ally')
-  else if (before !== s.ally)
+  if (s.survey && s.ally === decision.id && decision.gather) {
+    const loc = available(s, s.ally)[0]
+    let loot = findLoot(s, s.ally)
+    if (!loot.item && loc) {
+      if (remaining < cost) {
+        record(s, '小尾已到达，行动点不足，下回合再搜刮。')
+        return s
+      }
+      const result = resolveSite(s, 'ally', loc.id, remaining)
+      if (result) record(s, '小尾' + result)
+      loot = findLoot(s, s.ally)
+    }
+    const { item, blocked } = loot
+    if (item && pickup(s, 'ally', item, true))
+      record(s, '小尾捡起了' + groundName(item) + ' ×1。')
+    else if (blocked)
+      record(s, '小尾' + refusal(s, blocked) + '，物品留在原地。')
+    else if (!loc) record(s, '小尾没有找到可以带走的物品。')
+    if (s.target === s.ally) s.target = null
+    return s
+  }
+  if (s.ally === decision.id && decision.gather && remaining >= 1) {
+    if (!search(s, 'ally')) record(s, '小尾的背包装不下，物资留在原处。')
+  } else if (before !== s.ally)
     record(s, '小尾移动到了' + tiles[s.ally].name + '。')
   else record(s, s.mode === 'stay' ? '小尾在原地留守。' : '小尾在附近警戒。')
   if (s.target === s.ally && s.searched.includes(s.ally)) {

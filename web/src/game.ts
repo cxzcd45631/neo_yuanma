@@ -1,28 +1,117 @@
 import {
+  cost,
+  resolveSite,
+  pickup,
+  put,
+  groundName,
+  type GroundKey,
+} from './scavenge'
+import {
   type Game,
   type Mode,
   type Actor,
   record,
   status,
   refreshExploration,
+  together,
+  who,
 } from './state'
+import {
+  split,
+  merge,
+  reposition,
+  consume,
+  removeBottle,
+  receiveBottle,
+  fitsBottle,
+  itemName,
+  type ItemKey,
+} from './inventory'
 import { search, travel } from './rules'
-import { settle, transfer, treat } from './survival'
+import { settle, transfer, treat, useProvision } from './survival'
 import { clock } from './clock'
-import { canStep, turnBudget, type Supply, routes, tiles } from './world'
+import { canStep, turnBudget, routes, tiles } from './world'
 import { companionTurn } from './partner'
 export type Action =
   | { type: 'move' | 'assign'; id: number }
+  | { type: 'scavenge'; site: number }
   | { type: 'mode'; mode: Mode }
-  | { type: 'transfer'; from: Actor; item: Supply }
+  | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
+  | { type: 'drop'; actor: Actor; item: ItemKey; at: number }
+  | { type: 'use'; actor: Actor; item: ItemKey; at: number }
+  | { type: 'pickup'; actor: Actor; item: GroundKey }
+  | { type: 'passBottle'; from: Actor; at: number }
+  | { type: 'place'; from: Actor; at: number; into: number }
+  | { type: 'split'; from: Actor; at: number }
+  | { type: 'merge'; from: Actor; at: number; to: Actor; into: number }
   | { type: 'aid'; to: Actor }
   | { type: 'search' | 'end' | 'support' }
 export function act(state: Game, action: Action): Game {
   if (status(state) !== 'active') return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'scavenge': {
+      const result = resolveSite(s, 'player', action.site, s.ap)
+      if (!result) return state
+      s.ap -= cost
+      record(s, '你' + result)
+      break
+    }
+    case 'use':
+      if (!useProvision(s, action.actor, action.item, action.at)) return state
+      break
+    case 'passBottle': {
+      const { from, at } = action
+      const to = from === 'player' ? 'ally' : 'player'
+      if (!s.survey || !together(s) || !fitsBottle(s.team[to])) return state
+      const n = removeBottle(s.team[from], at)
+      if (!n || !receiveBottle(s.team[to], n)) return state
+      record(s, who[from] + '把水瓶连同 ' + n + ' 份水递给了' + who[to] + '。')
+      break
+    }
+    case 'drop':
+    case 'pickup': {
+      const { actor } = action
+      if (action.type === 'drop') {
+        let item: GroundKey = action.item
+        if (s.survey && item === 'water') {
+          const count = removeBottle(s.team[actor], action.at)
+          if (!count) return state
+          item = count === 1 ? 'bottle1' : 'bottle2'
+        } else if (!consume(s.team[actor], item, action.at)) return state
+        put(s, s[actor], item)
+        record(s, who[actor] + '放下了' + groundName(item) + ' ×1。')
+      } else {
+        if (!pickup(s, actor, action.item)) return state
+        record(s, who[actor] + '捡起了' + groundName(action.item) + ' ×1。')
+      }
+      break
+    }
+    case 'place':
+      if (!reposition(s.team[action.from], action.at, action.into)) return state
+      break
+    case 'split':
+      if (!split(s.team[action.from], action.at)) return state
+      record(s, who[action.from] + '拆出了 1 件物资。')
+      break
+    case 'merge': {
+      const { from, at, to, into } = action
+      if (from !== to && !together(s)) return state
+      const moved = merge(s.team[from], at, s.team[to], into)
+      if (!moved) return state
+      record(
+        s,
+        who[from] +
+          '将 ' +
+          moved +
+          ' 件物资并入了' +
+          (from === to ? '自己' : who[to]) +
+          '的物品堆。',
+      )
+      break
+    }
     case 'transfer':
-      if (!transfer(s, action.from, action.item)) return state
+      if (!transfer(s, action.from, action.item, action.at)) return state
       break
     case 'aid':
       if (s.ap < 1 || !treat(s, 'player', action.to)) return state
@@ -57,10 +146,15 @@ export function act(state: Game, action: Action): Game {
     case 'end': {
       const result = companionTurn(s)
       if (status(result) === 'won') return result
+      if (result.survey) result.turn++
       settle(result)
       if (status(result) === 'lost') return result
-      result.turn++
-      result.ap = turnBudget(result.player, result.turn)
+      if (!result.survey) result.turn++
+      result.ap = turnBudget(
+        result.player,
+        result.turn,
+        result.team.player.debt?.moves,
+      )
       refreshExploration(result)
       const time = clock(result.turn)
       if (time.period !== clock(s.turn).period)

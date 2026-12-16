@@ -3,6 +3,18 @@ import { viteSingleFile } from 'vite-plugin-singlefile'
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: mode === 'standalone' ? [viteSingleFile()] : [],
+  publicDir: mode === 'standalone' ? false : 'public',
+  plugins:
+    mode === 'standalone'
+      ? [
+          {
+            name: 'omit-install-manifest',
+            transformIndexHtml(html: string) {
+              return html.replace(/<link rel="manifest"[^>]*>/, '')
+            },
+          },
+          viteSingleFile(),
+        ]
+      : [],
   server: { fs: { allow: ['.', '../img', '../companion_100x77.png'] } },
 }))

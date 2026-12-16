@@ -24,6 +24,9 @@ const terrains = Object.fromEntries(
     {
       name: r.strName,
       cost: r.nTerrainCost,
+      groundTable: r.nTreasureID,
+      initialTable: r.nScavengeInitialID,
+      hourlyTable: r.nScavengeItemsIDPerHour,
       passable: !!r.bPassable,
       light: r.vLightLevels.split(',').map(Number),
       blocksSight: r.nVizLimiter !== 0,
@@ -31,14 +34,55 @@ const terrains = Object.fromEntries(
     },
   ]),
 )
+// GUIInventorySlot.nCapacityPixel is 10 at 1x. Use the packed sprite.
+const formats = rows('containertypes')
+function container(id) {
+  const row = item[id]
+  const [width, height] = row.aCapacities.split('x').map(Number)
+  const accepts = row.aContentIDs.split(',').map(Number)
+  if (!accepts.every((n) => formats[n]) || !(width > 0 && height > 0))
+    throw new Error('Invalid container ' + id)
+  return { id, width, height, accepts, weight: row.fWeight }
+}
+const pack = container(42)
+const bottle = container(35)
+function footprint(row) {
+  const image = row.vImageList.split(',')[0]
+  const png = readFileSync('../img/' + image)
+  const width = png.readUInt32BE(16) / 10
+  const height = png.readUInt32BE(20) / 10
+  if (![width, height].every((n) => Number.isInteger(n) && n > 0))
+    throw new Error('Invalid dimensions for ' + image)
+  return { width, height, format: row.nFormatID }
+}
 const items = Object.fromEntries(
   Object.entries({ food: 4, water: 36, parts: 89, kit: 216 }).map(
     ([key, id]) => {
       const r = item[id]
+      const size = footprint(r)
+      const outer = key === 'water' ? footprint(item[bottle.id]) : size
+      if (
+        key === 'water' &&
+        (!bottle.accepts.includes(size.format) ||
+          size.width > bottle.width ||
+          size.height > bottle.height)
+      )
+        throw new Error('Water does not fit bottle')
+      if (
+        !pack.accepts.includes(outer.format) ||
+        !Number.isInteger(r.nStackLimit) ||
+        r.nStackLimit < 1
+      )
+        throw new Error('Invalid pack item ' + id)
       return [
         key,
         {
           id,
+          definition: r.nGroupID + '.' + r.nSubgroupID,
+          limit: r.nStackLimit,
+          ignoreSubgroup: String(r.vProperties).split(',').includes('88'),
+          format: size.format,
+          outer,
           name: key === 'water' ? r.strDesc : r.strName,
           description: r.strDescAlt || r.strDesc,
           weight: r.fWeight,
@@ -58,6 +102,225 @@ const startDate = Object.fromEntries(
 // apply one movement penalty because condition 210 is not stackable.
 const player = rows('creatures')[23]
 const conditions = rows('conditions')
+// DataHandler.ParseTreasureTypes: independent groups, cumulative alternatives.
+// Only traverse tables used by terrain and encounters on this web map.
+function scavenging() {
+  const tables = rows('treasuretable')
+  const encounters = rows('encounters')
+  const byDefinition = new Map(
+    Object.values(item).map((r) => [r.nGroupID + '.' + r.nSubgroupID, r]),
+  )
+  const groups = {},
+    labels = {},
+    sites = {}
+  const visiting = new Set()
+  function visit(id) {
+    if (groups[id]) return
+    if (visiting.has(id) || !tables[id])
+      throw new Error('Bad treasure reference ' + id)
+    visiting.add(id)
+    groups[id] = tables[id].aTreasures.split(',').map((group) =>
+      group.split('|').map((entry) => {
+        const [ref, probability, amount] = entry.split('x')
+        const [min, max = min] = amount.split('-').map(Number)
+        const chance = Number(probability)
+        if (
+          !Number.isFinite(chance) ||
+          chance < 0 ||
+          !Number.isInteger(min) ||
+          !Number.isInteger(max) ||
+          min < 0 ||
+          max < min
+        )
+          throw new Error('Bad treasure amount ' + entry)
+        if (ref.includes('.')) {
+          const r = byDefinition.get(ref)
+          if (!r) throw new Error('Unknown item ' + ref)
+          labels[ref] = r.strDesc || r.strName
+        } else visit(Number(ref))
+        return { ref, chance, min, max }
+      }),
+    )
+    visiting.delete(id)
+  }
+  for (const id of [4, 5, 6, 9, 12, 28]) {
+    const t = terrains[id]
+    for (const table of [t.groundTable, t.initialTable, t.hourlyTable])
+      visit(table)
+  }
+  // Cans may be empty (suppressed contents), nested with soup,
+  // or roll its own contents on item creation.
+  const contents = item[items.food.id].nTreasureID
+  visit(contents)
+  const bottleContents = item[bottle.id].nTreasureID
+  visit(bottleContents)
+  const responses = encounters[42].aResponses.split(',')
+  for (const key of Object.keys(labels).filter((k) => k.startsWith('103.'))) {
+    const response = responses.find((s) => s.startsWith(key + 'x1='))
+    const id = Number(response.split('=')[1].split('x')[0])
+    const r = encounters[id]
+    const loot = r.nType === 1 ? Number(String(r.vLoot).split(',')[0]) : null
+    if (loot !== null) visit(loot)
+    sites[key] = {
+      id,
+      name: labels[key],
+      image: r.strImg,
+      loot,
+      chance: r.fLootChance,
+      accident: r.fAccidentChance,
+      alert: r.fCreatureChance,
+      accidents: String(r.vAccidents ?? '')
+        .split(',')
+        .filter((v) => v && v !== '1')
+        .map((v) => encounters[v].strName),
+    }
+  }
+  const suppressed = Object.keys(groups)
+    .filter((id) => tables[id].bSuppress)
+    .map(Number)
+  function nestedTables(shell, contents, count) {
+    return Object.keys(groups)
+      .filter((id) => {
+        const entries = groups[id]
+        return (
+          tables[id].bNested &&
+          entries.length === 2 &&
+          [shell, contents].every((ref, i) => {
+            const [entry] = entries[i]
+            const n = i === 0 ? 1 : count
+            return (
+              entries[i].length === 1 &&
+              entry.ref === ref &&
+              entry.chance === 1 &&
+              entry.min === n &&
+              entry.max === n
+            )
+          })
+        )
+      })
+      .map(Number)
+  }
+  const soupCans = nestedTables('32.1', '101.0', 1)
+  const filledBottles = nestedTables('11.4', '98.1', 2)
+  const c = conditions[99]
+  if (c.aFieldNames !== 'm_fMovesLeft' || c.aModifiers >= 0)
+    throw new Error('Invalid scavenging AP cost')
+  // Carry ordinary finds only when their format and unrotated footprint
+  // are supported. Specialized items remain on the ground under their ID.
+  const cargo = {}
+  const basic = new Set(Object.values(items).map((item) => item.definition))
+  basic.delete(items.food.definition)
+  for (const [definition, name] of Object.entries(labels)) {
+    const r = byDefinition.get(definition)
+    if (
+      definition === '0.0' ||
+      basic.has(definition) ||
+      sites[definition] ||
+      !pack.accepts.includes(r.nFormatID) ||
+      !r.vImageList ||
+      r.nStackLimit < 1
+    )
+      continue
+    const image = r.vImageList.split(',')[definition === '11.4' ? 1 : 0]
+    const png = readFileSync('../img/' + image)
+    if (!Number.isFinite(r.fWeight) || r.fWeight < 0)
+      throw new Error('Invalid weight ' + definition)
+    const width = png.readUInt32BE(16) / 10,
+      height = png.readUInt32BE(20) / 10
+    if (
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width > pack.width ||
+      height > pack.height
+    )
+      continue
+    cargo[definition] = {
+      name:
+        definition === items.food.definition
+          ? '空罐头'
+          : definition === '11.4'
+            ? '空水瓶'
+            : name,
+      weight: r.fWeight,
+      definition,
+      limit: r.nStackLimit,
+      ignoreSubgroup: String(r.vProperties).split(',').includes('88'),
+      outer: { width, height, format: r.nFormatID },
+      image: 'data:image/png;base64,' + png.toString('base64'),
+    }
+  }
+  return {
+    groups,
+    labels,
+    sites,
+    cargo,
+    contents,
+    bottleContents,
+    filledBottles,
+    suppressed,
+    soupCans,
+    cost: -c.aModifiers,
+  }
+}
+const scavengingData = scavenging()
+// Creature constructor: zero starting debt, one unit/hour, thresholds at
+// 1/4, 1/3, 1/2 and the full 168/72 hours. Condition effects come from XML.
+function modifier(id, field) {
+  const c = conditions[id]
+  const index = String(c.aFieldNames ?? '')
+    .split(',')
+    .indexOf(field)
+  if (index < 0) return 0
+  const value = Number(String(c.aModifiers).split(',')[index])
+  if (!Number.isFinite(value))
+    throw new Error('Invalid condition ' + id + ' ' + field)
+  return value
+}
+function stages(hours, ids) {
+  return ids.map((id, i) => ({
+    id,
+    at: hours * [0, 1 / 4, 1 / 3, 1 / 2, 1][i],
+    name: conditions[id].strName,
+    fatal: !!conditions[id].bFatal,
+    moves: modifier(id, 'fMovesPerTurnModifier'),
+    capacity: modifier(id, 'm_fEncumberanceLimit'),
+  }))
+}
+// Creature.aLoadStates and m_fEncumberanceLimit, in kilograms.
+const loadRules = {
+  capacity: 100,
+  soupWeight: item[39].fWeight,
+  levels: [102, 54, 55, 56].map((id, i) => ({
+    id,
+    name: conditions[id].strName,
+    fraction: [0, 0.25, 0.5, 1][i],
+    moves: modifier(id, 'fMovesPerTurnModifier'),
+  })),
+}
+const nutrition = {
+  food: stages(168, [104, 5, 4, 3, 2]),
+  water: stages(72, [105, 62, 30, 31, 32]),
+  uses: {},
+}
+for (const row of Object.values(item)) {
+  const ref = row.nGroupID + '.' + row.nSubgroupID
+  const key = ref === '101.0' ? 'food' : ref === '98.1' ? 'water' : ref
+  if (!(key in scavengingData.cargo || key === 'water' || key === 'food'))
+    continue
+  const ids = String(row.aUseConditions ?? '')
+    .split(',')
+    .filter((x) => x.startsWith('211='))
+    .map((x) => Number(x.slice(4)))
+  // Only one-use food/drink with fully modeled immediate conditions.
+  if (ids.length !== 1 || row.fDegradePerUse !== 1 || ids[0] <= 0) continue
+  const id = ids[0]
+  const food = modifier(id, 'fFoodDebt'),
+    water = modifier(id, 'fWaterDebt')
+  if (food < 0 || water < 0)
+    nutrition.uses[key] = { id, food, water, name: conditions[id].strName }
+}
+if (!nutrition.uses.food || !nutrition.uses.water)
+  throw new Error('Missing soup/water use effects')
 function movesModifier(id) {
   const c = conditions[id]
   const i = c.aFieldNames.split(',').indexOf('fMovesPerTurnModifier')
@@ -85,5 +348,19 @@ if (
   throw new Error('Invalid game clock, movement or lighting data')
 writeFileSync(
   'src/content.json',
-  JSON.stringify({ terrains, items, startDate, movement }, null, 2),
+  JSON.stringify(
+    {
+      terrains,
+      items,
+      pack,
+      bottle,
+      startDate,
+      movement,
+      scavengingData,
+      nutrition,
+      loadRules,
+    },
+    null,
+    2,
+  ),
 )

@@ -1,3 +1,4 @@
+import { available } from './scavenge'
 import { useEffect, useRef, useState } from 'react'
 import {
   Application,
@@ -168,6 +169,12 @@ function draw(stage: Stage, props: Props) {
         .stroke({ width: 0.75, color: gold })
         .poly([-4, 1, 0, -4, 4, 1, 3, 1, 3, 4, -3, 4, -3, 1])
         .fill(gold)
+    } else if (g.survey) {
+      if (available(g, t.id).length)
+        marker
+          .poly([0, -8, 8, 0, 0, 8, -8, 0])
+          .fill(0x162022)
+          .stroke({ width: 1.5, color: gold })
     } else if (!g.searched.includes(t.id) && t.kind === 'r') {
       marker
         .poly([0, -8, 8, 0, 0, 8, -8, 0])
@@ -194,6 +201,17 @@ function draw(stage: Stage, props: Props) {
         .lineTo(0, 2)
         .lineTo(3, -2)
         .stroke({ color: teal, width: 1 })
+    }
+    if (g.ground.some((g) => g.cell === t.id)) {
+      marker
+        .roundRect(13, -6, 14, 12, 2)
+        .fill(0x10191d)
+        .stroke({ width: 1, color: teal })
+        .moveTo(14, -2)
+        .lineTo(26, -2)
+        .stroke({ width: 1, color: teal })
+        .rect(19, -3, 2, 4)
+        .fill(teal)
     }
     root.addChild(marker)
   }

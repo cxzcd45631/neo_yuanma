@@ -1,0 +1,10 @@
+{
+  "name": "荒野频段 · NEO SCAVENGER",
+  "short_name": "荒野频段",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "theme_color": "#101619",
+  "background_color": "#0d1317"
+}

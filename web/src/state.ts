@@ -1,3 +1,6 @@
+import { debtSchema, initDebt, updateMeters } from './metabolism'
+import { surveySchema, validSurvey, observe, groundKey } from './scavenge'
+import { stackSchema, validLayout } from './inventory'
 import { movement } from './content.json'
 import { z } from 'zod'
 import { dist, goal, home, visible, start, tiles } from './world'
@@ -23,14 +26,22 @@ const shared = z.object({
   log: z.array(z.string()).max(30),
 })
 const oldBag = z.object({ food: count, water: count, parts: count })
-const survivor = z.object({
-  health: gauge,
-  food: gauge,
-  water: gauge,
-  bag: oldBag.extend({ kit: count }),
-})
+const survivor = z
+  .object({
+    health: gauge,
+    debt: debtSchema.optional(),
+    food: gauge,
+    water: gauge,
+    bag: oldBag.extend({ kit: count }),
+    layout: z.array(stackSchema).optional(),
+  })
+  .refine(validLayout)
 const current = shared.extend({
   version: z.literal(2),
+  survey: surveySchema.optional(),
+  ground: z
+    .array(z.object({ cell, item: groundKey, count: count.min(1) }))
+    .default([]),
   support: z.boolean().default(false),
   team: z.object({ player: survivor, ally: survivor }),
   memories: z
@@ -60,6 +71,7 @@ function upgrade({ health, bag, ...rest }: z.infer<typeof legacy>): Game {
   return {
     ...rest,
     version: 2,
+    ground: [],
     support: false,
     memories: [],
     team: {
@@ -72,20 +84,44 @@ export const saveSchema = z
   .union([current, legacy.transform(upgrade)])
   .refine(
     (s) =>
+      (s.survey
+        ? !!s.team.player.debt === !!s.team.ally.debt
+        : actors.every((a) => !s.team[a].debt)) &&
+      validSurvey(s) &&
       actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
+      s.ground.every(
+        (g) =>
+          s.seen.includes(g.cell) &&
+          tiles[g.cell]?.passable &&
+          (s.survey || (g.item !== 'bottle1' && g.item !== 'bottle2')),
+      ) &&
+      new Set(s.ground.map((g) => g.cell + ':' + g.item)).size ===
+        s.ground.length &&
       s.searched.every((id) => s.seen.includes(id)) &&
       (s.target === null ||
         (s.seen.includes(s.target) && tiles[s.target]?.passable)),
   )
+  .transform((s) => {
+    if (s.survey)
+      for (const a of actors) {
+        const m = s.team[a]
+        if (m.debt) updateMeters(m)
+        else initDebt(m)
+      }
+    return s
+  })
 export function teamSight(s: Pick<Game, 'player' | 'ally' | 'turn'>) {
   return new Set([...visible(s.player, s.turn), ...visible(s.ally, s.turn)])
 }
 export function refreshExploration(s: Game) {
-  s.seen = [...new Set([...s.seen, ...teamSight(s)])]
+  const sight = teamSight(s)
+  s.seen = [...new Set([...s.seen, ...sight])]
+  observe(s, sight)
 }
 export function initial(): Game {
   return {
     version: 2,
+    ground: [],
     support: false,
     turn: 1,
     player: home,
@@ -119,4 +155,16 @@ export function remember(s: Game, message: string) {
   record(s, message)
   s.memories.unshift({ turn: s.turn, message })
   s.memories.length = Math.min(s.memories.length, 20)
+}
+
+export function expedition(seed: number): Game {
+  const s = initial()
+  s.survey = { seed: seed >>> 0, nextId: 1, cells: {} }
+  for (const a of actors) {
+    const m = s.team[a]
+    m.food = m.water = 100
+    initDebt(m)
+  }
+  observe(s, s.seen)
+  return s
 }
