@@ -5,7 +5,7 @@
 
 ## TypeScript 网页版
 
-网页版在 [web/](web/) 中独立开发，可直接在浏览器运行。参阅 [移植进度与下一阶段计划](docs/web-progress.md) 和 [运行、测试与构建说明](web/README.md#开发和构建)。下文介绍原版 AS3 工程。
+网页版在 [web/](web/) 中独立开发，可直接在浏览器运行。接手开发请先读 [Web 移植注意事项与 AI 交接](web/AGENTS.md)，再看 [移植进度与下一阶段计划](docs/web-progress.md) 和 [运行、测试与构建说明](web/README.md#开发和构建)。下文介绍原版 AS3 工程。
 
 ## 目录结构
 

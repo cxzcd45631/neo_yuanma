@@ -1,5 +1,7 @@
 # 荒野频段 · AI 同伴远征
 
+[Web 移植注意事项与 AI 交接](AGENTS.md) · [当前进度与下一阶段计划](../docs/web-progress.md)
+
 本项目使用 TypeScript、PixiJS 8、React 和 Vite，运行时不加载 SWF、Ruffle 或 AS3。移植顺序为先核对仓库内的 AS3 和 XML，实现规则并验证玩家操作，再让小尾使用同一套规则。当前仍是可玩的局部移植。完整地图、剧情、搜刮、身体状态、装备、战斗、合成与 Flash 存档格式尚未迁移。
 
 ## 0.2.1 原作规则对照
