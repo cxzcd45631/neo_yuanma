@@ -1,0 +1,93 @@
+import { z } from 'zod'
+import { sleepRules as rules } from './content.json'
+import type { Need } from './metabolism'
+
+// hours is null while awake. Keep the exact fractional debt between hours,
+// since the AS3 sleep formula uses the previous result on every iteration.
+export const restSchema = z
+  .object({
+    debt: z
+      .number()
+      .finite()
+      .nonnegative()
+      .max(rules.blackout + 4),
+    hours: z.number().int().min(0).lt(rules.rested).nullable(),
+    returning: z.literal(true).optional(),
+  })
+  .refine(
+    (r) =>
+      (r.hours !== null || r.debt < rules.blackout) &&
+      (!r.returning || r.hours === null),
+  )
+export type Rest = z.infer<typeof restSchema>
+export function freshRest(): Rest {
+  return { debt: 0, hours: null }
+}
+export function sleeping(r?: Rest) {
+  return r?.hours != null
+}
+export function canSleep(r?: Rest) {
+  return !!r && r.hours === null && r.debt > rules.minimum
+}
+export function restLevel(r?: Rest) {
+  const debt = r?.debt ?? 0
+  for (let i = rules.levels.length - 1; i > 0; i--)
+    if (debt >= rules.levels[i].at) return rules.levels[i]
+  return rules.levels[0]
+}
+export function restName(r: Rest) {
+  const level = restLevel(r)
+  if (level.id === 6) return '昏厥'
+  return sleeping(r) ? '睡眠中' : level.name
+}
+export function hourlyNeed(r: Rest | undefined, k: Need) {
+  return Math.max(0, 1 + restLevel(r)[k] + (sleeping(r) ? rules.asleep[k] : 0))
+}
+export function fallAsleep(r: Rest) {
+  r.hours = 0
+  delete r.returning
+}
+export function exert(r: Rest, amount: number) {
+  if (sleeping(r)) return
+  r.debt += amount
+  if (r.debt >= rules.blackout) fallAsleep(r)
+}
+// Creature.Asleep: attempt a normal wake, not the scripted ForceAwake.
+export function wakeChance(r: Rest) {
+  return Math.min(
+    1,
+    Math.max(
+      0,
+      1 -
+        restLevel(r).quality +
+        Math.max(0, (rules.rested + 8 - r.debt) / rules.rested),
+    ),
+  )
+}
+export function tryWake(r: Rest, roll: () => number) {
+  if (!sleeping(r)) return false
+  const p = wakeChance(r)
+  if (p <= 0 || (p < 1 && roll() >= p)) return false
+  r.hours = null
+  return true
+}
+export function tickRest(r: Rest, roll: () => number) {
+  if (r.hours === null) {
+    exert(r, 1)
+    return
+  }
+  r.hours++
+  const quality = restLevel(r).quality
+  r.debt = Math.max(
+    0,
+    (r.debt * (rules.rested - r.hours * quality)) / rules.rested,
+  )
+  tryWake(r, roll)
+}
+// AICreature.TimeToSleep for a non-nocturnal actor.
+export function timeToSleep(r: Rest, hour: number, roll: () => number) {
+  if (r.debt > rules.levels[2].at) return true
+  if (r.debt < rules.levels[1].at) return false
+  const p = hour < 6 ? 0.75 + hour / 8 : hour > 22 ? 0.5 + (hour - 22) / 8 : 0
+  return p >= 1 || (p > 0 && roll() < p)
+}

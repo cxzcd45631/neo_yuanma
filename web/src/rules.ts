@@ -1,3 +1,5 @@
+import { carried } from './load'
+import { exert, sleeping, restName } from './rest'
 import { observe } from './scavenge'
 import { receive } from './inventory'
 import { type Actor, type Game, record, who } from './state'
@@ -5,12 +7,22 @@ import { canStep, afterStep, names, reveal, tiles, visible } from './world'
 // The player and companion use the same movement, visibility and loot rules.
 
 export function travel(s: Game, actor: Actor, path: number[], budget: number) {
+  const m = s.team[actor]
+  const rest = m.rest
+  if (sleeping(rest)) return 0
   for (const id of path) {
     if (!canStep(s[actor], id, budget)) break
     budget = afterStep(id, s.turn, budget)
     s[actor] = id
     s.seen = reveal(s.seen, id, s.turn)
     if (s.survey) observe(s, visible(id, s.turn))
+    if (rest) {
+      const before = restName(rest)
+      exert(rest, tiles[id].cost * carried(m).level.fatigue)
+      if (before !== restName(rest))
+        record(s, who[actor] + '的状态变为「' + restName(rest) + '」。')
+      if (sleeping(rest)) return 0
+    }
   }
   return budget
 }

@@ -34,7 +34,8 @@ import {
   fitsBottle,
   stackRoom,
 } from './inventory'
-import { pack } from './content.json'
+import { sleeping, restLevel, restName, hourlyNeed, type Rest } from './rest'
+import { pack, sleepRules } from './content.json'
 import { carried, kilos, stackGrams } from './load'
 import { pickupIssue, groundName } from './scavenge'
 import water from '../../img/x2_ItmBottleWater.png'
@@ -59,6 +60,8 @@ function condition(game: Game, a: Actor) {
     const { level } = carried(m)
     const warnings = labels.map((t) => t.name)
     if (level.moves < 0) warnings.unshift(level.name)
+    if (m.rest && (sleeping(m.rest) || restLevel(m.rest).at))
+      warnings.unshift(restName(m.rest))
     return warnings.join(' · ')
   }
   if (short(game, a, 'water')) return '缺水'
@@ -93,13 +96,21 @@ function LoadInfo({ member }: { member: Game['team']['player'] }) {
     </div>
   )
 }
-function StatusLines({ debt }: { debt: Debt }) {
+function StatusLines({ debt, rest }: { debt: Debt; rest?: Rest }) {
   const mod = penalty(debt)
   return (
     <div className="thresholds">
+      {rest && (
+        <div>
+          <b>{restName(rest)}</b>
+          <span>
+            疲劳值 {Number(rest.debt.toFixed(2))} / {sleepRules.blackout}
+          </span>
+        </div>
+      )}
       {needs.map((k) => {
         const level = stage(k, debt[k])
-        const next = nextStage(k, debt[k])
+        const next = nextStage(k, debt[k], hourlyNeed(rest, k))
         return (
           <div key={k} className={k}>
             <b>{level.name}</b>
@@ -158,6 +169,7 @@ type Props = { game: Game; send: (action: Action) => void; close: () => void }
 export function Packs({ game, send, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const near = together(game)
+  const asleep = sleeping(game.team.ally.rest)
   const distance = dist(game.player, game.ally)
   useEffect(() => {
     const el = dialog.current!
@@ -179,7 +191,11 @@ export function Packs({ game, send, close }: Props) {
       </h2>
       <p className={near ? 'in-range' : 'out-range'}>
         相距 {distance} 格 ·{' '}
-        {near ? '可互递物资和急救' : '靠近至 1 格内才能交接和互助'}
+        {asleep
+          ? '小尾睡眠中，暂停交接'
+          : near
+            ? '可互递物资和急救'
+            : '靠近至 1 格内才能交接和互助'}
       </p>
       <div className="pair">
         {actors.map((a) => {
@@ -208,7 +224,7 @@ export function Packs({ game, send, close }: Props) {
               {m.debt ? (
                 <>
                   <LoadInfo member={m} />
-                  <StatusLines debt={m.debt} />
+                  <StatusLines debt={m.debt} rest={m.rest} />
                 </>
               ) : (
                 <div className="needs">
@@ -246,6 +262,7 @@ export function Packs({ game, send, close }: Props) {
               title={'从小尾处取回' + names[k]}
               aria-label={'取回' + names[k]}
               disabled={
+                asleep ||
                 !near ||
                 !game.team.ally.bag[k] ||
                 !canGive(game.team.ally, game.team.player, k)
@@ -262,6 +279,7 @@ export function Packs({ game, send, close }: Props) {
               title={'交给小尾' + names[k]}
               aria-label={'交给小尾' + names[k]}
               disabled={
+                asleep ||
                 !near ||
                 !game.team.player.bag[k] ||
                 !canGive(game.team.player, game.team.ally, k)
@@ -300,6 +318,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   const [from, setFrom] = useState<Actor>('player')
   const [selected, setSelected] = useState<number | null>(null)
   const [placing, setPlacing] = useState(false)
+  const canShare = together(game) && !sleeping(game.team.ally.rest)
   const stacks = layout(game.team[from])
   const source = stacks?.find((s) => s.at === selected)
   const debt = game.team[from].debt
@@ -323,6 +342,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
         {actors.map((a) => (
           <button
             key={a}
+            disabled={sleeping(game.team[a].rest)}
             aria-pressed={a === from}
             onClick={() => {
               setFrom(a)
@@ -483,7 +503,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     {!isSupply(source.item) && (
                       <button
                         disabled={
-                          !together(game) ||
+                          !canShare ||
                           !canReceive(game.team[other[from]], source.item)
                         }
                         onClick={() =>
@@ -501,7 +521,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     {bottled && (
                       <button
                         disabled={
-                          !together(game) || !fitsBottle(game.team[other[from]])
+                          !canShare || !fitsBottle(game.team[other[from]])
                         }
                         onClick={() => {
                           send({ type: 'passBottle', from, at: source.at })
@@ -544,7 +564,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                       return (
                         <button
                           key={to}
-                          disabled={from !== to && !together(game)}
+                          disabled={from !== to && !canShare}
                           onClick={() => {
                             send({
                               type: 'merge',

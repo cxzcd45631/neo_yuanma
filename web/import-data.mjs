@@ -294,7 +294,28 @@ const loadRules = {
     id,
     name: conditions[id].strName,
     fraction: [0, 0.25, 0.5, 1][i],
+    fatigue: 1 + modifier(id, 'm_fFatigueModifier'),
     moves: modifier(id, 'fMovesPerTurnModifier'),
+  })),
+}
+// Creature.aRestedStates, fFullyRested and PlayState.UpdatePlayerUI.
+const blackout = 288
+const rates = (id) => ({
+  food: modifier(id, 'fFoodConsumptionRate'),
+  water: modifier(id, 'fWaterConsumptionRate'),
+})
+const sleepRules = {
+  minimum: 16,
+  rested: 7,
+  blackout,
+  asleep: { ...rates(18), moves: modifier(18, 'fMovesPerTurnModifier') },
+  levels: [103, 8, 7, 6].map((id, i) => ({
+    id,
+    at: [0, blackout / 3, blackout / 2, blackout][i],
+    name: conditions[id].strName,
+    capacity: modifier(id, 'm_fEncumberanceLimit'),
+    quality: 1 + modifier(id, 'fSleepQuality'),
+    ...rates(id),
   })),
 }
 const nutrition = {
@@ -359,6 +380,7 @@ writeFileSync(
       scavengingData,
       nutrition,
       loadRules,
+      sleepRules,
     },
     null,
     2,

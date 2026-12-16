@@ -156,7 +156,7 @@ test('old survey gauges migrate once, demo remains unchanged, corrupt debts are 
   expect(restored.survey).toEqual(s.survey)
   expect(reload(restored)).toEqual(restored)
   expect(reload(initial())).toEqual(initial())
-  restored.team.player.debt!.water = 1.25
+  restored.team.player.debt!.water = 1.125
   expect(saveSchema.safeParse(restored).success).toBe(false)
   delete restored.team.player.debt
   expect(saveSchema.safeParse(restored).success).toBe(false)

@@ -14,8 +14,8 @@ export function effect(item: ItemKey) {
   return Object.hasOwn(uses, item) ? uses[item] : undefined
 }
 // A meal can temporarily reduce debt below zero. EndTurn floors it only
-// after adding the hourly cost. Retain half-hours across save and reload.
-const hours = z.number().multipleOf(0.5)
+// after adding the hourly cost. Retain quarter-hours across save and reload.
+const hours = z.number().multipleOf(0.25)
 // Retain the combination used to refill AP even if the actor unloads or
 // eats before the next save. Only accept modifiers supported by the XML.
 const refills = new Set(
@@ -26,8 +26,8 @@ const refills = new Set(
   ),
 )
 export const debtSchema = z.object({
-  food: hours.max(limit.food + 0.5),
-  water: hours.max(limit.water + 0.5),
+  food: hours.max(limit.food + 1),
+  water: hours.max(limit.water + 1),
   // The AP refill uses active modifiers before the new status is applied.
   moves: z
     .number()
@@ -42,11 +42,14 @@ export function stage(key: Need, hours: number) {
     if (hours >= levels[i].at) return levels[i]
   return levels[0]
 }
-export function nextStage(key: Need, hours: number) {
+export function nextStage(key: Need, hours: number, rate = 1) {
   const next = nutrition[key].find((level) => level.at > Math.max(0, hours))
   // Even a large surplus is cleared at the next hourly update.
   if (next)
-    return { ...next, remaining: Math.ceil(next.at - Math.max(-1, hours)) }
+    return {
+      ...next,
+      remaining: Math.ceil((next.at - Math.max(-rate, hours)) / rate),
+    }
 }
 export function needsSupply(key: Need, hours: number) {
   return hours >= nutrition[key][1].at

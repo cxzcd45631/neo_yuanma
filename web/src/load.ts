@@ -1,5 +1,6 @@
 import { bottle, loadRules, pack } from './content.json'
 import { items, layout, supplies, type Carrier, type Stack } from './inventory'
+import { restLevel } from './rest'
 import { needs, stage } from './metabolism'
 
 // All imported weights are exact to the gram. Sum integers so the threshold
@@ -19,9 +20,13 @@ export function loadLevel(weight: number, capacity: number) {
 }
 export function carried(m: Carrier) {
   const d = m.debt
-  const capacity = grams(
-    loadRules.capacity +
-      (d ? needs.reduce((sum, k) => sum + stage(k, d[k]).capacity, 0) : 0),
+  const capacity = Math.max(
+    0,
+    grams(
+      loadRules.capacity +
+        restLevel(m.rest).capacity +
+        (d ? needs.reduce((sum, k) => sum + stage(k, d[k]).capacity, 0) : 0),
+    ),
   )
   const stacks = layout(m)
   // An old totals-only save may have more stacks than the grid can hold.

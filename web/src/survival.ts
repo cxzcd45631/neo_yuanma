@@ -1,3 +1,6 @@
+import { clock } from './clock'
+import { random } from './scavenge'
+import { hourlyNeed, sleeping, tickRest, timeToSleep, restName } from './rest'
 import { carried } from './load'
 import {
   actors,
@@ -94,7 +97,8 @@ export function useProvision(s: Game, a: Actor, item: ItemKey, at: number) {
   const m = s.team[a],
     d = m.debt,
     change = effect(item)
-  if (!s.survey || !d || !change || m.health === 0) return false
+  if (!s.survey || !d || !change || m.health === 0 || sleeping(m.rest))
+    return false
   const lastDrink =
     item === 'water' && layout(m)?.some((t) => t.at === at && t.count === 1)
   if (item === 'food' ? !emptyCan(m, at) : !consume(m, item, at)) return false
@@ -136,24 +140,46 @@ function provision(s: Game, a: Actor, key: Need) {
   }
   return best
 }
+export function refillModifier(s: Game, a: Actor) {
+  const m = s.team[a]
+  return penalty(m.debt!) + carried(m).level.moves
+}
 function settleNeeds(s: Game) {
+  const roll = () => random(s.survey!)
   for (const key of needs) {
-    if (!due(s, 'ally', key)) continue
+    if (sleeping(s.team.ally.rest) || !due(s, 'ally', key)) continue
     const serving = provision(s, 'ally', key)
     if (serving) useProvision(s, 'ally', serving.item, serving.at)
   }
   for (const a of actors) {
     const d = s.team[a].debt!
     const previous = { ...d }
-    d.moves = penalty(d) + carried(s.team[a]).level.moves
-    for (const key of needs) d[key] = Math.max(0, d[key] + 1)
+    const rest = s.team[a].rest!
+    const before = restName(rest)
+    const asleep = sleeping(rest)
+    d.moves = refillModifier(s, a)
+    for (const key of needs)
+      d[key] = Math.max(0, d[key] + hourlyNeed(rest, key))
+    tickRest(rest, roll)
     reportChanges(s, a, previous)
+    if (asleep && !sleeping(rest)) {
+      d.moves = refillModifier(s, a)
+      record(s, who[a] + '醒来了。')
+    } else if (before !== restName(rest))
+      record(s, who[a] + '的状态变为「' + restName(rest) + '」。')
+    if (
+      a === 'ally' &&
+      !sleeping(rest) &&
+      !rest.returning &&
+      timeToSleep(rest, clock(s.turn).hour, roll)
+    )
+      rest.returning = true
   }
 }
 
 export function settle(s: Game) {
   // Decide transfers before eating so the actor iteration order cannot change the outcome.
-  if (together(s)) {
+  if (together(s) && !actors.some((a) => sleeping(s.team[a].rest))) {
     for (const key of needs)
       for (const a of actors) {
         const donor = other[a]

@@ -1,6 +1,7 @@
 import {
   cost,
   resolveSite,
+  random,
   pickup,
   put,
   groundName,
@@ -28,7 +29,14 @@ import {
   type ItemKey,
 } from './inventory'
 import { search, travel } from './rules'
-import { settle, transfer, treat, useProvision } from './survival'
+import { canSleep, sleeping, fallAsleep, tryWake } from './rest'
+import {
+  settle,
+  transfer,
+  treat,
+  useProvision,
+  refillModifier,
+} from './survival'
 import { clock } from './clock'
 import { canStep, turnBudget, routes, tiles } from './world'
 import { companionTurn } from './partner'
@@ -45,9 +53,24 @@ export type Action =
   | { type: 'split'; from: Actor; at: number }
   | { type: 'merge'; from: Actor; at: number; to: Actor; into: number }
   | { type: 'aid'; to: Actor }
-  | { type: 'search' | 'end' | 'support' }
+  | { type: 'search' | 'end' | 'support' | 'sleep' | 'wake' }
 export function act(state: Game, action: Action): Game {
   if (status(state) !== 'active') return state
+  if (
+    sleeping(state.team.player.rest) &&
+    action.type !== 'end' &&
+    action.type !== 'wake'
+  )
+    return state
+  if (
+    sleeping(state.team.ally.rest) &&
+    (('actor' in action && action.actor === 'ally') ||
+      ('from' in action && action.from === 'ally') ||
+      action.type === 'transfer' ||
+      action.type === 'passBottle' ||
+      (action.type === 'merge' && action.to === 'ally'))
+  )
+    return state
   const s = structuredClone(state)
   switch (action.type) {
     case 'scavenge': {
@@ -143,23 +166,51 @@ export function act(state: Game, action: Action): Game {
       if (s.ap < 1 || !search(s, 'player')) return state
       s.ap--
       break
+    case 'sleep':
+    case 'wake':
     case 'end': {
+      const rest = s.team.player.rest
+      if (action.type === 'sleep') {
+        if (!rest || !canSleep(rest)) return state
+        fallAsleep(rest)
+        s.ap = 0
+        record(s, '你躺下睡觉了。')
+      }
+      if (action.type === 'wake') {
+        if (!rest || !sleeping(rest)) return state
+        if (tryWake(rest, () => random(s.survey!))) {
+          const moves = refillModifier(s, 'player')
+          s.team.player.debt!.moves = moves
+          s.ap = turnBudget(s.player, s.turn, moves)
+          refreshExploration(s)
+          record(s, '你醒来了。')
+          return s
+        }
+        record(s, '你没能醒来，又睡了一小时。')
+      }
       const result = companionTurn(s)
       if (status(result) === 'won') return result
       if (result.survey) result.turn++
       settle(result)
+      if (sleeping(result.team.player.rest)) result.ap = 0
       if (status(result) === 'lost') return result
       if (!result.survey) result.turn++
-      result.ap = turnBudget(
-        result.player,
-        result.turn,
-        result.team.player.debt?.moves,
-      )
+      result.ap = sleeping(result.team.player.rest)
+        ? 0
+        : turnBudget(result.player, result.turn, result.team.player.debt?.moves)
       refreshExploration(result)
       const time = clock(result.turn)
       if (time.period !== clock(s.turn).period)
         record(result, '现在是' + time.label + '。')
-      record(result, '第 ' + result.turn + ' 回合 · 队伍完成休整。')
+      record(
+        result,
+        '第 ' +
+          result.turn +
+          ' 回合 · ' +
+          (sleeping(result.team.player.rest)
+            ? '你仍在睡眠中。'
+            : '队伍完成休整。'),
+      )
       return result
     }
   }

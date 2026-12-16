@@ -7,6 +7,7 @@ import {
   Sunrise,
   Sunset,
   Moon,
+  BedDouble,
   HeartPulse,
   Footprints,
   ChevronsRight,
@@ -57,6 +58,8 @@ import { canReceive } from './inventory'
 import { plan } from './partner'
 import { HexMap } from './Map'
 import { Team, Packs } from './Packs'
+import { SleepPanel } from './SleepPanel'
+import { restName, restLevel, sleeping } from './rest'
 import { SearchPanel } from './SearchPanel'
 import { stage, needs } from './metabolism'
 import { available } from './scavenge'
@@ -92,8 +95,10 @@ function App() {
   const [failed, setFailed] = useState(session.failed)
   const [selected, setSelected] = useState(game.player)
   const [modal, setModal] = useState<
-    'reset' | 'help' | 'log' | 'survey' | 'packs' | null
+    'reset' | 'help' | 'log' | 'survey' | 'packs' | 'rest' | null
   >(null)
+  const rest = game.team.player.rest
+  const asleep = sleeping(rest)
   const end = status(game)
   const fallen = game.team.player.health === 0 ? 'player' : 'ally'
   const lastDebt = game.team[fallen].debt
@@ -119,11 +124,21 @@ function App() {
   function send(action: Action) {
     const next = act(game, action)
     setGame(next)
-    if (status(next) !== 'active') setModal(null)
+    if (status(next) !== 'active' || sleeping(next.team.player.rest) || asleep)
+      setModal(null)
+    if (asleep && !sleeping(next.team.player.rest) && status(next) === 'active')
+      setTip('你醒来了。')
     if (
-      ['move', 'assign', 'mode', 'end', 'support', 'search'].includes(
-        action.type,
-      )
+      [
+        'move',
+        'assign',
+        'mode',
+        'end',
+        'support',
+        'search',
+        'sleep',
+        'wake',
+      ].includes(action.type)
     )
       setSelected(next.player)
   }
@@ -261,6 +276,20 @@ function App() {
             >
               <Backpack />
             </button>
+            {rest && (
+              <button
+                className={
+                  'quickpack sleep-shortcut' +
+                  (restLevel(rest).at ? ' tired' : '')
+                }
+                aria-label="睡眠"
+                title={'睡眠 · 疲劳值 ' + Number(rest.debt.toFixed(2))}
+                onClick={() => setModal('rest')}
+              >
+                <BedDouble />
+                <span>{restName(rest)}</span>
+              </button>
+            )}
             <div className="legend">
               {game.survey ? (
                 <>
@@ -414,7 +443,9 @@ function App() {
           </section>
         </aside>
       </div>
-      {modal === 'survey' && end === 'active' ? (
+      {(modal === 'rest' || asleep) && end === 'active' ? (
+        <SleepPanel game={game} send={send} close={() => setModal(null)} />
+      ) : modal === 'survey' && end === 'active' ? (
         <SearchPanel game={game} send={send} close={() => setModal(null)} />
       ) : modal === 'packs' ? (
         <Packs game={game} send={send} close={() => setModal(null)} />
@@ -471,13 +502,21 @@ function App() {
                     <p>
                       负重达到当前上限的 25% 或 50% 时，每回合少恢复 1 或 3
                       点行动力。达到上限时恢复 0
-                      点，可先放下物品再结束回合。饥渴会降低上限。散装水需要空水瓶或未装满的水瓶，整瓶可以直接拾取。背包里的箭头每次交接一份，选中水瓶也能连瓶转交。
+                      点，可先放下物品再结束回合。饥渴、困乏会降低上限。散装水需要空水瓶或未装满的水瓶，整瓶可以直接拾取。背包里的箭头每次交接一份，选中水瓶也能连瓶转交。
+                    </p>
+                  )}
+                  {rest && (
+                    <p>
+                      清醒时每小时增加 1 点疲劳，移动按地形和负重额外累积。超过
+                      16 点可点地图下方的床图标睡觉。达到 96 点进入疲劳，144
+                      点起困乏，288 点会昏厥。睡眠中每次推进 1
+                      小时，食水仍会消耗。小尾在自主或搜集时会按需返回冷冻机构睡觉。
                     </p>
                   )}
                   {game.survey ? (
                     <p>
                       点击背包中的饮用水或食物，手动饮食，不耗行动点。小尾在需要时自行补给。每过
-                      1 小时，饥饿和口渴各增加 1 小时。缺水 18 小时、缺食 42
+                      1 小时，饥饿和口渴通常各增加 1 小时。缺水 18 小时、缺食 42
                       小时开始出现不适，继续累积会减少行动力。缺水 72 小时或缺食
                       168 小时会致死。
                     </p>

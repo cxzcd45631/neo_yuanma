@@ -30,6 +30,7 @@ import {
   tiles,
   visible,
 } from './world'
+import { fallAsleep, sleeping } from './rest'
 import { effect } from './metabolism'
 
 // The web companion looks for mission supplies and food with modeled effects.
@@ -86,6 +87,7 @@ function findLoot(s: Game, id: number) {
 // Try each gift in delivery order. Both might fit separately but compete
 // for the same space. Planning must leave the real inventories untouched.
 function supportGoods(s: Game) {
+  if (sleeping(s.team.player.rest)) return []
   const { player: receiver, ally: donor } = structuredClone(s.team)
   return needs.filter(
     (key) =>
@@ -122,6 +124,8 @@ export function plan(s: Game) {
     path: route.path(s.player).slice(0, -1),
   })
   const { player, ally } = s.team
+  if (sleeping(ally.rest))
+    return { ...target(s.ally, '小尾正在睡觉，醒后会继续原计划。'), ap: 0 }
   if (s.support) {
     const canHeal = player.health < 100 && ally.bag.kit > 0
     const goods = supportGoods(s).map((k) => names[k])
@@ -180,10 +184,17 @@ export function plan(s: Game) {
       return approach('撑住，我带着急救箱来找你。', 'player')
   }
   if (s.mode === 'follow') return follow()
+  if (ally.rest?.returning)
+    return target(
+      home,
+      s.ally === home
+        ? '我需要在冷冻机构睡一觉。'
+        : '我有些累了，先回冷冻机构睡一觉。',
+    )
   const auto = s.mode === 'auto'
   if (auto && parts(s) >= goal)
     return target(home, '零件够了，我先回冷冻机构等你。')
-  if (auto) {
+  if (auto && !sleeping(player.rest)) {
     for (const key of needs) {
       if (
         short(s, 'player', key) &&
@@ -247,7 +258,23 @@ export function companionTurn(state: Game) {
   const s = structuredClone(state)
   const decision = plan(s),
     before = s.ally
+  const rest = s.team.ally.rest
+  if (sleeping(rest)) return s
   const remaining = travel(s, 'ally', decision.path, decision.ap)
+  if (sleeping(rest)) return s
+  if (
+    rest?.returning &&
+    s.ally === home &&
+    decision.id === home &&
+    !s.support &&
+    s.target === null &&
+    !decision.aid &&
+    (s.mode === 'auto' || s.mode === 'gather')
+  ) {
+    fallAsleep(rest)
+    record(s, '小尾在冷冻机构睡下了。')
+    return s
+  }
   if (s.support) {
     if (!together(s)) {
       record(s, '小尾正赶来支援，相距 ' + dist(s.player, s.ally) + ' 格。')

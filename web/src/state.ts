@@ -1,3 +1,4 @@
+import { restSchema, freshRest, sleeping } from './rest'
 import { debtSchema, initDebt, updateMeters } from './metabolism'
 import { surveySchema, validSurvey, observe, groundKey } from './scavenge'
 import { stackSchema, validLayout } from './inventory'
@@ -30,6 +31,7 @@ const survivor = z
   .object({
     health: gauge,
     debt: debtSchema.optional(),
+    rest: restSchema.optional(),
     food: gauge,
     water: gauge,
     bag: oldBag.extend({ kit: count }),
@@ -85,8 +87,11 @@ export const saveSchema = z
   .refine(
     (s) =>
       (s.survey
-        ? !!s.team.player.debt === !!s.team.ally.debt
-        : actors.every((a) => !s.team[a].debt)) &&
+        ? !!s.team.player.debt === !!s.team.ally.debt &&
+          !!s.team.player.rest === !!s.team.ally.rest &&
+          !s.team.player.rest?.returning &&
+          (!sleeping(s.team.player.rest) || s.ap === 0)
+        : actors.every((a) => !s.team[a].debt && !s.team[a].rest)) &&
       validSurvey(s) &&
       actors.every((a) => tiles[s[a]]?.passable && s.seen.includes(s[a])) &&
       s.ground.every(
@@ -105,13 +110,20 @@ export const saveSchema = z
     if (s.survey)
       for (const a of actors) {
         const m = s.team[a]
+        m.rest ??= freshRest()
         if (m.debt) updateMeters(m)
         else initDebt(m)
       }
     return s
   })
-export function teamSight(s: Pick<Game, 'player' | 'ally' | 'turn'>) {
-  return new Set([...visible(s.player, s.turn), ...visible(s.ally, s.turn)])
+export function teamSight(
+  s: Pick<Game, 'player' | 'ally' | 'turn'> & { team?: Game['team'] },
+) {
+  return new Set(
+    actors.flatMap((a) =>
+      sleeping(s.team?.[a].rest) ? [] : visible(s[a], s.turn),
+    ),
+  )
 }
 export function refreshExploration(s: Game) {
   const sight = teamSight(s)
@@ -162,6 +174,7 @@ export function expedition(seed: number): Game {
   s.survey = { seed: seed >>> 0, nextId: 1, cells: {} }
   for (const a of actors) {
     const m = s.team[a]
+    m.rest = freshRest()
     m.food = m.water = 100
     initDebt(m)
   }

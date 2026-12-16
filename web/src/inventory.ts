@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { items as basics, pack, scavengingData } from './content.json'
+import type { Rest } from './rest'
 import type { Debt } from './metabolism'
 import { names, type Supply } from './world'
 
@@ -28,6 +29,7 @@ export type Carrier = {
   bag: Record<Supply, number>
   layout?: Stack[]
   debt?: Debt
+  rest?: Rest
 }
 type Definition = Pick<
   typeof items.water,
