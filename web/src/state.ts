@@ -1,8 +1,9 @@
+import { isGarment, wornSchema } from './clothing'
 import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
 import { restSchema, freshRest, sleeping } from './rest'
 import { debtSchema, initDebt, updateMeters } from './metabolism'
-import { surveySchema, validSurvey, observe, groundKey } from './scavenge'
+import { surveySchema, validSurvey, observe, groundKey, put } from './scavenge'
 import { stackSchema, validLayout } from './inventory'
 import { movement } from './content.json'
 import { z } from 'zod'
@@ -39,6 +40,7 @@ const survivor = z
     water: gauge,
     bag: oldBag.extend({ kit: count }),
     layout: z.array(stackSchema).optional(),
+    worn: wornSchema.optional(),
   })
   .refine(validLayout)
 const current = shared.extend({
@@ -96,7 +98,9 @@ export const saveSchema = z
           !!s.team.player.rest === !!s.team.ally.rest &&
           !s.team.player.rest?.returning &&
           (!sleeping(s.team.player.rest) || s.ap === 0)
-        : actors.every((a) => !s.team[a].debt && !s.team[a].rest)) &&
+        : actors.every(
+            (a) => !s.team[a].debt && !s.team[a].rest && !s.team[a].worn,
+          )) &&
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
         const { core, health, rest } = s.team[a]
@@ -122,6 +126,15 @@ export const saveSchema = z
   )
   .transform((s) => {
     if (s.survey) {
+      // Older surveys stored clothing among non-portable finds. Transfer it
+      // once without rolling new loot or changing the survey cursor.
+      for (const [cell, area] of Object.entries(s.survey.cells)) {
+        for (const [key, count] of Object.entries(area.loose)) {
+          if (!isGarment(key)) continue
+          put(s, Number(cell), key, count)
+          delete area.loose[key]
+        }
+      }
       s.weather ??= weatherAt(s.turn, s.survey.seed)
       for (const a of actors) {
         const m = s.team[a]

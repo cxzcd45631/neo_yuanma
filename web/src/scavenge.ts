@@ -1,3 +1,4 @@
+import { isGarment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
 import { scavengingData as data } from './content.json'
@@ -70,7 +71,7 @@ const area = z.object({
       .refine(
         (k) =>
           Object.hasOwn(labels, k) &&
-          (!portable.has(k) || k === '101.0') &&
+          (!portable.has(k) || isGarment(k) || k === '101.0') &&
           !Object.hasOwn(sites, k),
       ),
     positive,
@@ -168,17 +169,18 @@ export function pickupIssue(
   const packaged = item === 'bottle1' || item === 'bottle2'
   if (packaged ? !m.debt || !fitsBottle(m) : !canReceive(m, item))
     return item === 'water' && m.debt ? '需空瓶或半瓶水' : '背包装不下'
-  if (automatic && m.debt) {
-    const { weight, capacity } = carried(m)
-    const added =
-      item === 'water'
-        ? Math.round(items.water.weight * 1000)
-        : stackGrams({
-            item: contentKey(item),
-            count: item === 'bottle2' ? 2 : 1,
-          })
-    if (weight + added >= capacity) return '会达到负重上限'
-  }
+  if (automatic && m.debt && tooHeavy(m, item)) return '会达到负重上限'
+}
+export function tooHeavy(m: Game['team'][Actor], item: GroundKey) {
+  const { weight, capacity } = carried(m)
+  const added =
+    item === 'water'
+      ? Math.round(items.water.weight * 1000)
+      : stackGrams({
+          item: contentKey(item),
+          count: item === 'bottle2' ? 2 : 1,
+        })
+  return weight + added >= capacity
 }
 export function pickup(
   s: Game,

@@ -37,13 +37,15 @@ import {
 import { sleeping, restLevel, restName, hourlyNeed, type Rest } from './rest'
 import { ThermalStatus } from './WeatherDisplay'
 import { thermal, forecast } from './weather'
-import { pack, sleepRules } from './content.json'
+import { pack, sleepRules, clothes } from './content.json'
 import { carried, kilos, stackGrams } from './load'
 import { pickupIssue, groundName } from './scavenge'
 import water from '../../img/x2_ItmBottleWater.png'
 import food from '../../img/x2_ItmSoupCan.png'
 import parts from '../../img/x2_ItmSmallParts.png'
 import kit from '../../img/x2_ItmFirstAidKit.png'
+import { isGarment } from './clothing'
+import { Clothes, WearButtons } from './Clothes'
 import './packs.css'
 
 const icons = { food, water, kit, parts }
@@ -370,6 +372,9 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
           {used === undefined ? '超出容量' : used + ' / ' + cells + ' 格'}
         </span>
       </div>
+      {game.survey && (
+        <Clothes key={from} actor={from} game={game} send={send} />
+      )}
       {!stacks ? (
         <p className="low">
           旧档物品超出容量。可继续消耗或转出，腾出空间后再整理。
@@ -402,6 +407,12 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   onClick={() => select(s.at)}
                 >
                   <img
+                    style={{
+                      transform:
+                        isGarment(s.item) && clothes[s.item].mirrored
+                          ? 'scaleX(-1)'
+                          : undefined,
+                    }}
                     src={isSupply(s.item) ? icons[s.item] : items[s.item].image}
                     alt=""
                   />
@@ -463,6 +474,18 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   {items[source.item].limit}
                   {debt && <> · {kilos(stackGrams(source))} kg</>}
                 </p>
+                {game.survey && !placing && isGarment(source.item) && (
+                  <WearButtons
+                    game={game}
+                    actor={from}
+                    send={(a) => {
+                      send(a)
+                      select(null)
+                    }}
+                    item={source.item}
+                    from={source.at}
+                  />
+                )}
                 {bottled && (
                   <p>水瓶内有 {source.count} / 2 份饮用水，喝完保留空瓶。</p>
                 )}
@@ -626,17 +649,27 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
           {ground.map(({ item, count }) => {
             const issue = pickupIssue(game, from, item)
             return (
-              <button
-                key={item}
-                disabled={!!issue}
-                onClick={() => send({ type: 'pickup', actor: from, item })}
-              >
-                {groundName(item)} ×{count} ·{' '}
-                {issue === '背包装不下'
-                  ? '装不下'
-                  : (issue ??
-                    (debt && item === 'water' ? '装水 1 份' : '拾取 1 件'))}
-              </button>
+              <div className="ground-actions" key={item}>
+                <button
+                  disabled={!!issue}
+                  onClick={() => send({ type: 'pickup', actor: from, item })}
+                >
+                  {groundName(item)} ×{count} ·{' '}
+                  {issue === '背包装不下'
+                    ? '装不下'
+                    : (issue ??
+                      (debt && item === 'water' ? '装水 1 份' : '拾取 1 件'))}
+                </button>
+                {game.survey && isGarment(item) && (
+                  <WearButtons
+                    game={game}
+                    actor={from}
+                    send={send}
+                    item={item}
+                    from="ground"
+                  />
+                )}
+              </div>
             )
           })}
         </div>

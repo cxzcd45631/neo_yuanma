@@ -4,6 +4,7 @@ import {
   pickup,
   resolveSite,
   pickupIssue,
+  tooHeavy,
   groundName,
   contentKey,
   type GroundKey,
@@ -32,6 +33,11 @@ import {
 } from './world'
 import { fallAsleep, sleeping } from './rest'
 import { effect } from './metabolism'
+import { clothes } from './content.json'
+import { campStats } from './camp'
+import { safeRange } from './weather'
+import { fitsLayer, isGarment, clothingStats, type Garment } from './clothing'
+import { dress } from './dress'
 
 // The web companion looks for mission supplies and food with modeled effects.
 // Original AICreature checks visibility before targeting and inventory fit
@@ -59,6 +65,28 @@ function priority(s: Game, item: ItemKey) {
   if (!player.bag[key]) return 15
   return 5
 }
+// The companion can use a free clothing slot directly (AICreature.TakeItem).
+// Keep the player's outfit choices and skip mismatched shoes (condition 715).
+function ownSlot(s: Game, item: Garment) {
+  const m = s.team.ally
+  if (!s.weather || !s.survey) return
+  const { low, high } = safeRange(
+    m.core!,
+    !!s.weather.precip,
+    false,
+    campStats(s, 'ally'),
+  )
+  for (const { slot, ids } of clothes[item].slots) {
+    if (ids.includes(715) || !fitsLayer(m.worn, { item, slot })) continue
+    const effect = clothingStats([{ item, slot }])
+    if (s.weather.temp >= high + effect.max) continue
+    if (ids.includes(-210) || (effect.min < 0 && s.weather.temp < low))
+      return slot
+  }
+}
+function takeTask(item: GroundKey) {
+  return (isGarment(item) ? '穿上' : '捡起') + groundName(item)
+}
 function findLoot(s: Game, id: number) {
   let item: GroundKey | undefined, blocked: GroundKey | undefined
   let rank = -1
@@ -70,12 +98,21 @@ function findLoot(s: Game, id: number) {
       key === '11.4' &&
       !canReceive(s.team.ally, 'water') &&
       s.ground.some((g) => g.cell === id && g.item === 'water')
-    if (!empty && !isSupply(contents) && !effect(contents)) continue
-    if (pickupIssue(s, 'ally', key, true)) {
+    const garment = isGarment(key)
+    if (garment) {
+      if (ownSlot(s, key) === undefined) continue
+    } else if (!empty && !isSupply(contents) && !effect(contents)) continue
+    if (
+      garment ? tooHeavy(s.team.ally, key) : pickupIssue(s, 'ally', key, true)
+    ) {
       blocked ??= key
       continue
     }
-    const value = empty ? priority(s, 'water') - 1 : priority(s, contents)
+    const value = garment
+      ? 5
+      : empty
+        ? priority(s, 'water') - 1
+        : priority(s, contents)
     if (value > rank || (value === rank && item && key < item)) {
       item = key
       rank = value
@@ -96,7 +133,10 @@ function supportGoods(s: Game) {
 }
 
 function refusal(s: Game, id: GroundKey) {
-  const reason = pickupIssue(s, 'ally', id, true)
+  const reason =
+    isGarment(id) && tooHeavy(s.team.ally, id)
+      ? '会达到负重上限'
+      : pickupIssue(s, 'ally', id, true)
   if (reason === '会达到负重上限')
     return '拿上' + groundName(id) + '会达到负重上限'
   if (reason === '需空瓶或半瓶水') return '背包装不下饮用水，需要空瓶或半瓶水'
@@ -145,7 +185,7 @@ export function plan(s: Game) {
         if (item)
           return target(
             t.id,
-            '收到，我去' + t.name + '捡起' + groundName(item) + '。',
+            '收到，我去' + t.name + takeTask(item) + '。',
             true,
           )
         if (blocked) {
@@ -238,7 +278,7 @@ export function plan(s: Game) {
     const { id, item } = best
     const task = s.survey
       ? item
-        ? '捡起' + groundName(item)
+        ? takeTask(item)
         : '查看搜刮点'
       : '找' + names[tiles[id].loot] + '，你可以先去别处'
     return target(id, '我去' + tiles[id].name + task + '。', true)
@@ -308,7 +348,20 @@ export function companionTurn(state: Game) {
       loot = findLoot(s, s.ally)
     }
     const { item, blocked } = loot
-    if (item && pickup(s, 'ally', item, true))
+    if (item && isGarment(item)) {
+      const slot = ownSlot(s, item)
+      if (slot !== undefined && !tooHeavy(s.team.ally, item)) {
+        const result = dress(s, {
+          type: 'wear',
+          actor: 'ally',
+          cell: s.ally,
+          item,
+          slot,
+          from: 'ground',
+        })
+        if (result) record(s, '小尾' + result + '。')
+      }
+    } else if (item && pickup(s, 'ally', item, true))
       record(s, '小尾捡起了' + groundName(item) + ' ×1。')
     else if (blocked)
       record(s, '小尾' + refusal(s, blocked) + '，物品留在原地。')

@@ -1,3 +1,4 @@
+import { clothingStats } from './clothing'
 import { random } from './random'
 import { thermal, expose } from './weather'
 import { campStats } from './camp'
@@ -151,7 +152,12 @@ function provision(s: Game, a: Actor, key: Need) {
 }
 export function refillModifier(s: Game, a: Actor) {
   const m = s.team[a]
-  return penalty(m.debt!) + carried(m).level.moves + thermal(m.core).moves
+  return (
+    penalty(m.debt!) +
+    carried(m).level.moves +
+    thermal(m.core).moves +
+    clothingStats(m.worn).moves
+  )
 }
 function settleNeeds(s: Game) {
   const roll = () => random(s.survey!)

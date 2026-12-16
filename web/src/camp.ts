@@ -1,3 +1,4 @@
+import { clothingStats } from './clothing'
 import { random } from './random'
 import { thermal } from './weather'
 import { z } from 'zod'
@@ -100,13 +101,14 @@ export function currentCamp(s: Game, a: Actor) {
 export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const rest = restLevel(s.team[a].rest)
   const baseQuality = rest.quality + thermal(s.team[a].core).quality
+  let { min, max, insulation } = clothingStats(s.team[a].worn)
   if (!site)
     return {
       quality: baseQuality,
       wet: 0,
-      min: 0,
-      max: 0,
-      insulation: 0,
+      min,
+      max,
+      insulation,
       alert: 0,
       concealment: 0,
       shelter: 0,
@@ -117,10 +119,7 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const [awareness, visibility, wet, recovery, sleep] = site.factors
   let alert = def.alert * awareness,
     heal = def.heal * recovery,
-    bonus = 0,
-    min = 0,
-    max = 0,
-    insulation = 0
+    bonus = 0
   // Ground slot 200 and active camp 208 affect the owner. Condition 107
   // is non-stackable even with two different sleeping bag definitions.
   const used = new Set<number>()

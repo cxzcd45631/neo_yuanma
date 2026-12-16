@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { nutrition, loadRules, climateRules } from './content.json'
+import { nutrition, loadRules, climateRules, movement } from './content.json'
 import type { ItemKey } from './inventory'
 
 export const needs = ['water', 'food'] as const
@@ -22,9 +22,10 @@ const refills = new Set(
   nutrition.food.flatMap((food) =>
     nutrition.water.flatMap((water) =>
       loadRules.levels.flatMap((load) =>
-        climateRules.levels.map(
-          (t) => food.moves + water.moves + load.moves + t.moves,
-        ),
+        climateRules.levels.flatMap((t) => {
+          const n = food.moves + water.moves + load.moves + t.moves
+          return [n, n - movement.barefoot]
+        }),
       ),
     ),
   ),

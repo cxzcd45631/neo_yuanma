@@ -11,6 +11,8 @@ import {
 import type { Game } from './state'
 import type { Action } from './game'
 import { tiles, dark } from './world'
+import { isGarment } from './clothing'
+import { WearButtons } from './Clothes'
 import './search.css'
 
 const pictures: Record<string, string> = import.meta.glob(
@@ -131,6 +133,18 @@ export function SearchPanel({
             <span>
               {groundName(g.item)} ×{g.count}
             </span>
+            {isGarment(g.item) && (
+              <WearButtons
+                game={game}
+                actor="player"
+                send={(a) => {
+                  send(a)
+                  setActed(true)
+                }}
+                item={g.item}
+                from="ground"
+              />
+            )}
             <button
               disabled={!!issue}
               onClick={() => {

@@ -178,7 +178,7 @@ export function CampPanel({ game, send, close, start }: Props) {
               : game.weather!.precip
                 ? '庇护正在减轻湿冷。'
                 : '庇护可减轻雨雪带来的湿冷。'}
-            {stats.insulation < 0 ? '睡袋已生效。' : '入睡后更容易失温。'}
+            {stats.bonus > 0 ? '睡袋已生效。' : '入睡后更容易失温。'}
           </p>
         </section>
       </div>

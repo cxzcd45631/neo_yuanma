@@ -105,6 +105,58 @@ const startDate = Object.fromEntries(
 // apply one movement penalty because condition 210 is not stackable.
 const player = rows('creatures')[23]
 const conditions = rows('conditions')
+// GUIInventory and AICreature both use slots 2/3 (feet), 4 (legs)
+// and 11 (torso). Hand slots on the same items do not apply clothing effects.
+const clothes = {}
+const garmentImages = {}
+const wearEffects = {}
+function clothing(row, definition) {
+  const slots = String(row.vEquipSlots)
+    .split(',')
+    .map((v) => Number(v.split('=')[0]))
+    .filter((n) => [2, 3, 4, 11].includes(n))
+  if (!slots.length) return false
+  if (row.nStackLimit !== 1 || row.bSocketLocked)
+    throw new Error('Unsupported garment ' + definition)
+  // Every wearable slot in these tables points at image zero.
+  if (
+    String(row.vEquipSlots)
+      .split(',')
+      .some((v) => {
+        const [slot, index] = v.split('=').map(Number)
+        return slots.includes(slot) && index !== 0
+      })
+  )
+    throw new Error('Unsupported worn image ' + definition)
+  const conditionsBySlot = String(row.aEquipConditions)
+    .split(',')
+    .map((v) => v.split('=').map(Number))
+  const image = row.vImageList.split(',')[0]
+  garmentImages[image] ??=
+    'data:image/png;base64,' +
+    readFileSync('../img/' + image).toString('base64')
+  clothes[definition] = {
+    image,
+    mirrored: !!row.bMirrored,
+    depth: row.nSlotDepth,
+    slots: slots.map((slot) => {
+      const ids = conditionsBySlot
+        .filter(([n]) => n === slot)
+        .map(([, id]) => id)
+      for (const id of ids) {
+        if (id === -210) continue
+        if (!conditions[id]) throw new Error('Unknown wear effect ' + id)
+        wearEffects[id] = {
+          stackable: !!conditions[id].bStackable,
+          ...bounds(id),
+          insulation: modifier(id, 'BodyInsulation'),
+        }
+      }
+      return { slot, ids }
+    }),
+  }
+  return true
+}
 // DataHandler.ParseTreasureTypes: independent groups, cumulative alternatives.
 // Only traverse tables used by terrain and encounters on this web map.
 function scavenging() {
@@ -233,7 +285,14 @@ function scavenging() {
       r.nStackLimit < 1
     )
       continue
-    const image = r.vImageList.split(',')[definition === '11.4' ? 1 : 0]
+    // DataHandler.dictImageUsage[0][0] is the stored, unrotated sprite.
+    const wearable = clothing(r, definition)
+    const index = wearable
+      ? Number(r.vImageUsage.split(',')[0])
+      : definition === '11.4'
+        ? 1
+        : 0
+    const image = r.vImageList.split(',')[index]
     const png = readFileSync('../img/' + image)
     if (!Number.isFinite(r.fWeight) || r.fWeight < 0)
       throw new Error('Invalid weight ' + definition)
@@ -244,8 +303,10 @@ function scavenging() {
       !Number.isInteger(height) ||
       width > pack.width ||
       height > pack.height
-    )
+    ) {
+      if (wearable) throw new Error('Invalid clothing footprint ' + definition)
       continue
+    }
     cargo[definition] = {
       name:
         definition === items.food.definition
@@ -477,6 +538,9 @@ writeFileSync(
       climateRules,
       campTypes,
       campGear,
+      clothes,
+      wearEffects,
+      garmentImages,
     },
     null,
     2,

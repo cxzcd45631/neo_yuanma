@@ -1,3 +1,4 @@
+import type { Worn } from './clothing'
 import { z } from 'zod'
 import { items as basics, pack, scavengingData } from './content.json'
 import type { Rest } from './rest'
@@ -28,6 +29,7 @@ export type Stack = z.infer<typeof stackSchema>
 export type Carrier = {
   bag: Record<Supply, number>
   layout?: Stack[]
+  worn?: Worn[]
   debt?: Debt
   rest?: Rest
 }

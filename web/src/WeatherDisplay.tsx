@@ -39,21 +39,25 @@ export function WeatherBadge({ game, open }: { game: Game; open: () => void }) {
   )
 }
 
-// The original HUD gives a temperature band and a core condition without
-// a thermometer. The marker follows the cold and hot thresholds separately.
-export function ThermalStatus({ game, actor }: { game: Game; actor: Actor }) {
+export function environment(game: Game, actor: Actor) {
   const w = game.weather!,
     m = game.team[actor],
     core = m.core!
-  const state = thermal(core)
   const { low, high } = safeRange(
     core,
     !!w.precip,
     sleeping(m.rest),
     campStats(game, actor),
   )
-  const ambient =
-    w.temp < low ? '环境偏冷' : w.temp > high ? '环境过热' : '环境舒适'
+  return w.temp < low ? '环境偏冷' : w.temp > high ? '环境过热' : '环境舒适'
+}
+
+// The original HUD gives a temperature band and a core condition without
+// a thermometer. The marker follows the cold and hot thresholds separately.
+export function ThermalStatus({ game, actor }: { game: Game; actor: Actor }) {
+  const core = game.team[actor].core!
+  const state = thermal(core)
+  const ambient = environment(game, actor)
   const position =
     core < 98.6 ? ((core - 68.1) / 30.5) * 50 : 50 + ((core - 98.6) / 10) * 50
   return (

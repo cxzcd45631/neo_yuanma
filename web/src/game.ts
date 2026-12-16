@@ -1,3 +1,4 @@
+import { dress, type DressAction } from './dress'
 import { random } from './random'
 import { weatherAt } from './weather'
 import { campStats, manageCamp, type CampAction } from './camp'
@@ -43,6 +44,7 @@ import { clock } from './clock'
 import { canStep, turnBudget, routes, tiles } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | DressAction
   | CampAction
   | { type: 'move' | 'assign'; id: number }
   | { type: 'scavenge'; site: number }
@@ -76,6 +78,13 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'wear':
+    case 'remove': {
+      const result = dress(s, action)
+      if (!result) return state
+      record(s, who[action.actor] + result + '。')
+      break
+    }
     case 'camp': {
       const result = manageCamp(s, action)
       if (!result) return state

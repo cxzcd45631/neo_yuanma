@@ -30,7 +30,7 @@ export function carried(m: Carrier) {
   )
   const stacks = layout(m)
   // An old totals-only save may have more stacks than the grid can hold.
-  const weight = stacks
+  const packedWeight = stacks
     ? stacks.reduce((n, t) => n + stackGrams(t), grams(pack.weight))
     : supplies.reduce((n, item) => {
         const count = m.bag[item]
@@ -42,6 +42,9 @@ export function carried(m: Carrier) {
           )
         return n + stackGrams({ item, count })
       }, grams(pack.weight))
+  const weight =
+    packedWeight +
+    (m.worn ?? []).reduce((g, w) => g + grams(items[w.item].weight), 0)
   const level = loadLevel(weight, capacity)
   return { weight, capacity, level }
 }
