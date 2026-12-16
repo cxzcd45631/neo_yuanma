@@ -41,6 +41,7 @@ import {
   status,
   parts,
 } from './state'
+import { recipes } from './craft'
 import { bloodState } from './blood'
 import { FieldSetup, Visit } from './FieldPanel'
 import { movement } from './content.json'
@@ -398,20 +399,24 @@ function App() {
                 </small>
               </div>
             </div>
-            {!here && known && tile.passable && (
-              <button
-                className="assign"
-                disabled={
-                  !Number.isFinite(routes(game.ally, game.seen).cost[selected])
-                }
-                onClick={() => {
-                  send({ type: 'assign', id: selected })
-                  setTip('小尾将在回合结束时出发。')
-                }}
-              >
-                派小尾
-              </button>
-            )}
+            {(!here || (field && game.ally !== selected)) &&
+              known &&
+              tile.passable && (
+                <button
+                  className="assign"
+                  disabled={
+                    !Number.isFinite(
+                      routes(game.ally, game.seen).cost[selected],
+                    )
+                  }
+                  onClick={() => {
+                    send({ type: 'assign', id: selected })
+                    setTip('小尾将在回合结束时出发。')
+                  }}
+                >
+                  派小尾
+                </button>
+              )}
             <button
               disabled={!canAct}
               onClick={() =>
@@ -556,13 +561,16 @@ function App() {
                     枚零件，回到基地，让小尾在同格或相邻地格，即可修复电台。
                   </p>
                   <p>
-                    青色虚线是小尾的计划路线。她名字旁显示本回合可用的行动点。选中其他地格后点「派小尾」，完成后她会恢复原模式。切换模式可取消指派。结束回合时她独立行动，也受地形和光照影响。自主模式会优先补充紧缺物资，搜集模式允许她远行。自主或跟随时，任一人生命不高于
+                    青色虚线是小尾的计划路线。她名字旁显示本回合可用的行动点。选中已探索地格后点「派小尾」，也可以派她到你脚下的搜刮地点。完成后她会恢复原模式。切换模式可取消指派。结束回合时她独立行动，也受地形和光照影响。自主模式会优先补充紧缺物资，搜集模式允许她远行。自主或跟随时，任一人生命不高于
                     50，小尾有急救箱就会尝试救援。指定任务优先。
                   </p>
                   {game.survey && (
                     <p>
                       小尾只能看见自己视野内的物资。她会优先拿能缓解饥渴的补给，每次拾取一件。走完最后一步仍能拾取和交接，搜刮或急救需另有
                       1 AP。装不下的物品留在地面。
+                      自主模式下，自己口渴或身旁的你缺水时，小尾会尝试用自己背包或脚下的水、锅或空罐头和同格营火煮水，每次花费{' '}
+                      {recipes.boil.plan.hours}{' '}
+                      AP。她会自己喝水，递给你的水需要你在背包中饮用。
                     </p>
                   )}
                   <p>

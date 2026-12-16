@@ -1,7 +1,7 @@
 import { crafting } from './content.json'
 import { remainingAP } from './world'
 import { fireAt } from './camp'
-import { isTool, durable } from './grid'
+import { isTool, durable, pocketKey } from './grid'
 import {
   items,
   itemName,
@@ -10,8 +10,8 @@ import {
   receive,
   type Stack,
 } from './inventory'
-import { put, groundName, contentKey } from './scavenge'
-import type { Game } from './state'
+import { put, pickup, groundName, contentKey } from './scavenge'
+import type { Actor, Game } from './state'
 
 const { plans, components, tools } = crafting
 export const recipes = {
@@ -60,7 +60,7 @@ type Source = {
 
 // Bind the preview to a particular stack, condition and quantity. Two identical
 // objects in different slots remain separate even if their labels round alike.
-function sources(s: Game) {
+function sources(s: Game, actor: Actor) {
   const out: Source[] = []
   function add(stack: Stack | Pile, position: number) {
     if (stack.pocket || stack.durability === 0) return
@@ -88,11 +88,11 @@ function sources(s: Game) {
       label: where + ' ' + name + ' ×' + stack.count + condition,
     })
   }
-  layout(s.team.player)?.forEach(add)
+  layout(s.team[actor])?.forEach(add)
   s.ground.forEach((g, i) => {
-    if (g.cell === s.player) add(g, i)
+    if (g.cell === s[actor]) add(g, i)
   })
-  const infected = s.survey?.cells[s.player]?.loose['98.2']
+  const infected = s.survey?.cells[s[actor]]?.loose['98.2']
   if (infected)
     out.push({
       from: 'loose',
@@ -101,7 +101,7 @@ function sources(s: Game) {
       count: infected,
       label: '脚下 · 未鉴定水 ×' + infected,
     })
-  const fire = fireAt(s, s.player)
+  const fire = fireAt(s, s[actor])
   if (fire)
     out.push({
       from: 'fire',
@@ -113,8 +113,8 @@ function sources(s: Game) {
   return out
 }
 
-export function slots(s: Game, recipe: Recipe) {
-  const available = sources(s)
+export function slots(s: Game, recipe: Recipe, actor: Actor = 'player') {
+  const available = sources(s, actor)
   return recipes[recipe].plan.inputs.flatMap((input) => {
     const options = available.filter(
       (src) =>
@@ -154,21 +154,21 @@ export function preview(s: Game, recipe: Recipe, choices: string[] = []) {
     ap: s.ap,
     picks,
   }
-  const result = apply(structuredClone(s), action)
+  const result = apply(structuredClone(s), action, 'player', s.ap)
   return { fields, action, ...result }
 }
 
-function remove(s: Game, src: Source) {
+function remove(s: Game, actor: Actor, src: Source) {
   switch (src.from) {
     case 'pack':
-      return !!takeOne(s.team.player, src.stack.item, src.stack.at)
+      return !!takeOne(s.team[actor], src.stack.item, src.stack.at)
     case 'ground': {
       const pile = src.stack
       if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
       return true
     }
     case 'loose': {
-      const loose = s.survey!.cells[s.player].loose
+      const loose = s.survey!.cells[s[actor]].loose
       if (!--loose['98.2']) delete loose['98.2']
       return true
     }
@@ -179,55 +179,71 @@ function remove(s: Game, src: Source) {
 
 // One serving per confirmation. Keep a half bottle's shell and orientation.
 // A full source leaves one raw portion, so it needs a separate receiver.
-function boil(s: Game, src: Source) {
+function boil(s: Game, actor: Actor, src: Source) {
   if (
     src.from === 'ground' &&
     (src.stack.item === 'bottle1' || src.stack.item === 'bottle2')
   ) {
     const { item, angle } = src.stack
-    remove(s, src)
+    remove(s, actor, src)
     put(
       s,
-      s.player,
+      s[actor],
       item === 'bottle1' ? 'boiled1' : 'bottle1',
       1,
       undefined,
       undefined,
       angle,
     )
-    if (item === 'bottle1') return '原瓶留在脚下'
+    if (item === 'bottle1') {
+      if (actor === 'player') return '原瓶留在脚下'
+      // Retrieve the actual result, including the original bottle orientation.
+      if (
+        !pickup(
+          s,
+          actor,
+          'boiled1',
+          true,
+          undefined,
+          pocketKey(undefined, angle),
+        )
+      )
+        return
+      return '原瓶已收进背包'
+    }
   } else if (src.from === 'pack' && src.stack.count === 1) {
     // layout() may be a projection of a totals-only legacy bag.
-    const member = s.team.player
+    const member = s.team[actor]
     const stacks = layout(member)!
     stacks.find((t) => t.at === src.stack.at)!.item = 'boiled'
     member.layout = stacks
     return '装回背包原瓶'
-  } else if (!remove(s, src)) return
-  if (receive(s.team.player, 'boiled')) return '装入背包空瓶或半瓶煮沸水'
+  } else if (!remove(s, actor, src)) return
+  if (receive(s.team[actor], 'boiled')) return '装入背包空瓶或半瓶煮沸水'
 }
 
 type Outcome =
-  { error: string; message?: never } | { error?: never; message: string }
+  | { error: string; message?: never }
+  | { error?: never; message: string; remaining: number }
 // Called only on a disposable draft. An invalid action discards all changes,
 // including tentative bottle moves, tool wear and generated products.
-function apply(s: Game, a: CraftAction): Outcome {
-  const local = s.camps?.cells[s.player]
+function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
+  const local = s.camps?.cells[s[actor]]
   if (
     !s.survey ||
     !local ||
-    a.cell !== s.player ||
+    a.cell !== s[actor] ||
     a.turn !== s.turn ||
-    a.ap !== s.ap ||
+    a.ap !== budget ||
     !Object.hasOwn(recipes, a.recipe)
   )
     return { error: '位置或行动余额已变，请重新选择' }
   const recipe = recipes[a.recipe]
   const cost = recipe.plan.hours
-  if (s.ap < cost) return { error: '行动点不足' }
+  if (budget < cost) return { error: '行动点不足' }
   if ((a.recipe === 'fire' || a.recipe === 'spark') && local.fire)
     return { error: '本格已有营火' }
-  const fields = slots(s, a.recipe)
+  const fields = slots(s, a.recipe, actor)
   if (a.picks.length !== fields.length) return { error: '材料数量不符' }
   const chosen: Source[] = []
   for (const [i, field] of fields.entries()) {
@@ -249,13 +265,13 @@ function apply(s: Game, a: CraftAction): Outcome {
       const life = src.stack.durability ?? 1
       const left = Number((life - loss).toPrecision(15))
       if (left <= 0) {
-        if (!remove(s, src)) return { error: '工具已移走' }
+        if (!remove(s, actor, src)) return { error: '工具已移走' }
         wear += ' · ' + itemName(item) + '已损坏'
       } else {
         // A pile can contain several tools in the same condition.
         if (src.from === 'ground') {
-          remove(s, src)
-          put(s, s.player, item, 1, left, undefined, src.stack.angle)
+          remove(s, actor, src)
+          put(s, s[actor], item, 1, left, undefined, src.stack.angle)
         } else src.stack.durability = left
         wear +=
           ' · ' +
@@ -265,19 +281,19 @@ function apply(s: Game, a: CraftAction): Outcome {
           '%'
       }
     } else if (a.recipe === 'boil') {
-      const result = boil(s, src)
+      const result = boil(s, actor, src)
       if (!result) return { error: '请准备空瓶或半瓶煮沸水，不能混装' }
       destination = result
-    } else if (!remove(s, src)) return { error: '材料已移走' }
+    } else if (!remove(s, actor, src)) return { error: '材料已移走' }
   }
   // Both found and crafted 86.2 have the same deterministic components
   // (table 363). They are not pocket contents and add no extra weight.
   switch (a.recipe) {
     case 'rope':
-      put(s, s.player, '86.2')
+      put(s, s[actor], '86.2')
       break
     case 'undo':
-      put(s, s.player, '86.1', components.count)
+      put(s, s[actor], '86.1', components.count)
       break
     case 'fire':
     case 'spark':
@@ -285,8 +301,8 @@ function apply(s: Game, a: CraftAction): Outcome {
       destination = '在本格取暖'
       break
   }
-  s.ap = remainingAP(s.ap, cost)
   return {
+    remaining: remainingAP(budget, cost),
     message:
       recipe.yield +
       ' · ' +
@@ -298,5 +314,15 @@ function apply(s: Game, a: CraftAction): Outcome {
   }
 }
 export function craft(s: Game, action: CraftAction) {
-  return apply(s, action).message
+  const result = apply(s, action, 'player', s.ap)
+  if (result.message) s.ap = result.remaining
+  return result.message
+}
+
+// The companion spends her own turn budget. A player action can never select
+// another actor's materials by supplying extra fields in a CraftAction.
+export function boilForAlly(s: Game, action: CraftAction, budget: number) {
+  if (action.recipe !== 'boil') return
+  const result = apply(s, action, 'ally', budget)
+  if (result.message) return result
 }

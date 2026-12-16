@@ -12,7 +12,8 @@
     "predev": "npm run prepare-data",
     "pretest": "npm run prepare-data",
     "prebuild": "npm run prepare-data",
-    "bundle": "npm run prepare-data && tsc --noEmit && vite build --mode standalone --outDir standalone"
+    "bundle": "npm run prepare-data && tsc --noEmit && vite build --mode standalone --outDir standalone",
+    "check:release": "npm test && npm run build && npm run bundle && python3 tests/release_smoke.py"
   },
   "dependencies": {
     "lucide-react": "^1.93.0",

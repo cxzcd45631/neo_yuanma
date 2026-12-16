@@ -150,7 +150,10 @@ function provision(s: Game, a: Actor, key: Need) {
     amount = 0
   for (const stack of stacks ?? []) {
     const value = relief(s, a, stack.item, key)
-    if (value > amount) {
+    if (
+      value > amount ||
+      (value > 0 && value === amount && stack.item === 'boiled')
+    ) {
       amount = value
       best = stack
     }

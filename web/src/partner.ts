@@ -40,6 +40,8 @@ import { campStats } from './camp'
 import { safeRange } from './weather'
 import { fitsLayer, isGarment, clothingStats, type Garment } from './clothing'
 import { dress } from './dress'
+import { recipes } from './craft'
+import { planWater, prepareWater, type WaterTask } from './partnerWater'
 
 // The web companion looks for mission supplies and food with modeled effects.
 // Original AICreature checks visibility before targeting and inventory fit
@@ -159,18 +161,21 @@ export function plan(s: Game) {
   const home = baseFor(s.player)
   const route = routes(s.ally, s.seen)
   const sight = visible(s.ally, s.turn)
+  const ap = turnBudget(s.ally, s.turn, s.team.ally.debt?.moves)
   const target = (
     id: number,
     line: string,
     gather = false,
     aid: Actor | null = null,
+    water?: WaterTask,
   ) => ({
+    water,
     id,
     aid,
     line,
     gather,
     path: route.path(id),
-    ap: turnBudget(s.ally, s.turn, s.team.ally.debt?.moves),
+    ap,
   })
   // Meeting on a neighboring tile saves a movement point for first aid.
   const approach = (line: string, aid: Actor | null = null) => ({
@@ -248,6 +253,22 @@ export function plan(s: Game) {
   const auto = s.mode === 'auto'
   if (auto && parts(s) >= goal)
     return target(home, '零件够了，我先回冷冻机构等你。')
+  if (auto) {
+    const water = planWater(s, ap)
+    if (water) {
+      const reason =
+        water.recipient === 'ally'
+          ? '我渴了，先在这里煮水喝。'
+          : '你缺水了，我煮一份水给你。'
+      return target(
+        s.ally,
+        reason + '需要 ' + recipes.boil.plan.hours + ' AP。',
+        false,
+        null,
+        water,
+      )
+    }
+  }
   if (auto && !sleeping(player.rest)) {
     for (const key of needs) {
       if (
@@ -357,6 +378,15 @@ export function companionTurn(state: Game) {
     s.support = false
     record(s, '小尾已与你会合，支援结束。')
     return s
+  }
+  if (decision.water) {
+    const prepared = prepareWater(s, decision.water, remaining)
+    if (!prepared) return s
+    const { next, message } = prepared
+    record(next, '小尾煮水完成，' + message + '。')
+    if (decision.water.recipient === 'player')
+      remember(next, '小尾把刚煮好的水递给了你。')
+    return next
   }
   if (decision.aid && remaining >= 1 && treat(s, 'ally', decision.aid)) return s
   if (s.survey && s.ally === decision.id && decision.gather) {

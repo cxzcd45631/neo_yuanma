@@ -1,0 +1,212 @@
+"""Run after building both versions. Uses isolated local HTTP origins and fresh profiles."""
+
+import shutil
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SCREENS = [(1440, 900), (844, 390), (390, 844)]
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def play(page, url, touch, portrait):
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.on("response", lambda r: errors.append(r.url) if r.status >= 400 else None)
+    page.on("requestfailed", lambda req: errors.append(req.url))
+    page.set_default_timeout(10000)
+    # The only seed used by newExpedition. All subsequent rolls use the game code.
+    page.add_init_script("""{
+        const random = crypto.getRandomValues.bind(crypto)
+        crypto.getRandomValues = a => a instanceof Uint32Array && a.length === 1
+            ? a.fill(110) : random(a)
+    }""")
+
+    def saved():
+        return page.evaluate("JSON.parse(localStorage.getItem('neo.radio.v2'))")
+
+    def wait(condition):
+        page.wait_for_function(
+            "() => {const s=JSON.parse(localStorage.getItem('neo.radio.v2'));"
+            "return s && (" + condition + ")}"
+        )
+
+    def button(name):
+        return page.get_by_role("button", name=name, exact=True)
+
+    def press(target):
+        element = button(target) if isinstance(target, str) else target
+        if touch:
+            element.tap()
+        else:
+            element.click()
+
+    def ready():
+        page.locator("canvas").first.wait_for()
+        # A resumed encounter is the topmost dialog until its choice is made.
+        if (
+            portrait
+            and not page.locator("dialog.field-panel[open]").count()
+            and button("继续竖屏游玩").is_visible()
+        ):
+            press("继续竖屏游玩")
+
+    def checkpoint():
+        # Desktop plays continuously; touch screens also exercise interrupted play.
+        if touch:
+            before = saved()
+            page.reload()
+            ready()
+            assert saved() == before, "Reload changed the expedition"
+
+    def select_neighbor(direction):
+        canvas = page.locator("canvas").first
+        expect(canvas).to_be_visible()
+        canvas.evaluate("e => e.scrollIntoView({block:'center',behavior:'instant'})")
+        box = canvas.bounding_box()
+        scale = min(2.2, max(1.22, box["width"] / 580))
+        x = box["x"] + box["width"] / 2 + direction * 80 * scale
+        y = box["y"] + box["height"] * 0.54 + direction * 20 * scale
+        assert page.evaluate(
+            "([x,y]) => !!document.elementFromPoint(x,y)?.closest('.canvas')",
+            [x, y],
+        ), (box, x, y)
+        if touch:
+            page.touchscreen.tap(x, y)
+        else:
+            page.mouse.click(x, y)
+        expect(page.locator(".location b")).to_have_text(
+            "迷雾区域" if direction < 0 else "冷冻机构"
+        )
+
+    page.goto(url)
+    ready()
+    press("重新开始")
+    fields = page.locator(".field-panel select")
+    for index, value in enumerate(["cryo", "strong", "frail"]):
+        fields.nth(index).select_option(value)
+    press("新局 · 地点搜刮")
+    wait("s.region==='cryo'")
+    # Stage the crew, not the search result, map, camp rolls or event.
+    state = saved()
+    for member in state["team"].values():
+        member["bag"] = dict(water=0, parts=0, food=0, kit=0)
+        member["layout"] = [dict(at=0, item="11.4", count=1)]
+    player = state["team"]["player"]
+    player["debt"]["water"] = 17
+    for at, item in [(1, "32.0"), (5, "13.2"), (7, "39.0"), (21, "13.0")]:
+        player["layout"].append(dict(at=at, item=item, count=1))
+    page.evaluate("s => localStorage.setItem('neo.radio.v2', JSON.stringify(s))", state)
+    page.reload()
+    ready()
+    select_neighbor(-1)
+    press(page.locator(".actions button").filter(has_text="移动"))
+    wait("s.returnVisit==='away'")
+    expect(page.locator(".location b")).to_have_text("树林")
+    before = saved()
+    press("搜刮")
+    press(page.locator(".site").filter(has_text="一片森林"))
+    press("取消")
+    assert saved() == before
+    press("搜刮")
+    press(page.locator(".site").filter(has_text="一片森林"))
+    press("确认搜刮 · 1 AP")
+    wait("s.survey.cells[s.player].loose['98.2']===1")
+    press("关闭搜刮")
+    press("派小尾")
+    wait("s.player===s.target")
+    press("结束回合")
+    wait("s.turn===2 && s.player===s.ally && s.target===null")
+    checkpoint()
+    press("管理背包")
+    press(page.locator(".workshop summary"))
+    press("煮水")
+    expect(button("确认煮水")).to_be_disabled()
+    press("生营火")
+    press("确认生营火")
+    wait("s.camps.cells[s.player].fire?.life===1")
+    press(page.locator(".pack-grid button[aria-label^='金属炖汤锅']"))
+    press("递给小尾 1 件")
+    press("关闭背包")
+    speech = page.locator(".speech")
+    expect(speech).to_contain_text("煮一份水给你")
+    press("留守")
+    expect(speech).not_to_contain_text("煮一份水给你")
+    press("自主")
+    expect(speech).to_contain_text("0.2 AP")
+    checkpoint()
+    press("结束回合")
+    wait("s.turn===3 && s.team.player.bag.water===1")
+    result = saved()
+    cell = str(result["player"])
+    assert result["camps"]["cells"][cell]["fire"]["life"] == 0.6
+    assert "98.2" not in result["survey"]["cells"][cell]["loose"]
+    assert len(result["memories"]) == 1
+    assert any(
+        t["item"] == "32.0" and t.get("durability") == 0.99999
+        for t in result["team"]["ally"]["layout"]
+    )
+    checkpoint()
+    press("管理背包")
+    press(page.locator(".pack-grid button[aria-label^='水(煮沸)']"))
+    press("喝水 · 1 份")
+    wait("s.team.player.bag.water===0")
+    press("关闭背包")
+    select_neighbor(1)
+    press(page.locator(".actions button").filter(has_text="移动"))
+    wait("s.returnVisit==='pending'")
+    checkpoint()
+    press("前往走廊进行探索。")
+    wait("s.returnVisit==='lab'")
+    ready()
+    press("营地与睡眠")
+    press(page.locator(".camp-option").filter(has_text="17号实验室"))
+    press("关闭营地")
+    wait("s.camps.cells[s.player].player===1")
+    checkpoint()
+    assert not errors, errors
+    return saved()
+
+
+def main():
+    reference = None
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=shutil.which("chromium"), args=["--enable-unsafe-swiftshader"]
+        )
+        for build in ("dist", "standalone"):
+            folder = ROOT / build
+            if not (folder / "index.html").is_file():
+                raise FileNotFoundError(folder / "index.html")
+            handler = partial(Handler, directory=str(folder))
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                Thread(target=server.serve_forever, daemon=True).start()
+                try:
+                    for width, height in SCREENS:
+                        touch = width < 1000
+                        page = browser.new_page(
+                            viewport=dict(width=width, height=height),
+                            is_mobile=touch, has_touch=touch,
+                        )
+                        url = f"http://127.0.0.1:{server.server_port}/"
+                        result = play(page, url, touch, width < height)
+                        page.close()
+                        if reference is None:
+                            reference = result
+                        assert result == reference, (build, width, height, "save mismatch")
+                        print(build, width, height, "PASS", flush=True)
+                finally:
+                    server.shutdown()
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
