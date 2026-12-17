@@ -6,6 +6,9 @@ import { carried } from './load'
 import { put } from './scavenge'
 import { expedition, saveSchema, type Game } from './state'
 import { ageFood } from './freshness'
+import { memberConditions } from './conditionState'
+
+const reload = (s: Game) => saveSchema.parse(JSON.parse(JSON.stringify(s)))
 
 function field() {
   const s = expedition(110)
@@ -168,4 +171,58 @@ test('tent accepts a compact sleeping bag in place of a tarp and uses the XML co
     ['13.0', 2],
   ])
   expect(make(s, 'sack').ground.some((t) => t.item === '5.6')).toBe(true)
+})
+
+test('recipe 93 uses one unlit smudge and an existing fire without consuming the fire', () => {
+  const s = field()
+  put(s, s.player, '18.4', 2)
+  const before = structuredClone(s)
+  const p = preview(s, 'smudge')
+  expect(s).toEqual(before)
+  expect(p.error).toBeUndefined()
+  expect(p.fields[1].options.some((o) => o.key.startsWith('97.0:'))).toBe(true)
+  const next = make(s, 'smudge')
+  expect(next.ap).toBe(s.ap - 0.1)
+  expect(next.learned).toEqual([93])
+  expect(next.camps!.cells[s.player].fire).toEqual({ item: '97.0', life: 1 })
+  expect(next.ground).toContainEqual({ cell: s.player, item: '18.4', count: 1 })
+  expect(next.ground).toContainEqual({ cell: s.player, item: '18.5', count: 1 })
+  expect(act(next, p.action)).toBe(next)
+  const picked = act(next, { type: 'pickup', actor: 'player', item: '18.5' })
+  expect(memberConditions(picked.team.player).has(546)).toBe(true)
+  expect(reload(picked)).toEqual(picked)
+})
+
+test('recipe 93 rejects wrong or missing materials and rolls back stale confirmations', () => {
+  const s = field()
+  put(s, s.player, '18.0')
+  const wrong = preview(s, 'smudge')
+  expect(wrong.error).toBeTruthy()
+  expect(act(s, wrong.action)).toBe(s)
+  put(s, s.player, '18.4')
+  const ready = preview(s, 'smudge')
+  expect(ready.error).toBeUndefined()
+  const moved = act(s, {
+    type: 'drop',
+    actor: 'player',
+    item: '18.4',
+    at: 0,
+  })
+  // The source was on the ground already, so a second drop cannot consume it.
+  expect(moved).toBe(s)
+  delete s.camps!.cells[s.player].fire
+  expect(act(s, ready.action)).toBe(s)
+  expect(s.ground.filter((t) => t.item === '18.4')).toHaveLength(1)
+})
+
+test('recipe 93 can exhaust the selected lighter without destroying the output', () => {
+  const s = field()
+  delete s.camps!.cells[s.player].fire
+  put(s, s.player, '18.4')
+  put(s, s.player, '39.0', 1, 0.01)
+  const next = make(s, 'smudge')
+  expect(next.ground.some((t) => t.item === '39.0')).toBe(false)
+  expect(next.ground).toContainEqual({ cell: s.player, item: '18.5', count: 1 })
+  expect(next.ap).toBe(s.ap - 0.1)
+  expect(reload(next)).toEqual(next)
 })

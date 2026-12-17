@@ -8,7 +8,7 @@
 
 第八至十三阶段按用户要求只做源码、XML 和网页验证，未运行原版 SWF 对照。详见[第八阶段记录](../docs/web-progress.md#第八阶段天气体温与庇护)、[第九阶段记录](../docs/web-progress.md#第九阶段衣物穿戴与保温)、[第十阶段记录](../docs/web-progress.md#第十阶段衣物耐久与损坏)、[第十一阶段记录](../docs/web-progress.md#第十一阶段衣物口袋)、[第十二阶段记录](../docs/web-progress.md#第十二阶段物品旋转与空间整理)和[第十三阶段记录](../docs/web-progress.md#第十三阶段多层容器与嵌套收纳)。
 
-本文适用于 `web/`。第 63 阶段已完成[特殊物品、手持回退、面部装备、XM54 滤芯和实时持有/穿戴条件](../docs/web-progress.md#第-63-阶段物品装备容器与特殊物品)，接下来从第 64 阶段核对配方、工具和拆解。节点 86 的骨灰瓮已有正常拾取界面证据；60.2、91.17 自然来源、完整 735 概率链和步枪战斗仍待核实。第 47 至 57 阶段的范围和差异见[全图开发记录](../docs/web-progress.md#第-47-至-57-阶段全图开发记录)。接手前查[第 58 至 60 阶段联调记录](../docs/web-progress.md#第-58-至-60-阶段载具菜单与联调)和[发布检查](../docs/web-release.md)，第 61 阶段已完成[覆盖基线与样本验收](../docs/web-coverage.md#第-61-阶段验收记录)。在 web 目录用 `npm run audit:check` 复核。网页输入变化后先跑 `npm run audit:ui` 和 `npm run audit:generate`，再检查。提交前用 `npm run audit:diff -- HEAD` 核对新增、移除和证据变化。人工证据写在 `audit/reviewed-evidence.json`，构造状态的测试不计入正常入口。以下实现细节以 v0.2.1 为基线。接手时先看[当前进度和下一阶段验收方式](../docs/web-progress.md)，再查[原作规则对照和运行说明](README.md)。仓库根目录的构建脚本用于 Flash 工程。
+本文适用于 `web/`。第 64 阶段已完成[原配方 93 的桃木棒点燃、工具损耗与回归](../docs/web-progress.md#第-64-阶段合成工具与拆解)，接下来从第 65 阶段核对伤病、感染、药物和计时。配方 93 的材料仍属构造测试，正常取得与专门界面路线待核实。第 47 至 57 阶段的范围和差异见[全图开发记录](../docs/web-progress.md#第-47-至-57-阶段全图开发记录)。接手前查[第 58 至 60 阶段联调记录](../docs/web-progress.md#第-58-至-60-阶段载具菜单与联调)和[发布检查](../docs/web-release.md)，第 61 阶段已完成[覆盖基线与样本验收](../docs/web-coverage.md#第-61-阶段验收记录)。在 web 目录用 `npm run audit:check` 复核。网页输入变化后先跑 `npm run audit:ui` 和 `npm run audit:generate`，再检查。提交前用 `npm run audit:diff -- HEAD` 核对新增、移除和证据变化。人工证据写在 `audit/reviewed-evidence.json`，构造状态的测试不计入正常入口。以下实现细节以 v0.2.1 为基线。接手时先看[当前进度和下一阶段验收方式](../docs/web-progress.md)，再查[原作规则对照和运行说明](README.md)。仓库根目录的构建脚本用于 Flash 工程。
 
 ## 先查原作，再移植给玩家，最后适配小尾
 

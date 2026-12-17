@@ -246,7 +246,7 @@ test("forward and reverse recipes have separate registration and data checks", (
   assert.equal(find("reverseRecipe", 15).data.status, "partial");
   assert.equal(find("reverseRecipe", 15).logic.status, "missing");
   assert.equal(find("recipe", 3).data.status, "missing");
-  assert.equal(baseline.summaries.recipe.status.logic.missing, 85);
+  assert.equal(baseline.summaries.recipe.status.logic.missing, 84);
   assert.deepEqual(
     baseline.details.sharedRecipeNames["分析过的水"],
     [79, 80, 81, 82],
@@ -471,7 +471,7 @@ test("trace possession, face equipment and treasure sources without inferring av
   assert.deepEqual(stick.direct, [681]);
   assert.equal(stick.possess, "=546");
   assert.deepEqual(stick.recipes, [93]);
-  assert.equal(find("recipe", 93).logic.status, "missing");
+  assert.equal(find("recipe", 93).logic.status, "partial");
   assert.equal(
     rows("ingredients").find((r) => r.nID === 112).strRequiredProps,
     98,

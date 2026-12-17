@@ -474,15 +474,15 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 20,
-          "missing": 85,
+          "partial": 21,
+          "missing": 84,
           "unknown": 0,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 20,
-          "missing": 85,
+          "partial": 21,
+          "missing": 84,
           "unknown": 0,
           "not-applicable": 0
         },
@@ -27341,14 +27341,14 @@
       "label": "桃木棒(点燃)",
       "source": "data/recipes.xml#nID=93",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.plans",
+        "note": "未核对全部替代材料和效果"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/workshop.test.ts: recipe 93",
+        "note": "构造材料验证营火、打火机耗尽、错误材料、取消、重复操作、546 与读档；正常取得材料及界面路径待核实"
       },
       "ui": {
         "status": "unknown",

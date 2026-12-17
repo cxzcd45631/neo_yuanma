@@ -77,6 +77,7 @@ export const recipes = {
     label: '点精制火把',
     yield: '燃烧的精制火把 ×1',
   },
+  smudge: { plan: plans[93], label: '点桃木棒', yield: '桃木棒（点燃） ×1' },
   boil2: {
     plan: plans[56],
     label: '煮水两份',
@@ -199,7 +200,8 @@ export function slots(s: Game, recipe: Recipe, actor: Actor = 'player') {
         (input.id !== 1 ||
           src.ref === '39.0' ||
           recipe === 'light' ||
-          recipe === 'lightFine'),
+          recipe === 'lightFine' ||
+          recipe === 'smudge'),
     )
     // Prefer twigs and paper to scarce cordage for the default selection.
     if (input.id === 2)
@@ -495,6 +497,7 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
       break
     case 'light':
     case 'lightFine':
+    case 'smudge':
     case 'tent':
     case 'torch':
     case 'picks':

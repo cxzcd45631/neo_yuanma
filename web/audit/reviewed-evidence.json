@@ -290,6 +290,13 @@
       "note": "构造物品验证携带、放下与剧情需求；射击、弹药和自然入口待核实"
     }
   },
+  "recipe|93": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/workshop.test.ts: recipe 93",
+      "note": "构造材料验证营火、打火机耗尽、错误材料、取消、重复操作、546 与读档；正常取得材料及界面路径待核实"
+    }
+  },
   "condition|546": {
     "logic": {
       "status": "partial",

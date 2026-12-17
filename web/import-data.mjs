@@ -1040,6 +1040,7 @@ function workshop() {
     46: ["18.1"],
     74: ["101.6"],
     123: ["14.0", "14.1"],
+    112: ["18.4"],
   };
   function inputs(str, tool) {
     if (!str) return [];
@@ -1066,12 +1067,12 @@ function workshop() {
     throw new Error("Invalid light tool");
   const plans = Object.fromEntries(
     [
-      35, 1, 2, 4, 6, 8, 26, 9, 16, 18, 19, 21, 22, 24, 56, 57, 63, 64, 101, 15,
+      35, 1, 2, 4, 6, 8, 26, 9, 16, 18, 19, 21, 22, 24, 56, 57, 63, 64, 93, 101, 15,
     ].map((id) => {
       const r = recipes[id];
       const output = fixed(r.nTreasureID);
       if (
-        (r.strDestroyed && ![21, 22].includes(id)) ||
+        (r.strDestroyed && ![21, 22, 93].includes(id)) ||
         output.length !== (id === 9 ? 2 : 1) ||
         output.some((t) => t.count !== (id === 56 ? 2 : id === 57 ? 3 : 1))
       )
@@ -1111,7 +1112,10 @@ function workshop() {
     plans[8].output !== "101.9" ||
     plans[6].output !== "101.11" ||
     plans[1].output !== "97.0" ||
-    plans[2].output !== "97.1"
+    plans[2].output !== "97.1" ||
+    plans[93].output !== "18.5" ||
+    plans[93].hours !== 0.1 ||
+    plans[93].reverse !== 0
   )
     throw new Error("Workshop definitions changed");
   function wear(key, combatOnly = false) {

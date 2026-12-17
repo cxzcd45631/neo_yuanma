@@ -1577,7 +1577,7 @@
       "destroyed": 2,
       "treasure": 681,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true
     },
     {
       "id": 94,
