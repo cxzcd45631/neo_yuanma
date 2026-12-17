@@ -103,6 +103,16 @@ function seek(s: Game, c: Individual, sight: number[]) {
   if (c.goal !== undefined) c.activity = '追踪'
   return false
 }
+function immediateThreat(s: Game, c: Individual) {
+  const p = s.population!
+  if (c.cell === s.player && standing(p, c.kind) < 0) return true
+  return p.list.some(
+    (o) =>
+      o !== c &&
+      o.cell === c.cell &&
+      standing(p, c.kind, species[o.kind].faction) < 0,
+  )
+}
 export function roam(s: Game) {
   const p = s.population
   if (!p) return
@@ -110,7 +120,12 @@ export function roam(s: Game) {
   for (const c of p.list) {
     if (caught.has(c.id)) continue
     c.hunger = (c.hunger ?? 0) + 1
-    if (resting(s, c)) continue
+    if (immediateThreat(s, c)) {
+      if (c.nap) {
+        delete c.nap
+        c.activity = '警戒'
+      }
+    } else if (resting(s, c)) continue
     c.fatigue = (c.fatigue ?? 0) + 1
     c.activity = '游荡'
     let ap = species[c.kind].moves

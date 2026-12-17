@@ -271220,8 +271220,8 @@
       },
       "logic": {
         "status": "partial",
-        "evidence": "web/src/population.test.ts: grazing, uninterrupted rest and movement advance identically after reload",
-        "note": "测试构造 NPC 并检查移动和读档；寻路与行动选择尚待对照"
+        "evidence": "web/src/population.test.ts: a sleeping deer wakes for a colocated predator",
+        "note": "同格威胁先于休息并触发躲避；另测移动和读档，远处感知、士气和完整追逃尚待对照"
       },
       "ui": {
         "status": "unknown",
@@ -271332,8 +271332,8 @@
       },
       "logic": {
         "status": "partial",
-        "evidence": "web/src/population.test.ts: grazing, uninterrupted rest and movement advance identically after reload",
-        "note": "测试构造疲劳 NPC，验证休息和读档；原版决策条件尚未逐项对照"
+        "evidence": "web/src/population.test.ts: a hostile player interrupts sleep",
+        "note": "构造玩家威胁和同格捕食者验证惊醒；另有无威胁七小时休息及读档回归，完整感知和睡眠条件仍待对照"
       },
       "ui": {
         "status": "unknown",

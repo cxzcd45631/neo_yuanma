@@ -46,11 +46,19 @@ test('grazing, uninterrupted rest and movement advance identically after reload'
     (t) => terrainAt(t.id, 19).terrain === 4 && wildCell(t.id),
   )!.id
   const p = s.population!
+  const restCell = regions.michigan.find(
+    (t) =>
+      terrainAt(t.id, 19).terrain === 4 &&
+      wildCell(t.id) &&
+      t.id !== cell &&
+      dist(t.id, s.player) > 3 &&
+      dist(t.id, gate) > 3,
+  )!.id
   for (const kind of [8, 1, 26])
     p.list.push({
       id: p.next++,
       kind,
-      cell: kind === 26 ? gate : cell,
+      cell: kind === 1 ? restCell : kind === 26 ? gate : cell,
       born: 1,
       hunger: 6,
       fatigue: kind === 1 ? 145 : 0,
@@ -85,7 +93,7 @@ test('two scavengers cannot claim the same supply, scout only reports visible oc
   )
   expect(reload(s)).toEqual(s)
 })
-import { standing } from './population'
+import { standing, species } from './population'
 test('greetings are local, affect the faction, and cannot be farmed after loading', () => {
   const s = expedition(16, 'michigan'),
     p = s.population!
@@ -104,5 +112,34 @@ test('offscreen predation resolves once without revealing terrain', () => {
   roam(s)
   expect(p.list.map((c) => c.kind)).toEqual([1])
   expect(s.seen).not.toContain(gate)
+  expect(reload(s)).toEqual(s)
+})
+
+test('a hostile player interrupts sleep while a neutral player leaves rest unchanged', () => {
+  const s = expedition(16, 'michigan'), p = s.population!
+  p.relations = { [species[1].faction]: -100 }
+  p.list.push({ id: p.next++, cell: s.player, kind: 1, born: 1, fatigue: 145, nap: 7 })
+  const copy = reload(s)
+  roam(s)
+  roam(copy)
+  expect(reload(s)).toEqual(copy)
+  expect(p.list[0].nap).toBeUndefined()
+  expect(p.list[0].activity).not.toBe('休息')
+  expect(p.list[0].fatigue).toBe(146)
+  const quiet = expedition(16, 'michigan')
+  quiet.population!.list.push({ id: quiet.population!.next++, cell: quiet.player, kind: 2, born: 1, fatigue: 145, nap: 7 })
+  roam(quiet)
+  expect(quiet.population!.list[0]).toMatchObject({ nap: 6, activity: '休息' })
+})
+
+test('a sleeping deer wakes for a colocated predator instead of resting through the encounter', () => {
+  const s = expedition(110, 'michigan'), p = s.population!
+  p.list.push({ id: p.next++, cell: gate, kind: 8, born: 1, fatigue: 145, nap: 7 })
+  p.list.push({ id: p.next++, cell: gate, kind: 1, born: 1, hunger: 0 })
+  roam(s)
+  const deer = p.list.find((c) => c.kind === 8)!
+  expect(deer.nap).toBeUndefined()
+  expect(deer.activity).toBe('躲避')
+  expect(deer.cell).not.toBe(gate)
   expect(reload(s)).toEqual(s)
 })
