@@ -25,8 +25,30 @@ export function isTool(key: string): key is keyof typeof crafting.tools {
 export function perishable(key: string): key is keyof typeof nutrition.decay {
   return Object.hasOwn(nutrition.decay, key)
 }
+export type HandItem = keyof typeof crafting.hand
+export function handItem(key: string): key is HandItem {
+  return Object.hasOwn(crafting.hand, key)
+}
+export function aging(key: string) {
+  return Object.hasOwn(crafting.aging, key)
+    ? crafting.aging[key as keyof typeof crafting.aging]
+    : undefined
+}
+export function handEffect(
+  member: { hands?: Stack[] } | undefined,
+  stat: 'light' | 'vision' | 'visibility',
+) {
+  // Equipped optics share condition 34, lit torches share 110. Neither stacks.
+  return Math.max(
+    0,
+    ...(member?.hands ?? []).map((t) =>
+      handItem(t.item) ? crafting.hand[t.item][stat] : 0,
+    ),
+  )
+}
 export function durable(key: string) {
   return (
+    !!aging(key) ||
     perishable(key) ||
     isGarment(key) ||
     (isTool(key) && crafting.tools[key].use > 0)
@@ -142,6 +164,8 @@ export function fits(
   shape: Shape = {},
 ) {
   if (!Number.isInteger(at) || at < 0) return false
+  if (grid === pack && !pack.accepts.includes(items[item].outer.format))
+    return false
   const { width, height } = footprint({
     item,
     angle: shape.angle,

@@ -1,3 +1,5 @@
+import { useHand, type HandAction } from './hand'
+import { handEffect } from './grid'
 import { type Discovery, investigations } from './skills'
 import { bodyStats } from './body'
 import { applyCare, careText, type CareAction } from './care'
@@ -73,6 +75,7 @@ export type Action =
   | { type: 'move' | 'assign'; id: number }
   | { type: 'visit'; choice: 'lab' | 'leave' | Discovery }
   | CareAction
+  | HandAction
   | { type: 'scavenge'; site: number; options?: SearchOptions }
   | { type: 'mode'; mode: Mode }
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
@@ -147,6 +150,13 @@ export function act(state: Game, action: Action): Game {
       }
       break
     }
+    case 'hand': {
+      const result = useHand(s, action)
+      if (!result) return state
+      record(s, who[action.actor] + result + '。')
+      refreshExploration(s)
+      break
+    }
     case 'care': {
       if (!applyCare(s, action)) return state
       record(s, careText(action))
@@ -175,6 +185,8 @@ export function act(state: Game, action: Action): Game {
     case 'camp': {
       const result = manageCamp(s, action)
       if (!result) return state
+      if (sleeping(state.team.ally.rest) && !sleeping(s.team.ally.rest))
+        refreshExploration(s)
       record(s, who[action.actor] + result + '。')
       break
     }
@@ -347,7 +359,12 @@ export function act(state: Game, action: Action): Game {
         ) {
           const moves = refillModifier(s, 'player')
           s.team.player.debt!.moves = moves
-          s.ap = turnBudget(s.player, s.turn, moves)
+          s.ap = turnBudget(
+            s.player,
+            s.turn,
+            moves,
+            handEffect(s.team.player, 'light'),
+          )
           refreshExploration(s)
           triggerReturn(s)
           record(s, '你醒来了。')
@@ -368,7 +385,12 @@ export function act(state: Game, action: Action): Game {
       if (!result.survey) result.turn++
       result.ap = sleeping(result.team.player.rest)
         ? 0
-        : turnBudget(result.player, result.turn, result.team.player.debt?.moves)
+        : turnBudget(
+            result.player,
+            result.turn,
+            result.team.player.debt?.moves,
+            handEffect(result.team.player, 'light'),
+          )
       refreshExploration(result)
       triggerReturn(result)
       const time = clock(result.turn)

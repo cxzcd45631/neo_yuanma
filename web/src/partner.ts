@@ -1,6 +1,6 @@
 import { modifier, has, unknownPlant } from './skills'
 import { applyCare, careText, planCare, type CareAction } from './care'
-import { pocketKey, type Shape } from './grid'
+import { handEffect, pocketKey, type Shape } from './grid'
 import {
   sites,
   available,
@@ -170,8 +170,17 @@ function refusal(s: Game, id: GroundKey) {
 export function plan(s: Game) {
   const home = baseFor(s.player)
   const route = routes(s.ally, s.seen)
-  const sight = visible(s.ally, s.turn, modifier(s.team.ally, 'vision'))
-  const ap = turnBudget(s.ally, s.turn, s.team.ally.debt?.moves)
+  const sight = visible(
+    s.ally,
+    s.turn,
+    modifier(s.team.ally, 'vision') + handEffect(s.team.ally, 'vision'),
+  )
+  const ap = turnBudget(
+    s.ally,
+    s.turn,
+    s.team.ally.debt?.moves,
+    handEffect(s.team.ally, 'light'),
+  )
   const target = (
     id: number,
     line: string,

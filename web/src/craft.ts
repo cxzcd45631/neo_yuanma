@@ -3,7 +3,7 @@ import { crafting } from './content.json'
 import { freshLabel } from './freshness'
 import { remainingAP } from './world'
 import { fireAt } from './camp'
-import { isTool, durable, pocketKey } from './grid'
+import { isWater, isTool, durable, pocketKey, type ItemKey } from './grid'
 import {
   items,
   itemName,
@@ -16,6 +16,27 @@ import { put, pickup, groundName, contentKey } from './scavenge'
 import type { Actor, Game } from './state'
 
 const { plans, components, tools } = crafting
+function dismantle(id: 18 | 19) {
+  const plan = plans[id]
+  return {
+    plan: {
+      ...plan,
+      inputs: [
+        {
+          id: 0,
+          name: itemName(plan.output as ItemKey),
+          matches: [plan.output],
+          count: 1,
+          tool: false,
+        },
+      ],
+    },
+    label: id === 18 ? '拆帐篷' : '拆火把',
+    yield: crafting.reverse[id]
+      .map((t) => itemName(t.ref as ItemKey) + ' ×' + t.count)
+      .join('、'),
+  }
+}
 export const recipes = {
   splint: { plan: plans[26], label: '制夹板', yield: '自制夹板 ×1' },
   rope: { plan: plans[35], label: '接绳', yield: '少量长绳 ×1' },
@@ -40,6 +61,31 @@ export const recipes = {
   skin: { plan: plans[9], label: '剥皮取肉', yield: '生肉条 ×1、毛皮 ×1' },
   meat: { plan: plans[8], label: '取肉', yield: '生肉条 ×1' },
   roast: { plan: plans[6], label: '烤肉', yield: '熟肉条 ×1' },
+  smoke: { plan: plans[16], label: '熏肉条', yield: '熏肉条 ×1' },
+  steak: { plan: plans[63], label: '烤肉块', yield: '熟肉块 ×1' },
+  smokeSteak: { plan: plans[64], label: '熏肉块', yield: '熏肉块 ×1' },
+  wash: { plan: plans[24], label: '煮布', yield: '干净的布 ×1' },
+  tent: { plan: plans[18], label: '搭帐篷', yield: '油布帐篷 ×1' },
+  untent: dismantle(18),
+  sack: { plan: plans[101], label: '改布袋', yield: '自制布袋 ×1' },
+  torch: { plan: plans[19], label: '制火把', yield: '粗制火把 ×1' },
+  untorch: dismantle(19),
+  light: { plan: plans[21], label: '点粗制火把', yield: '燃烧的粗制火把 ×1' },
+  lightFine: {
+    plan: plans[22],
+    label: '点精制火把',
+    yield: '燃烧的精制火把 ×1',
+  },
+  boil2: {
+    plan: plans[56],
+    label: '煮水两份',
+    yield: items.boiled.name + ' ×2',
+  },
+  boil3: {
+    plan: plans[57],
+    label: '煮水三份',
+    yield: items.boiled.name + ' ×3',
+  },
   boil: { plan: plans[4], label: '煮水', yield: items.boiled.name + ' ×1' },
 }
 export type Recipe = keyof typeof recipes
@@ -67,7 +113,7 @@ type Source = {
 
 // Bind the preview to a particular stack, condition and quantity. Two identical
 // objects in different slots remain separate even if their labels round alike.
-function sources(s: Game, actor: Actor) {
+function sources(s: Game, actor: Actor, recipe: Recipe) {
   const out: Source[] = []
   if (has(s.team[actor], '91.11'))
     out.push({
@@ -81,7 +127,7 @@ function sources(s: Game, actor: Actor) {
     if (stack.pocket || stack.durability === 0) return
     const ground = 'cell' in stack
     const item = contentKey(stack.item)
-    if (item === 'food' || item === 'boiled') return
+    if (item === 'food' || (item === 'boiled' && recipe !== 'wash')) return
     const name = ground ? groundName(stack.item) : itemName(stack.item)
     const where = ground ? '脚下 #' + (position + 1) : '背包 #' + (stack.at + 1)
     const condition = durable(item)
@@ -101,7 +147,11 @@ function sources(s: Game, actor: Actor) {
         stack.angle ?? 0,
       ].join(':'),
       ref: items[item].definition,
-      count: stack.count,
+      count:
+        stack.count *
+        (ground && (stack.item === 'dirty2' || stack.item === 'bottle2')
+          ? 2
+          : 1),
       label: where + ' ' + name + ' ×' + stack.count + condition,
     })
   }
@@ -131,13 +181,16 @@ function sources(s: Game, actor: Actor) {
 }
 
 export function slots(s: Game, recipe: Recipe, actor: Actor = 'player') {
-  const available = sources(s, actor)
+  const available = sources(s, actor, recipe)
   return recipes[recipe].plan.inputs.flatMap((input) => {
     const options = available.filter(
       (src) =>
         input.matches.includes(src.ref) &&
         // Ignition uses a lighter. A burning tile already has its one heat source.
-        (input.id !== 1 || src.ref === '39.0'),
+        (input.id !== 1 ||
+          src.ref === '39.0' ||
+          recipe === 'light' ||
+          recipe === 'lightFine'),
     )
     // Prefer twigs and paper to scarce cordage for the default selection.
     if (input.id === 2)
@@ -192,6 +245,96 @@ function remove(s: Game, actor: Actor, src: Source) {
     default:
       return false
   }
+}
+
+// Use entire selected bottles first. Only loose servings and the first portion
+// of a full bottle need a receiver. No mixing, no implicit extra containers.
+function batchWater(s: Game, sources: Source[]) {
+  const m = s.team.player
+  let loose = 0,
+    ground = 0
+  const counts = new Map<Source, number>()
+  for (const src of sources) counts.set(src, (counts.get(src) ?? 0) + 1)
+  for (const [src, n] of counts) {
+    if (src.from === 'pack') {
+      const stacks = layout(m)!
+      const bottle = stacks.find((t) => t.at === src.stack.at)
+      if (!bottle || !isWater(bottle.item) || bottle.item === 'boiled') return
+      if (n === bottle.count) {
+        if (bottle.item === 'dirty') m.bag.water += n
+        bottle.item = 'boiled'
+        m.layout = stacks
+      } else {
+        if (!remove(s, 'player', src)) return
+        loose++
+      }
+    } else if (
+      src.from === 'ground' &&
+      src.stack.item !== 'water' &&
+      src.stack.item !== 'dirty'
+    ) {
+      const { item, angle } = src.stack
+      const full = item === 'dirty2' || item === 'bottle2'
+      const whole = full ? Math.floor(n / 2) : n
+      for (let i = 0; i < whole; i++) remove(s, 'player', src)
+      if (whole)
+        put(
+          s,
+          s.player,
+          full ? 'boiled2' : 'boiled1',
+          whole,
+          undefined,
+          undefined,
+          angle,
+        )
+      ground += whole * (full ? 2 : 1)
+      if (full && n % 2) {
+        remove(s, 'player', src)
+        put(
+          s,
+          s.player,
+          item === 'dirty2' ? 'dirty1' : 'bottle1',
+          1,
+          undefined,
+          undefined,
+          angle,
+        )
+        loose++
+      }
+    } else {
+      for (let i = 0; i < n; i++) if (!remove(s, 'player', src)) return
+      loose += n
+    }
+  }
+  for (let i = 0; i < loose; i++) if (!receive(m, 'boiled')) return
+  return '背包 ' + (sources.length - ground) + ' 份，脚下 ' + ground + ' 份'
+}
+
+// Boiling cloth uses up one serving, leaving the original shell.
+function washWater(s: Game, source: Source) {
+  if (source.from === 'ground') {
+    const { item, angle } = source.stack
+    if (item !== 'dirty' && item !== 'water' && item !== 'boiled') {
+      remove(s, 'player', source)
+      put(
+        s,
+        s.player,
+        item === 'dirty2'
+          ? 'dirty1'
+          : item === 'bottle2'
+            ? 'bottle1'
+            : item === 'boiled2'
+              ? 'boiled1'
+              : '11.4',
+        1,
+        undefined,
+        undefined,
+        angle,
+      )
+      return true
+    }
+  }
+  return remove(s, 'player', source)
 }
 
 // One serving per confirmation. Keep a half bottle's shell and orientation.
@@ -275,13 +418,22 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
     chosen.push(src)
   }
   // Recipe.Validate inherits the least fresh consumed ingredient, excluding tools.
-  const lifeOfFood = Math.min(
+  const ingredientLife = Math.min(
     ...chosen.map((src, i) =>
       !fields[i].tool && 'stack' in src ? (src.stack.durability ?? 1) : 1,
     ),
   )
   let destination = '放在脚下',
     wear = ''
+  const batch = a.recipe === 'boil2' || a.recipe === 'boil3'
+  if (batch) {
+    const result = batchWater(
+      s,
+      chosen.filter((_, i) => !fields[i].tool),
+    )
+    if (!result) return { error: '整批装不下，请准备空瓶或半瓶煮沸水' }
+    destination = result
+  }
   for (const [i, src] of chosen.entries()) {
     if (fields[i].tool) {
       if (src.from === 'fire' || src.from === 'skill') continue
@@ -309,22 +461,63 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
           Number((left * 100).toFixed(4)) +
           '%'
       }
+    } else if (batch) continue
+    else if (a.recipe === 'wash' && i === 0) {
+      if (!washWater(s, src)) return { error: '缺水' }
     } else if (a.recipe === 'boil') {
       const result = boil(s, actor, src)
       if (!result) return { error: '请准备空瓶或半瓶煮沸水，不能混装' }
       destination = result
     } else if (!remove(s, actor, src)) return { error: '材料已移走' }
   }
-  // Both found and crafted 86.2 have the same deterministic components
-  // (table 363). They are not pocket contents and add no extra weight.
+  // Found and crafted items share the XML component table. Components
+  // are separate from pocket contents and add no extra weight.
   switch (a.recipe) {
+    case 'untent':
+    case 'untorch':
+      for (const t of crafting.reverse[a.recipe === 'untent' ? 18 : 19])
+        put(
+          s,
+          s[actor],
+          t.ref as ItemKey,
+          t.count,
+          durable(t.ref) ? ingredientLife : undefined,
+        )
+      break
+    case 'light':
+    case 'lightFine':
+    case 'tent':
+    case 'torch':
+    case 'sack':
+    case 'wash':
+    case 'smoke':
+    case 'steak':
+    case 'smokeSteak': {
+      const product = recipe.plan.output as ItemKey
+      put(
+        s,
+        s[actor],
+        product,
+        1,
+        durable(product) && recipe.plan.degradeOutput
+          ? ingredientLife
+          : undefined,
+      )
+      break
+    }
     case 'splint':
       put(s, s[actor], '22.0')
       break
     case 'skin':
     case 'meat':
     case 'roast':
-      put(s, s[actor], a.recipe === 'roast' ? '101.11' : '101.9', 1, lifeOfFood)
+      put(
+        s,
+        s[actor],
+        a.recipe === 'roast' ? '101.11' : '101.9',
+        1,
+        ingredientLife,
+      )
       if (a.recipe === 'skin') put(s, s[actor], '4.1')
       break
     case 'rope':
@@ -353,7 +546,12 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
 }
 export function craft(s: Game, action: CraftAction) {
   const result = apply(s, action, 'player', s.ap)
-  if (result.message) s.ap = result.remaining
+  if (result.message) {
+    s.ap = result.remaining
+    const book = (s.learned ??= [])
+    const id = recipes[action.recipe].plan.id
+    if (!book.includes(id)) book.push(id)
+  }
   return result.message
 }
 

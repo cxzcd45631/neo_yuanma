@@ -1,3 +1,4 @@
+import { handEffect } from './grid'
 import { fatalInjury } from './body'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -143,8 +144,21 @@ function App() {
   const maxAp =
     game.turn === 1
       ? movement.base
-      : turnBudget(game.player, game.turn, game.team.player.debt?.moves)
-  const stepCost = remainingAP(game.ap, afterStep(selected, game.turn, game.ap))
+      : turnBudget(
+          game.player,
+          game.turn,
+          game.team.player.debt?.moves,
+          handEffect(game.team.player, 'light'),
+        )
+  const stepCost = remainingAP(
+    game.ap,
+    afterStep(
+      selected,
+      game.turn,
+      game.ap,
+      handEffect(game.team.player, 'light'),
+    ),
+  )
   const mode = game.mode
   const intention = plan(game)
   const searched = game.searched.includes(selected)
@@ -319,7 +333,11 @@ function App() {
                 <Zap />
                 {maxAp === 0
                   ? '负重受限'
-                  : dark(game.player, game.turn)
+                  : dark(
+                        game.player,
+                        game.turn,
+                        handEffect(game.team.player, 'light'),
+                      )
                     ? '视野不佳'
                     : '行动点'}
                 <b>

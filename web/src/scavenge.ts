@@ -1,3 +1,4 @@
+import { handItem } from './grid'
 import {
   has,
   rewardFor,
@@ -138,7 +139,7 @@ const area = z.object({
       .refine(
         (k) =>
           Object.hasOwn(labels, k) &&
-          (!portable.has(k) || isGarment(k) || k === '101.0') &&
+          (!portable.has(k) || handItem(k) || isGarment(k) || k === '101.0') &&
           !Object.hasOwn(sites, k),
       ),
     positive,

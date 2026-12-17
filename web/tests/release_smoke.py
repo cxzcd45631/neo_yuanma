@@ -295,8 +295,57 @@ def play(page, url, touch, portrait):
     after = saved()
     assert after["team"]["player"].get("blood", 1) == 1
     assert not after["team"]["ally"].get("layout")
+    # Batch processing, handheld storage, a shared tent and the camp stash.
+    fixture = saved()
+    cell = str(fixture["player"])
+    local = fixture["camps"]["cells"][cell]
+    local["fire"] = dict(item="97.0", life=1)
+    local["sites"][local["player"]]["gear"] = []
+    fixture["mode"] = "stay"
+    fixture["ap"] = 2
+    fixture["team"]["player"]["bag"] = dict(water=0, food=0, kit=0, parts=0)
+    fixture["team"]["player"]["layout"] = [
+        dict(at=0, item="dirty", count=2),
+        dict(at=1, item="32.0", count=1),
+        dict(at=9, item="33.0", count=1),
+    ]
+    fixture["ground"] = [
+        dict(cell=int(cell), count=1, item=k) for k in ("5.2", "15.0")
+    ]
+    page.evaluate("s => localStorage.setItem('neo.radio.v2', JSON.stringify(s))", fixture)
+    page.reload()
+    ready()
+    press("管理背包")
+    press(page.locator(".workshop summary"))
+    press("煮水两份")
+    press("确认煮水两份")
+    wait("s.ap===1.6 && s.learned.includes(56) && s.team.player.bag.water===2")
+    press("左手拿起")
+    press("打开收纳")
+    press(page.locator(".organizer button[aria-label^='电池 ×1']"))
+    press(page.get_by_role("button", name="放入", exact=False).filter(has_text="儿童背包"))
+    wait("s.team.player.hands?.[0]?.pocket?.[0]?.item==='33.0'")
+    for panel in (page.locator(".storage"), page.locator(".workshop")):
+        assert panel.evaluate("e=>e.scrollWidth<=e.clientWidth+1"), "Inventory overflow"
+    press("关闭背包")
+    press("营地与睡眠")
+    press("放入营地")
+    press(page.locator(".camp-storage summary"))
+    press("寄存整瓶")
+    wait("s.team.player.bag.water===0")
+    expect(page.locator(".site-grid i")).to_have_count(2)
+    assert page.locator(".camp-main").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    press("关闭营地")
+    press("结束回合")
+    wait("s.team.player.hands?.[0]?.durability===0.9988")
+    checkpoint()
+    press("营地与睡眠")
+    press(page.locator(".camp-storage summary"))
+    press(page.locator(".camp-storage").get_by_role("button",name="取回",exact=True))
+    wait("s.team.player.bag.water===2 && s.team.player.layout.some(t=>t.item==='boiled'&&t.count===2)")
+    press("关闭营地")
     assert not errors, errors
-    return route, meal, after
+    return route, meal, after, saved()
 
 
 def main():

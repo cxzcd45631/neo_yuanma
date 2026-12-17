@@ -1,16 +1,19 @@
-import { has } from './skills'
-import { angleLabel } from './grid'
+import { has, describe } from './skills'
+import { footprint, isWater, angleLabel, type Stack } from './grid'
 import { useState } from 'react'
 import { BedDouble, Check, Tent, X, MapPin } from 'lucide-react'
 import { campTypes, field } from './content.json'
-import { fireLabel, campStats, campSlot, isGear } from './camp'
+import { fireLabel, campStats, gearPlacement, stashSlot, isGear } from './camp'
 import { allTiles } from './world'
-import { layout, canReceive, items } from './inventory'
+import { layout, canReceive, items, itemName, fitsBottle } from './inventory'
 import { ThermalStatus } from './WeatherDisplay'
 import { forecast } from './weather'
 import { canSleep, restName, sleeping, hourlyNeed } from './rest'
 import type { Actor, Game } from './state'
 import type { Action } from './game'
+import { freshLabel } from './freshness'
+import { durabilityLabel } from './clothing'
+import { kilos, stackGrams } from './load'
 import './camp.css'
 
 const percent = (value: number) => Math.round(100 * value) + '%'
@@ -41,6 +44,29 @@ export function CampPanel({ game, send, close, start }: Props) {
   const gear = supplies.flatMap((g) =>
     isGear(g.item) ? [{ ...g, item: g.item }] : [],
   )
+  const carried = (layout(member) ?? []).filter((t) => !isGear(t.item))
+  const stored = active.stash ?? []
+  const grid = campTypes[active.type]
+  const occupied = [...active.gear, ...stored]
+  const used = occupied.reduce(
+    (n, t) => n + footprint(t).width * footprint(t).height,
+    0,
+  )
+  function details(t: Stack) {
+    const label =
+      freshLabel(t.item, t.durability) ||
+      (t.durability !== undefined ? durabilityLabel(t.durability) : '')
+    return (
+      <span>
+        {describe(member, t.item, itemName(t.item))} ×{t.count}
+        {angleLabel(t.angle)}
+        <small>
+          {kilos(stackGrams(t))} kg {label}
+          {t.pocket ? ' · 内有 ' + t.pocket.length + ' 堆物品' : ''}
+        </small>
+      </span>
+    )
+  }
   const metrics = [
     ['睡眠质量', stats.quality],
     ['庇护', stats.shelter],
@@ -100,7 +126,11 @@ export function CampPanel({ game, send, close, start }: Props) {
                   <small>
                     睡眠 {percent(campStats(game, actor, c).quality)} ·{' '}
                     {type.width} × {type.height} 格
-                    {c.gear.length ? ' · 有装备' : ''}
+                    {c.gear.length
+                      ? ' · 有装备'
+                      : c.stash?.length
+                        ? ' · 有寄存'
+                        : ''}
                   </small>
                 </span>
                 {i === index && <Check />}
@@ -115,11 +145,101 @@ export function CampPanel({ game, send, close, start }: Props) {
                 <span>{name}</span>
                 <b>{percent(value)}</b>
                 <i>
-                  <em style={{ width: Math.min(100, value * 100) + '%' }} />
+                  <em
+                    style={{
+                      width: Math.max(0, Math.min(100, value * 100)) + '%',
+                    }}
+                  />
                 </i>
               </div>
             ))}
           </div>
+          <p>
+            警觉修正 {percent(stats.alert)} ·
+            取回同营地寄存物可能惊醒小尾。隐蔽值暂不触发遭遇。
+          </p>
+          <details className="camp-storage">
+            <summary>
+              营地储物 · 已用 {used} / {grid.width * grid.height} 格
+            </summary>
+            <div
+              className="site-grid"
+              aria-hidden="true"
+              style={{
+                aspectRatio: grid.width + '/' + grid.height,
+                gridTemplateColumns: 'repeat(' + grid.width + ',1fr)',
+                gridTemplateRows: 'repeat(' + grid.height + ',1fr)',
+                backgroundSize:
+                  100 / grid.width + '% ' + 100 / grid.height + '%',
+              }}
+            >
+              {occupied.map((t) => (
+                <i
+                  key={t.at}
+                  style={{
+                    gridColumn:
+                      (t.at % grid.width) + 1 + ' / span ' + footprint(t).width,
+                    gridRow:
+                      Math.floor(t.at / grid.width) +
+                      1 +
+                      ' / span ' +
+                      footprint(t).height,
+                  }}
+                />
+              ))}
+            </div>
+            <p>与设施共用格子。每次存一件，瓶装水整瓶移动。食物会继续变质。</p>
+            {stored.map((t) => {
+              const room = isWater(t.item)
+                ? fitsBottle(member, t.angle)
+                : canReceive(member, t.item, t)
+              const request = {
+                ...action,
+                op: 'retrieve',
+                item: t.item,
+                at: t.at,
+              } as const
+              return (
+                <div className="camp-item" key={t.at}>
+                  {details(t)}
+                  <button
+                    disabled={asleep || !room}
+                    onClick={() => send({ ...request, to: 'pack' })}
+                  >
+                    {room ? '取回' : '背包满'}
+                  </button>
+                  <button
+                    disabled={asleep}
+                    onClick={() => send({ ...request, to: 'ground' })}
+                  >
+                    放地上
+                  </button>
+                </div>
+              )
+            })}
+            <h3>从背包寄存</h3>
+            {!carried.length && <p>背包内暂无可寄存物品。</p>}
+            {carried.map((t) => {
+              const fits = stashSlot(active, t) >= 0
+              return (
+                <div key={t.at} className="camp-item">
+                  {details(t)}
+                  <button
+                    disabled={asleep || !fits}
+                    onClick={() =>
+                      send({ ...action, op: 'store', at: t.at, item: t.item })
+                    }
+                  >
+                    {!fits
+                      ? '放不下'
+                      : isWater(t.item)
+                        ? '寄存整瓶'
+                        : '寄存一件'}
+                  </button>
+                </div>
+              )
+            })}
+          </details>
           {active?.type === '8' &&
             [
               has(member, '91.15') ? 247 : 245,
@@ -141,11 +261,11 @@ export function CampPanel({ game, send, close, start }: Props) {
             营地装备{' '}
             <small>
               {stats.bonus > 0
-                ? '睡袋 +' + percent(stats.bonus)
+                ? '设施 +' + percent(stats.bonus)
                 : '无需睡袋也能入睡'}
             </small>
           </h3>
-          {active.gear.map(({ item, at, angle }) => (
+          {active.gear.map(({ item, at, angle, durability }) => (
             <div className="camp-item" key={at}>
               <img
                 src={items[item].image}
@@ -155,6 +275,9 @@ export function CampPanel({ game, send, close, start }: Props) {
               <span>
                 {items[item].name}
                 {angleLabel(angle)}
+                {durability !== undefined && (
+                  <small>{durabilityLabel(durability)}</small>
+                )}
               </span>
               <button
                 disabled={asleep || !canReceive(member, item, { angle })}
@@ -176,7 +299,7 @@ export function CampPanel({ game, send, close, start }: Props) {
           ))}
           {gear.map((entry, i) => {
             const { item, count, from, angle } = entry
-            const full = campSlot(active, item, angle) < 0
+            const full = gearPlacement(active, item, angle).at < 0
             return (
               <div className="camp-item" key={from + i}>
                 <img
@@ -187,7 +310,11 @@ export function CampPanel({ game, send, close, start }: Props) {
                 <span>
                   {items[item].name} ×{count}
                   {angleLabel(angle)}
-                  <small>{from === 'ground' ? '地面' : '背包'}</small>
+                  <small>
+                    {from === 'ground' ? '地面' : '背包'}{' '}
+                    {entry.durability !== undefined &&
+                      durabilityLabel(entry.durability)}
+                  </small>
                 </span>
                 <button
                   disabled={asleep || full}
@@ -195,6 +322,7 @@ export function CampPanel({ game, send, close, start }: Props) {
                     send({
                       ...action,
                       op: 'deploy',
+                      durability: entry.durability ?? 1,
                       item,
                       from,
                       angle: angle ?? 0,
@@ -219,7 +347,7 @@ export function CampPanel({ game, send, close, start }: Props) {
               : game.weather!.precip
                 ? '庇护正在减轻湿冷。'
                 : '庇护可减轻雨雪带来的湿冷。'}
-            {stats.bonus > 0 ? '睡袋已生效。' : '入睡后更容易失温。'}
+            {stats.bonus > 0 ? '助眠设施已生效。' : '入睡后更容易失温。'}
           </p>
         </section>
       </div>

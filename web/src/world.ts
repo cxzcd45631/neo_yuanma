@@ -133,8 +133,8 @@ function ring(origin: number, radius: number) {
 }
 export const minLight = 0.5,
   vision = 2
-export function dark(id: number, turn: number) {
-  return allTiles[id].light[clock(turn).period] < minLight
+export function dark(id: number, turn: number, light = 0) {
+  return allTiles[id].light[clock(turn).period] + light < minLight
 }
 // MapUtils.GetVisibleHexes always checks the immediate ring, even at range 0.
 // At each outer ring the last ray on each side splits into two.
@@ -171,9 +171,14 @@ export function reveal(
 ) {
   return [...new Set([...visited, ...visible(origin, turn, bonus)])]
 }
-export function turnBudget(origin: number, turn: number, modifier = 0) {
+export function turnBudget(
+  origin: number,
+  turn: number,
+  modifier = 0,
+  light = 0,
+) {
   // Creature.EndTurn gives zero moves below -50, otherwise at least one.
-  const budget = AP + modifier + (dark(origin, turn) ? movement.dark : 0)
+  const budget = AP + modifier + (dark(origin, turn, light) ? movement.dark : 0)
   return budget < -50 ? 0 : Math.max(1, budget)
 }
 export function canStep(origin: number, id: number, ap: number) {
@@ -184,11 +189,11 @@ export function canStep(origin: number, id: number, ap: number) {
 export function remainingAP(balance: number, cost: number) {
   return Math.max(0, Math.round(balance * 100) - Math.round(cost * 100)) / 100
 }
-export function afterStep(id: number, turn: number, budget: number) {
+export function afterStep(id: number, turn: number, budget: number, light = 0) {
   // PlayState.MovePlayer calls AlignPlayerToHex (including UpdateVisibility)
   // before subtracting the cost. A positive balance permits a last expensive step.
   const cost = allTiles[id].cost
-  const available = dark(id, turn) ? Math.min(budget, 1 + cost) : budget
+  const available = dark(id, turn, light) ? Math.min(budget, 1 + cost) : budget
   return remainingAP(available, cost)
 }
 export function dist(a: number, b: number) {

@@ -29,7 +29,10 @@ import { bottleKey, put } from './scavenge'
 import type { Actor, Game } from './state'
 
 type Address = Pick<Stack, 'at' | 'item'>
-export type Route = { root: Address | { garment: Garment }; inside: Address[] }
+export type Route = {
+  root: (Address & { held?: true }) | { garment: Garment }
+  inside: Address[]
+}
 export type PocketAction = (
   { type: 'pocket'; garment: Garment } | { type: 'container'; route: Route }
 ) & {
@@ -63,7 +66,7 @@ export function resolveContainer(member: Carrier, { root, inside }: Route) {
     const w = worn.find((t) => t.item === root.garment)
     if (!w || !accessible(worn, w)) return
     holder = w
-  } else holder = find(layout(member), root)
+  } else holder = find(root.held ? member.hands : layout(member), root)
   for (const ref of inside) holder = find(holder?.pocket, ref)
   return holder && pocketOf(holder.item) ? holder : undefined
 }
@@ -96,7 +99,7 @@ function move(member: Carrier, action: PocketAction) {
   const name = itemName(owner.item)
   const bottle = isWater(item)
   if (to === 'pocket') {
-    if ('at' in route.root && route.root.at === at)
+    if ('at' in route.root && !route.root.held && route.root.at === at)
       return { error: '不能放入自身或内层' }
     const source = find(layout(member), action)
     if (!source) return { error: '物品不在原位' }
@@ -117,6 +120,7 @@ function move(member: Carrier, action: PocketAction) {
     else (owner.pocket ??= []).push(entry)
     if (
       !validLayout(member) ||
+      member.hands?.some((w) => !validPocket(w.item, w.pocket)) ||
       member.worn?.some((w) => !validPocket(w.item, w.pocket))
     )
       return { error: '展开后外层放不下或不允许套放' }

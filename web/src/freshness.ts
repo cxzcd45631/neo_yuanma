@@ -1,5 +1,14 @@
 import { nutrition } from './content.json'
-import { perishable, pocketKey, type Stack } from './grid'
+import {
+  aging,
+  isWater,
+  perishable,
+  pocketKey,
+  type Stack,
+  type ItemKey,
+} from './grid'
+import { put, bottleKey } from './scavenge'
+import { itemName } from './inventory'
 import { actors, record, who, type Game } from './state'
 
 type Pile = Game['ground'][number]
@@ -18,12 +27,83 @@ export function freshLabel(item: string, life = 1) {
 
 // ItemInstance.TimeDegrade visits nested contents even in unequipped bags.
 // All supported replacements fit inside the original footprint.
-function ages(t: Stack | Pile, onExpiry?: (count: number) => void): boolean {
+type Drop = () => void
+type Wearable = {
+  item: string
+  durability?: number
+  count?: number
+  pocket?: Stack[]
+}
+// No new drops are inserted during the traversal. A broken bag's contents
+// have already had their one hourly tick, including nested food and tools.
+function survives(
+  s: Game,
+  cell: number,
+  t: Wearable,
+  held: boolean,
+  drops: Drop[],
+) {
+  const spec = aging(t.item)
+  if (!spec) return true
+  const loss = spec.hour + (held ? spec.equip : 0)
+  if (!loss) return true
+  t.durability = Number(((t.durability ?? 1) - loss).toFixed(9))
+  if (t.durability > 0) return true
+  drops.push(() => {
+    const copies = t.count ?? 1
+    for (const part of spec.remains)
+      put(
+        s,
+        cell,
+        part.ref === '86.0' ? 'parts' : (part.ref as ItemKey),
+        copies * part.count,
+      )
+    for (const inner of t.pocket ?? []) {
+      if (isWater(inner.item))
+        put(
+          s,
+          cell,
+          bottleKey(inner.item, inner.count),
+          copies,
+          undefined,
+          undefined,
+          inner.angle,
+        )
+      else
+        put(
+          s,
+          cell,
+          inner.item,
+          copies * inner.count,
+          inner.durability,
+          inner.pocket,
+          inner.angle,
+        )
+    }
+    if (cell === s.player || cell === s.ally)
+      record(
+        s,
+        itemName(t.item as ItemKey) +
+          (t.item === '18.2' || t.item === '18.3'
+            ? '燃尽了。'
+            : '损坏了，剩余物品留在脚下。'),
+      )
+  })
+  return false
+}
+function ages(
+  s: Game,
+  cell: number,
+  t: Stack | Pile,
+  drops: Drop[],
+  onExpiry?: (count: number) => void,
+  held = false,
+): boolean {
   if (t.pocket) {
-    t.pocket = t.pocket.filter((child) => ages(child, onExpiry))
+    t.pocket = t.pocket.filter((child) => ages(s, cell, child, drops, onExpiry))
     if (!t.pocket.length) delete t.pocket
   }
-  if (!perishable(t.item)) return true
+  if (!perishable(t.item)) return survives(s, cell, t, held, drops)
   const rule = nutrition.decay[t.item]
   const life = Number(((t.durability ?? 1) - rule.hour).toFixed(9))
   if (life > 0) {
@@ -38,13 +118,29 @@ function ages(t: Stack | Pile, onExpiry?: (count: number) => void): boolean {
 }
 
 export function ageFood(s: Game) {
+  const drops: Drop[] = []
+  for (const [cell, local] of Object.entries(s.camps?.cells ?? {})) {
+    for (const site of local.sites) {
+      if (site.stash) {
+        site.stash = site.stash.filter((t) => ages(s, Number(cell), t, drops))
+        if (!site.stash.length) delete site.stash
+      }
+      site.gear = site.gear.filter((t) =>
+        survives(s, Number(cell), t, false, drops),
+      )
+    }
+  }
   for (const a of actors) {
     const m = s.team[a]
     let expired = 0
-    const keep = (t: Stack) =>
-      ages(t, (n) => {
-        expired += n
-      })
+    const count = (n: number) => {
+      expired += n
+    }
+    const keep = (t: Stack) => ages(s, s[a], t, drops, count)
+    if (m.hands) {
+      m.hands = m.hands.filter((t) => ages(s, s[a], t, drops, count, true))
+      if (!m.hands.length) delete m.hands
+    }
     if (m.layout) m.layout = m.layout.filter(keep)
     for (const garment of m.worn ?? []) {
       if (!garment.pocket) continue
@@ -57,7 +153,7 @@ export function ageFood(s: Game) {
   // Expired contents can turn two different ground bags into identical ones.
   const piles = new Map<string, Pile>()
   for (const t of s.ground) {
-    if (!ages(t)) continue
+    if (!ages(s, t.cell, t, drops)) continue
     const key = [
       t.cell,
       t.item,
@@ -69,4 +165,5 @@ export function ageFood(s: Game) {
     else piles.set(key, t)
   }
   s.ground = [...piles.values()]
+  for (const drop of drops) drop()
 }

@@ -43,6 +43,7 @@ export type Carrier = {
   bag: Record<Supply, number>
   layout?: Stack[]
   worn?: Worn[]
+  hands?: Stack[]
   debt?: Debt
   blood?: number
   skills?: Skill[]

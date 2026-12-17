@@ -1,3 +1,4 @@
+import { handEffect } from './grid'
 import { modifier } from './skills'
 import { bodyStats } from './body'
 import { visitCamp } from './camp'
@@ -16,9 +17,9 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
   if (sleeping(rest)) return 0
   for (const id of path) {
     if (!canStep(s[actor], id, budget)) break
-    budget = afterStep(id, s.turn, budget)
+    budget = afterStep(id, s.turn, budget, handEffect(m, 'light'))
     s[actor] = id
-    const vision = modifier(m, 'vision')
+    const vision = modifier(m, 'vision') + handEffect(m, 'vision')
     s.seen = reveal(s.seen, id, s.turn, vision)
     if (s.survey) observe(s, visible(id, s.turn, vision))
     if (rest) {

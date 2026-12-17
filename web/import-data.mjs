@@ -128,7 +128,8 @@ function importContainer(row, definition) {
   }
 }
 // Ordinary storage only. Equipment sockets, liquids and food have separate rules.
-const portableContainers = new Set(['5.3', '5.4', '27.0'])
+const portableContainers = new Set(['5.3', '5.4', '27.0', '5.2', '5.5', '5.6'])
+const heldItems = ['5.2', '5.5', '5.6', '18.2', '18.3', '100.0', '100.3']
 function clothing(row, definition) {
   const slots = String(row.vEquipSlots)
     .split(',')
@@ -392,6 +393,8 @@ function scavenging() {
     '101.15',
   ])
     labels[key] = byDefinition.get(key).strDesc
+  for (const ref of ['15.0', ...heldItems])
+    labels[ref] = byDefinition.get(ref).strDesc
   const cargo = {}
   const basic = new Set(Object.values(items).map((item) => item.definition))
   basic.delete(items.food.definition)
@@ -401,7 +404,8 @@ function scavenging() {
       definition === '0.0' ||
       basic.has(definition) ||
       sites[definition] ||
-      !pack.accepts.includes(r.nFormatID) ||
+      (!pack.accepts.includes(r.nFormatID) &&
+        !heldItems.includes(definition)) ||
       !r.vImageList ||
       r.nStackLimit < 1
     )
@@ -424,7 +428,7 @@ function scavenging() {
     if (
       !Number.isInteger(width) ||
       !Number.isInteger(height) ||
-      width > pack.width ||
+      (width > pack.width && definition !== '15.0') ||
       height > pack.height
     ) {
       if (wearable) throw new Error('Invalid clothing footprint ' + definition)
@@ -586,6 +590,8 @@ for (const r of Object.values(item)) {
     quality: modifier(id, 'fSleepQuality'),
     alert: modifier(id, 'm_fSleepAwareness'),
     heal: modifier(id, 'm_fHealPerHourMod'),
+    visibility: modifier(id, 'm_fVisibility'),
+    wet: modifier(id, 'WetTempAdjustMod'),
   }
 }
 const sleepRules = {
@@ -795,12 +801,26 @@ function workshop() {
       : String(v)
           .split(/&amp;|&/)
           .map(Number)
+  // Additional ingredients only participate in the corresponding new plans.
+  // Do not silently change existing default picks by expanding a global list.
+  const extraInputs = {
+    10: ['13.0'],
+    24: ['87.0'],
+    26: ['17.0', '14.1'],
+    18: ['86.2', '29.0'],
+    27: ['4.0', '4.2', '9.0', '4.1'],
+    30: ['4.0'],
+    45: ['18.0'],
+    46: ['18.1'],
+    74: ['101.6'],
+    123: ['14.0', '14.1'],
+  }
   function inputs(str, tool) {
     if (!str) return []
     return str.split('+').map((pair) => {
       const [count, id] = pair.split('x').map(Number)
       const r = ingredients[id]
-      const matches = supported.filter((key) => {
+      const matches = (extraInputs[id] ?? supported).filter((key) => {
         const p = defs[key].vProperties.split(',').map(Number)
         return (
           props(r.strRequiredProps).every((x) => p.includes(x)) &&
@@ -819,32 +839,36 @@ function workshop() {
   )
     throw new Error('Invalid light tool')
   const plans = Object.fromEntries(
-    [35, 1, 2, 4, 6, 8, 26, 9].map((id) => {
-      const r = recipes[id]
-      const output = fixed(r.nTreasureID)
-      if (
-        r.strDestroyed ||
-        output.length !== (id === 9 ? 2 : 1) ||
-        output.some((t) => t.count !== 1)
-      )
-        throw new Error('Unsupported recipe ' + id)
-      return [
-        id,
-        {
-          name: r.strName,
-          hours: r.fHours,
-          reverse: r.nReverse,
-          identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
-          degradeOutput: !!r.bDegradeOutput,
-          output: output[0].ref,
-          extras: output.slice(1).map((t) => t.ref),
-          inputs: [
-            ...inputs(r.strConsumed, false),
-            ...inputs(r.strTools, true),
-          ],
-        },
-      ]
-    }),
+    [35, 1, 2, 4, 6, 8, 26, 9, 16, 18, 19, 21, 22, 24, 56, 57, 63, 64, 101].map(
+      (id) => {
+        const r = recipes[id]
+        const output = fixed(r.nTreasureID)
+        if (
+          (r.strDestroyed && ![21, 22].includes(id)) ||
+          output.length !== (id === 9 ? 2 : 1) ||
+          output.some((t) => t.count !== (id === 56 ? 2 : id === 57 ? 3 : 1))
+        )
+          throw new Error('Unsupported recipe ' + id)
+        return [
+          id,
+          {
+            name: r.strName,
+            id,
+            quantity: output[0].count,
+            hours: r.fHours,
+            reverse: r.nReverse,
+            identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
+            degradeOutput: !!r.bDegradeOutput,
+            output: output[0].ref,
+            extras: output.slice(1).map((t) => t.ref),
+            inputs: [
+              ...inputs(r.strConsumed, false),
+              ...inputs(r.strTools, true),
+            ],
+          },
+        ]
+      },
+    ),
   )
   const components = fixed(defs[plans[35].output].nComponentID)
   if (
@@ -910,7 +934,94 @@ function workshop() {
       ]
     }),
   )
-  return { plans, components: components[0], tools, fires }
+  const hand = Object.fromEntries(
+    heldItems.map((key) => {
+      const row = defs[key]
+      const slots = row.vEquipSlots
+        .split(',')
+        .map((v) => Number(v.split('=')[0]))
+      const ids = [20, 21].map((n) =>
+        Number(
+          String(row.aEquipConditions ?? '')
+            .split(',')
+            .find((v) => v.startsWith(n + '='))
+            ?.split('=')[1] ?? 0,
+        ),
+      )
+      if (
+        !slots.includes(20) ||
+        !slots.includes(21) ||
+        ids[0] !== ids[1] ||
+        !scavengingData.cargo[key]
+      )
+        throw new Error('Invalid hand item ' + key)
+      const stat = (field) => (ids[0] ? modifier(ids[0], field) : 0)
+      return [
+        key,
+        {
+          vision: stat('VisionRange'),
+          light: stat('LightLevel'),
+          visibility: stat('m_fVisibility'),
+        },
+      ]
+    }),
+  )
+  const aging = Object.fromEntries(
+    [...heldItems, '15.0', '2.1'].map((key) => {
+      const spec = wear(key)
+      // GetDegradedItems includes surviving components. Spent torch fuel is destroyed.
+      if (!hand[key]?.light) spec.remains.push(...fixed(defs[key].nComponentID))
+      if (
+        spec.remains.some(
+          (t) => !scavengingData.cargo[t.ref] && t.ref !== '86.0',
+        )
+      )
+        throw new Error('Unknown remains ' + key)
+      return [key, spec]
+    }),
+  )
+  const reverse = Object.fromEntries(
+    [18, 19].map((id) => {
+      const plan = plans[id]
+      const parts = fixed(defs[plan.output].nComponentID)
+      if (
+        !plan.reverse ||
+        !parts.length ||
+        parts.some((t) => !scavengingData.cargo[t.ref])
+      )
+        throw new Error('Invalid components ' + id)
+      return [id, parts]
+    }),
+  )
+  for (const [id, key] of Object.entries({
+    16: '101.20',
+    18: '15.0',
+    19: '18.0',
+    21: '18.2',
+    22: '18.3',
+    24: '4.2',
+    56: '98.1',
+    57: '98.1',
+    63: '101.13',
+    64: '101.15',
+    101: '5.6',
+  })) {
+    if (
+      plans[id].output !== key ||
+      (key !== '98.1' && !scavengingData.cargo[key])
+    )
+      throw new Error('Unexpected product ' + id)
+  }
+  return {
+    plans,
+    components: components[0],
+    tools,
+    fires,
+    hand,
+    aging,
+    reverse,
+    campFormats: String(item[151].aContentIDs).split(',').map(Number),
+  }
 }
 const crafting = workshop()
 // FlxHexmap stores zero-based atlas indices. Keep the original even-column

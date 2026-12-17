@@ -1,6 +1,8 @@
 import { describe, unknownPlant } from './skills'
 import {
   isWater,
+  handItem,
+  type HandItem,
   durable,
   angleLabel,
   turn,
@@ -54,7 +56,7 @@ import {
 import { sleeping, restLevel, restName, hourlyNeed, type Rest } from './rest'
 import { ThermalStatus } from './WeatherDisplay'
 import { thermal, forecast } from './weather'
-import { pack, sleepRules, clothes } from './content.json'
+import { crafting, pack, sleepRules, clothes } from './content.json'
 import { carried, kilos, stackGrams } from './load'
 import { pickupIssue, groundName } from './scavenge'
 import water from '../../img/x2_ItmBottleWater.png'
@@ -431,6 +433,39 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
     setPending(null)
   }
   const ground = game.ground.filter((g) => g.cell === game[from])
+  const hands = game.team[from].hands ?? []
+  const slots = [20, 21] as const
+  function hold(
+    item: HandItem,
+    durability: number,
+    origin: { from: 'pack'; at: number } | { from: 'ground'; key: string },
+  ) {
+    return (
+      <div className="grip">
+        {slots.map((slot) => (
+          <button
+            key={slot}
+            disabled={hands.some((t) => t.at === slot)}
+            onClick={() => {
+              send({
+                type: 'hand',
+                actor: from,
+                cell: game[from],
+                item,
+                slot,
+                durability,
+                op: 'hold',
+                ...origin,
+              })
+              select(null)
+            }}
+          >
+            {slot === 20 ? '左手拿起' : '右手拿起'}
+          </button>
+        ))}
+      </div>
+    )
+  }
   const cells = pack.width * pack.height
   const targets =
     placing && stacks && source
@@ -459,7 +494,71 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
         </span>
       </div>
       {game.survey && (
-        <Clothes key={from} actor={from} game={game} send={send} />
+        <>
+          <Clothes key={from} actor={from} game={game} send={send} />
+          <section aria-label="手持装备" className="hands">
+            {slots.map((slot) => {
+              const piece = hands.find((t) => t.at === slot)
+              const side = slot === 20 ? '左手' : '右手'
+              if (!piece || !handItem(piece.item))
+                return <div key={slot}>{side} · 空闲</div>
+              const { item } = piece
+              const action = {
+                type: 'hand',
+                actor: from,
+                cell: game[from],
+                item,
+                slot,
+              } as const
+              const effects = crafting.hand[item]
+              return (
+                <div key={slot}>
+                  <strong>
+                    {side} · {itemName(item)}
+                  </strong>
+                  <span>
+                    {kilos(stackGrams(piece))} kg ·{' '}
+                    {durabilityLabel(piece.durability)}
+                  </span>
+                  {effects.light > 0 && (
+                    <span>
+                      照明 +{effects.light} · 还可燃烧{' '}
+                      {Math.ceil(
+                        (piece.durability ?? 1) / crafting.aging[item].hour,
+                      )}{' '}
+                      小时
+                    </span>
+                  )}
+                  {effects.vision > 0 && (
+                    <span>视距 +{effects.vision} · 同类不叠加</span>
+                  )}
+                  <div className="grip">
+                    {pocketOf(item) && (
+                      <button
+                        onClick={() =>
+                          browse({
+                            root: { item, held: true, at: slot },
+                            inside: [],
+                          })
+                        }
+                      >
+                        打开收纳
+                      </button>
+                    )}
+                    {canReceive(game.team[from], item, piece) && (
+                      <button onClick={() => send({ ...action, op: 'pack' })}>
+                        收回
+                      </button>
+                    )}
+                    <button onClick={() => send({ ...action, op: 'ground' })}>
+                      放下
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </section>
+        </>
       )}
       {game.survey && (
         <div ref={containerPanel}>
@@ -477,7 +576,13 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 )}
                 <span>
                   {[
-                    'garment' in route.root ? '穿戴' : '背包',
+                    'garment' in route.root
+                      ? '穿戴'
+                      : route.root.held
+                        ? route.root.at === 20
+                          ? '左手'
+                          : '右手'
+                        : '背包',
                     'garment' in route.root
                       ? itemName(route.root.garment) + '口袋'
                       : itemName(route.root.item),
@@ -632,6 +737,13 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     </span>
                   )}
                 </p>
+                {game.survey &&
+                  !placing &&
+                  handItem(source.item) &&
+                  hold(source.item, source.durability ?? 1, {
+                    from: 'pack',
+                    at: source.at,
+                  })}
                 {game.survey && !placing && opened && route && (
                   <Stow
                     member={game.team[from]}
@@ -940,11 +1052,23 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     (freshLabel(item, durability) ||
                       durabilityLabel(durability)) + ' · '}
                   {pocket && pocketLabel(pocket, '袋内 ') + ' · '}
-                  {issue === '背包装不下'
-                    ? '装不下'
-                    : (issue ??
-                      (debt && item === 'water' ? '装水 1 份' : '拾取 1 件'))}
+                  {item === '15.0'
+                    ? '从营地放置'
+                    : handItem(item) && issue
+                      ? '可手持'
+                      : issue === '背包装不下'
+                        ? '装不下'
+                        : (issue ??
+                          (debt && item === 'water'
+                            ? '装水 1 份'
+                            : '拾取 1 件'))}
                 </button>
+                {game.survey &&
+                  handItem(item) &&
+                  hold(item, durability ?? 1, {
+                    from: 'ground',
+                    key: pocketKey(pocket, angle),
+                  })}
                 {game.survey && isGarment(item) && (
                   <WearButtons
                     game={game}

@@ -57,6 +57,7 @@ export function carried(m: Carrier) {
       }, grams(pack.weight))
   const weight =
     packedWeight +
+    (m.hands ?? []).reduce((sum, t) => sum + stackGrams(t), 0) +
     (m.worn ?? []).reduce((g, w) => g + stackGrams({ ...w, count: 1 }), 0)
   const level = loadLevel(weight, capacity)
   return { weight, capacity, level }

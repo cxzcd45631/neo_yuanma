@@ -6,6 +6,19 @@ import type { Game } from './state'
 import './workshop.css'
 
 const hints: Record<Recipe, string> = {
+  boil2: '需要营火和金属炖汤锅。可选同一整瓶的两份水，整批只使用一次锅。',
+  boil3: '需要营火和金属炖汤锅。优先装回原瓶，散水需另备容器。整批确认或取消。',
+  smoke: '用陷阱技能、营火、树枝和灰烬延缓肉条变质。',
+  steak: '用营火和中型树枝烤熟一份生肉块。',
+  smokeSteak: '用陷阱技能、营火、树枝和两份灰烬熏制生肉块。',
+  wash: '用营火、金属容器和一份水煮洗脏布。用掉瓶中最后一份水时保留空瓶。',
+  tent: '选油布或迷你睡袋、两根树枝和两份中型线绳。成品在营地面板放置。',
+  untent: '从脚下选择收起的帐篷，按组件表拆回材料。',
+  sack: '用一个睡袋改成手持布袋，成品可从脚下拿到手中。',
+  torch: '用中型树枝和布、旧报纸等制作粗制火把。',
+  untorch: '从背包或脚下拆开未点燃的粗制火把。',
+  light: '用打火机或同格营火点燃粗制火把，从脚下拿起照明。两小时后燃尽。',
+  lightFine: '用打火机或同格营火点燃精制火把，从脚下拿起照明。四小时后燃尽。',
   splint: '用中型树枝和两份绳或布制作夹板，可在身体面板固定骨折。',
   rope: '从背包或脚下选 3 份短绳，可以跨堆取用。长绳可再拆解。',
   undo: '可拆解搜到或自制的长绳。短绳留在脚下。',
@@ -20,19 +33,38 @@ const hints: Record<Recipe, string> = {
 type Props = { game: Game; send: (action: Action) => void }
 export function Workshop({ game, send }: Props) {
   const [recipe, select] = useState<Recipe>('rope')
+  const [knownOnly, filter] = useState(false)
+  const known = (id: Recipe) => game.learned?.includes(recipes[id].plan.id)
+  const ids = Object.keys(recipes) as Recipe[]
   return (
     <details className="workshop">
       <summary>制作与拆解 · {game.ap} AP</summary>
+      <label className="recipe-filter">
+        <input
+          type="checkbox"
+          checked={knownOnly}
+          disabled={!game.learned?.length}
+          onChange={(e) => {
+            filter(e.target.checked)
+            if (e.target.checked && !known(recipe)) select(ids.find(known)!)
+          }}
+        />{' '}
+        只看已掌握（{game.learned?.length ?? 0}）
+      </label>
       <div className="workshop-tabs">
-        {(Object.keys(recipes) as Recipe[]).map((id) => (
-          <button
-            key={id}
-            aria-pressed={recipe === id}
-            onClick={() => select(id)}
-          >
-            {recipes[id].label}
-          </button>
-        ))}
+        {ids
+          .filter((id) => !knownOnly || known(id))
+          .map((id) => (
+            <button
+              key={id}
+              title={known(id) ? '已掌握' : '制作成功后记入配方簿'}
+              className={known(id) ? 'learned' : ''}
+              aria-pressed={recipe === id}
+              onClick={() => select(id)}
+            >
+              {recipes[id].label}
+            </button>
+          ))}
       </div>
       <p>
         {fireLabel(game, game.player)}　·　{hints[recipe]}

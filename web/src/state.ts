@@ -9,6 +9,8 @@ import {
 } from './skills'
 import { fatalInjury, injury, woundsSchema } from './body'
 import {
+  handItem,
+  handEffect,
   durable,
   type Pocket,
   angleSchema,
@@ -23,7 +25,7 @@ import { restSchema, freshRest, sleeping } from './rest'
 import { debtSchema, initDebt, updateMeters } from './metabolism'
 import { surveySchema, validSurvey, observe, groundKey, put } from './scavenge'
 import { stackSchema, validLayout } from './inventory'
-import { movement } from './content.json'
+import { crafting, movement } from './content.json'
 import { illnessSchema, resistance } from './illness'
 import { bloodState } from './blood'
 import { z } from 'zod'
@@ -83,6 +85,23 @@ const survivor = z
     bag: oldBag.extend({ kit: count }),
     layout: z.array(stackSchema).optional(),
     worn: wornSchema.optional(),
+    hands: z
+      .array(stackSchema)
+      .min(1)
+      .max(2)
+      .refine(
+        (ts) =>
+          new Set(ts.map((t) => t.at)).size === ts.length &&
+          ts.every(
+            (t) =>
+              (t.at === 20 || t.at === 21) &&
+              handItem(t.item) &&
+              t.count === 1 &&
+              (t.durability ?? 1) > 0 &&
+              validPocket(t.item, t.pocket),
+          ),
+      )
+      .optional(),
   })
   .refine(validLayout)
   .refine((m) => !(m.cut && m.wounds), 'Conflicting injury records')
@@ -101,6 +120,15 @@ const survivor = z
     return m
   })
 const current = shared.extend({
+  learned: z
+    .array(
+      z
+        .number()
+        .int()
+        .refine((id) => Object.hasOwn(crafting.plans, id)),
+    )
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   version: z.literal(2),
   region: z.enum(['demo', 'cryo']).optional(),
   discoveries: z
@@ -217,12 +245,14 @@ export const saveSchema = z
               s.team[a].blood === undefined &&
               !s.team[a].debt &&
               !s.team[a].rest &&
+              !s.team[a].hands &&
               !s.team[a].worn &&
               Number.isInteger(s.ap) &&
               !s.team[a].layout?.some(
                 (t) => t.pocket || t.item === 'boiled' || t.item === 'dirty',
               ),
           )) &&
+      (!s.learned || !!s.survey) &&
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
         const { core, health, rest } = s.team[a]
@@ -275,11 +305,11 @@ export const saveSchema = z
   )
   .transform((s) => {
     if (s.survey) {
-      // Older surveys stored clothing among non-portable finds. Transfer it
+      // Older surveys kept clothing and hand gear in loose finds. Transfer them
       // once without rolling new loot or changing the survey cursor.
       for (const [cell, area] of Object.entries(s.survey.cells)) {
         for (const [key, count] of Object.entries(area.loose)) {
-          if (!isGarment(key)) continue
+          if (!isGarment(key) && !handItem(key)) continue
           put(s, Number(cell), key, count)
           delete area.loose[key]
         }
@@ -303,7 +333,11 @@ export function teamSight(
     actors.flatMap((a) =>
       sleeping(s.team?.[a].rest)
         ? []
-        : visible(s[a], s.turn, modifier(s.team?.[a], 'vision')),
+        : visible(
+            s[a],
+            s.turn,
+            modifier(s.team?.[a], 'vision') + handEffect(s.team?.[a], 'vision'),
+          ),
     ),
   )
 }
@@ -342,7 +376,11 @@ export function parts(s: Game) {
   return actors.reduce((sum, a) => {
     const m = s.team[a]
     let n = sum + m.bag.parts
-    for (const piece of [...(m.worn ?? []), ...(m.layout ?? [])])
+    for (const piece of [
+      ...(m.worn ?? []),
+      ...(m.layout ?? []),
+      ...(m.hands ?? []),
+    ])
       n += storedParts(piece.pocket)
     return n
   }, 0)

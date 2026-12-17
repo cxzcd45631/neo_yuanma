@@ -247,3 +247,41 @@
   height: 16px;
   width: 16px;
 }
+.camp-storage {
+  margin: 10px 0;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: #10191d;
+  padding: 9px;
+}
+.camp-storage summary {
+  cursor: pointer;
+  color: var(--mint);
+  font-size: 13px;
+}
+.site-grid {
+  display: grid;
+  margin: 10px auto;
+  width: min(100%, 155px);
+  background-image:
+    linear-gradient(to right, #283a3e 1px, transparent 1px),
+    linear-gradient(to bottom, #283a3e 1px, transparent 1px);
+  outline: 1px solid #334749;
+}
+.site-grid i {
+  background: #3f7770;
+  border: 1px solid #7cb9a7;
+}
+.camp-item small {
+  display: block;
+}
+.camp-item img {
+  object-fit: contain;
+}
+.camp-item span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.camp-main section {
+  min-width: 0;
+}
