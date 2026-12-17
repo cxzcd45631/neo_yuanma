@@ -1,0 +1,59 @@
+import { z } from 'zod'
+import {
+  saveKey,
+  legacyKey,
+  saveSchema,
+  refreshExploration,
+  type Game,
+} from './state'
+
+export const optionsKey = 'neo.options.v1'
+export const backupKey = 'neo.radio.previous'
+const volume = z.number().min(0).max(1)
+const settings = z.object({
+  music: volume,
+  effects: volume,
+  mute: z.boolean(),
+  smooth: z.boolean(),
+  autosave: z.boolean(),
+})
+export type Options = z.infer<typeof settings>
+export const defaults: Options = {
+  music: 0.35,
+  effects: 0.6,
+  mute: false,
+  smooth: false,
+  autosave: true,
+}
+export function preferences() {
+  try {
+    return settings.parse(
+      JSON.parse(localStorage.getItem(optionsKey) ?? 'null'),
+    )
+  } catch {
+    return defaults
+  }
+}
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+export function currentRaw(store: Store) {
+  return store.getItem(saveKey) ?? store.getItem(legacyKey)
+}
+export function decode(raw: string) {
+  const data = JSON.parse(raw)
+  if (data?.mods || data?.mod || data?.objSG || data?.modList)
+    throw Error('不支持 Flash 或模组存档')
+  const game = saveSchema.parse(data)
+  if (!game.survey) refreshExploration(game)
+  return game
+}
+// Back up the exact source bytes before replacing a run. Failure to allocate
+// the backup never triggers a retry that overwrites the original.
+export function persist(store: Store, game: Game, replace = false) {
+  const raw = JSON.stringify(game)
+  if (replace) {
+    decode(raw)
+    const before = currentRaw(store)
+    if (before !== null && before !== raw) store.setItem(backupKey, before)
+  }
+  store.setItem(saveKey, raw)
+}

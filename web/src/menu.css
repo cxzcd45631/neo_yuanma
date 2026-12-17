@@ -1,0 +1,126 @@
+.game-menu {
+  width: min(420px, 94vw);
+  max-height: 90dvh;
+  padding: 20px;
+  border: 1px solid #42615d;
+  background: #142023;
+  color: var(--text, #ebefe9);
+  border-radius: 12px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.game-menu::backdrop {
+  background: #060e10c9;
+}
+.menu-title,
+.game-menu h3,
+.game-menu label,
+.menu-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.menu-title {
+  justify-content: space-between;
+}
+.game-menu h2 {
+  font-size: 20px;
+  margin: 0;
+}
+.game-menu h3 {
+  margin: 14px 0 9px;
+  color: var(--gold);
+  font-size: 14px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.game-menu h3 svg {
+  width: 16px;
+  height: 16px;
+}
+.game-menu label {
+  min-height: 34px;
+  cursor: pointer;
+}
+.game-menu input {
+  accent-color: var(--mint);
+}
+.game-menu input[type='range'] {
+  min-width: 0;
+  flex: 1;
+}
+.game-menu output {
+  min-width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.game-menu input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+.game-menu p {
+  font-size: 13px;
+  color: #b7c8ca;
+  margin: 8px 0;
+}
+.game-menu [role='status'],
+.game-menu [role='alert'] {
+  color: var(--gold);
+}
+.menu-buttons {
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 7px 0;
+}
+.menu-buttons label:first-child {
+  margin-right: auto;
+}
+.import-save {
+  position: relative;
+  padding: 0 12px;
+  border: 1px solid #3e5055;
+  border-radius: 6px;
+  background: #202d32;
+  overflow: hidden;
+}
+.import-save:focus-within {
+  outline: 2px solid var(--mint);
+}
+.import-save input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.game-menu > .primary {
+  width: 100%;
+  margin-top: 9px;
+}
+.menu-confirm {
+  padding: 10px;
+  background: #1d3031;
+  border-radius: 5px;
+}
+.encounter .open-menu {
+  min-width: 36px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+@media (max-width: 470px) {
+  main > header .tools {
+    gap: 2px;
+  }
+  main > header .tools button {
+    padding: 0 4px;
+    min-width: 26px;
+  }
+  main > header .brand > span {
+    display: none;
+  }
+  main > header .brand {
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+}

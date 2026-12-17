@@ -34,6 +34,7 @@ const outline = [-50, 0, -30, -20, 30, -20, 50, 0, 30, 20, -30, 20]
 const gold = 0xffbe57,
   teal = 0x60f5d9
 type Props = {
+  smooth: boolean
   send: (a: Action) => void
   game: Game
   select: (id: number) => void
@@ -368,6 +369,14 @@ export function HexMap(props: Props) {
   useEffect(() => {
     if (!stage) return
     const { app } = stage
+    for (const texture of [
+      stage.ally,
+      stage.player,
+      stage.camp,
+      ...stage.wildlife.values(),
+      ...stage.landscapes.flatMap((t) => [t.atlas, t.blank]),
+    ])
+      texture.source.scaleMode = props.smooth ? 'linear' : 'nearest'
     const el = host.current!
     function render() {
       if (
@@ -427,7 +436,7 @@ export function HexMap(props: Props) {
     observer.observe(el)
     render()
     return () => observer.disconnect()
-  }, [stage, props.game, props.selected, zoom, pan])
+  }, [stage, props.smooth, props.game, props.selected, zoom, pan])
   return (
     <>
       <div

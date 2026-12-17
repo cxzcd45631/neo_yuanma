@@ -1,3 +1,4 @@
+import { MenuButton } from './GameMenu'
 import { options } from './battle'
 import { useRef, useEffect } from 'react'
 import type { Game } from './state'
@@ -31,6 +32,7 @@ export function BattlePanel({
       <header>
         <b>野外遭遇 · 第 {b.round} 轮</b>
         <strong>距离 {b.range}</strong>
+        <MenuButton />
       </header>
       <div className="face">
         <img src={kind.image} alt="" />

@@ -1,3 +1,4 @@
+import { MenuButton } from './GameMenu'
 import { isVehicle } from './grid'
 import { campaign } from './content.json'
 import { alignment } from './storyEvents'
@@ -32,6 +33,7 @@ export function StoryPanel({
       <header>
         <h2>{scene.title}</h2>
         {!!flags[743] && <strong>防御系统暴露 {flags[743]} / 5</strong>}
+        <MenuButton />
       </header>
       <div className="passage">
         {pictures[scene.pic] && <img src={pictures[scene.pic]} alt="" />}

@@ -1,3 +1,4 @@
+import { MenuButton } from './GameMenu'
 import { canVisitBank } from './story'
 import { useRef, useEffect, useState } from 'react'
 import { detroit } from './content.json'
@@ -38,6 +39,7 @@ export function CityPanel({
       <header>
         <b>底特律大都市</b>
         <strong>{money(balance)}</strong>
+        <MenuButton />
       </header>
       <div className="city-scene">
         <img

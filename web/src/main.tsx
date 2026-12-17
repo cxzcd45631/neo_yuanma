@@ -1,3 +1,6 @@
+import { GameMenu, MenuButton, MenuContext } from './GameMenu'
+import { currentRaw, decode, optionsKey, persist, preferences } from './storage'
+import { mix, cue } from './sound'
 import { beginStory } from './story'
 import { StoryPanel, StoryReport, storyDeath } from './StoryPanel'
 import { CityPanel } from './CityPanel'
@@ -40,11 +43,8 @@ import {
   type Builds,
   expedition,
   teamSight,
-  refreshExploration,
+  type Game,
   modes,
-  saveKey,
-  legacyKey,
-  saveSchema,
   status,
   parts,
 } from './state'
@@ -98,10 +98,9 @@ function newExpedition(region: Region = 'demo', builds: Builds = {}) {
 }
 function load() {
   try {
-    const raw = localStorage.getItem(saveKey) ?? localStorage.getItem(legacyKey)
+    const raw = currentRaw(localStorage)
     if (raw !== null) {
-      const state = saveSchema.parse(JSON.parse(raw))
-      if (!state.survey) refreshExploration(state)
+      const state = decode(raw)
       return { state, failed: false }
     }
     return { state: newExpedition(), failed: false }
@@ -111,6 +110,11 @@ function load() {
 }
 function App() {
   const [session] = useState(load)
+  const [menu, showMenu] = useState(false)
+  const [options, change] = useState(preferences)
+  const [optionError, setOptionError] = useState(false)
+  const [generation, restart] = useState(0)
+  const [pendingBackup, setPendingBackup] = useState(false)
   const [game, setGame] = useState(session.state)
   const [failed, setFailed] = useState(session.failed)
   const [selected, setSelected] = useState(game.player)
@@ -120,6 +124,47 @@ function App() {
   const rest = game.team.player.rest
   const asleep = sleeping(rest)
   const end = status(game)
+  const music =
+    end !== 'active' ? 'ending' : game.inside ? 'detroit' : 'explore'
+  useEffect(() => {
+    function unlock() {
+      mix(music, options, true)
+    }
+    function update() {
+      mix(music, options)
+    }
+    function key(e: KeyboardEvent) {
+      if (
+        e.key === 'Escape' &&
+        !menu &&
+        !modal &&
+        !document.querySelector('dialog[open]') &&
+        !document.fullscreenElement
+      ) {
+        e.preventDefault()
+        showMenu(true)
+      }
+    }
+    update()
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('pointerup', unlock)
+    window.addEventListener('keydown', unlock)
+    window.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('pointerup', unlock)
+      window.removeEventListener('keydown', unlock)
+      window.removeEventListener('keydown', key)
+    }
+  }, [music, options, menu, modal])
+  useEffect(() => {
+    try {
+      localStorage.setItem(optionsKey, JSON.stringify(options))
+      setOptionError(false)
+    } catch {
+      setOptionError(true)
+    }
+  }, [options])
   const fallen = game.team.player.health === 0 ? 'player' : 'ally'
   const lastDebt = game.team[fallen].debt
   const temperature = thermal(game.team[fallen].core)
@@ -177,6 +222,7 @@ function App() {
   function send(action: Action) {
     const next = act(game, action)
     if (action.type === 'move' && next === game) setTip('这块区域不能通行。')
+    if (next !== game) cue(options, action)
     setGame(next)
     if (
       status(next) !== 'active' ||
@@ -205,14 +251,35 @@ function App() {
     )
       setSelected(next.player)
   }
-  useEffect(() => {
-    if (failed) return
+  function save() {
     try {
-      localStorage.setItem(saveKey, JSON.stringify(game))
+      persist(localStorage, game, pendingBackup)
+      setPendingBackup(false)
+      return true
     } catch {
       setFailed(true)
+      return false
     }
-  }, [game, failed])
+  }
+  useEffect(() => {
+    if (!failed && options.autosave) save()
+  }, [game, failed, options.autosave])
+  function replace(next: Game) {
+    try {
+      persist(localStorage, next, true)
+    } catch {
+      return false
+    }
+    setGame(next)
+    setSelected(next.player)
+    setModal(null)
+    showMenu(false)
+    restart((n) => n + 1)
+    setTip('')
+    setPendingBackup(false)
+    setFailed(false)
+    return true
+  }
   useEffect(() => {
     if (!tip) return
     const timer = setTimeout(() => setTip(''), 3000)
@@ -226,10 +293,13 @@ function App() {
   ) {
     const next = classic ? initial() : newExpedition(region, builds)
     if (story) beginStory(next)
+    if (options.autosave && replace(next)) return
     setGame(next)
     setSelected(next.player)
     setModal(null)
-    setFailed(false)
+    restart((n) => n + 1)
+    setPendingBackup(true)
+    if (options.autosave) setFailed(true)
   }
   const ground = inSight && game.ground.some((g) => g.cell === selected)
   const field = here && !!game.survey
@@ -258,8 +328,8 @@ function App() {
               : known && !tile.passable
                 ? '无法通行'
                 : '移动'
-  return (
-    <main>
+  const screen = (
+    <main key={generation}>
       <header>
         <div className="brand">
           <span>
@@ -283,9 +353,14 @@ function App() {
         <div className="tools">
           <span className={failed ? 'fail' : ''}>
             {failed ? <CloudOff /> : <Check />}
-            {failed ? '存档异常，未保存' : '已自动保存'}
+            {failed
+              ? '存档异常，未保存'
+              : options.autosave
+                ? '已自动保存'
+                : '手动保存模式'}
           </span>
           <MobileView />
+          <MenuButton />
           <button
             title="行动指南"
             aria-label="行动指南"
@@ -306,6 +381,7 @@ function App() {
         <section className="field">
           <div className="world">
             <HexMap
+              smooth={options.smooth}
               key={game.region ?? 'demo'}
               game={game}
               selected={selected}
@@ -684,7 +760,7 @@ function App() {
                   <p>
                     进度保存在本浏览器。
                     {failed &&
-                      '当前无法使用存档，若旧存档损坏，可选择重新开始以覆盖。'}
+                      '当前无法自动保存。开始新局前会尝试备份原始存档。'}
                   </p>
                 </>
               ) : modal === 'log' ? (
@@ -709,7 +785,7 @@ function App() {
                   </h2>
                   <p>
                     {modal === 'reset'
-                      ? '这会覆盖本浏览器中的本次远征进度。'
+                      ? '新局会结束当前远征。自动保存开启时会先备份本地旧档。'
                       : end === 'won'
                         ? game.story
                           ? '你逃离了格雷林，抵达印第安纳州。'
@@ -726,6 +802,7 @@ function App() {
                   {game.story && end !== 'active' && (
                     <StoryReport game={game} />
                   )}
+                  {end !== 'active' && <MenuButton />}
                   <FieldSetup
                     start={(region, builds, story) =>
                       reset(false, region, builds, story)
@@ -741,6 +818,23 @@ function App() {
         )
       )}
     </main>
+  )
+  return (
+    <MenuContext.Provider value={() => showMenu(true)}>
+      {screen}
+      {menu && (
+        <GameMenu
+          game={game}
+          options={options}
+          change={change}
+          close={() => showMenu(false)}
+          save={save}
+          restore={replace}
+          failed={failed}
+          optionError={optionError}
+        />
+      )}
+    </MenuContext.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)

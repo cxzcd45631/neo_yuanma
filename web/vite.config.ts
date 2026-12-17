@@ -16,5 +16,9 @@ export default defineConfig(({ mode }) => ({
           viteSingleFile(),
         ]
       : [],
-  server: { fs: { allow: ['.', '../img', '../companion_100x77.png'] } },
+  server: {
+    fs: {
+      allow: ['.', '../img', '../assets/sounds', '../companion_100x77.png'],
+    },
+  },
 }))
