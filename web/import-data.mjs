@@ -537,6 +537,8 @@ function scavenging() {
     )
       throw new Error('Unmapped clothing or replacement ' + key)
   }
+  for (const r of Object.values(rows('barterhexes')))
+    visit(r.nRestockTreasureID)
   return {
     groups,
     resources,
@@ -1479,6 +1481,15 @@ writeFileSync(
   JSON.stringify(
     {
       terrains,
+      commerce: {
+        shops: Object.values(rows('barterhexes')),
+        prices: Object.fromEntries(
+          Object.values(item).map((r) => [
+            r.nGroupID + '.' + r.nSubgroupID,
+            [r.fMonetaryValue, r.fMonetaryValueAlt],
+          ]),
+        ),
+      },
       combatData,
       wildlife,
       crafting,

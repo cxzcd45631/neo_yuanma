@@ -173,3 +173,30 @@
     padding: 0 6px;
   }
 }
+.atlas .offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid #385057;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.offer span {
+  flex: 1;
+  min-width: 90px;
+  overflow-wrap: anywhere;
+}
+.offer strong {
+  color: var(--gold);
+}
+.offer button {
+  font-size: 13px;
+  min-height: 35px;
+  padding: 4px 10px;
+}
+.exchange h3 {
+  margin: 16px 0 4px;
+  color: var(--mint);
+  font-size: 15px;
+}

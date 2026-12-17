@@ -1,3 +1,4 @@
+import { purseSchema } from './market'
 import { battleSchema, validBattle } from './battleState'
 import { populate, populationSchema } from './population'
 import {
@@ -125,6 +126,7 @@ const survivor = z
   })
 const current = shared.extend({
   battle: battleSchema.optional(),
+  purse: purseSchema.optional(),
   population: populationSchema.optional(),
   learned: z
     .array(
@@ -302,6 +304,7 @@ export const saveSchema = z
             !s.population!.list.some((c) => c.id === d.id) &&
             list.findIndex((o) => o.id === d.id) === i,
         )) &&
+      (!s.purse || s.region === 'michigan') &&
       validVisit(s) &&
       validBattle(s) &&
       validSurvey(s) &&

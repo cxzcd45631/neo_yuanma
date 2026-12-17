@@ -1,3 +1,4 @@
+import { trade, type Trade } from './market'
 import { harvest, combat, contact, type BattleAction } from './battle'
 import { roam } from './wild'
 import { populationHour, greet } from './population'
@@ -74,6 +75,7 @@ import {
 } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | Trade
   | BattleAction
   | { type: 'greet'; id: number }
   | FieldAction
@@ -145,6 +147,12 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'trade': {
+      const note = trade(s, action)
+      if (!note) return state
+      record(s, note)
+      break
+    }
     case 'engage':
       return contact(s, action.id) ? s : state
     case 'harvest':

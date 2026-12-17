@@ -1,3 +1,5 @@
+import { MarketPanel } from './MarketPanel'
+import { marketAt } from './market'
 import { layout } from './inventory'
 import { species, standing, factions } from './population'
 import { useEffect, useRef, useState } from 'react'
@@ -145,7 +147,7 @@ function Chart({
   )
 }
 export function AtlasControls({ game: s, selected, send, center }: Props) {
-  const [mode, setMode] = useState<'map' | 'actions' | null>(null)
+  const [mode, setMode] = useState<'map' | 'actions' | 'trade' | null>(null)
   const [local, setLocal] = useState(false)
   const [focus, setFocus] = useState(s.player)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -206,12 +208,24 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
         createPortal(
           <dialog
             className={'atlas ' + mode + '-panel'}
-            aria-label={mode === 'map' ? '探索地图' : '野外行动'}
+            aria-label={
+              mode === 'map'
+                ? '探索地图'
+                : mode === 'trade'
+                  ? '当地交易站'
+                  : '野外行动'
+            }
             ref={dialog}
             onCancel={() => setMode(null)}
           >
             <div className="atlas-title">
-              <h2>{mode === 'map' ? '探索地图' : '野外行动'}</h2>
+              <h2>
+                {mode === 'map'
+                  ? '探索地图'
+                  : mode === 'trade'
+                    ? '当地交易站'
+                    : '野外行动'}
+              </h2>
               <span>
                 {mode === 'map'
                   ? '已探索 ' +
@@ -228,7 +242,9 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
                 <X />
               </button>
             </div>
-            {mode === 'map' ? (
+            {mode === 'trade' ? (
+              <MarketPanel s={s} send={send} />
+            ) : mode === 'map' ? (
               <div className="atlas-columns">
                 <div>
                   <Chart s={s} focus={focus} local={local} jump={setFocus} />
@@ -285,6 +301,11 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
                 <p>
                   移动消耗 ×{pace.cost}　奔跑储备 {reserve.left} / {reserve.max}
                 </p>
+                {marketAt(s) && (
+                  <button className="primary" onClick={() => setMode('trade')}>
+                    当地交易站
+                  </button>
+                )}
                 {s.population?.list
                   .filter((c) => c.cell === s.player)
                   .map((c) => (
