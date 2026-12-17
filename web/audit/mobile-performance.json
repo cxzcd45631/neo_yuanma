@@ -1,0 +1,116 @@
+{
+  "scope": "Constructed fully explored Michigan save; WSL Chromium touch emulation, not a physical device",
+  "platform": "Linux-6.18.33.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "viewport": {
+    "width": 844,
+    "height": 390
+  },
+  "cells": 12720,
+  "builds": {
+    "dist": {
+      "initialNavigation": {
+        "responseEnd": 18.29999999998836,
+        "domContentLoaded": 346.1000000000349,
+        "load": 346.20000000001164,
+        "transferSize": 937,
+        "encodedBodySize": 637,
+        "resourceCount": 12,
+        "resourceEncodedBytes": 16224031
+      },
+      "initialHeap": {
+        "usedJSHeapSize": 31200000,
+        "totalJSHeapSize": 42100000,
+        "jsHeapSizeLimit": 3760000000
+      },
+      "stressNavigation": {
+        "responseEnd": 5.399999999965075,
+        "domContentLoaded": 124.20000000001164,
+        "load": 124.20000000001164,
+        "transferSize": 300,
+        "encodedBodySize": 637,
+        "resourceCount": 12,
+        "resourceEncodedBytes": 16224031
+      },
+      "stressHeap": {
+        "usedJSHeapSize": 31200000,
+        "totalJSHeapSize": 42100000,
+        "jsHeapSizeLimit": 3760000000
+      },
+      "finalHeap": {
+        "usedJSHeapSize": 31200000,
+        "totalJSHeapSize": 42100000,
+        "jsHeapSizeLimit": 3760000000
+      },
+      "saveBytes": 81104,
+      "longPressMs": 650,
+      "frames": {
+        "samples": 180,
+        "meanMs": 18.332777777777782,
+        "medianMs": 16.699999999999818,
+        "p95Ms": 33.30000000000018,
+        "maxMs": 33.400000000000546,
+        "meanFps": 54.54710748810569,
+        "over34Ms": 0
+      },
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "maxMs": 0
+      },
+      "errors": []
+    },
+    "standalone": {
+      "initialNavigation": {
+        "responseEnd": 541.2000000000116,
+        "domContentLoaded": 1140.7999999999884,
+        "load": 1245.7000000000116,
+        "transferSize": 51219995,
+        "encodedBodySize": 51219695,
+        "resourceCount": 0,
+        "resourceEncodedBytes": 0
+      },
+      "initialHeap": {
+        "usedJSHeapSize": 64000000,
+        "totalJSHeapSize": 72200000,
+        "jsHeapSizeLimit": 3760000000
+      },
+      "stressNavigation": {
+        "responseEnd": 546,
+        "domContentLoaded": 1085,
+        "load": 1227.399999999965,
+        "transferSize": 51219995,
+        "encodedBodySize": 51219695,
+        "resourceCount": 0,
+        "resourceEncodedBytes": 0
+      },
+      "stressHeap": {
+        "usedJSHeapSize": 64000000,
+        "totalJSHeapSize": 72200000,
+        "jsHeapSizeLimit": 3760000000
+      },
+      "finalHeap": {
+        "usedJSHeapSize": 64000000,
+        "totalJSHeapSize": 72200000,
+        "jsHeapSizeLimit": 3760000000
+      },
+      "saveBytes": 81088,
+      "longPressMs": 650,
+      "frames": {
+        "samples": 180,
+        "meanMs": 18.24,
+        "medianMs": 16.699999999999818,
+        "p95Ms": 33.30000000000018,
+        "maxMs": 50,
+        "meanFps": 54.824561403508774,
+        "over34Ms": 1
+      },
+      "longTasks": {
+        "count": 1,
+        "totalMs": 58,
+        "maxMs": 58
+      },
+      "errors": []
+    }
+  },
+  "browser": "160.0.8195.19"
+}

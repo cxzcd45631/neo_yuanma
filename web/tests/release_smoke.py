@@ -97,8 +97,45 @@ def play(page, url, touch, portrait):
             "迷雾区域" if direction < 0 else "冷冻机构"
         )
 
+    def pinch_zoom():
+        before = saved()
+        canvas = page.locator("canvas").first
+        box = canvas.bounding_box()
+        x = box["x"] + box["width"] / 2
+        y = box["y"] + box["height"] * 0.54
+        session = page.context.new_cdp_session(page)
+        try:
+            session.send("Input.dispatchTouchEvent", dict(
+                type="touchStart",
+                touchPoints=[dict(x=x-40, y=y, id=1), dict(x=x+40, y=y, id=2)],
+            ))
+            for spread in (50, 60):
+                session.send("Input.dispatchTouchEvent", dict(
+                    type="touchMove",
+                    touchPoints=[dict(x=x-spread, y=y+8, id=1), dict(x=x+spread, y=y+8, id=2)],
+                ))
+                page.wait_for_timeout(60)
+            session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        finally:
+            session.detach()
+        page.wait_for_function("() => document.querySelector('.canvas').getAttribute('aria-label').includes('150%')")
+        assert saved() == before, "Pinch changed the expedition or selected a hex"
+        press("回到角色")
+        page.wait_for_function("() => document.querySelector('.canvas').getAttribute('aria-label').includes('100%')")
+
     page.goto(url)
     ready()
+    if touch:
+        pinch_zoom()
+        if not portrait:
+            before = saved()
+            page.set_viewport_size(dict(width=390, height=844))
+            expect(page.locator("dialog.rotate-screen[open]")).to_be_visible()
+            press("继续竖屏游玩")
+            expect(page.locator("dialog.rotate-screen[open]")).to_have_count(0)
+            assert saved() == before, "Rotation changed the expedition"
+            page.set_viewport_size(dict(width=844, height=390))
+            expect(page.locator("dialog.rotate-screen[open]")).to_have_count(0)
     # Open a web archive through the real menu. A failed preview must never
     # touch the active save. Exercise a loaded vehicle and a charged hand lamp.
     previous = saved()

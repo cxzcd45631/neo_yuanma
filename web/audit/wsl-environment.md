@@ -29,6 +29,8 @@ node .wsl-tools/deps/node_modules/vite/bin/vite.js build --mode standalone --con
 .wsl-tools/venv/bin/python audit/run-wsl-smoke.py
 ```
 
+`tests/release_smoke.py` 直接读取普通 `dist/` 和 `standalone/`，与上述隔离目录不同。`tests/mobile_performance.py` 也读取这两份普通构建，并将结果写入 `audit/mobile-performance.json`。性能采样应在其他浏览器回放结束后单独执行，避免并行 Chromium 影响帧间隔；报告只是本机触屏模拟，不是实体设备数据。
+
 本地依赖安装时如连接较慢，可临时使用可信国内镜像。切换来源时仍应核对锁文件、版本及可获得的校验值。Chromium 和 Node 等二进制下载不得仅凭镜像文件名认定完整。
 
 ## 当前审计命令

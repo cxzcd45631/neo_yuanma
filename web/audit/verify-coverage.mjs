@@ -596,3 +596,24 @@ test("source comparisons detect changed definitions and flag legacy snapshots", 
   assert.deepEqual(old.unknownSource, ["item|11.3"]);
   assert.equal(old.changedSourceFiles, null);
 });
+
+test("mobile performance evidence keeps its constructed scope and successful samples", () => {
+  const report = JSON.parse(
+    readFileSync(new URL("./mobile-performance.json", import.meta.url)),
+  );
+  assert.match(report.scope, /Constructed fully explored Michigan/);
+  assert.match(report.scope, /not a physical device/);
+  assert.equal(report.cells, 12720);
+  assert.deepEqual(report.viewport, { width: 844, height: 390 });
+  assert.deepEqual(Object.keys(report.builds), ["dist", "standalone"]);
+  for (const result of Object.values(report.builds)) {
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.frames.samples, 180);
+    assert.equal(result.longPressMs, 650);
+    assert.ok(result.frames.meanMs > 0);
+    assert.ok(result.frames.meanFps > 0);
+    assert.ok(result.initialNavigation.load > 0);
+    assert.ok(result.stressNavigation.load > 0);
+    assert.ok(result.saveBytes > report.cells);
+  }
+});

@@ -31,6 +31,12 @@ import { type Game, teamSight } from './state'
 import { plan } from './partner'
 import { Crosshair, Minus, Plus } from 'lucide-react'
 import { mapPanDelta } from './ui'
+import {
+  clampZoom,
+  constrainPan,
+  pinchTransform,
+  type GesturePoint,
+} from './gestures'
 const outline = [-50, 0, -30, -20, 30, -20, 50, 0, 30, 20, -30, 20]
 const gold = 0xffbe57,
   teal = 0x60f5d9
@@ -291,8 +297,9 @@ export function HexMap(props: Props) {
   const path = useMemo(() => plan(props.game).path, [props.game])
   const [pan, setPan] = useState({ x: 0, y: 0 })
   function changeZoom(next: number) {
-    setPan({ x: (pan.x * next) / zoom, y: (pan.y * next) / zoom })
-    setZoom(next)
+    const value = clampZoom(next)
+    setPan({ x: (pan.x * value) / zoom, y: (pan.y * value) / zoom })
+    setZoom(value)
   }
   const gesture = useRef<{
     x: number
@@ -300,21 +307,41 @@ export function HexMap(props: Props) {
     dx: number
     dy: number
   } | null>(null)
+  const pointers = useRef(new Map<number, GesturePoint>())
+  const pinch = useRef<{
+    distance: number
+    zoom: number
+    local: GesturePoint
+  } | null>(null)
+  const multiple = useRef(false)
+  function beginPinch() {
+    if (!stage || !host.current) return
+    const [a, b] = [...pointers.current.values()]
+    if (!a || !b) return
+    const rect = host.current.getBoundingClientRect()
+    const center = {
+      x: (a.x + b.x) / 2 - rect.left,
+      y: (a.y + b.y) / 2 - rect.top,
+    }
+    pinch.current = {
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+      zoom,
+      local: stage.app.stage.toLocal(center),
+    }
+  }
   function panBy(dx: number, dy: number) {
     if (!stage) return
     const c = allTiles[props.game.player],
       scale = stage.app.stage.scale.x,
       area = bounds(c.id)
-    setPan((current) => ({
-      x: Math.max(
-        (c.x - area.x) * scale,
-        Math.min(c.x * scale, current.x + dx),
+    setPan((current) =>
+      constrainPan(
+        { x: current.x + dx, y: current.y + dy },
+        c,
+        scale,
+        area,
       ),
-      y: Math.max(
-        (c.y - area.y) * scale,
-        Math.min(c.y * scale, current.y + dy),
-      ),
-    }))
+    )
   }
   useEffect(() => {
     let disposed = false,
@@ -461,7 +488,7 @@ export function HexMap(props: Props) {
         className="canvas"
         ref={host}
         tabIndex={0}
-        aria-label="游戏地图。WASD 或方向键平移，Shift 加速。"
+        aria-label={`游戏地图。WASD 或方向键平移，Shift 加速。当前缩放 ${Math.round(zoom * 100)}%。`}
         onKeyDown={(e) => {
           const delta = mapPanDelta(e.key, e.shiftKey)
           if (!delta) return
@@ -472,9 +499,64 @@ export function HexMap(props: Props) {
         onPointerDown={(e) => {
           e.currentTarget.focus({ preventScroll: true })
           e.currentTarget.setPointerCapture(e.pointerId)
-          gesture.current = { x: e.clientX, y: e.clientY, dx: pan.x, dy: pan.y }
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+          if (pointers.current.size === 1) {
+            multiple.current = false
+            pinch.current = null
+            gesture.current = {
+              x: e.clientX,
+              y: e.clientY,
+              dx: pan.x,
+              dy: pan.y,
+            }
+          } else {
+            multiple.current = true
+            gesture.current = null
+            if (pointers.current.size === 2) beginPinch()
+          }
         }}
         onPointerMove={(e) => {
+          if (!pointers.current.has(e.pointerId)) return
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+          if (multiple.current) {
+            const start = pinch.current
+            if (
+              !start ||
+              !stage ||
+              !host.current ||
+              pointers.current.size < 2
+            )
+              return
+            const [a, b] = [...pointers.current.values()]
+            if (!a || !b) return
+            const rect = host.current.getBoundingClientRect()
+            const c = allTiles[props.game.player]
+            const view = {
+              width: host.current.clientWidth,
+              height: host.current.clientHeight,
+            }
+            const unit = Math.min(2.2, Math.max(1.22, view.width / 580))
+            const next = pinchTransform(
+              {
+                distance: start.distance,
+                zoom: start.zoom,
+                local: start.local,
+                player: c,
+                viewport: view,
+              },
+              {
+                distance: Math.hypot(a.x - b.x, a.y - b.y),
+                center: {
+                  x: (a.x + b.x) / 2 - rect.left,
+                  y: (a.y + b.y) / 2 - rect.top,
+                },
+              },
+              unit,
+            )
+            setZoom(next.zoom)
+            setPan(constrainPan(next.pan, c, unit * next.zoom, bounds(c.id)))
+            return
+          }
           const start = gesture.current
           if (!start || !stage) return
           const x = e.clientX - start.x,
@@ -483,20 +565,33 @@ export function HexMap(props: Props) {
             const c = allTiles[props.game.player],
               scale = stage.app.stage.scale.x,
               area = bounds(c.id)
-            setPan({
-              x: Math.max(
-                (c.x - area.x) * scale,
-                Math.min(c.x * scale, start.dx + x),
+            setPan(
+              constrainPan(
+                { x: start.dx + x, y: start.dy + y },
+                c,
+                scale,
+                area,
               ),
-              y: Math.max(
-                (c.y - area.y) * scale,
-                Math.min(c.y * scale, start.dy + y),
-              ),
-            })
+            )
           }
         }}
-        onPointerCancel={() => (gesture.current = null)}
+        onPointerCancel={(e) => {
+          pointers.current.delete(e.pointerId)
+          pinch.current = null
+          gesture.current = null
+          if (!pointers.current.size) multiple.current = false
+          else if (multiple.current && pointers.current.size >= 2) beginPinch()
+        }}
         onPointerUp={(e) => {
+          const wasMultiple = multiple.current
+          pointers.current.delete(e.pointerId)
+          pinch.current = null
+          if (wasMultiple) {
+            gesture.current = null
+            if (!pointers.current.size) multiple.current = false
+            else if (pointers.current.size >= 2) beginPinch()
+            return
+          }
           const start = gesture.current
           gesture.current = null
           if (
@@ -505,10 +600,10 @@ export function HexMap(props: Props) {
             Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6
           )
             return
-          const bounds = e.currentTarget.getBoundingClientRect()
+          const rect = e.currentTarget.getBoundingClientRect()
           const pt = stage.app.stage.toLocal({
-            x: e.clientX - bounds.left,
-            y: e.clientY - bounds.top,
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
           })
           const t = viewport(
             props.game.player,
