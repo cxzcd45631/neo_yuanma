@@ -1,5 +1,6 @@
 import { MenuButton } from './GameMenu'
 import { canVisitBank } from './story'
+import { serviceAllowed } from './city'
 import { useRef, useEffect, useState } from 'react'
 import { detroit } from './content.json'
 import { money } from './market'
@@ -83,7 +84,9 @@ export function CityPanel({
               <strong>{money(v.price)}</strong>
               <button
                 disabled={
-                  balance < v.price || (v.effect === 552 && !m.wounds?.length)
+                  !serviceAllowed(s, v.id) ||
+                  balance < v.price ||
+                  (v.effect === 552 && !m.wounds?.length)
                 }
                 onClick={() => {
                   if (choice === v.id) {
@@ -92,11 +95,13 @@ export function CityPanel({
                   } else select(v.id)
                 }}
               >
-                {balance < v.price
-                  ? '余额不足'
-                  : choice === v.id
-                    ? '确认支付'
-                    : '选择'}
+                {!serviceAllowed(s, v.id)
+                  ? '拒绝服务'
+                  : balance < v.price
+                    ? '余额不足'
+                    : choice === v.id
+                      ? '确认支付'
+                      : '选择'}
               </button>
               {choice === v.id && (
                 <button onClick={() => select(0)}>取消</button>

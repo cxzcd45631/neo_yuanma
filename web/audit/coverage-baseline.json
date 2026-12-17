@@ -888,9 +888,9 @@
         },
         "logic": {
           "met": 0,
-          "partial": 0,
+          "partial": 1,
           "missing": 0,
-          "unknown": 7,
+          "unknown": 6,
           "not-applicable": 0
         },
         "ui": {
@@ -270776,9 +270776,9 @@
         "note": "另有银行专用入口"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/market.test.ts: restaurant ban refuses every meal",
+        "note": "构造原驱逐令 345，三种套餐拒绝且不扣款，诊所不受影响；另测余额、过期余额、食物效果和读档，完整餐馆剧情未覆盖"
       },
       "ui": {
         "status": "unknown",

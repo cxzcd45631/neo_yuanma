@@ -1584,6 +1584,10 @@ const detroit = {
       label: narratives[name].strName.split(/[：—]| - /)[0].trim(),
       price: Math.round(r.fPrice * 100),
       effect,
+      pre: String(narratives[name].aPreConditions ?? "")
+        .split(",")
+        .filter(Boolean)
+        .map(Number),
       food: modifier(effect, "fFoodDebt"),
       water: modifier(effect, "fWaterDebt"),
     };

@@ -69,6 +69,9 @@ test('cash and space both gate purchase; durability changes single-item value', 
   expect(act(n, a)).toBe(n)
 })
 import { gate } from './world'
+import { serviceAllowed } from './city'
+import { beginStory } from './story'
+import { detroit } from './content.json'
 import { injury } from './body'
 test('DMC admission, bills and treatment are atomic, survive reload and lock travel', () => {
   const s = start()
@@ -97,4 +100,31 @@ test('DMC admission, bills and treatment are atomic, survive reload and lock tra
   expect(healed.purse?.cents).toBe(400)
   expect(act(healed, { ...a, balance: 400 })).toBe(healed)
   expect(act(healed, { type: 'city', op: 'leave' }).inside).toBeUndefined()
+})
+test('restaurant ban refuses every meal atomically without blocking the clinic', () => {
+  const s = start()
+  s.player = gate
+  refreshExploration(s)
+  beginStory(s)
+  s.story!.node = 0
+  s.story!.flags[345] = 1
+  s.purse = { band: true, cents: 40000, stores: {} }
+  s.inside = true
+  s.team.player.debt!.food = 21
+  const meal = { type: 'service', id: 826, balance: 40000 } as const
+  for (const id of [835, 826, 820]) expect(serviceAllowed(s, id)).toBe(false)
+  expect(serviceAllowed(s, 864)).toBe(true)
+  expect(detroit.services.filter((v) => v.effect === 344).map((v) => v.pre)).toEqual([
+    [-345], [-345], [-345],
+  ])
+  expect(act(s, meal)).toBe(s)
+  expect(s.purse.cents).toBe(40000)
+  const clinic = saveSchema.parse(act(s, { ...meal, id: 864 }))
+  expect(clinic.purse!.cents).toBe(21700)
+  expect(clinic.team.player.debt!.food).toBeLessThan(0)
+  delete s.story!.flags[345]
+  const served = saveSchema.parse(act(s, meal))
+  expect(served.purse!.cents).toBe(38000)
+  expect(served.team.player.debt!.food).toBe(4)
+  expect(act(served, meal)).toBe(served)
 })

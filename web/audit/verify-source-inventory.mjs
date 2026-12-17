@@ -91,6 +91,11 @@ test("phase 63 special-item projections retain their XML identities", () => {
   assert.deepEqual(content.scavengingData.medicinePacks["325"], {
     bottle: "11.6", dose: "55.1", count: 6,
   });
+  assert.deepEqual(
+    content.detroit.services.filter((v) => v.effect === 344).map((v) => v.pre),
+    [[-345], [-345], [-345]],
+  );
+  assert.ok(content.detroit.services.filter((v) => v.effect !== 344).every((v) => !v.pre.length));
 });
 test("self responses remain separate from missing-target responses", () => {
   const cryo = report.encounterRecords.find((e) => e.id === 2);

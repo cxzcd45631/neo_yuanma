@@ -140,6 +140,13 @@
       "note": "新局选择藏匿后操作"
     }
   },
+  "cityPlace|1": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/market.test.ts: restaurant ban refuses every meal",
+      "note": "构造原驱逐令 345，三种套餐拒绝且不扣款，诊所不受影响；另测余额、过期余额、食物效果和读档，完整餐馆剧情未覆盖"
+    }
+  },
   "encounter|295": {
     "logic": {
       "status": "partial",

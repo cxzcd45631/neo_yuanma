@@ -8,6 +8,12 @@ import { money } from './market'
 export type CityAction =
   | { type: 'city'; op: 'enter' | 'leave' }
   | { type: 'service'; id: number; balance: number }
+export function serviceAllowed(s: Game, id: number) {
+  const v = detroit.services.find((t) => t.id === id)
+  if (!v) return false
+  const flags = s.story?.flags ?? {}
+  return v.pre.every((f) => (f < 0 ? !flags[-f] : !!flags[f]))
+}
 export function city(s: Game, a: CityAction) {
   if (s.player !== gate || !s.purse?.band) return
   if (a.type === 'city') {
@@ -22,7 +28,13 @@ export function city(s: Game, a: CityAction) {
     return
   }
   const v = detroit.services.find((t) => t.id === a.id)
-  if (!s.inside || !v || s.purse.cents !== a.balance || s.purse.cents < v.price)
+  if (
+    !s.inside ||
+    !v ||
+    !serviceAllowed(s, a.id) ||
+    s.purse.cents !== a.balance ||
+    s.purse.cents < v.price
+  )
     return
   const m = s.team.player
   switch (v.effect) {
