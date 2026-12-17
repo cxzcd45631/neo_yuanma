@@ -177,6 +177,7 @@ export function act(state: Game, action: Action): Game {
   const s = structuredClone(state)
   switch (action.type) {
     case 'choice':
+    case 'storyItem':
     case 'bank':
       if (!progressStory(s, action)) return state
       if (!s.story?.node && status(s) === 'active') contact(s)

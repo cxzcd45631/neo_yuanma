@@ -8,7 +8,7 @@ import {
 } from './state'
 import { act } from './game'
 import { receive } from './inventory'
-import { gate, indexAt } from './world'
+import { gate, indexAt, neighbors, allTiles } from './world'
 import { beginStory, responses, storyTrigger, canVisitBank } from './story'
 import type { Skill } from './skills'
 function start(player: Skill[] = []) {
@@ -152,6 +152,53 @@ test('Grayling discovery honors the original unique trigger after reloading', ()
   expect(storyTrigger(revisit)).toBe(false)
   expect(revisit.story!.visited.filter((id) => id === 1907)).toHaveLength(1)
   expect(storyTrigger(revisit)).toBe(false)
+})
+test('Grayling return consumes and replenishes one 26.14 without repeating first-visit rewards', () => {
+  let s = route(start(['91.2', '91.6']), 8, 16, 19, 2116, 2115, 1)
+  s.player = indexAt('michigan', 25, 36)!
+  s.returnVisit = 'away'
+  refreshExploration(s)
+  expect(storyTrigger(s)).toBe(true)
+  s = route(s, 1908, 1911, 1)
+  const cell = s.player
+  expect(s.survey!.cells[cell].loose['26.14']).toBe(1)
+  expect(s.story!.visited.filter((id) => id === 1907 || id === 1911)).toHaveLength(2)
+  expect(storyTrigger(s)).toBe(false)
+
+  const away = structuredClone(s)
+  away.player++
+  expect(act(away, { type: 'storyItem', ref: '26.14', cell })).toBe(away)
+  const locked = structuredClone(s)
+  locked.story!.flags[812] = 1
+  expect(act(locked, { type: 'storyItem', ref: '26.14', cell })).toBe(locked)
+
+  const neighbor = neighbors[cell].find(
+    (id) => s.seen.includes(id) && allTiles[id]?.passable,
+  )
+  expect(neighbor).toBeDefined()
+  const moved = act(s, { type: 'move', id: neighbor! })
+  expect(moved.player).toBe(neighbor)
+  expect(moved.story!.node).toBe(0)
+  const back = act(saveSchema.parse(moved), { type: 'move', id: cell })
+  expect(back.player).toBe(cell)
+  expect(back.story!.node).toBe(0)
+  s = saveSchema.parse(back)
+  const use = { type: 'storyItem', ref: '26.14', cell } as const
+  const returned = act(s, use)
+  expect(returned.story!.node).toBe(2094)
+  expect(returned.survey!.cells[cell].loose['26.14']).toBeUndefined()
+  expect(act(returned, use)).toBe(returned)
+  s = route(returned, 1911, 1)
+  expect(s.survey!.cells[cell].loose['26.14']).toBe(1)
+  expect(s.story!.visited.filter((id) => id === 1911)).toHaveLength(1)
+
+  const second = act(s, use)
+  expect(second.story!.node).toBe(2094)
+  expect(second.survey!.cells[cell].loose['26.14']).toBeUndefined()
+  s = route(second, 1911, 1)
+  expect(s.survey!.cells[cell].loose['26.14']).toBe(1)
+  expect(s.story!.visited.filter((id) => id === 1907)).toHaveLength(1)
+  expect(s.story!.visited.filter((id) => id === 1911)).toHaveLength(1)
 })
 test('defense system death locks the world', () => {
   const s = route(base(), 1948)

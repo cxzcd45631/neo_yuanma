@@ -732,9 +732,9 @@
       "status": {
         "data": {
           "met": 50,
-          "partial": 669,
+          "partial": 670,
           "missing": 0,
-          "unknown": 1544,
+          "unknown": 1543,
           "not-applicable": 0
         },
         "logic": {
@@ -767,17 +767,17 @@
       "denominator": 4391,
       "status": {
         "data": {
-          "met": 1154,
+          "met": 1157,
           "partial": 1,
           "missing": 68,
-          "unknown": 3168,
+          "unknown": 3165,
           "not-applicable": 0
         },
         "logic": {
           "met": 35,
-          "partial": 1119,
+          "partial": 1122,
           "missing": 0,
-          "unknown": 3237,
+          "unknown": 3234,
           "not-applicable": 0
         },
         "ui": {
@@ -1867,7 +1867,9 @@
         1907
       ],
       "reachable": 719,
-      "disconnected": [],
+      "disconnected": [
+        2094
+      ],
       "fieldMismatches": []
     },
     "itemClasses": {
@@ -1885,9 +1887,9 @@
       "hacking": 6
     },
     "responseClasses": {
-      "matched": 1154,
-      "self": 130,
-      "outside": 3038,
+      "matched": 1157,
+      "self": 131,
+      "outside": 3034,
       "target": 68,
       "requirement": 1
     },
@@ -251310,9 +251312,9 @@
       "label": "回到格雷林营地。",
       "source": "data/encounters.xml#id=2094",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -251338,14 +251340,14 @@
       "label": "2094 → 1911",
       "source": "data/encounters.xml#id=2094",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -251362,7 +251364,7 @@
       "weight": 1,
       "raw": "90.10x1=1911x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "872eaf63483556bf0f7930dbf59d35f39b9412ebdebdd219340667ed9e122d27"
     },
     {
@@ -251371,14 +251373,14 @@
       "label": "2094 → 1910",
       "source": "data/encounters.xml#id=2094",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -251395,7 +251397,7 @@
       "weight": 1,
       "raw": "90.15x1=1910x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "872eaf63483556bf0f7930dbf59d35f39b9412ebdebdd219340667ed9e122d27"
     },
     {
@@ -251404,14 +251406,14 @@
       "label": "2094 → 1909",
       "source": "data/encounters.xml#id=2094",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -251428,7 +251430,7 @@
       "weight": 1,
       "raw": "90.14x1=1909x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "872eaf63483556bf0f7930dbf59d35f39b9412ebdebdd219340667ed9e122d27"
     },
     {
@@ -251438,8 +251440,8 @@
       "source": "data/encounters.xml#id=2094",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -251461,7 +251463,7 @@
       "weight": 1,
       "raw": "=2094x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "872eaf63483556bf0f7930dbf59d35f39b9412ebdebdd219340667ed9e122d27"
     },
     {

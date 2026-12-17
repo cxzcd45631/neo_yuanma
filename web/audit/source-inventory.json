@@ -23,7 +23,7 @@
   "encounters": {
     "uniqueIds": 2264,
     "duplicateIds": {},
-    "generated": 719
+    "generated": 720
   },
   "omittedTargets": [
     {
@@ -78750,9 +78750,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.10x1=1911x1x0x0x0,90.15x1=1910x1x0x0x0,90.14x1=1909x1x0x0x0,=2094x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 3,
       "responses": [
         {
           "source": "90.10x1=1911x1x0x0x0",

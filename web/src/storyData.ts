@@ -11,6 +11,7 @@ type Scene = {
   flags: number[]
   edges: Edge[]
   loot: number
+  removeLoot: number
 }
 export const scenes: Record<number, Scene> = campaign.nodes
 export const effects: Record<

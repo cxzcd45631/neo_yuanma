@@ -127,7 +127,11 @@ function enter(s: Game, id: number) {
     });
     record(s, "冷冻机构留下了一具狗人尸体。");
   }
-  if (first && scene.loot !== 3 && id !== 6 && id !== 17) {
+  if (scene.removeLoot === 711) {
+    const loose = s.survey?.cells[s.player].loose
+    if (loose?.['26.14'] && --loose['26.14'] === 0) delete loose['26.14']
+  }
+  if ((first || id === 1911) && scene.loot !== 3 && id !== 6 && id !== 17) {
     const loot = eventTreasure(s, scene.loot, () => random(q));
     if (Object.keys(loot).length)
       record(s, "事件物资已留在脚下，打开搜刮查看。");
@@ -209,8 +213,24 @@ export function canVisitBank(s: Game) {
   return !!s.inside && !!s.story && eligible(s, 1124);
 }
 export type StoryAction =
-  { type: "bank" } | { type: "choice"; node: number; key: string };
+  | { type: "bank" }
+  | { type: "choice"; node: number; key: string }
+  | { type: "storyItem"; ref: "26.14"; cell: number };
 export function progressStory(s: Game, a: StoryAction) {
+  if (a.type === "storyItem") {
+    if (
+      a.ref !== "26.14" ||
+      s.player !== a.cell ||
+      !s.story ||
+      s.story.node ||
+      s.story.ending ||
+      !s.survey?.cells[a.cell].loose["26.14"] ||
+      !eligible(s, 2094)
+    )
+      return false;
+    enter(s, 2094);
+    return true;
+  }
   if (a.type === "bank") {
     if (!canVisitBank(s)) return false;
     delete s.inside;

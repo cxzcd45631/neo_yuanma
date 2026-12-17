@@ -365,6 +365,16 @@ export function SearchPanel({
                   {resources[ref].label}
                 </button>
               )}
+              {ref === '26.14' && (
+                <button
+                  onClick={() => {
+                    send({ type: 'storyItem', ref: '26.14', cell: game.player })
+                    setActed(true)
+                  }}
+                >
+                  使用 · 返回格雷林
+                </button>
+              )}
             </div>
           ))}
         </details>
