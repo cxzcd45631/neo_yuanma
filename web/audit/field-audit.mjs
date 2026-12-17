@@ -188,6 +188,7 @@ export function fieldProbe({
       repeated,
       shadow,
       queued,
+      queuedCells: positive.story.pendingCells ?? null,
       randomized,
       aiPassable: !!t.bAIPassable,
       uniqueMismatch: repeated === !!t.bUnique,

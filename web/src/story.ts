@@ -1,4 +1,5 @@
 import { alignment, eventEffect, settleEvent, storySites } from "./storyEvents";
+import { pendingAllowed } from "./storyQueue";
 import { sleeping } from "./rest";
 import { eventTreasure } from "./scavenge";
 import { campaign } from "./content.json";
@@ -95,11 +96,19 @@ function nextPending(s: Game) {
     q.ending ||
     !s.team.player.health ||
     sleeping(s.team.player.rest) ||
-    !q.pending?.length
+    !q.pending?.length ||
+    (q.pendingCells && q.pendingCells.length !== q.pending.length)
   )
     return false
-  const id = q.pending.pop()!
+  const cell = q.pendingCells?.at(-1) ?? s.player
+  const id = q.pending.at(-1)!
+  // Do not teleport a queued encounter to another cell or accept injected
+  // non-root pages. Eligibility itself remains the enqueue-time decision.
+  if (cell !== s.player || !pendingAllowed(s, id, cell)) return false
+  q.pending.pop()
+  q.pendingCells?.pop()
   if (!q.pending.length) delete q.pending
+  if (!q.pendingCells?.length) delete q.pendingCells
   enter(s, id)
   return true
 }
@@ -189,7 +198,7 @@ export function storyTrigger(s: Game) {
     s.inside
   )
     return false;
-  if (q.pending?.length) return nextPending(s);
+  if (q.pending?.length && nextPending(s)) return true;
   const t = terrainAt(s.player, s.mapSeed);
   const matches: number[] = [];
   for (const { id, unique, area, terrain } of campaign.triggers) {
@@ -205,7 +214,12 @@ export function storyTrigger(s: Game) {
   if (root && !q.visited.includes(root) && eligible(s, root)) matches.push(root);
   if (!matches.length) return false;
   const id = matches.pop()!;
-  if (matches.length) q.pending = matches;
+  if (matches.length) {
+    const pending = q.pending ?? [];
+    const cells = q.pendingCells ?? pending.map(() => s.player);
+    q.pending = [...pending, ...matches];
+    q.pendingCells = [...cells, ...matches.map(() => s.player)];
+  }
   enter(s, id);
   return true;
 }

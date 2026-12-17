@@ -249,16 +249,90 @@ test('simultaneous fixed and random encounters retain their LIFO queue across sa
   expect(storyTrigger(s)).toBe(true)
   expect(s.story!.node).toBe(295)
   expect(s.story!.pending).toEqual([134])
-  const restored = saveSchema.parse(JSON.parse(JSON.stringify(s)))
+  expect(s.story!.pendingCells).toEqual([9089])
+  const legacy = JSON.parse(JSON.stringify(s))
+  delete legacy.story.pendingCells
+  const restored = saveSchema.parse(legacy)
   expect(saveSchema.safeParse({ ...s, story: { ...s.story, pending: [100000] } }).success).toBe(false)
+  expect(saveSchema.safeParse({ ...s, story: { ...s.story, pending: [134, 134], pendingCells: [9089, 9089] } }).success).toBe(false)
   const queued = route(restored, 300, 1)
   expect(queued.story!.node).toBe(134)
   expect(queued.story!.pending).toBeUndefined()
+  expect(queued.story!.pendingCells).toBeUndefined()
   expect(queued.story!.visited).toEqual(expect.arrayContaining([295, 300, 134]))
   const closed = route(queued, 1)
   expect(closed.story!.node).toBe(0)
   expect(storyTrigger(closed)).toBe(false)
 })
+test('the second colocated root and sleep recovery retain source cells and LIFO order', () => {
+  const s = route(start(), 12, 2117, 2115, 1)
+  s.player = 11526
+  s.returnVisit = 'away'
+  refreshExploration(s)
+  expect(storySites(s.mapSeed!).has(11526)).toBe(false)
+  expect(storyTrigger(s)).toBe(true)
+  expect(s.story!.node).toBe(2251)
+  expect(s.story!.pending).toEqual([70])
+  expect(s.story!.pendingCells).toEqual([11526])
+  const restored = saveSchema.parse(JSON.parse(JSON.stringify(s)))
+  const city = route(restored, 2252, 1)
+  expect(city.story!.node).toBe(70)
+  expect(city.story!.pending).toBeUndefined()
+  expect(city.story!.pendingCells).toBeUndefined()
+  const closed = route(city, 2250, 1)
+  expect(closed.story!.node).toBe(0)
+  expect(storyTrigger(closed)).toBe(false)
+
+  const sleeping = route(start(['91.0', '91.4', '91.5', '91.11', '91.12']), 3, 16, 19, 2116, 2115, 1)
+  sleeping.player = 9089
+  sleeping.returnVisit = 'away'
+  refreshExploration(sleeping)
+  sleeping.story!.flags[235] = 1
+  expect(storyTrigger(sleeping)).toBe(true)
+  sleeping.story!.node = 0
+  sleeping.ap = 0
+  sleeping.team.player.rest!.hours = 1
+  expect(saveSchema.parse(JSON.parse(JSON.stringify(sleeping)))).toEqual(sleeping)
+  expect(storyTrigger(sleeping)).toBe(false)
+  expect(sleeping.story!.pending).toEqual([134])
+  sleeping.team.player.rest!.hours = null
+  sleeping.ap = 5
+  expect(storyTrigger(sleeping)).toBe(true)
+  expect(sleeping.story!.node).toBe(134)
+  expect(sleeping.story!.pending).toBeUndefined()
+})
+
+test('pending queues reject ending pages, duplicate one-shots and roots from another cell', () => {
+  const s = route(start(), 12, 2117, 2115, 1)
+  s.story!.pending = [2198]
+  s.story!.pendingCells = [s.player]
+  expect(saveSchema.safeParse(s).success).toBe(false)
+  const moved = act(s, { type: 'move', id: 10170 })
+  expect(moved.story!.node).not.toBe(2198)
+  expect(moved.story!.ending).toBeUndefined()
+  expect(status(moved)).not.toBe('won')
+
+  const queued = route(start(['91.0', '91.4', '91.5', '91.11', '91.12']), 3, 16, 19, 2116, 2115, 1)
+  queued.player = 9089
+  queued.returnVisit = 'away'
+  refreshExploration(queued)
+  queued.story!.pending = [295]
+  queued.story!.pendingCells = [11526]
+  expect(saveSchema.safeParse(queued).success).toBe(false)
+  queued.story!.pending = [134, 134]
+  queued.story!.pendingCells = [9089, 9089]
+  expect(saveSchema.safeParse(queued).success).toBe(false)
+
+  const plain = route(start(), 12, 2117, 2115, 1)
+  plain.player = 9089
+  plain.returnVisit = 'away'
+  refreshExploration(plain)
+  expect(storyTrigger(plain)).toBe(true)
+  expect(plain.story!.node).toBe(134)
+  expect(plain.story!.pending).toBeUndefined()
+  expect(plain.story!.pendingCells).toBeUndefined()
+})
+
 test('a treasure outcome, cash and fatal result each survive reloading without double settlement', () => {
   const s = route(start(), 12, 2117, 2115, 1)
   expect(atEvent(s, 311)).toBe(true)

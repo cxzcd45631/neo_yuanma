@@ -1,4 +1,5 @@
 import { storySchema } from './storyData'
+import { validPending } from './storyQueue'
 import { purseSchema } from './market'
 import { battleSchema, validBattle } from './battleState'
 import { populate, populationSchema } from './population'
@@ -345,6 +346,7 @@ export const saveSchema = z
       validBattle(s) &&
       validSurvey(s) &&
       validCamps(s) &&
+      validPending(s) &&
       actors.every((a) => allTiles[s[a]]?.passable && s.seen.includes(s[a])) &&
       s.ground.every(
         (g) =>

@@ -86272,7 +86272,7 @@
       "logic": {
         "status": "partial",
         "evidence": "web/src/story.test.ts: simultaneous fixed and random encounters",
-        "note": "构造原前置 235，验证与固定地标 134 同格时按 LIFO 入队及中途读档；正常无前置路线仍只到 134"
+        "note": "构造原前置 235，验证与 134 按 LIFO 和来源地格入队、旧队列及睡眠恢复；重复/异地注入拒绝，正常无前置路线仍只到 134"
       },
       "ui": {
         "status": "unknown",
@@ -265978,6 +265978,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": false,
         "uniqueMismatch": false
@@ -266075,6 +266076,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266317,6 +266319,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266443,6 +266446,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266540,6 +266544,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266579,6 +266584,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266618,6 +266624,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266657,6 +266664,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266696,6 +266704,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266735,6 +266744,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266774,6 +266784,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266815,6 +266826,9 @@
         "queued": [
           134
         ],
+        "queuedCells": [
+          9089
+        ],
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266854,6 +266868,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266893,6 +266908,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266932,6 +266948,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266971,6 +266988,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267010,6 +267028,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267049,6 +267068,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267088,6 +267108,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267127,6 +267148,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267166,6 +267188,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267205,6 +267228,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267244,6 +267268,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267283,6 +267308,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267322,6 +267348,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267361,6 +267388,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267400,6 +267428,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267439,6 +267468,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267478,6 +267508,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267517,6 +267548,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267556,6 +267588,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267595,6 +267628,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267634,6 +267668,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267673,6 +267708,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267712,6 +267748,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267751,6 +267788,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267790,6 +267828,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267829,6 +267868,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267868,6 +267908,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267907,6 +267948,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267946,6 +267988,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267985,6 +268028,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268024,6 +268068,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268063,6 +268108,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268102,6 +268148,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268141,6 +268188,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268180,6 +268228,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268219,6 +268268,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268258,6 +268308,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268297,6 +268348,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268336,6 +268388,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268375,6 +268428,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268414,6 +268468,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268453,6 +268508,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268492,6 +268548,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268531,6 +268588,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268570,6 +268628,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268609,6 +268668,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268648,6 +268708,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268687,6 +268748,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268726,6 +268788,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268765,6 +268828,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268804,6 +268868,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268843,6 +268908,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268882,6 +268948,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268921,6 +268988,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268960,6 +269028,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268999,6 +269068,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269038,6 +269108,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269077,6 +269148,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269116,6 +269188,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269155,6 +269228,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269194,6 +269268,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269233,6 +269308,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269272,6 +269348,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269311,6 +269388,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269350,6 +269428,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269389,6 +269468,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269428,6 +269508,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269467,6 +269548,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269506,6 +269588,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269545,6 +269628,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269584,6 +269668,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269623,6 +269708,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269662,6 +269748,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269701,6 +269788,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269740,6 +269828,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269779,6 +269868,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269818,6 +269908,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269857,6 +269948,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269896,6 +269988,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269935,6 +270028,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269974,6 +270068,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270013,6 +270108,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270168,6 +270264,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": false,
         "uniqueMismatch": false
@@ -270207,6 +270304,7 @@
         "repeated": true,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270305,6 +270403,9 @@
         "shadow": null,
         "queued": [
           70
+        ],
+        "queuedCells": [
+          11526
         ],
         "randomized": false,
         "aiPassable": true,
@@ -270490,6 +270591,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270732,6 +270834,7 @@
         "repeated": false,
         "shadow": null,
         "queued": null,
+        "queuedCells": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false

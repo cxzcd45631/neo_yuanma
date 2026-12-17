@@ -1,38 +1,14 @@
-import { campaign, nutrition, sleepRules } from './content.json'
+import { nutrition, sleepRules } from './content.json'
+export { storySites } from './storyQueue'
 import { random } from './random'
 import { exposeTo } from './illness'
 import { exert } from './rest'
 import { items, layout, takeOne, removeBottle, itemName } from './inventory'
 import { isWater, isVehicle, type Stack } from './grid'
 import { updateMeters } from './metabolism'
-import { terrainAt, regions, michiganHome } from './world'
 import { record, type Game } from './state'
 import { effects } from './storyData'
 
-// DataHandler.RandomizeEncounters distributes triggers without replacement.
-// Use a separate map-derived cursor so revisiting a cell or loading mid-choice
-// cannot relocate an event or change the next weighted outcome.
-const placements = new Map<number, ReadonlyMap<number, number>>()
-export function storySites(seed: number) {
-  const previous = placements.get(seed)
-  if (previous) return previous
-  const cursor = { seed: (seed ^ 0x9634fe67) >>> 0 }
-  const pool = regions.michigan.filter(
-    (t) =>
-      t.id !== michiganHome &&
-      !(t.col > 50 && t.row > 180) &&
-      [10, 12, 16].includes(terrainAt(t.id, seed).terrain),
-  )
-  const result = new Map<number, number>()
-  for (const root of campaign.roots) {
-    if (!pool.length) break
-    const [cell] = pool.splice(Math.floor(random(cursor) * pool.length), 1)
-    result.set(cell.id, root)
-  }
-  if (placements.size >= 2) placements.delete(placements.keys().next().value!)
-  placements.set(seed, result)
-  return result
-}
 export function alignment(score: number) {
   return score >= 3 ? 223 : score >= -3 ? 222 : 224
 }

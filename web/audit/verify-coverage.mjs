@@ -395,10 +395,10 @@ test("only non-null event targets count, and simultaneous triggers and uniquenes
   assert.deepEqual(
     checked
       .filter((t) => t.check.queued)
-      .map((t) => [t.encounter, t.check.queued, t.check.cell]),
+      .map((t) => [t.encounter, t.check.queued, t.check.queuedCells, t.check.cell]),
     [
-      [295, [134], 9089],
-      [2251, [70], 11526],
+      [295, [134], [9089], 9089],
+      [2251, [70], [11526], 11526],
     ],
   );
   assert.deepEqual(
