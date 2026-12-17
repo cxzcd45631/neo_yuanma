@@ -139,6 +139,20 @@ test('Grayling inventory check opens original table 456 once and returns across 
   expect(marker(again)).toBe(marker(checked))
   expect(again.story!.visited.filter((id) => id === 1916)).toHaveLength(1)
 })
+test('Grayling discovery honors the original unique trigger after reloading', () => {
+  const s = route(start(['91.2', '91.6']), 8, 16, 19, 2116, 2115, 1)
+  s.player = indexAt('michigan', 25, 36)!
+  s.returnVisit = 'away'
+  refreshExploration(s)
+  expect(campaign.triggers.find((t) => t.id === 1907)?.unique).toBe(true)
+  expect(storyTrigger(s)).toBe(true)
+  expect(s.story!.node).toBe(1907)
+  const revisit = saveSchema.parse(JSON.parse(JSON.stringify(s)))
+  revisit.story!.node = 0
+  expect(storyTrigger(revisit)).toBe(false)
+  expect(revisit.story!.visited.filter((id) => id === 1907)).toHaveLength(1)
+  expect(storyTrigger(revisit)).toBe(false)
+})
 test('defense system death locks the world', () => {
   const s = route(base(), 1948)
   expect(status(s)).toBe('lost')

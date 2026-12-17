@@ -140,6 +140,13 @@
       "note": "新局选择藏匿后操作"
     }
   },
+  "trigger|132": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: Grayling discovery honors the original unique trigger",
+      "note": "原记录 132 bUnique=1；首次 1907 后构造离场并重读，重复触发拒绝，场景审计 uniqueMismatch 为空"
+    }
+  },
   "encounter|1916": {
     "logic": {
       "status": "partial",

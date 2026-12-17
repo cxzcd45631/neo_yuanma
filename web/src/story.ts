@@ -189,8 +189,7 @@ export function storyTrigger(s: Game) {
   const t = terrainAt(s.player, s.mapSeed);
   const matches: number[] = [];
   for (const { id, unique, area, terrain } of campaign.triggers) {
-    if ((unique && id !== 1907 && q.visited.includes(id)) || !eligible(s, id))
-      continue;
+    if ((unique && q.visited.includes(id)) || !eligible(s, id)) continue;
     const [x, y, r] = area;
     if (
       (terrain as number[]).includes(t.terrain) ||

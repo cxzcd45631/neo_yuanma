@@ -270709,8 +270709,8 @@
       },
       "logic": {
         "status": "partial",
-        "evidence": "web/audit/field-audit.mjs: fieldProbe",
-        "note": "原版唯一，网页允许重复触发"
+        "evidence": "web/src/story.test.ts: Grayling discovery honors the original unique trigger",
+        "note": "原记录 132 bUnique=1；首次 1907 后构造离场并重读，重复触发拒绝，场景审计 uniqueMismatch 为空"
       },
       "ui": {
         "status": "unknown",
@@ -270727,12 +270727,12 @@
       "check": {
         "cell": 2435,
         "blocked": 1,
-        "repeated": true,
+        "repeated": false,
         "shadow": null,
         "queued": null,
         "randomized": false,
         "aiPassable": true,
-        "uniqueMismatch": true
+        "uniqueMismatch": false
       },
       "sourceFingerprint": "d4f1fbd70956f6086be30354f2d5456e1ae0424320133a04a9f874931b787a98"
     },

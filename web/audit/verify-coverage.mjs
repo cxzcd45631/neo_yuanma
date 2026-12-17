@@ -405,8 +405,9 @@ test("only non-null event targets count, and simultaneous triggers and uniquenes
   );
   assert.deepEqual(
     checked.filter((t) => t.check.uniqueMismatch).map((t) => t.encounter),
-    [1907],
+    [],
   );
+  assert.equal(find("trigger", 132).check.repeated, false);
   assert.equal(find("trigger", 115).check.repeated, true);
   assert.equal(find("trigger", 5).check.repeated, false);
   assert.equal(baseline.summaries.trigger.status.data.missing, 30);
