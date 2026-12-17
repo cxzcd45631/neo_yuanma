@@ -420,13 +420,38 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
   const pack = data.medicinePacks[String(table) as keyof typeof data.medicinePacks];
   if (pack) {
     const bottles = finds[pack.bottle] ?? 0;
-    if (finds[pack.dose] !== bottles * pack.count)
+    let remaining = finds[pack.dose] ?? 0;
+    const fixed = "count" in pack ? pack.count : undefined;
+    if (fixed !== undefined && remaining !== bottles * fixed)
       throw new Error("Unexpected nested medicine pack " + table);
-    for (let i = 0; i < bottles; i++)
-      put(s, id, pack.bottle as ItemKey, 1, undefined, [
-        { at: 0, item: pack.dose as ItemKey, count: pack.count },
-      ]);
-    delete finds[pack.dose];
+    const dose = pack.dose as ItemKey;
+    const grid = pocketOf(pack.bottle);
+    if (!grid) throw new Error("Missing medicine bottle pocket " + pack.bottle);
+    for (let i = 0; i < bottles; i++) {
+      const pocket: Stack[] = [];
+      let left = fixed ?? remaining;
+      const wanted = left;
+      while (left > 0) {
+        const stacked = pocket.find(
+          (t) => t.item === dose && t.count < items[dose].limit,
+        );
+        if (stacked) {
+          const n = Math.min(left, items[dose].limit - stacked.count);
+          stacked.count += n;
+          left -= n;
+          continue;
+        }
+        const at = slot(pocket, dose, grid);
+        if (at < 0) break;
+        const count = Math.min(left, items[dose].limit);
+        pocket.push({ item: dose, at, count });
+        left -= count;
+      }
+      remaining -= wanted - left;
+      put(s, id, pack.bottle as ItemKey, 1, undefined, pocket.length ? pocket : undefined);
+    }
+    if (remaining) finds[pack.dose] = remaining;
+    else delete finds[pack.dose];
   }
   for (const [ref, n] of Object.entries(finds)) {
     if (pack && ref === pack.bottle) continue;

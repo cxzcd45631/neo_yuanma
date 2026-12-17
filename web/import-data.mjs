@@ -571,40 +571,6 @@ function scavenging() {
       return ids.length ? [[key, ids]] : [];
     }),
   );
-  const suppressed = Object.keys(groups)
-    .filter((id) => tables[id].bSuppress)
-    .map(Number);
-  function nestedTables(shell, contents, count) {
-    return Object.keys(groups)
-      .filter((id) => {
-        const entries = groups[id];
-        return (
-          tables[id].bNested &&
-          entries.length === 2 &&
-          [shell, contents].every((ref, i) => {
-            const [entry] = entries[i];
-            const n = i === 0 ? 1 : count;
-            return (
-              entries[i].length === 1 &&
-              entry.ref === ref &&
-              entry.chance === 1 &&
-              entry.min === n &&
-              entry.max === n
-            );
-          })
-        );
-      })
-      .map(Number);
-  }
-  const soupCans = nestedTables("32.1", "101.0", 1);
-  const medicinePacks = {};
-  for (const [bottle, dose] of [
-    ["11.5", "55.4"],
-    ["11.6", "55.1"],
-  ])
-    for (const id of nestedTables(bottle, dose, 6))
-      medicinePacks[id] = { bottle, dose, count: 6 };
-  const filledBottles = nestedTables("11.4", "98.1", 2);
   const c = conditions[99];
   if (c.aFieldNames !== "m_fMovesLeft" || c.aModifiers >= 0)
     throw new Error("Invalid scavenging AP cost");
@@ -780,6 +746,62 @@ function scavenging() {
     if (n.loot !== 3) visit(n.loot);
   for (const r of Object.values(rows("barterhexes")))
     visit(r.nRestockTreasureID);
+  // Story and restock tables must be visited before deriving container flags.
+  // Otherwise a mixed table such as 234 silently loses bSuppress/bNested.
+  const suppressed = Object.keys(groups)
+    .filter((id) => tables[id].bSuppress)
+    .map(Number);
+  function fixedPart(entries, ref, count) {
+    return entries.find(
+      (group) =>
+        group.length === 1 &&
+        group[0].ref === ref &&
+        group[0].chance === 1 &&
+        group[0].min === count &&
+        group[0].max === count,
+    );
+  }
+  function nestedTables(shell, contents, count) {
+    return Object.keys(groups)
+      .filter((id) => {
+        const entries = groups[id];
+        const outer = fixedPart(entries, shell, 1);
+        const inner = fixedPart(entries, contents, count);
+        return tables[id].bNested && entries.length === 2 && outer && inner && outer !== inner;
+      })
+      .map(Number);
+  }
+  const soupCans = nestedTables("32.1", "101.0", 1);
+  const medicinePacks = {};
+  for (const [id, entries] of Object.entries(groups)) {
+    if (!tables[id].bNested) continue;
+    for (const [bottle, dose] of [
+      ["11.5", "55.4"],
+      ["11.6", "55.1"],
+    ]) {
+      const outer = fixedPart(entries, bottle, 1);
+      const inner = entries.find(
+        (group) => group !== outer && group.length === 1 && group[0].ref === dose,
+      );
+      if (!outer || !inner) continue;
+      const [{ chance, min, max }] = inner;
+      if (!(chance > 0) || min < 0 || max < min)
+        throw new Error("Invalid nested medicine table " + id);
+      medicinePacks[id] = {
+        bottle,
+        dose,
+        ...(min === max ? { count: min } : {}),
+      };
+    }
+  }
+  const filledBottles = Object.keys(groups)
+    .filter((id) => {
+      const entries = groups[id];
+      const outer = fixedPart(entries, "11.4", 1);
+      const inner = fixedPart(entries, "98.1", 2);
+      return tables[id].bNested && outer && inner && outer !== inner;
+    })
+    .map(Number);
   return {
     groups,
     resources,
@@ -1684,9 +1706,11 @@ function fieldData() {
       active: [82],
     },
   };
-  for (const [key, def] of Object.entries(medicine))
+  for (const [key, def] of Object.entries(medicine)) {
     if (def.add.some((id) => !defs[key].aUseConditions.includes("211=" + id)))
       throw new Error("Unexpected medicine " + key);
+    def.reset = def.add.map((id) => !!conditions[id].bResetTimer);
+  }
   const wound = {
     parts,
     accidents,

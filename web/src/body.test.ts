@@ -237,7 +237,7 @@ test('loss of blood affects capacity, warmth and fractional food and water rates
   expect(campStats(n, 'player').min - campStats(n, 'ally').min).toBe(5)
   expect(reload(act(n, end)).team.player.debt!.water).toBe(2.3)
 })
-test('pain medicine acts on the recipient for four hours then tapers for one without duplicate doses', () => {
+test('pain medicine resets four hours without stacking, then tapers for one', () => {
   let s = start()
   exposeTo(s.team.player, [607])
   receive(s.team.ally, '55.3')
@@ -246,8 +246,15 @@ test('pain medicine acts on the recipient for four hours then tapers for one wit
   expect(bodyStats(s.team.player).moves).toBe(-1)
   s = reload(act(s, medication))
   expect(bodyStats(s.team.player).pain).toBeCloseTo(0.05)
-  expect(act(s, medication)).toBe(s)
-  expect(layout(s.team.ally)![0].count).toBe(1)
+  s = reload(act(s, end))
+  expect(s.team.player.illness?.effects.find((t) => t.id === 171)?.left).toBe(3)
+  s = reload(act(s, medication))
+  expect(s.team.player.illness?.effects.find((t) => t.id === 171)).toEqual({
+    id: 171,
+    left: 4,
+    count: 1,
+  })
+  expect(layout(s.team.ally)!.some((t) => t.item === '55.3')).toBe(false)
   for (let i = 0; i < 4; i++) s = reload(act(s, end))
   expect(bodyStats(s.team.player).pain).toBeCloseTo(0.18)
   expect(act(s, medication)).toBe(s)

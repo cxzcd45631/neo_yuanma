@@ -85,6 +85,15 @@ test("phase 63 special-item projections retain their XML identities", () => {
   assert.equal(content.crafting.plans["93"].output, "18.5");
   assert.equal(content.crafting.plans["93"].hours, 0.1);
   assert.deepEqual(content.field.medicine["55.4"].add, [82]);
+  assert.deepEqual(content.field.medicine["55.4"].reset, [true]);
+  assert.deepEqual(content.field.medicine["55.1"].reset, [true, true]);
+  assert.deepEqual(content.scavengingData.medicinePacks["234"], {
+    bottle: "11.5", dose: "55.4",
+  });
+  assert.ok(content.scavengingData.suppressed.includes(234));
+  assert.ok(content.scavengingData.filledBottles.includes(234));
+  for (const id of [144, 180, 182, 188, 192, 201, 212, 219, 226, 227, 233, 234, 244, 259, 275, 280, 304])
+    assert.ok(content.scavengingData.suppressed.includes(id), `missing bSuppress ${id}`);
   assert.deepEqual(content.scavengingData.medicinePacks["324"], {
     bottle: "11.5", dose: "55.4", count: 6,
   });

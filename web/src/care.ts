@@ -109,11 +109,10 @@ export function careIssue(s: Game, a: CareAction) {
   if (oral(item)) {
     if (a.part !== 0 || sleeping(patient.rest)) return '伤员需清醒'
     const rule = medicine[item]
-    if (
-      patient.illness?.effects.some((t) => rule.active.includes(t.id))
-    )
-      return '药效尚在'
-    if (item !== '55.4' && !bodyStats(patient).pain) return '没有疼痛'
+    const active = patient.illness?.effects.some((t) => rule.active.includes(t.id))
+    if (active && rule.reset.some((reset) => !reset)) return '药效尚在'
+    if (item !== '55.4' && !bodyStats(patient).pain && !active)
+      return '没有疼痛'
   } else {
     const w = patient.wounds?.find((w) => w.id === a.part)
     if (!w) return '没有这处伤'
