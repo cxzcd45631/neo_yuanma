@@ -42,6 +42,7 @@ import {
   parts,
 } from './state'
 import { recipes } from './craft'
+import { resistance } from './illness'
 import { bloodState } from './blood'
 import { FieldSetup, Visit } from './FieldPanel'
 import { movement } from './content.json'
@@ -116,17 +117,19 @@ function App() {
   const temperature = thermal(game.team[fallen].core)
   const cause =
     lastDebt && needs.map((k) => stage(k, lastDebt[k])).find((l) => l.fatal)
-  const lossReason = bloodState(game.team[fallen].blood).fatal
-    ? '因失血倒下了'
-    : temperature.fatal
-      ? temperature.id === 9
-        ? '被冻死了'
-        : '因中暑导致器官衰竭'
-      : cause
-        ? cause.id === 32
-          ? '因脱水倒下了'
-          : '因饥饿倒下了'
-        : '的生命值降至零'
+  const lossReason = resistance(game.team[fallen].illness).fatal
+    ? '因败血症休克倒下了'
+    : bloodState(game.team[fallen].blood).fatal
+      ? '因失血倒下了'
+      : temperature.fatal
+        ? temperature.id === 9
+          ? '被冻死了'
+          : '因中暑导致器官衰竭'
+        : cause
+          ? cause.id === 32
+            ? '因脱水倒下了'
+            : '因饥饿倒下了'
+          : '的生命值降至零'
   const tile = allTiles[selected],
     known = game.seen.includes(selected),
     here = selected === game.player
@@ -614,7 +617,8 @@ function App() {
                       点击背包中的饮用水或食物，手动饮食，不耗行动点。小尾在需要时自行补给。每过
                       1 小时，饥饿和口渴通常各增加 1 小时。缺水 18 小时、缺食 42
                       小时开始出现不适，继续累积会减少行动力。缺水 72 小时或缺食
-                      168 小时会致死。
+                      168
+                      小时会致死。未鉴定水建议先煮沸，不计入饮用水储备。易腐食物每小时都会老化。选中食物可检查剩余时间和风险。腹泻与呕吐会加快缺水，打开背包查看症状。
                     </p>
                   ) : (
                     <p>

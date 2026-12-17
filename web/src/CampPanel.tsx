@@ -224,9 +224,19 @@ export function CampPanel({ game, send, close, start }: Props) {
                 : '小尾会按计划返程休息。'
               : canSleep(rest)
                 ? '入睡即过 1 小时，缺水 +' +
-                  hourlyNeed({ ...rest, hours: 0 }, 'water', member.core) +
+                  hourlyNeed(
+                    { ...rest, hours: 0 },
+                    'water',
+                    member.core,
+                    member.illness,
+                  ) +
                   '，缺食 +' +
-                  hourlyNeed({ ...rest, hours: 0 }, 'food', member.core) +
+                  hourlyNeed(
+                    { ...rest, hours: 0 },
+                    'food',
+                    member.core,
+                    member.illness,
+                  ) +
                   ' 小时。'
                 : '疲劳值超过 16 才能入睡。'}
           </p>

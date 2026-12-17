@@ -58,7 +58,10 @@ export function planWater(s: Game, ap: number): WaterTask | undefined {
   const picks = fields.map((field) => field.options[0].key)
   const water = fields.findIndex((f) => !f.tool)
   // Try a different bottle if a full one would require a missing receiver.
-  for (const source of fields[water].options) {
+  const candidates = fields[water].options
+    .slice()
+    .sort((a, b) => Number(b.ref === '98.2') - Number(a.ref === '98.2'))
+  for (const source of candidates) {
     const chosen = picks.slice()
     chosen[water] = source.key
     const task: WaterTask = {

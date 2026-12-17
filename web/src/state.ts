@@ -14,6 +14,7 @@ import { debtSchema, initDebt, updateMeters } from './metabolism'
 import { surveySchema, validSurvey, observe, groundKey, put } from './scavenge'
 import { stackSchema, validLayout } from './inventory'
 import { movement } from './content.json'
+import { illnessSchema, resistance } from './illness'
 import { bloodState } from './blood'
 import { z } from 'zod'
 import {
@@ -51,6 +52,7 @@ const shared = z.object({
 const oldBag = z.object({ food: count, water: count, parts: count })
 const survivor = z
   .object({
+    illness: illnessSchema.optional(),
     build: z.enum(['strong', 'frail']).optional(),
     cut: z
       .object({
@@ -163,6 +165,7 @@ export const saveSchema = z
           (!sleeping(s.team.player.rest) || s.ap === 0)
         : actors.every(
             (a) =>
+              !s.team[a].illness &&
               !s.team[a].build &&
               !s.team[a].cut &&
               s.team[a].blood === undefined &&
@@ -170,11 +173,14 @@ export const saveSchema = z
               !s.team[a].rest &&
               !s.team[a].worn &&
               Number.isInteger(s.ap) &&
-              !s.team[a].layout?.some((t) => t.pocket || t.item === 'boiled'),
+              !s.team[a].layout?.some(
+                (t) => t.pocket || t.item === 'boiled' || t.item === 'dirty',
+              ),
           )) &&
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
         const { core, health, rest } = s.team[a]
+        if (resistance(s.team[a].illness).fatal && health !== 0) return false
         if (bloodState(s.team[a].blood).fatal && health !== 0) return false
         if ((rest?.hours ?? 0) > s.turn) return false
         return core === undefined
@@ -193,9 +199,16 @@ export const saveSchema = z
           s.seen.includes(g.cell) &&
           allTiles[g.cell]?.passable &&
           (s.survey ||
-            !['bottle1', 'bottle2', 'boiled', 'boiled1', 'boiled2'].includes(
-              g.item,
-            )),
+            ![
+              'bottle1',
+              'bottle2',
+              'boiled',
+              'boiled1',
+              'boiled2',
+              'dirty',
+              'dirty1',
+              'dirty2',
+            ].includes(g.item)),
       ) &&
       new Set(
         s.ground.map(

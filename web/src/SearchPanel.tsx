@@ -1,4 +1,6 @@
 import { angleLabel, pocketKey, durable } from './grid'
+import { WaterSource } from './WaterSource'
+import { freshLabel } from './freshness'
 import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
@@ -42,7 +44,7 @@ export function SearchPanel({
   const [acted, setActed] = useState(false)
   const loc = cell.locations.find((l) => l.id === choice)
   const ground = game.ground.filter((g) => g.cell === game.player)
-  const loose = Object.entries(cell.loose)
+  const loose = Object.entries(cell.loose).filter(([k]) => k !== '98.2')
   useEffect(() => {
     const el = dialog.current!
     el.showModal()
@@ -199,7 +201,17 @@ export function SearchPanel({
       <h3>
         地面物品 <small>拾取不消耗行动点</small>
       </h3>
-      {!ground.length && !loose.length && <p>脚下没有物品。</p>}
+      <WaterSource
+        game={game}
+        actor="player"
+        send={(a) => {
+          send(a)
+          setActed(true)
+        }}
+      />
+      {!ground.length && !loose.length && !cell.loose['98.2'] && (
+        <p>脚下没有物品。</p>
+      )}
       {ground.map((g) => {
         const issue = pickupIssue(game, 'player', g.item, false, g)
         return (
@@ -219,7 +231,8 @@ export function SearchPanel({
               {!isGarment(g.item) && pocketLabel(g.pocket)}
               {durable(g.item) && (
                 <span className="garment-life">
-                  {durabilityLabel(g.durability)}
+                  {freshLabel(g.item, g.durability) ||
+                    durabilityLabel(g.durability)}
                   {pocketLabel(g.pocket)}
                 </span>
               )}

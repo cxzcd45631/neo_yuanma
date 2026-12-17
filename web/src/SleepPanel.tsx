@@ -110,8 +110,10 @@ export function SleepPanel({ game, send, close }: Props) {
             </p>
             <p>
               按当前状态，每睡 1 小时缺水增加{' '}
-              {hourlyNeed(rest, 'water', player.core)} 小时，缺食增加{' '}
-              {hourlyNeed(rest, 'food', player.core)} 小时。睡眠中仍可能失温。
+              {hourlyNeed(rest, 'water', player.core, player.illness)}{' '}
+              小时，缺食增加{' '}
+              {hourlyNeed(rest, 'food', player.core, player.illness)}{' '}
+              小时。睡眠中仍可能失温。
             </p>
             <div className="rest-actions">
               <button

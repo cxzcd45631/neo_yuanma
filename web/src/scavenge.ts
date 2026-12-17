@@ -1,5 +1,7 @@
 import {
   isWater,
+  perishable,
+  type Water,
   type Shape,
   type Angle,
   angleFields,
@@ -31,10 +33,11 @@ import {
 import { carried, stackGrams } from './load'
 export const groundKey = z.union([
   stackSchema.shape.item,
-  z.enum(['bottle1', 'bottle2', 'boiled1', 'boiled2']),
+  z.enum(['bottle1', 'bottle2', 'boiled1', 'boiled2', 'dirty1', 'dirty2']),
 ])
 export type GroundKey = z.infer<typeof groundKey>
-export function bottleKey(item: 'water' | 'boiled', count: number) {
+export function bottleKey(item: Water, count: number) {
+  if (item === 'dirty') return count === 1 ? 'dirty1' : 'dirty2'
   return item === 'boiled'
     ? count === 1
       ? 'boiled1'
@@ -45,6 +48,8 @@ export function bottleKey(item: 'water' | 'boiled', count: number) {
 }
 function packagedWater(key: GroundKey) {
   return (
+    key === 'dirty1' ||
+    key === 'dirty2' ||
     key === 'bottle1' ||
     key === 'bottle2' ||
     key === 'boiled1' ||
@@ -52,10 +57,13 @@ function packagedWater(key: GroundKey) {
   )
 }
 export function contentKey(key: GroundKey): ItemKey {
+  if (key === 'dirty1' || key === 'dirty2') return 'dirty'
   if (key === 'boiled1' || key === 'boiled2') return 'boiled'
   return key === 'bottle1' || key === 'bottle2' ? 'water' : key
 }
 export function groundName(key: GroundKey) {
+  if (key === 'dirty1' || key === 'dirty2')
+    return key === 'dirty1' ? '半瓶未鉴定水' : '整瓶未鉴定水'
   if (key === 'boiled1' || key === 'boiled2')
     return key === 'boiled1' ? '半瓶煮沸水' : '整瓶煮沸水'
   return key === 'bottle1'
@@ -96,6 +104,8 @@ const portable = new Map<string, GroundKey>(
 )
 // Ordinary loot is unidentified. Only the boiling recipe identifies water.
 portable.set('98.1', 'water')
+// Keep loose 98.2 in its original survey cell for old saves and direct boiling.
+portable.delete('98.2')
 // Keep the existing "food" key for a filled can. A bare shell is cargo.
 portable.set('32.1', '32.1')
 portable.set('101.0', 'food')
@@ -285,7 +295,8 @@ export function tooHeavy(
     : stackGrams({
         item: contentKey(item),
         pocket,
-        count: item === 'bottle2' || item === 'boiled2' ? 2 : 1,
+        count:
+          item === 'bottle2' || item === 'boiled2' || item === 'dirty2' ? 2 : 1,
       })
   return weight + added >= capacity
 }
@@ -305,19 +316,36 @@ export function pickup(
         m,
         item.endsWith('1') ? 1 : 2,
         pile.angle,
-        item.startsWith('boiled') ? 'boiled' : 'water',
+        item.startsWith('boiled')
+          ? 'boiled'
+          : item.startsWith('dirty')
+            ? 'dirty'
+            : 'water',
       )
     : receive(m, item, pile.durability, structuredClone(pile))
   if (!taken) return false
   if (--pile.count === 0) s.ground.splice(s.ground.indexOf(pile), 1)
   return true
 }
+export function drawWater(s: Game, actor: Actor) {
+  const loose = s.survey?.cells[s[actor]]?.loose
+  if (!loose?.['98.2'] || !receive(s.team[actor], 'dirty')) return false
+  if (!--loose['98.2']) delete loose['98.2']
+  return true
+}
 function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
   const finds = generate(table, roll, {}, (item, durability) =>
     put(s, id, item, 1, durability),
   )
+  // Separate age rolls preserve existing seeded site and garment sequences.
+  const age = { seed: s.survey!.seed ^ id ^ table ^ 0x51aef00d }
   for (const [ref, n] of Object.entries(finds)) {
     const item = portable.get(ref)
+    if (item && perishable(item)) {
+      for (let i = 0; i < n; i++)
+        put(s, id, item, 1, Math.max(0.000001, random(age)))
+      continue
+    }
     if (item && isGarment(item)) continue
     if (item) put(s, id, item, n)
     else cell.loose[ref] = (cell.loose[ref] ?? 0) + n

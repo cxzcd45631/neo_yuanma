@@ -8,11 +8,22 @@ export const limit = {
   food: nutrition.food[4].at,
   water: nutrition.water[4].at,
 }
-const uses: Partial<Record<ItemKey, typeof nutrition.uses.water>> =
+const uses: Partial<Record<ItemKey, typeof nutrition.uses.dirty>> =
   nutrition.uses
 export function effect(item: ItemKey) {
   if (item === 'boiled') return uses.water
   return Object.hasOwn(uses, item) ? uses[item] : undefined
+}
+export function risk(item: ItemKey) {
+  const ids = effect(item)?.risks
+  if (!ids?.length) return ''
+  if (item === 'dirty')
+    return '未鉴定水可能引起霍乱或肠胃炎。可先在营火旁煮沸。'
+  return (
+    '食用可能导致' +
+    ids.map((id) => (id === 77 ? '中毒' : '肠胃炎')).join('、') +
+    '。'
+  )
 }
 // A meal can temporarily reduce debt below zero. EndTurn floors it only
 // after adding the hourly cost. Retain quarter-hours across save and reload.

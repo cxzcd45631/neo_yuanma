@@ -17,6 +17,7 @@ import {
   bottleKey,
   cost,
   resolveSite,
+  drawWater,
   pickup,
   put,
   groundName,
@@ -73,7 +74,14 @@ export type Action =
   | { type: 'mode'; mode: Mode }
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
   | { type: 'drop'; actor: Actor; item: ItemKey; at: number }
-  | { type: 'use'; actor: Actor; item: ItemKey; at: number }
+  | { type: 'drawWater'; actor: Actor }
+  | {
+      type: 'use'
+      actor: Actor
+      item: ItemKey
+      at: number
+      acceptRisk?: boolean
+    }
   | {
       type: 'pickup'
       actor: Actor
@@ -183,8 +191,21 @@ export function act(state: Game, action: Action): Game {
       record(s, '你' + result)
       break
     }
+    case 'drawWater':
+      if (!drawWater(s, action.actor)) return state
+      record(s, who[action.actor] + '装入了 1 份未鉴定水。建议煮沸后再喝。')
+      break
     case 'use':
-      if (!useProvision(s, action.actor, action.item, action.at)) return state
+      if (
+        !useProvision(
+          s,
+          action.actor,
+          action.item,
+          action.at,
+          action.acceptRisk,
+        )
+      )
+        return state
       break
     case 'passBottle': {
       const { from, at } = action

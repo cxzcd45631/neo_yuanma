@@ -27,6 +27,7 @@ import {
 import { actors, other, together, who, type Actor, type Game } from './state'
 import {
   effect,
+  risk,
   needs,
   nextStage,
   penalty,
@@ -59,6 +60,9 @@ import water from '../../img/x2_ItmBottleWater.png'
 import food from '../../img/x2_ItmSoupCan.png'
 import parts from '../../img/x2_ItmSmallParts.png'
 import kit from '../../img/x2_ItmFirstAidKit.png'
+import { WaterSource } from './WaterSource'
+import { freshLabel } from './freshness'
+import { resistance, symptoms, extraNeed, type Illness } from './illness'
 import { Care } from './FieldPanel'
 import { Workshop } from './Workshop'
 import { durabilityLabel, isGarment } from './clothing'
@@ -80,6 +84,7 @@ function condition(game: Game, a: Actor) {
       .filter((t) => t.at > 0)
     const { level } = carried(m)
     const warnings = labels.map((t) => t.name)
+    warnings.unshift(...symptoms(m.illness).map((t) => t.name))
     if (level.moves < 0) warnings.unshift(level.name)
     if (m.rest && (sleeping(m.rest) || restLevel(m.rest).at))
       warnings.unshift(restName(m.rest))
@@ -123,14 +128,33 @@ function StatusLines({
   debt,
   rest,
   core,
+  illness,
 }: {
+  illness?: Illness
   debt: Debt
   rest?: Rest
   core?: number
 }) {
   const mod = penalty(debt)
+  const rate = extraNeed(illness, 'water')
+  const visible = symptoms(illness)
   return (
     <div className="thresholds">
+      {illness && (illness.immune < 1 || visible.length > 0) && (
+        <section className="symptoms">
+          <strong>
+            免疫力 {Math.round(illness.immune * 100)}% ·{' '}
+            {resistance(illness).name}
+          </strong>
+          {visible.map((t) => (
+            <div key={t.name}>
+              {t.name}
+              {t.count > 1 ? ' ×' + t.count : ''} · 剩余 {t.left} 小时
+            </div>
+          ))}
+          {rate > 0 && <span>每小时额外缺水 +{rate} 小时</span>}
+        </section>
+      )}
       {rest && (
         <div>
           <b>{restName(rest)}</b>
@@ -141,7 +165,7 @@ function StatusLines({
       )}
       {needs.map((k) => {
         const level = stage(k, debt[k])
-        const next = nextStage(k, debt[k], hourlyNeed(rest, k, core))
+        const next = nextStage(k, debt[k], hourlyNeed(rest, k, core, illness))
         return (
           <div key={k} className={k}>
             <b>{level.name}</b>
@@ -264,7 +288,12 @@ export function Packs({ game, send, close }: Props) {
                 <>
                   <LoadInfo member={m} />
                   {game.weather && <ThermalStatus game={game} actor={a} />}
-                  <StatusLines debt={m.debt} rest={m.rest} core={m.core} />
+                  <StatusLines
+                    illness={m.illness}
+                    debt={m.debt}
+                    rest={m.rest}
+                    core={m.core}
+                  />
                 </>
               ) : (
                 <div className="needs">
@@ -385,6 +414,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   }
   const debt = game.team[from].debt
   const use = source && debt && effect(source.item)
+  const warning = source && risk(source.item)
   const bottled = !!debt && isWater(source?.item)
   const splittable =
     source && stacks && canSplit(game.team[from], stacks, source)
@@ -501,7 +531,11 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 ' ×' +
                 s.count +
                 angleLabel(s.angle) +
-                (durable(s.item) ? ' · ' + durabilityLabel(s.durability) : '') +
+                (durable(s.item)
+                  ? ' · ' +
+                    (freshLabel(s.item, s.durability) ||
+                      durabilityLabel(s.durability))
+                  : '') +
                 pocketLabel(s.pocket)
               return (
                 <button
@@ -583,7 +617,8 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   )}
                   {durable(source.item) && (
                     <span className="garment-life">
-                      {durabilityLabel(source.durability)}
+                      {freshLabel(source.item, source.durability) ||
+                        durabilityLabel(source.durability)}
                       {pocketLabel(source.pocket)}
                     </span>
                   )}
@@ -657,7 +692,10 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     )
                   })}
                 {bottled && (
-                  <p>水瓶内有 {source.count} / 2 份饮用水，喝完保留空瓶。</p>
+                  <p>
+                    瓶内有 {source.count} / 2 份{itemName(source.item)}
+                    ，喝完保留空瓶。
+                  </p>
                 )}
                 {debt && source.item === '11.4' && (
                   <p>可装 2 份水。拾取散装饮用水可自动装入。</p>
@@ -667,6 +705,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 )}
                 {use && !placing && (
                   <div className="meal">
+                    {warning && <small className="risk">{warning}</small>}
                     {needs.map(
                       (k) =>
                         use[k] !== 0 && (
@@ -681,6 +720,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                       onClick={() => {
                         send({
                           type: 'use',
+                          acceptRisk: !!warning,
                           actor: from,
                           item: source.item,
                           at: source.at,
@@ -688,6 +728,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                         if (source.count === 1) select(null)
                       }}
                     >
+                      {warning ? '冒险' : ''}
                       {isWater(source.item)
                         ? '喝水'
                         : source.item === 'food'
@@ -851,11 +892,13 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
           </div>
         </div>
       )}
+      {game.survey && <WaterSource game={game} actor={from} send={send} />}
       {ground.length > 0 && (
         <div className="ground">
           <span>{who[from]}脚下</span>
           {ground.map(({ item, count, durability, pocket, angle }) => {
             const issue = pickupIssue(game, from, item, false, {
+              durability,
               pocket,
               angle,
             })
@@ -884,7 +927,9 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                 >
                   {groundName(item)} ×{count}
                   {angleLabel(angle)} ·{' '}
-                  {durable(item) && durabilityLabel(durability) + ' · '}
+                  {durable(item) &&
+                    (freshLabel(item, durability) ||
+                      durabilityLabel(durability)) + ' · '}
                   {pocket && pocketLabel(pocket, '袋内 ') + ' · '}
                   {issue === '背包装不下'
                     ? '装不下'
@@ -925,7 +970,7 @@ function imageStyle(s: Stack) {
   }
 }
 function stackImage(s: Stack) {
-  if (s.item === 'boiled') return icons.water
+  if (isWater(s.item)) return icons.water
   if (isSupply(s.item)) return icons[s.item]
   return (s.pocket && pocketOf(s.item)?.image) || items[s.item].image
 }
@@ -1074,9 +1119,10 @@ function Contents({
               <span>
                 {itemName(t.item)} ×{t.count}
                 {angleLabel(t.angle)} · {kilos(stackGrams(t))} kg{' '}
-                {t.durability !== undefined && (
+                {durable(t.item) && (
                   <span className="garment-life">
-                    {durabilityLabel(t.durability)}
+                    {freshLabel(t.item, t.durability) ||
+                      durabilityLabel(t.durability)}
                   </span>
                 )}
               </span>

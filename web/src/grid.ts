@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   items as basics,
+  nutrition,
   crafting,
   pack,
   scavengingData,
@@ -11,16 +12,25 @@ import {
 export const items = {
   ...basics,
   ...scavengingData.cargo,
+  dirty: { ...basics.water, definition: '98.2', name: '未鉴定水' },
   boiled: { ...basics.water, name: basics.water.description },
 }
-export function isWater(key?: string): key is 'water' | 'boiled' {
-  return key === 'water' || key === 'boiled'
+export type Water = 'water' | 'boiled' | 'dirty'
+export function isWater(key?: string): key is Water {
+  return key === 'water' || key === 'boiled' || key === 'dirty'
 }
 export function isTool(key: string): key is keyof typeof crafting.tools {
   return Object.hasOwn(crafting.tools, key)
 }
+export function perishable(key: string): key is keyof typeof nutrition.decay {
+  return Object.hasOwn(nutrition.decay, key)
+}
 export function durable(key: string) {
-  return isGarment(key) || (isTool(key) && crafting.tools[key].use > 0)
+  return (
+    perishable(key) ||
+    isGarment(key) ||
+    (isTool(key) && crafting.tools[key].use > 0)
+  )
 }
 export type ItemKey = keyof typeof items
 export type Garment = keyof typeof clothes
@@ -100,7 +110,7 @@ export function pocketOf(item: string) {
     ? pockets[item as keyof typeof pockets]
     : undefined
 }
-export type Shape = Pick<Stack, 'angle' | 'pocket'>
+export type Shape = Pick<Stack, 'angle' | 'pocket' | 'durability'>
 export function footprint({ item, pocket, angle }: Shape & { item: ItemKey }) {
   const size = (pocket && pocketOf(item)?.filled) || items[item].outer
   return angle === 90 || angle === 270

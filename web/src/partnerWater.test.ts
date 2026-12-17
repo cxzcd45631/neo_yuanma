@@ -247,3 +247,12 @@ test('existing boiled water skips cooking and is drunk before untreated water', 
   expect(layout(end.team.ally)!.some((t) => t.item === 'boiled')).toBe(false)
   expect(end.survey!.cells[s.ally].loose['98.2']).toBe(1)
 })
+
+test('autonomous boiling prefers unidentified water over a clean half bottle', () => {
+  const s = camp()
+  receiveBottle(s.team.ally, 1)
+  const n = reload(companionTurn(s))
+  expect(water(n)).toBeUndefined()
+  expect(layout(n.team.ally)!.map((t) => t.item)).toEqual(['boiled', 'water'])
+  expect(n.team.ally.bag.water).toBe(2)
+})

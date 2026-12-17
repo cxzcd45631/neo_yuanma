@@ -1,4 +1,5 @@
 import { crafting } from './content.json'
+import { freshLabel } from './freshness'
 import { remainingAP } from './world'
 import { fireAt } from './camp'
 import { isTool, durable, pocketKey } from './grid'
@@ -34,6 +35,8 @@ export const recipes = {
   },
   fire: { plan: plans[1], label: '生营火', yield: '营火 ×1' },
   spark: { plan: plans[2], label: '生小火', yield: '微弱营火 ×1' },
+  meat: { plan: plans[8], label: '取肉', yield: '生肉条 ×1' },
+  roast: { plan: plans[6], label: '烤肉', yield: '熟肉条 ×1' },
   boil: { plan: plans[4], label: '煮水', yield: items.boiled.name + ' ×1' },
 }
 export type Recipe = keyof typeof recipes
@@ -70,7 +73,9 @@ function sources(s: Game, actor: Actor) {
     const name = ground ? groundName(stack.item) : itemName(stack.item)
     const where = ground ? '脚下 #' + (position + 1) : '背包 #' + (stack.at + 1)
     const condition = durable(item)
-      ? ' · 耐久 ' + Number(((stack.durability ?? 1) * 100).toFixed(4)) + '%'
+      ? ' · ' +
+        (freshLabel(item, stack.durability) ||
+          '耐久 ' + Number(((stack.durability ?? 1) * 100).toFixed(4)) + '%')
       : ''
     out.push({
       ...(ground
@@ -182,20 +187,24 @@ function remove(s: Game, actor: Actor, src: Source) {
 function boil(s: Game, actor: Actor, src: Source) {
   if (
     src.from === 'ground' &&
-    (src.stack.item === 'bottle1' || src.stack.item === 'bottle2')
+    (src.stack.item === 'bottle1' ||
+      src.stack.item === 'bottle2' ||
+      src.stack.item === 'dirty1' ||
+      src.stack.item === 'dirty2')
   ) {
     const { item, angle } = src.stack
+    const half = item === 'bottle1' || item === 'dirty1'
     remove(s, actor, src)
     put(
       s,
       s[actor],
-      item === 'bottle1' ? 'boiled1' : 'bottle1',
+      half ? 'boiled1' : item === 'dirty2' ? 'dirty1' : 'bottle1',
       1,
       undefined,
       undefined,
       angle,
     )
-    if (item === 'bottle1') {
+    if (half) {
       if (actor === 'player') return '原瓶留在脚下'
       // Retrieve the actual result, including the original bottle orientation.
       if (
@@ -215,6 +224,7 @@ function boil(s: Game, actor: Actor, src: Source) {
     // layout() may be a projection of a totals-only legacy bag.
     const member = s.team[actor]
     const stacks = layout(member)!
+    if (src.stack.item === 'dirty') member.bag.water++
     stacks.find((t) => t.at === src.stack.at)!.item = 'boiled'
     member.layout = stacks
     return '装回背包原瓶'
@@ -252,6 +262,12 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
       return { error: '缺少或已移走：' + field.name }
     chosen.push(src)
   }
+  // Recipe.Validate inherits the least fresh consumed ingredient, excluding tools.
+  const lifeOfFood = Math.min(
+    ...chosen.map((src, i) =>
+      !fields[i].tool && 'stack' in src ? (src.stack.durability ?? 1) : 1,
+    ),
+  )
   let destination = '放在脚下',
     wear = ''
   for (const [i, src] of chosen.entries()) {
@@ -269,9 +285,10 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
         wear += ' · ' + itemName(item) + '已损坏'
       } else {
         // A pile can contain several tools in the same condition.
-        if (src.from === 'ground') {
+        if (src.from === 'ground' || src.stack.count > 1) {
           remove(s, actor, src)
           put(s, s[actor], item, 1, left, undefined, src.stack.angle)
+          if (src.from === 'pack') wear += ' · 使用过的单件留在脚下'
         } else src.stack.durability = left
         wear +=
           ' · ' +
@@ -289,6 +306,10 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
   // Both found and crafted 86.2 have the same deterministic components
   // (table 363). They are not pocket contents and add no extra weight.
   switch (a.recipe) {
+    case 'meat':
+    case 'roast':
+      put(s, s[actor], a.recipe === 'meat' ? '101.9' : '101.11', 1, lifeOfFood)
+      break
     case 'rope':
       put(s, s[actor], '86.2')
       break

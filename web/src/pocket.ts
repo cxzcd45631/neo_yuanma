@@ -76,7 +76,7 @@ function insertion(piece: Holder, source: Stack) {
   const stacks = piece.pocket ?? []
   const target = isWater(source.item)
     ? undefined
-    : destination(stacks, source.item)
+    : destination(stacks, source.item, undefined, source.durability)
   if (target) return { target, at: target.at }
   if (slot([], source.item, grid, source) < 0) return size
   const at = slot(stacks, source.item, grid, source)

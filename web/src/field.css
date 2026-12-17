@@ -54,3 +54,37 @@
   padding: 5px;
   white-space: normal;
 }
+.water-source,
+.symptoms {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #405756;
+  border-radius: 7px;
+  line-height: 1.6;
+  color: var(--gold);
+  background: #111f24;
+}
+.water-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.water-source small {
+  display: block;
+  color: #cfdddb;
+}
+.water-source button {
+  min-height: 40px;
+  padding: 6px 10px;
+}
+.symptoms {
+  font-size: 13px;
+}
+.meal small.risk {
+  color: #ffc18e;
+  grid-column: 1/-1;
+  font-size: 13px;
+}

@@ -120,6 +120,8 @@ def play(page, url, touch, portrait):
     press(page.locator(".site").filter(has_text="一片森林"))
     press("确认搜刮 · 1 AP")
     wait("s.survey.cells[s.player].loose['98.2']===1")
+    press("装未鉴定水 1 份")
+    wait("!s.survey.cells[s.player].loose['98.2'] && s.team.player.layout.some(t=>t.item==='dirty')")
     press("关闭搜刮")
     press("派小尾")
     wait("s.player===s.target")
@@ -127,6 +129,10 @@ def play(page, url, touch, portrait):
     wait("s.turn===2 && s.player===s.ally && s.target===null")
     checkpoint()
     press("管理背包")
+    press(page.locator(".pack-grid button[aria-label^='未鉴定水']"))
+    expect(button("冒险喝水 · 1 份")).to_be_enabled()
+    press("递给小尾 1 件")
+    wait("s.team.ally.layout.some(t=>t.item==='dirty') && s.team.ally.bag.water===0")
     press(page.locator(".workshop summary"))
     press("煮水")
     expect(button("确认煮水")).to_be_disabled()
@@ -172,8 +178,39 @@ def play(page, url, touch, portrait):
     press("关闭营地")
     wait("s.camps.cells[s.player].player===1")
     checkpoint()
+    route = saved()
+
+    # Use a second inventory to test opt-in risk and a real expiry on the next tick.
+    fixture = saved()
+    fixture["team"]["player"]["layout"] = [
+        dict(at=0, item="101.7", count=1),
+        dict(at=2, item="101.11", count=1, durability=0.025),
+    ]
+    page.evaluate("s => localStorage.setItem('neo.radio.v2', JSON.stringify(s))", fixture)
+    page.reload()
+    ready()
+    press("管理背包")
+    expect(page.locator(".pack-grid button[aria-label*='1 小时后变质']")).to_be_visible()
+    press(page.locator(".pack-grid button[aria-label^='蘑菇']"))
+    press("冒险进食 · 1 份")
+    wait("s.team.player.illness?.effects[0]?.id===77")
+    press("关闭背包")
+    fixture = saved()
+    assert fixture["team"]["player"]["illness"]["effects"][0]["left"] == 24
+    # Skip the uneventful incubation hours while keeping the actual transition.
+    fixture["team"]["player"]["illness"]["effects"][0]["left"] = 1
+    page.evaluate("s => localStorage.setItem('neo.radio.v2', JSON.stringify(s))", fixture)
+    page.reload()
+    ready()
+    press("结束回合")
+    wait("s.team.player.layout.some(t=>t.item==='101.10')")
+    checkpoint()
+    press("管理背包")
+    expect(page.locator(".member.player .symptoms")).to_contain_text("腹泻")
+    expect(page.locator(".member.player .symptoms")).to_contain_text("中毒 2")
+    press("关闭背包")
     assert not errors, errors
-    return saved()
+    return route, saved()
 
 
 def main():

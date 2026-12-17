@@ -107,7 +107,7 @@ test('negative debt is clamped at turn end, not before the hourly cost', () => {
   expect(drink.team.player.water).toBe(100)
   expect(act(drink, { type: 'end' }).team.player.debt!.water).toBe(0)
 })
-test('cracker adds half an hour of thirst, unsafe and non-food items do nothing', () => {
+test('cracker adds half an hour of thirst, unconfirmed risks and non-food items do nothing', () => {
   const s = start()
   setDebt(s, 'player', 4, 23.5)
   for (const key of ['101.1', '101.7', '101.14'] as const)
@@ -173,7 +173,7 @@ test('next threshold allows at most one extra turn for surplus water', () => {
   expect(nextStage('water', 72)).toBeUndefined()
 })
 
-test('companion can pick and eat a berry, leaving unsupported food and the player inventory alone', () => {
+test('companion can pick and eat a berry, leaving the risky mushroom to age', () => {
   const s = start()
   s.team.ally.bag.food = 0
   s.team.player.bag.food = 0
@@ -184,7 +184,7 @@ test('companion can pick and eat a berry, leaving unsupported food and the playe
     { cell: s.ally, item: '101.14', count: 1 },
   ]
   const next = reload(act(s, { type: 'end' }))
-  expect(next.ground).toEqual([s.ground[0]])
+  expect(next.ground).toEqual([{ ...s.ground[0], durability: 0.994 }])
   expect(next.team.ally.debt).toMatchObject({ food: 42, water: 12.5 })
   expect(layout(next.team.ally)).toEqual(layout(s.team.ally))
   expect(next.team.player.bag).toEqual(s.team.player.bag)

@@ -1,3 +1,4 @@
+import { extraNeed, type Illness } from './illness'
 import { thermal } from './weather'
 import { z } from 'zod'
 import { sleepRules as rules } from './content.json'
@@ -42,11 +43,17 @@ export function restName(r: Rest) {
   if (level.id === 6) return '昏厥'
   return sleeping(r) ? '睡眠中' : level.name
 }
-export function hourlyNeed(r: Rest | undefined, k: Need, core?: number) {
+export function hourlyNeed(
+  r: Rest | undefined,
+  k: Need,
+  core?: number,
+  illness?: Illness,
+) {
   return Math.max(
     0,
     1 +
       restLevel(r)[k] +
+      extraNeed(illness, k) +
       thermal(core)[k] +
       (sleeping(r) ? rules.asleep[k] : 0),
   )

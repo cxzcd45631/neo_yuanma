@@ -34,7 +34,7 @@ import {
   visible,
 } from './world'
 import { fallAsleep, sleeping } from './rest'
-import { effect } from './metabolism'
+import { effect, risk } from './metabolism'
 import { clothes } from './content.json'
 import { campStats } from './camp'
 import { safeRange } from './weather'
@@ -100,13 +100,14 @@ function findLoot(s: Game, id: number) {
     if (pile.cell !== id) continue
     const key = pile.item
     const contents = contentKey(key)
+    if (risk(contents) || pile.durability === 0) continue
     const empty =
       key === '11.4' &&
       !canReceive(s.team.ally, 'water') &&
       s.ground.some((g) => g.cell === id && g.item === 'water')
     const garment = isGarment(key)
     if (garment) {
-      if (pile.durability === 0 || ownSlot(s, key) === undefined) continue
+      if (ownSlot(s, key) === undefined) continue
     } else if (!empty && !isSupply(contents) && !effect(contents)) continue
     if (
       garment

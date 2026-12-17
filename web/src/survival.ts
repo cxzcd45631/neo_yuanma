@@ -1,7 +1,9 @@
 import { isWater } from './grid'
 import { clothes } from './content.json'
 import { healCut } from './care'
-import { put } from './scavenge'
+import { ageFood } from './freshness'
+import { advanceIllness, exposeTo, symptoms, resistance } from './illness'
+import { put, bottleKey } from './scavenge'
 import { clothingStats } from './clothing'
 import { random } from './random'
 import { thermal, expose } from './weather'
@@ -37,6 +39,7 @@ import {
 import { names } from './world'
 import {
   effect,
+  limit,
   needs,
   needsSupply,
   penalty,
@@ -110,17 +113,27 @@ function reportChanges(s: Game, a: Actor, previous: Debt) {
       record(s, who[a] + '的状态变为「' + after.name + '」。')
   }
 }
-export function useProvision(s: Game, a: Actor, item: ItemKey, at: number) {
+export function useProvision(
+  s: Game,
+  a: Actor,
+  item: ItemKey,
+  at: number,
+  acceptRisk = false,
+) {
   const m = s.team[a],
     d = m.debt,
     change = effect(item)
   if (!s.survey || !d || !change || m.health === 0 || sleeping(m.rest))
     return false
+  if (change.risks.length && !acceptRisk) return false
+  const stack = layout(m)?.find((t) => t.at === at)
+  if (!stack || stack.item !== item || stack.durability === 0) return false
   const lastDrink =
     isWater(item) && layout(m)?.some((t) => t.at === at && t.count === 1)
   if (item === 'food' ? !emptyCan(m, at) : !consume(m, item, at)) return false
   const previous = { ...d }
-  for (const key of needs) d[key] += change[key]
+  exposeTo(m, change.risks)
+  for (const key of needs) d[key] = Math.min(limit[key], d[key] + change[key])
   reportChanges(s, a, previous)
   record(
     s,
@@ -128,6 +141,7 @@ export function useProvision(s: Game, a: Actor, item: ItemKey, at: number) {
       '使用了' +
       itemName(item) +
       ' ×1。' +
+      (change.risks.length ? '请留意接下来的身体变化。' : '') +
       (item === 'food'
         ? '空罐留在包里。'
         : lastDrink
@@ -141,7 +155,13 @@ export function useProvision(s: Game, a: Actor, item: ItemKey, at: number) {
 // ground and in a pack. Do not aggravate an existing thirst with crackers.
 export function relief(s: Game, a: Actor, item: ItemKey, key: Need) {
   const use = effect(item)
-  if (!use || use[key] >= 0 || (use.water > 0 && due(s, a, 'water'))) return 0
+  if (
+    !use ||
+    use.risks.length ||
+    use[key] >= 0 ||
+    (use.water > 0 && due(s, a, 'water'))
+  )
+    return 0
   return -use[key]
 }
 function provision(s: Game, a: Actor, key: Need) {
@@ -149,6 +169,7 @@ function provision(s: Game, a: Actor, key: Need) {
   let best,
     amount = 0
   for (const stack of stacks ?? []) {
+    if (stack.durability === 0) continue
     const value = relief(s, a, stack.item, key)
     if (
       value > amount ||
@@ -188,7 +209,17 @@ function wearDown(s: Game, a: Actor) {
       return itemName(key) + ' ×' + part.count
     })
     for (const t of piece.pocket ?? []) {
-      put(s, s[a], t.item, t.count, t.durability, t.pocket, t.angle)
+      if (isWater(t.item))
+        put(
+          s,
+          s[a],
+          bottleKey(t.item, t.count),
+          1,
+          undefined,
+          undefined,
+          t.angle,
+        )
+      else put(s, s[a], t.item, t.count, t.durability, t.pocket, t.angle)
       drops.push(itemName(t.item) + ' ×' + t.count)
     }
     record(
@@ -224,7 +255,28 @@ function settleNeeds(s: Game) {
     const last = thermal(member.core)
     d.moves = refillModifier(s, a)
     for (const key of needs)
-      d[key] = Math.max(0, d[key] + hourlyNeed(rest, key, member.core))
+      d[key] = Math.min(
+        limit[key],
+        Math.max(
+          0,
+          d[key] + hourlyNeed(rest, key, member.core, member.illness),
+        ),
+      )
+    if (member.illness) {
+      const beforeNames = symptoms(member.illness).map((t) => t.name)
+      const previousLevel = resistance(member.illness)
+      advanceIllness(member, roll)
+      const afterNames = symptoms(member.illness).map((t) => t.name)
+      for (const name of beforeNames)
+        if (!afterNames.includes(name))
+          record(s, who[a] + '的「' + name + '」结束了。')
+      for (const name of afterNames)
+        if (!beforeNames.includes(name))
+          record(s, who[a] + '出现了「' + name + '」。')
+      const level = resistance(member.illness)
+      if (level !== previousLevel)
+        record(s, who[a] + '的免疫状态变为「' + level.name + '」。')
+    }
     tickRest(rest, stats.quality)
     member.core = expose(
       member.core!,
@@ -274,7 +326,11 @@ export function settle(s: Game) {
         }
       }
   }
-  if (s.survey) return settleNeeds(s)
+  if (s.survey) {
+    settleNeeds(s)
+    ageFood(s)
+    return
+  }
   for (const a of actors) {
     const m = s.team[a]
     let missing = 0

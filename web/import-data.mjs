@@ -367,6 +367,18 @@ function scavenging() {
   // Carry ordinary finds only when their format and unrotated footprint
   // are supported. Specialized items remain on the ground under their ID.
   labels['87.0'] = byDefinition.get('87.0').strDesc
+  // Animal food and its degradation products are also generated outside site loot.
+  for (const key of [
+    '101.9',
+    '101.10',
+    '101.11',
+    '101.20',
+    '101.6',
+    '101.8',
+    '101.13',
+    '101.15',
+  ])
+    labels[key] = byDefinition.get(key).strDesc
   const cargo = {}
   const basic = new Set(Object.values(items).map((item) => item.definition))
   basic.delete(items.food.definition)
@@ -577,27 +589,106 @@ const sleepRules = {
     ...rates(id),
   })),
 }
+// Slot 211 can apply several independent conditions to the eater.
+// PlayerCondition.Update reuses the last probability for remaining successors.
+const illnessIDs = [429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608]
+const illness = Object.fromEntries(
+  illnessIDs.map((id) => {
+    const c = conditions[id]
+    const chances = String(c.vChanceNext ?? 0)
+      .split(',')
+      .map(Number)
+    const next = String(c.vIDNext ?? 0)
+      .split(',')
+      .map(Number)
+      .filter(Boolean)
+      .map((to, i) => {
+        const chance = chances[Math.min(i, chances.length - 1)]
+        if (!illnessIDs.includes(to) || !(chance >= 0 && chance <= 1))
+          throw new Error('Unsupported condition transition ' + id)
+        return { to, chance }
+      })
+    if (!Number.isInteger(c.fDuration) || c.fDuration <= 0)
+      throw new Error('Invalid condition duration')
+    return [
+      id,
+      {
+        name: c.strName,
+        hours: c.fDuration,
+        reset: !!c.bResetTimer,
+        stack: !!c.bStackable,
+        visible: !!c.bDisplay,
+        water: modifier(id, 'fWaterConsumptionRate'),
+        immune: modifier(id, 'm_fImmuneLeft'),
+        recovery: modifier(id, 'm_fImmuneRestoreRate'),
+        next,
+      },
+    ]
+  }),
+)
+const resistance = [181, 182, 183, 184].map((id, i) => ({
+  at: [0.65, 0.35, 0.05, 0][i],
+  name: conditions[id].strName,
+  fatal: !!conditions[id].bFatal,
+  water: modifier(id, 'fWaterConsumptionRate'),
+  food: modifier(id, 'fFoodConsumptionRate'),
+  recovery: modifier(id, 'm_fImmuneRestoreRate'),
+}))
 const nutrition = {
   food: stages(168, [104, 5, 4, 3, 2]),
   water: stages(72, [105, 62, 30, 31, 32]),
   uses: {},
+  illness,
+  resistance,
+  decay: {},
 }
+const spoilTables = rows('treasuretable')
 for (const row of Object.values(item)) {
   const ref = row.nGroupID + '.' + row.nSubgroupID
-  const key = ref === '101.0' ? 'food' : ref === '98.1' ? 'water' : ref
-  if (!(key in scavengingData.cargo || key === 'water' || key === 'food'))
+  const key =
+    ref === '101.0'
+      ? 'food'
+      : ref === '98.1'
+        ? 'water'
+        : ref === '98.2'
+          ? 'dirty'
+          : ref
+  if (!(
+    key in scavengingData.cargo || ['water', 'dirty', 'food'].includes(key)
+  ))
     continue
+  if ((ref.startsWith('101.') || ref === '16.0') && row.fDegradePerHour > 0) {
+    const table = row.vDegradeTreasureIDs.split(',')[0]
+    const parts = spoilTables[table].aTreasures.split('x')
+    const replace = table === '3' ? null : parts[0]
+    if (
+      replace &&
+      (!scavengingData.cargo[replace] || +parts[1] !== 1 || parts[2] !== '1')
+    )
+      throw new Error('Unexpected spoilage ' + key)
+    nutrition.decay[key] = { hour: row.fDegradePerHour, replace }
+  }
   const ids = String(row.aUseConditions ?? '')
     .split(',')
     .filter((x) => x.startsWith('211='))
     .map((x) => Number(x.slice(4)))
-  // Only one-use food/drink with fully modeled immediate conditions.
-  if (ids.length !== 1 || row.fDegradePerUse !== 1 || ids[0] <= 0) continue
-  const id = ids[0]
+  if (row.fDegradePerUse !== 1 || !ids.length) continue
+  const meals = ids.filter(
+    (id) => modifier(id, 'fFoodDebt') || modifier(id, 'fWaterDebt'),
+  )
+  if (meals.length !== 1 || ids.some((id) => id !== meals[0] && !illness[id]))
+    continue
+  const id = meals[0]
   const food = modifier(id, 'fFoodDebt'),
     water = modifier(id, 'fWaterDebt')
   if (food < 0 || water < 0)
-    nutrition.uses[key] = { id, food, water, name: conditions[id].strName }
+    nutrition.uses[key] = {
+      id,
+      food,
+      water,
+      name: conditions[id].strName,
+      risks: ids.filter((n) => n !== id),
+    }
 }
 if (!nutrition.uses.food || !nutrition.uses.water)
   throw new Error('Missing soup/water use effects')
@@ -668,6 +759,9 @@ function workshop() {
     '97.1',
     '98.1',
     '98.2',
+    '86.6',
+    '16.0',
+    '101.9',
   ]
   const props = (v) =>
     v == null
@@ -699,7 +793,7 @@ function workshop() {
   )
     throw new Error('Invalid light tool')
   const plans = Object.fromEntries(
-    [35, 1, 2, 4].map((id) => {
+    [35, 1, 2, 4, 6, 8].map((id) => {
       const r = recipes[id]
       const output = fixed(r.nTreasureID)
       if (r.strDestroyed || output.length !== 1 || output[0].count !== 1)
@@ -730,6 +824,8 @@ function workshop() {
     plans[35].output !== '86.2' ||
     !plans[4].identify ||
     plans[4].output !== '98.1' ||
+    plans[8].output !== '101.9' ||
+    plans[6].output !== '101.11' ||
     plans[1].output !== '97.0' ||
     plans[2].output !== '97.1'
   )
@@ -744,11 +840,11 @@ function workshop() {
     }
   }
   const tools = Object.fromEntries(
-    ['39.0', '32.0', '32.1'].map((key) => {
+    ['39.0', '32.0', '32.1', '13.0', '86.6'].map((key) => {
       const w = wear(key)
       if (
         !scavengingData.cargo[key] ||
-        defs[key].nStackLimit !== 1 ||
+        defs[key].nStackLimit < 1 ||
         w.hour ||
         w.equip ||
         w.remains.length
