@@ -10,6 +10,7 @@ export const species: Record<
 > = wildlife.types
 const blocked = new Set(wildlife.blocked.map((i) => i + michiganOffset))
 const safe = indexAt('michigan', 57, 194)!
+blocked.add(safe)
 export function wildCell(id: number) {
   const t = allTiles[id]
   return t?.region === 'michigan' && t.passable && !blocked.has(id)
@@ -20,6 +21,12 @@ const individual = z.object({
   kind: positive.refine((n) => !!species[n]),
   cell: positive.refine(wildCell),
   born: positive,
+  fatigue: z.number().nonnegative().optional(),
+  hunger: z.number().int().nonnegative().optional(),
+  nap: positive.max(7).optional(),
+  activity: z
+    .enum(['游荡', '觅食', '追踪', '休息', '躲避', '搜索', '警戒'])
+    .optional(),
 })
 export type Individual = z.infer<typeof individual>
 export const populationSchema = z

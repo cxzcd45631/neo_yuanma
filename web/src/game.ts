@@ -1,3 +1,4 @@
+import { roam } from './wild'
 import { populationHour } from './population'
 import { teamSight } from './state'
 import { type FieldAction, fieldAction, fieldHour } from './fieldwork'
@@ -425,6 +426,7 @@ export function act(state: Game, action: Action): Game {
             result.mapSeed,
           )
       refreshExploration(result)
+      roam(result)
       populationHour(result, teamSight(result))
       triggerReturn(result)
       const time = clock(result.turn)

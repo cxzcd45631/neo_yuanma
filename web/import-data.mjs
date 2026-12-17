@@ -1360,6 +1360,7 @@ const wildlife = {
           image: pngUrl(r.strImg),
           moves: r.nMovesPerTurn,
           faction: r.nFaction,
+          nocturnal: String(r.vBaseConditions).split(',').includes('492=1'),
           timed: String(r.vBaseConditions).split(',').includes('529=1'),
           attack: r.vAttackModes,
         },

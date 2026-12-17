@@ -38,3 +38,31 @@ test('timed patrols stay in sight and expire offscreen without reusing ids', () 
   expect(p.list).toHaveLength(0)
   expect(reload(s).population!.next).toBe(2)
 })
+import { roam } from './wild'
+import { dist, regions, terrainAt } from './world'
+test('grazing, uninterrupted rest and movement advance identically after reload', () => {
+  const s = expedition(19, 'michigan')
+  const cell = regions.michigan.find(
+    (t) => terrainAt(t.id, 19).terrain === 4 && wildCell(t.id),
+  )!.id
+  const p = s.population!
+  for (const kind of [8, 1, 26])
+    p.list.push({
+      id: p.next++,
+      kind,
+      cell,
+      born: 1,
+      hunger: 6,
+      fatigue: kind === 1 ? 145 : 0,
+    })
+  const copy = reload(s)
+  roam(s)
+  roam(copy)
+  expect(reload(s)).toEqual(copy)
+  expect(p.list[0].hunger).toBe(0)
+  expect(p.list[1].nap).toBe(6)
+  expect(dist(p.list[2].cell, cell)).toBeLessThanOrEqual(4)
+  for (let i = 0; i < 6; i++) roam(s)
+  expect(p.list[1].nap).toBeUndefined()
+  expect(p.list[1].fatigue).toBe(0)
+})
