@@ -66,3 +66,22 @@ test('grazing, uninterrupted rest and movement advance identically after reload'
   expect(p.list[1].nap).toBeUndefined()
   expect(p.list[1].fatigue).toBe(0)
 })
+import { act } from './game'
+import { put } from './scavenge'
+test('two scavengers cannot claim the same supply, scout only reports visible occupants', () => {
+  const s = expedition(16, 'michigan'),
+    p = s.population!
+  for (const kind of [2, 3])
+    p.list.push({ id: p.next++, cell: s.player, kind, born: 1 })
+  s.ground = []
+  put(s, s.player, 'kit', 1)
+  const look = act(s, { type: 'scout', cell: s.player, target: s.player })
+  expect(look.log[0]).toContain('掠夺者')
+  expect(look.population).toEqual(p)
+  roam(s)
+  expect(p.list.flatMap((c) => c.cargo ?? [])).toEqual(['kit'])
+  expect(s.ground.some((g) => g.cell === s.player && g.item === 'kit')).toBe(
+    false,
+  )
+  expect(reload(s)).toEqual(s)
+})

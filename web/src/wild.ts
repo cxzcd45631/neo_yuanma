@@ -1,3 +1,6 @@
+import { campStats } from './camp'
+import { handEffect } from './grid'
+import { record, type Actor } from './state'
 import { clock } from './clock'
 import { type Individual, species, wildCell } from './population'
 import { random } from './random'
@@ -49,6 +52,57 @@ function forage(s: Game, c: Individual) {
   c.activity = '觅食'
   return true
 }
+export function detects(s: Game, c: Individual, a: Actor) {
+  if (c.nap || !visible(c.cell, s.turn, 0, s.mapSeed).includes(s[a]))
+    return false
+  const light =
+    terrainAt(s[a], s.mapSeed).light[clock(s.turn).period] +
+    handEffect(s.team[a], 'light')
+  return light - campStats(s, a).concealment > 0.5
+}
+function resource(s: Game, cell: number) {
+  return s.ground.find(
+    (g) =>
+      g.cell === cell &&
+      !g.pocket &&
+      !g.angle &&
+      g.durability === undefined &&
+      ['food', 'parts', 'kit', '4.2'].includes(g.item),
+  )
+}
+function seek(s: Game, c: Individual, sight: number[]) {
+  const cargo = c.cargo ?? []
+  if ((c.hunger ?? 0) >= 6 && cargo.includes('food')) {
+    cargo.splice(cargo.indexOf('food'), 1)
+    c.hunger = 0
+    c.activity = '觅食'
+    return true
+  }
+  if (cargo.length < 3) {
+    const goal = sight.find((i) => wildCell(i) && resource(s, i))
+    if (goal !== undefined) c.goal = goal
+    const pile = resource(s, c.cell)
+    if (pile) {
+      const key = pile.item
+      if (key === 'food' || key === 'parts' || key === 'kit' || key === '4.2') {
+        c.cargo = [...cargo, key]
+        if (!--pile.count) s.ground.splice(s.ground.indexOf(pile), 1)
+        c.activity = '搜索'
+        delete c.goal
+        if (c.cell === s.player || c.cell === s.ally)
+          record(s, species[c.kind].public + '拿走了一件地面物资。')
+        return true
+      }
+    }
+  }
+  if (c.cell === c.goal) delete c.goal
+  if (c.goal === undefined)
+    c.goal = sight.find(
+      (i) => wildCell(i) && i !== c.cell && (s.trails?.[i]?.strength ?? 0) > 3,
+    )
+  if (c.goal !== undefined) c.activity = '追踪'
+  return false
+}
 export function roam(s: Game) {
   const p = s.population
   if (!p) return
@@ -61,6 +115,16 @@ export function roam(s: Game) {
     while (ap > 0) {
       if (forage(s, c)) break
       const sight = visible(c.cell, s.turn, 0, s.mapSeed)
+      const human = species[c.kind].human
+      if (human && seek(s, c, sight)) break
+      if (detects(s, c, 'player') && !human) {
+        if (c.kind === 8) c.activity = '躲避'
+        else {
+          c.activity = '追踪'
+          if (c.cell === s.player) break
+        }
+        if (wildCell(s.player)) c.goal = s.player
+      } else if (c.cell === c.goal) delete c.goal
       const deer = c.kind === 8
       const target = p.list.find(
         (o) =>
@@ -70,7 +134,7 @@ export function roam(s: Game) {
       )
       if (target) c.activity = deer ? '躲避' : '追踪'
       if (target && !deer && target.cell === c.cell) break
-      const id = step(s, c, target?.cell, deer)
+      const id = step(s, c, c.goal ?? target?.cell, deer)
       if (id === undefined) break
       c.cell = id
       c.fatigue += terrainAt(id, s.mapSeed).cost

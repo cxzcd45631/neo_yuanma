@@ -1,3 +1,4 @@
+import { species } from './population'
 import { field, movement } from './content.json'
 import { handEffect } from './grid'
 import { bodyStats } from './body'
@@ -139,6 +140,12 @@ export function fieldAction(s: Game, a: FieldAction) {
       '），' +
       occupant +
       '。' +
+      (s.population?.list
+        .filter((c) => c.cell === a.target)
+        .map(
+          (c) => species[c.kind].name + ' · ' + (c.activity ?? '警戒') + '。',
+        )
+        .join('') ?? '') +
       (trail ? '辨认出' + trail + '的痕迹。' : '')
   }
   s.ap = remainingAP(s.ap, 1)

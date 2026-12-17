@@ -1361,6 +1361,7 @@ const wildlife = {
           moves: r.nMovesPerTurn,
           faction: r.nFaction,
           nocturnal: String(r.vBaseConditions).split(',').includes('492=1'),
+          human: String(r.vBaseConditions).split(',').includes('151=1'),
           timed: String(r.vBaseConditions).split(',').includes('529=1'),
           attack: r.vAttackModes,
         },
