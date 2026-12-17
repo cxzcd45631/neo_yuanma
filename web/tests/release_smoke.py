@@ -99,6 +99,7 @@ def play(page, url, touch, portrait):
 
     def pinch_zoom():
         before = saved()
+        selected = page.locator(".location b").inner_text()
         canvas = page.locator("canvas").first
         box = canvas.bounding_box()
         x = box["x"] + box["width"] / 2
@@ -115,25 +116,87 @@ def play(page, url, touch, portrait):
                     touchPoints=[dict(x=x-spread, y=y+8, id=1), dict(x=x+spread, y=y+8, id=2)],
                 ))
                 page.wait_for_timeout(60)
+            session.send("Input.dispatchTouchEvent", dict(
+                type="touchEnd", touchPoints=[dict(x=x+60, y=y+8, id=2)],
+            ))
+            page.wait_for_timeout(60)
             session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
         finally:
             session.detach()
+        expect(page.locator(".location b")).to_have_text(selected)
         page.wait_for_function("() => document.querySelector('.canvas').getAttribute('aria-label').includes('150%')")
         assert saved() == before, "Pinch changed the expedition or selected a hex"
         press("回到角色")
         page.wait_for_function("() => document.querySelector('.canvas').getAttribute('aria-label').includes('100%')")
 
+    def drag_return():
+        press("回到角色")
+        selected = page.locator(".location b").inner_text()
+        before = saved()
+        canvas = page.locator("canvas").first
+        box = canvas.bounding_box()
+        scale = min(2.2, max(1.22, box["width"] / 580))
+        x = box["x"] + box["width"] / 2 + 80 * scale
+        y = box["y"] + box["height"] * 0.54 + 20 * scale
+        session = page.context.new_cdp_session(page) if touch else None
+        try:
+            if session:
+                session.send("Input.dispatchTouchEvent", dict(
+                    type="touchStart", touchPoints=[dict(x=x, y=y, id=1)],
+                ))
+            else:
+                page.mouse.move(x, y)
+                page.mouse.down()
+            for dx in (0, 36, 60, 15, 0):
+                if session:
+                    session.send("Input.dispatchTouchEvent", dict(
+                        type="touchMove", touchPoints=[dict(x=x+dx, y=y, id=1)],
+                    ))
+                else:
+                    page.mouse.move(x + dx, y)
+                page.wait_for_timeout(120)
+            page.wait_for_timeout(650)
+            if session:
+                session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+            else:
+                page.mouse.up()
+        finally:
+            if session:
+                session.detach()
+        expect(page.locator(".location b")).to_have_text(selected)
+        assert saved() == before, "Drag-return changed the expedition or selected a hex"
+
+    def rotate_during_touch():
+        selected = page.locator(".location b").inner_text()
+        before = saved()
+        canvas = page.locator("canvas").first
+        box = canvas.bounding_box()
+        x = box["x"] + box["width"] / 2 + 80
+        y = box["y"] + box["height"] * 0.54 + 20
+        session = page.context.new_cdp_session(page)
+        try:
+            session.send("Input.dispatchTouchEvent", dict(
+                type="touchStart", touchPoints=[dict(x=x, y=y, id=1)],
+            ))
+            page.set_viewport_size(dict(width=390, height=844))
+            session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        finally:
+            session.detach()
+        expect(page.locator(".location b")).to_have_text(selected)
+        assert saved() == before, "Rotation changed the expedition or selected a hex"
+
     page.goto(url)
     ready()
+    drag_return()
     if touch:
         pinch_zoom()
         if not portrait:
-            before = saved()
-            page.set_viewport_size(dict(width=390, height=844))
+            rotation_save = saved()
+            rotate_during_touch()
             expect(page.locator("dialog.rotate-screen[open]")).to_be_visible()
             press("继续竖屏游玩")
             expect(page.locator("dialog.rotate-screen[open]")).to_have_count(0)
-            assert saved() == before, "Rotation changed the expedition"
+            assert saved() == rotation_save, "Rotation changed the expedition"
             page.set_viewport_size(dict(width=844, height=390))
             expect(page.locator("dialog.rotate-screen[open]")).to_have_count(0)
     # Open a web archive through the real menu. A failed preview must never
@@ -653,12 +716,16 @@ def play(page, url, touch, portrait):
     return equipment, route, meal, after, camp, atlas_state, tools, story, city, saved()
 
 
+def launch_browser(pw):
+    return pw.chromium.launch(
+        executable_path=shutil.which("chromium"), args=["--enable-unsafe-swiftshader"]
+    )
+
+
 def main():
     reference = None
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            executable_path=shutil.which("chromium"), args=["--enable-unsafe-swiftshader"]
-        )
+        browser = launch_browser(pw)
         for build in ("dist", "standalone"):
             folder = ROOT / build
             if not (folder / "index.html").is_file():

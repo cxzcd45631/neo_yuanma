@@ -35,7 +35,11 @@ import {
   clampZoom,
   constrainPan,
   pinchTransform,
+  beginPan,
+  dragOffset,
+  tapAllowed,
   type GesturePoint,
+  type PanStart,
 } from './gestures'
 const outline = [-50, 0, -30, -20, 30, -20, 50, 0, 30, 20, -30, 20]
 const gold = 0xffbe57,
@@ -301,12 +305,7 @@ export function HexMap(props: Props) {
     setPan({ x: (pan.x * value) / zoom, y: (pan.y * value) / zoom })
     setZoom(value)
   }
-  const gesture = useRef<{
-    x: number
-    y: number
-    dx: number
-    dy: number
-  } | null>(null)
+  const gesture = useRef<PanStart | null>(null)
   const pointers = useRef(new Map<number, GesturePoint>())
   const pinch = useRef<{
     distance: number
@@ -427,8 +426,14 @@ export function HexMap(props: Props) {
       if (
         app.screen.width !== el.clientWidth ||
         app.screen.height !== el.clientHeight
-      )
+      ) {
         app.renderer.resize(el.clientWidth, el.clientHeight)
+        // A rotation changes screen coordinates; never turn the old gesture into a tap.
+        gesture.current = null
+        pinch.current = null
+        pointers.current.clear()
+        multiple.current = false
+      }
       const center = allTiles[props.game.player]
       const size = Math.min(2.2, Math.max(1.22, app.screen.width / 580)) * zoom
       app.stage.scale.set(size)
@@ -503,12 +508,10 @@ export function HexMap(props: Props) {
           if (pointers.current.size === 1) {
             multiple.current = false
             pinch.current = null
-            gesture.current = {
-              x: e.clientX,
-              y: e.clientY,
-              dx: pan.x,
-              dy: pan.y,
-            }
+            gesture.current = beginPan(
+              { x: e.clientX, y: e.clientY },
+              pan,
+            )
           } else {
             multiple.current = true
             gesture.current = null
@@ -559,15 +562,15 @@ export function HexMap(props: Props) {
           }
           const start = gesture.current
           if (!start || !stage) return
-          const x = e.clientX - start.x,
-            y = e.clientY - start.y
-          if (Math.hypot(x, y) > 5) {
+          const offset = dragOffset(start, { x: e.clientX, y: e.clientY })
+          start.dragged = offset.dragged
+          if (offset.dragged) {
             const c = allTiles[props.game.player],
               scale = stage.app.stage.scale.x,
               area = bounds(c.id)
             setPan(
               constrainPan(
-                { x: start.dx + x, y: start.dy + y },
+                { x: start.dx + offset.x, y: start.dy + offset.y },
                 c,
                 scale,
                 area,
@@ -597,7 +600,7 @@ export function HexMap(props: Props) {
           if (
             !stage ||
             !start ||
-            Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6
+            !tapAllowed(start, { x: e.clientX, y: e.clientY })
           )
             return
           const rect = e.currentTarget.getBoundingClientRect()

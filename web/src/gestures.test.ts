@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest'
-import { clampZoom, constrainPan, pinchTransform } from './gestures'
+import {
+  beginPan,
+  clampZoom,
+  constrainPan,
+  dragOffset,
+  pinchTransform,
+  tapAllowed,
+} from './gestures'
 
 const start = {
   distance: 100,
@@ -52,6 +59,29 @@ test('pinch zoom is clamped and rejects non-finite or coincident input safely', 
       2,
     ).zoom,
   ).toBe(start.zoom)
+})
+
+test('a drag remains a drag after returning to its exact starting point', () => {
+  const origin = { x: 300, y: 180 }
+  const gesture = beginPan(origin, { x: 20, y: -10 })
+  for (const dx of [0, 36, 60, 15, 0]) {
+    const offset = dragOffset(gesture, { x: origin.x + dx, y: origin.y })
+    gesture.dragged = offset.dragged
+  }
+  expect(gesture.dragged).toBe(true)
+  expect(tapAllowed(gesture, origin)).toBe(false)
+  expect(dragOffset(gesture, origin)).toMatchObject({ x: 0, y: 0, dragged: true })
+})
+
+test('stationary long press and the shared threshold remain explicit', () => {
+  const origin = { x: 300, y: 180 }
+  const gesture = beginPan(origin, { x: 0, y: 0 })
+  expect(tapAllowed(gesture, origin)).toBe(true)
+  expect(tapAllowed(gesture, { x: 306, y: 180 })).toBe(true)
+  expect(tapAllowed(gesture, { x: 307, y: 180 })).toBe(false)
+  const moved = dragOffset(gesture, { x: 307, y: 180 })
+  gesture.dragged = moved.dragged
+  expect(tapAllowed(gesture, origin)).toBe(false)
 })
 
 test('pan clamp keeps both axes inside the world limits', () => {

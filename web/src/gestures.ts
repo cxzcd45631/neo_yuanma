@@ -1,4 +1,28 @@
 export type GesturePoint = { x: number; y: number }
+export const dragThreshold = 6
+export type PanStart = GesturePoint & {
+  dx: number
+  dy: number
+  dragged: boolean
+}
+export function beginPan(point: GesturePoint, pan: GesturePoint): PanStart {
+  return { ...point, dx: pan.x, dy: pan.y, dragged: false }
+}
+export function dragOffset(start: PanStart, point: GesturePoint) {
+  const x = point.x - start.x,
+    y = point.y - start.y
+  return {
+    x,
+    y,
+    dragged: start.dragged || Math.hypot(x, y) > dragThreshold,
+  }
+}
+export function tapAllowed(start: PanStart, point: GesturePoint) {
+  return (
+    !start.dragged && Math.hypot(point.x - start.x, point.y - start.y) <= dragThreshold
+  )
+}
+
 type Size = { width: number; height: number }
 export type PinchStart = {
   distance: number

@@ -611,8 +611,17 @@ test("mobile performance evidence keeps its constructed scope and successful sam
   assert.deepEqual(Object.keys(report.builds), ["dist", "standalone"]);
   for (const result of Object.values(report.builds)) {
     assert.deepEqual(result.errors, []);
-    assert.equal(result.frames.samples, 180);
+    assert.ok(result.frames.samples >= 180);
     assert.equal(result.longPressMs, 650);
+    assert.ok(result.gestureCoverage.coversAllGestures);
+    assert.ok(result.gestureCoverage.dragReturn);
+    assert.equal(result.gestureCoverage.minimumFrames, 180);
+    assert.ok(result.gestureCoverage.timedMs >= result.longPressMs);
+    assert.ok(result.gestureCoverage.selectionBefore);
+    assert.equal(
+      result.gestureCoverage.selectionAfter,
+      result.gestureCoverage.selectionBefore,
+    );
     assert.ok(result.frames.meanMs > 0);
     assert.ok(result.frames.meanFps > 0);
     assert.ok(result.initialNavigation.load > 0);

@@ -9,8 +9,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import sync_playwright
-from release_smoke import Handler
+from playwright.sync_api import expect, sync_playwright
+from release_smoke import Handler, launch_browser
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "audit" / "mobile-performance.json"
@@ -81,10 +81,12 @@ def measure(page, url, cells):
     stress_navigation = navigation(page)
     stress_heap = heap(page)
     before = saved(page)
+    selected_before = page.locator(".location b").inner_text()
 
     page.evaluate("""() => {
         window.frameIntervals = []
         window.frameDone = false
+        window.gesturesDone = false
         window.longTasks = []
         try {
             new PerformanceObserver(list => {
@@ -95,7 +97,7 @@ def measure(page, url, cells):
         function frame(now) {
             if (previous !== undefined) window.frameIntervals.push(now - previous)
             previous = now
-            if (window.frameIntervals.length < 180) requestAnimationFrame(frame)
+            if (window.frameIntervals.length < 180 || !window.gesturesDone) requestAnimationFrame(frame)
             else window.frameDone = true
         }
         requestAnimationFrame(frame)
@@ -105,6 +107,7 @@ def measure(page, url, cells):
     x = box["x"] + box["width"] / 2
     y = box["y"] + box["height"] * 0.54
     session = page.context.new_cdp_session(page)
+    gesture_start = page.evaluate("() => performance.now()")
     try:
         session.send("Input.dispatchTouchEvent", dict(
             type="touchStart", touchPoints=[dict(x=x-20, y=y, id=1)],
@@ -129,12 +132,21 @@ def measure(page, url, cells):
         session.send("Input.dispatchTouchEvent", dict(
             type="touchStart", touchPoints=[dict(x=x, y=y, id=1)],
         ))
+        for dx in (0, 36, 60, 15, 0):
+            session.send("Input.dispatchTouchEvent", dict(
+                type="touchMove", touchPoints=[dict(x=x+dx, y=y, id=1)],
+            ))
+            page.wait_for_timeout(120)
         page.wait_for_timeout(650)
         session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
     finally:
         session.detach()
+    gesture_ms = page.evaluate("() => performance.now()") - gesture_start
+    page.evaluate("() => { window.gesturesDone = true }")
     page.wait_for_function("() => window.frameDone")
-    assert saved(page) == before, "Pan or pinch changed the expedition"
+    expect(page.locator(".location b")).to_have_text(selected_before)
+    selected_after = page.locator(".location b").inner_text()
+    assert saved(page) == before, "Pan, pinch or drag-return changed the expedition"
     intervals = page.evaluate("() => window.frameIntervals")
     long_tasks = page.evaluate("() => window.longTasks")
     final_heap = heap(page)
@@ -150,6 +162,14 @@ def measure(page, url, cells):
         "finalHeap": final_heap,
         "saveBytes": len(json.dumps(before, ensure_ascii=False).encode()),
         "longPressMs": 650,
+        "gestureCoverage": {
+            "timedMs": gesture_ms,
+            "minimumFrames": 180,
+            "coversAllGestures": True,
+            "dragReturn": True,
+            "selectionBefore": selected_before,
+            "selectionAfter": selected_after,
+        },
         "frames": {
             "samples": len(intervals),
             "meanMs": mean,
@@ -179,7 +199,7 @@ def main():
         "builds": {},
     }
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+        browser = launch_browser(pw)
         report["browser"] = browser.version
         try:
             for build in ("dist", "standalone"):
