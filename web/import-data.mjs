@@ -1341,12 +1341,38 @@ function fieldData() {
   }
 }
 const field = fieldData()
+const pngUrl = (file) =>
+  'data:image/png;base64,' + readFileSync('../img/' + file).toString('base64')
+const wildlife = {
+  sources: Object.values(rows('creaturesources')).filter(
+    (r) => r.nX >= 0 && r.nY >= 0,
+  ),
+  blocked: Object.values(rows('forbiddenhexes')).map((r) => r.nY * 60 + r.nX),
+  duration: conditions[529].fDuration,
+  types: Object.fromEntries(
+    Object.values(rows('creatures'))
+      .filter((r) => r.id !== 23)
+      .map((r) => [
+        r.id,
+        {
+          name: r.strName,
+          public: String(r.strNamePublic).replace(/人r$/, '人'),
+          image: pngUrl(r.strImg),
+          moves: r.nMovesPerTurn,
+          faction: r.nFaction,
+          timed: String(r.vBaseConditions).split(',').includes('529=1'),
+          attack: r.vAttackModes,
+        },
+      ]),
+  ),
+}
 
 writeFileSync(
   'src/content.json',
   JSON.stringify(
     {
       terrains,
+      wildlife,
       crafting,
       field,
       items,

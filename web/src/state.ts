@@ -1,3 +1,4 @@
+import { populate, populationSchema } from './population'
 import {
   has,
   skillList,
@@ -122,6 +123,7 @@ const survivor = z
     return m
   })
 const current = shared.extend({
+  population: populationSchema.optional(),
   learned: z
     .array(
       z
@@ -265,6 +267,9 @@ export const saveSchema = z
                 (t) => t.pocket || t.item === 'boiled' || t.item === 'dirty',
               ),
           )) &&
+      (!s.population ||
+        (s.region === 'michigan' &&
+          s.population.list.every((c) => c.born <= s.turn))) &&
       (!s.learned || !!s.survey) &&
       (s.region === 'michigan') === (s.mapSeed !== undefined) &&
       (!!s.survey ||
@@ -326,6 +331,7 @@ export const saveSchema = z
   )
   .transform((s) => {
     if (s.survey) {
+      populate(s)
       // Older surveys kept clothing and hand gear in loose finds. Transfer them
       // once without rolling new loot or changing the survey cursor.
       for (const [cell, area] of Object.entries(s.survey.cells)) {
@@ -469,6 +475,7 @@ export function expedition(
     m.food = m.water = 100
     initDebt(m)
   }
+  populate(s)
   observe(s, s.seen)
   return s
 }

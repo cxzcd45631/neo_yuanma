@@ -1,3 +1,4 @@
+import { species } from './population'
 import { available } from './scavenge'
 import { readTrail } from './fieldwork'
 import { AtlasControls } from './Atlas'
@@ -56,6 +57,7 @@ type Stage = {
   landscapes: Landscape[]
   player: Texture
   ally: Texture
+  wildlife: Map<string, Texture>
   camp: Texture
 }
 function draw(
@@ -243,6 +245,21 @@ function draw(
     }
     root.addChild(marker)
   }
+  const shown = new Set<number>()
+  for (const c of g.population?.list ?? []) {
+    if (!lit.has(c.cell) || !onScreen.has(c.cell) || shown.has(c.cell)) continue
+    shown.add(c.cell)
+    const tile = allTiles[c.cell],
+      type = species[c.kind]
+    const sprite = new Sprite(stage.wildlife.get(type.image)!)
+    sprite.anchor.set(0.5, 0.8)
+    sprite.scale.set(52 / sprite.texture.width)
+    const x = tile.x + (c.cell === g.player || c.cell === g.ally ? 32 : 0)
+    sprite.position.set(x, tile.y)
+    root.addChild(sprite)
+    const count = g.population!.list.filter((o) => o.cell === c.cell).length
+    tag(type.public + (count > 1 ? ' ×' + count : ''), x, tile.y - 33, 0xff9c83)
+  }
   for (const actor of ['player', 'ally'] as const) {
     const t = allTiles[g[actor]],
       friend = actor === 'ally'
@@ -319,7 +336,14 @@ export function HexMap(props: Props) {
       ])
       if (disposed) return
       el.appendChild(app.canvas)
-      setStage({ app, landscapes, player, ally, camp })
+      const wildlife = new Map(
+        await Promise.all(
+          [...new Set(Object.values(species).map((v) => v.image))].map(
+            async (url) => [url, await load(url)] as const,
+          ),
+        ),
+      )
+      if (!disposed) setStage({ app, landscapes, player, ally, camp, wildlife })
     }
     init().catch((e) => {
       console.error(e)

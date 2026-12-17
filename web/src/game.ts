@@ -1,3 +1,5 @@
+import { populationHour } from './population'
+import { teamSight } from './state'
 import { type FieldAction, fieldAction, fieldHour } from './fieldwork'
 import { useHand, type HandAction } from './hand'
 import { handEffect } from './grid'
@@ -423,6 +425,7 @@ export function act(state: Game, action: Action): Game {
             result.mapSeed,
           )
       refreshExploration(result)
+      populationHour(result, teamSight(result))
       triggerReturn(result)
       const time = clock(result.turn)
       if (time.period !== clock(s.turn).period)
