@@ -32,6 +32,7 @@ def play(page, url, touch, portrait):
             constructor(...args) {
                 super(...args)
                 this.addEventListener("playing", () => window.playing.add(this))
+                this.addEventListener("play", () => this.playEvents = (this.playEvents || 0) + 1)
             }
         }
         const random = crypto.getRandomValues.bind(crypto)
@@ -107,8 +108,26 @@ def play(page, url, touch, portrait):
     assert menu.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     press("试听音效")
     page.wait_for_function("() => window.playing.size >= 2")
+    page.evaluate("() => window.audioAtMute = [...window.playing]")
     press(menu.get_by_label("静音"))
-    page.wait_for_function("() => [...window.playing].every(a=>a.paused||a.volume===0)")
+    page.wait_for_function("() => window.audioAtMute.every(a=>a.paused) && window.audioAtMute.at(-1).currentTime===0")
+    press(menu.get_by_label("静音"))
+    page.wait_for_function("() => !window.audioAtMute[0].paused && window.audioAtMute.at(-1).paused")
+    page.evaluate("""() => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    page.wait_for_function("() => window.audioAtMute.every(a=>a.paused) && window.audioAtMute.at(-1).currentTime===0")
+    page.evaluate("() => window.backgroundPlays = window.audioAtMute.at(-1).playEvents")
+    press("试听音效")
+    assert page.evaluate("() => window.audioAtMute.at(-1).playEvents") == page.evaluate("() => window.backgroundPlays")
+    page.evaluate("""() => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:false})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    page.wait_for_function("() => !window.audioAtMute[0].paused && window.audioAtMute.at(-1).paused")
+    press(menu.get_by_label("静音"))
+    page.wait_for_function("() => window.audioAtMute.every(a=>a.paused)")
     press(menu.get_by_label("平滑地图纹理"))
     press(menu.get_by_label("自动保存"))
     press("立即保存")

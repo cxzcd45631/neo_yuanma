@@ -28,8 +28,16 @@ export function mix(name: Track, options: Options, gesture = false) {
     song = undefined
     track = name
   }
-  for (const clip of sounds.values())
+  const effectsOff = options.mute || !options.effects || document.hidden
+  for (const clip of sounds.values()) {
     clip.volume = options.mute ? 0 : options.effects
+    if (effectsOff) {
+      // Flash stops outstanding one-shots on focus loss. Do not let an old
+      // effect continue in the background or resume unexpectedly on return.
+      clip.pause()
+      clip.currentTime = 0
+    }
+  }
   if (options.mute || !options.music || document.hidden) {
     song?.pause()
     return
@@ -40,7 +48,7 @@ export function mix(name: Track, options: Options, gesture = false) {
   if (song.paused && !song.ended) play(song)
 }
 export function cue(options: Options, a?: Action) {
-  if (options.mute || !options.effects) return
+  if (options.mute || !options.effects || document.hidden) return
   const src = !a
     ? pickup
     : a.type === 'move'
