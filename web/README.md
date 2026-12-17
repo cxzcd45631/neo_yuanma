@@ -317,10 +317,12 @@ npm run dev
 
 - `npm test` 运行 Vitest 测试，包含从新局到任务成功的回放。
 - `npm run build` 执行类型检查，产出可静态部署的 `dist/`。用 `npm run preview` 在本机验证。
-- `npm run bundle` 将脚本、样式和图片打入 `standalone/index.html`。推荐使用静态 HTTP 服务打开，以获得稳定的浏览器存储来源。
+- `npm run bundle` 将脚本、样式、图片和音频打入 `standalone/index.html`。推荐使用静态 HTTP 服务打开，以获得稳定的浏览器存储来源。
 - 开发、构建和测试都会通过 `import-data.mjs` 重新读取上级目录中的地形、物品、开局变量、生物和状态 XML，同时读取 `src/GUIInventory.as` 中的原作身体部位定义。生成的 `src/content.json` 无需提交。开发时保留仓库的 `data/`、`img/` 和 `companion_100x77.png`。公开分发前请核对素材授权。
 
 ## 发布前检查
+
+查看[构建回退与素材许可清单](../docs/web-release.md)。运行时依赖仓库内的原有音频，普通版部署时需保留相对资源目录。小尾在自主模式下可以使用自己手中的手电，缺少安全补给时会尝试取用自己货舱里的现有食水。
 
 在已执行 `npm ci` 的 `web/` 目录运行 `npm run check:release`。它依次运行全量规则测试、类型检查、普通版与单文件版构建，以及[浏览器回放](tests/release_smoke.py)。最后一步需要 Python 3、Playwright 和 Chromium。可以在独立的 Python 虚拟环境中执行以下命令。
 

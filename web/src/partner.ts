@@ -1,6 +1,8 @@
+import { useGear } from './equipment'
+import { managePocket, moveIssue, type PocketAction } from './pocket'
 import { modifier, has, unknownPlant } from './skills'
 import { applyCare, careText, planCare, type CareAction } from './care'
-import { handEffect, pocketKey, type Shape } from './grid'
+import { handEffect, energy, pocketKey, type Shape } from './grid'
 import {
   sites,
   available,
@@ -28,6 +30,7 @@ import { danger, needs, relief, short, spare, treat } from './survival'
 import { search, travel } from './rules'
 import {
   turnBudget,
+  dark,
   dist,
   goal,
   baseFor,
@@ -168,7 +171,65 @@ function refusal(s: Game, id: GroundKey) {
   if (reason === '需空瓶或半瓶水') return '背包装不下饮用水，需要空瓶或半瓶水'
   return '背包装不下' + groundName(id)
 }
+// Preview and execution share the same inventory rules. No remote ground
+// queries or random draws are allowed during this preparation step.
+function prepareEquipment(s: Game) {
+  const m = s.team.ally
+  if (!s.survey || sleeping(m.rest) || s.mode !== 'auto') return []
+  const lines: string[] = []
+  const v = m.vehicle
+  if (v?.pocket) {
+    for (const need of needs) {
+      if (!short(s, 'ally', need)) continue
+      for (const piece of v.pocket ?? []) {
+        if (!relief(s, 'ally', piece.item, need) || piece.durability === 0)
+          continue
+        const action: PocketAction = {
+          type: 'container',
+          actor: 'ally',
+          route: { root: { vehicle: true, at: 207, item: v.item }, inside: [] },
+          to: 'pack',
+          item: piece.item,
+          at: piece.at,
+        }
+        if (moveIssue(m, action)) continue
+        const result = managePocket(s, action)
+        if (result) lines.push(result)
+        break
+      }
+    }
+  }
+  const night = dark(s.ally, s.turn, 0, s.mapSeed)
+  const lamp = m.hands?.find(
+    (t) => t.item === (night ? '34.0' : '34.1') && (!night || energy(t) > 0),
+  )
+  if (lamp && (!night || !handEffect(m, 'light'))) {
+    const result = useGear(s, {
+      type: 'gear',
+      actor: 'ally',
+      cell: s.ally,
+      op: 'switch',
+      mode: night ? 'On' : 'Off',
+      device: { held: true, at: lamp.at, item: lamp.item },
+    })
+    if (result) lines.push(night ? '打开手电筒' : '关掉手电筒节省电量')
+  }
+  return lines
+}
 export function plan(s: Game) {
+  const ally = s.team.ally
+  if (
+    s.mode !== 'auto' ||
+    (!ally.vehicle && !ally.hands?.some((t) => t.item.startsWith('34.')))
+  )
+    return decide(s)
+  const draft = { ...s, team: { ...s.team, ally: structuredClone(ally) } }
+  const prep = prepareEquipment(draft)
+  const next = decide(draft)
+  if (prep.length) next.line = '我先' + prep.join('，再') + '。' + next.line
+  return next
+}
+function decide(s: Game) {
   const home = baseFor(s.player)
   const route = routes(s.ally, s.seen, s.mapSeed)
   const sight = visible(
@@ -374,7 +435,8 @@ function allyBuild(s: Game, type: string) {
 export function companionTurn(state: Game) {
   const s = structuredClone(state)
   const home = baseFor(s.player)
-  const decision = plan(s),
+  for (const line of prepareEquipment(s)) record(s, '小尾' + line + '。')
+  const decision = decide(s),
     before = s.ally
   const rest = s.team.ally.rest
   if (sleeping(rest)) return s

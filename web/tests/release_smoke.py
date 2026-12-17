@@ -1,5 +1,6 @@
 """Run after building both versions. Uses isolated local HTTP origins and fresh profiles."""
 
+import json
 import shutil
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,14 @@ def play(page, url, touch, portrait):
     page.set_default_timeout(10000)
     # The only seed used by newExpedition. All subsequent rolls use the game code.
     page.add_init_script("""{
+        window.playing = new Set()
+        const NativeAudio = Audio
+        window.Audio = class extends NativeAudio {
+            constructor(...args) {
+                super(...args)
+                this.addEventListener("playing", () => window.playing.add(this))
+            }
+        }
         const random = crypto.getRandomValues.bind(crypto)
         crypto.getRandomValues = a => a instanceof Uint32Array && a.length === 1
             ? a.fill(110) : random(a)
@@ -89,6 +98,63 @@ def play(page, url, touch, portrait):
 
     page.goto(url)
     ready()
+    # Open a web archive through the real menu. A failed preview must never
+    # touch the active save. Exercise a loaded vehicle and a charged hand lamp.
+    previous = saved()
+    press("游戏菜单")
+    menu = page.locator(".game-menu")
+    expect(menu).to_be_visible()
+    assert menu.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    press("试听音效")
+    page.wait_for_function("() => window.playing.size >= 2")
+    press(menu.get_by_label("静音"))
+    page.wait_for_function("() => [...window.playing].every(a=>a.paused||a.volume===0)")
+    press(menu.get_by_label("平滑地图纹理"))
+    press(menu.get_by_label("自动保存"))
+    press("立即保存")
+    expect(menu.locator("p[role=status]")).to_have_text("已保存当前进度。")
+    press(menu.get_by_label("自动保存"))
+    picker = menu.locator('input[type=file]')
+    picker.set_input_files(dict(name="broken.json", mimeType="application/json", buffer=b"{"))
+    expect(menu.locator("p[role=status]")).to_contain_text("原存档已保留")
+    assert saved() == previous
+    with page.expect_download() as exported:
+        press("导出存档")
+    assert json.loads(exported.value.path().read_text()) == previous
+    fixture = saved()
+    fixture["ground"] = [dict(item="3.4", count=1, cell=fixture["player"])]
+    fixture["team"]["player"].update(
+        bag=dict(food=0, water=0, parts=0, kit=0),
+        layout=[dict(item="34.0", at=0, count=1),
+                dict(item="33.1", at=4, count=1, pocket=[dict(item="10.3",at=0,count=2)]),
+                dict(item="39.0", at=6, count=1)])
+    picker.set_input_files(dict(name="gear.json", mimeType="application/json",
+                                buffer=json.dumps(fixture).encode()))
+    expect(button("确认载入")).to_be_visible()
+    assert saved() == previous
+    press("确认载入")
+    ready()
+    press("管理背包")
+    press(page.locator(".gear-panel button").filter(has_text="拉起超市购物车"))
+    press("装入AA电池 · 2 格")
+    press("开机")
+    press("打开货舱")
+    press(page.locator(".organizer button[aria-label]").nth(1))
+    press("放入超市购物车 ×1")
+    wait("s.team.player.vehicle?.pocket?.[0].item==='39.0'")
+    assert page.locator(".gear-panel").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    press("关闭背包")
+    press("结束回合")
+    wait("s.turn===2 && s.team.player.layout[0].item==='34.1' && s.team.player.layout[0].pocket[0].pocket[0].count===1")
+    equipment = saved()
+    checkpoint()
+    press("游戏菜单")
+    expect(menu.get_by_label("静音")).to_be_checked()
+    press("恢复上次备份")
+    press("确认载入")
+    ready()
+    assert saved() == previous
+
     def skill(key):
         return page.locator(f'[data-skill="{key}"]')
 
@@ -511,7 +577,7 @@ def play(page, url, touch, portrait):
     expect(page.locator(".story-report")).to_contain_text("道德")
     checkpoint()
     assert not errors, errors
-    return route, meal, after, camp, atlas_state, tools, story, city, saved()
+    return equipment, route, meal, after, camp, atlas_state, tools, story, city, saved()
 
 
 def main():
