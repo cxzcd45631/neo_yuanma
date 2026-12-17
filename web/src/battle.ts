@@ -1,3 +1,5 @@
+import { put } from './scavenge'
+import { has } from './skills'
 import { combatData as data, movement } from './content.json'
 import { reputation } from './population'
 import { clock } from './clock'
@@ -17,6 +19,7 @@ import { terrainAt } from './world'
 
 export type BattleAction =
   | { type: 'engage'; id: number }
+  | { type: 'harvest'; id: number }
   | { type: 'combat'; target: number; round: number; move: string }
 export function contact(s: Game, id?: number) {
   const p = s.population
@@ -193,6 +196,14 @@ export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
       delete c.nap
       if ((c.trauma ?? 0) >= 1) {
         exit = kind.name + '倒下了。'
+        for (const item of c.cargo ?? []) put(s, c.cell, item)
+        ;(p.dead ??= []).push({
+          cell: c.cell,
+          turn: s.turn,
+          kind: c.kind,
+          id: c.id,
+        })
+        exit += '遗留物在脚下。'
         p.list = p.list.filter((o) => o.id !== c.id)
       }
     }
@@ -229,10 +240,45 @@ export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
   }
   b.log.unshift('第 ' + b.round + ' 轮 · ' + notes.join('，'))
   b.log.length = Math.min(10, b.log.length)
+  p.rounds = (p.rounds ?? 0) + 1
   b.round++
   if (exit) {
     record(s, b.log[0] + '。' + exit)
     delete s.battle
   }
+  return true
+}
+
+import { wildlife } from './content.json'
+export function harvest(s: Game, id: number) {
+  const p = s.population,
+    d = p?.dead?.find((d) => d.id === id && d.cell === s.player)
+  if (!p || !d || s.ap < 1) return false
+  const m = s.team.player
+  const sharp = ['86.6', '21.0', '21.3', '46.0']
+  const tool = [...(m.hands ?? []), ...(layout(m) ?? [])].find((t) =>
+    sharp.includes(t.item),
+  )
+  if (!tool) return false
+  const expert = has(m, '91.11')
+  const recipe: Record<string, number> = {
+    '16.1': expert ? 400 : 403,
+    '16.3': expert ? 408 : 407,
+    '16.4': 399,
+    '16.9': expert ? 763 : 762,
+  }
+  const table = recipe[species[d.kind].corpse]
+  if (!table) return false
+  const life = 1 - 0.085 * (s.turn - d.turn)
+  if (life <= 0) return false
+  for (const { ref, count } of wildlife.yields[
+    String(table) as keyof typeof wildlife.yields
+  ]) {
+    if (ref === '101.9' || ref === '101.6') put(s, s.player, ref, count, life)
+    if (ref === '4.4') put(s, s.player, ref, count)
+  }
+  s.ap = Number((s.ap - 1).toFixed(2))
+  p.dead = p.dead!.filter((o) => o !== d)
+  record(s, '你处理了' + species[d.kind].name + '的遗体，产物放在脚下。')
   return true
 }

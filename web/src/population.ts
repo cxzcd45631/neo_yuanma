@@ -40,6 +40,17 @@ export const populationSchema = z
   .object({
     seed: z.number().int().min(0).max(0xffffffff),
     next: positive,
+    rounds: z.number().int().nonnegative().optional(),
+    dead: z
+      .array(
+        z.object({
+          id: positive,
+          cell: positive.refine(wildCell),
+          kind: positive.refine((n) => !!species[n]),
+          turn: positive,
+        }),
+      )
+      .optional(),
     relations: z
       .record(
         z.string().refine((k) => Object.hasOwn(wildlife.factions, k)),
@@ -75,6 +86,7 @@ export function sourceAt(id: number, roll: number) {
 export function populationHour(s: Game, sight: Set<number>) {
   const p = s.population
   if (!p) return
+  if (p.dead) p.dead = p.dead.filter((d) => (s.turn - d.turn) * 0.085 < 1)
   p.list = p.list.filter(
     (c) =>
       !species[c.kind].timed ||

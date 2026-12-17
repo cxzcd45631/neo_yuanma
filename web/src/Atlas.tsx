@@ -1,3 +1,4 @@
+import { layout } from './inventory'
 import { species, standing, factions } from './population'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -309,6 +310,31 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
                             提议交谈
                           </button>
                         )}
+                    </div>
+                  ))}
+                {s.population?.dead
+                  ?.filter((d) => d.cell === s.player)
+                  .map((d) => (
+                    <div className="atlas-jump" key={d.id}>
+                      <strong>{species[d.kind].name}遗体</strong>
+                      {['16.1', '16.3', '16.4', '16.9'].includes(
+                        species[d.kind].corpse,
+                      ) && (
+                        <button
+                          disabled={
+                            s.ap < 1 ||
+                            ![
+                              ...(s.team.player.hands ?? []),
+                              ...(layout(s.team.player) ?? []),
+                            ].some((t) =>
+                              ['86.6', '21.0', '21.3', '46.0'].includes(t.item),
+                            )
+                          }
+                          onClick={() => send({ type: 'harvest', id: d.id })}
+                        >
+                          用锐器取肉 · 1 AP
+                        </button>
+                      )}
                     </div>
                   ))}
                 {s.population?.relations && (

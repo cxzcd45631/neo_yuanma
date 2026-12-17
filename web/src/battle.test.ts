@@ -50,3 +50,31 @@ test('ranged shots consume the correct loose round and wear down the held weapon
   expect(layout(n.team.player)?.some((t) => t.item === '10.10')).toBe(false)
   expect(n.team.player.hands![0].durability).toBe(0.99)
 })
+test('defeat moves cargo once, harvest is local and single use', () => {
+  const s = start(8)
+  s.ground = []
+  const c = s.population!.list[0]
+  c.trauma = 0.999
+  c.nap = 1
+  c.cargo = ['parts']
+  s.battle!.range = 1
+  const n = load(act(s, { type: 'combat', move: 'punch', target: 1, round: 1 }))
+  expect(n.battle).toBeUndefined()
+  expect(n.population!.list).toHaveLength(0)
+  expect(n.ground.map((g) => g.item)).toEqual(['parts'])
+  const a = { type: 'harvest', id: 1 } as const
+  expect(act(n, a)).toBe(n)
+  expect(receive(n.team.player, '86.6')).toBe(true)
+  const g = load(act(n, a))
+  expect(g.ground.find((t) => t.item === '101.6')?.count).toBe(3)
+  expect(act(g, a)).toBe(g)
+})
+test('combat time rolls into world time exactly once at 100 rounds', () => {
+  const s = start()
+  s.population!.rounds = 99
+  const n = load(
+    act(s, { type: 'combat', move: 'withdraw', target: 1, round: 1 }),
+  )
+  expect(n.turn).toBe(2)
+  expect(n.population!.rounds).toBe(0)
+})

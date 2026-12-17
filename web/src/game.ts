@@ -1,4 +1,4 @@
-import { combat, contact, type BattleAction } from './battle'
+import { harvest, combat, contact, type BattleAction } from './battle'
 import { roam } from './wild'
 import { populationHour, greet } from './population'
 import { teamSight } from './state'
@@ -147,8 +147,16 @@ export function act(state: Game, action: Action): Game {
   switch (action.type) {
     case 'engage':
       return contact(s, action.id) ? s : state
-    case 'combat':
-      return combat(s, action) ? s : state
+    case 'harvest':
+      return harvest(s, action.id) ? s : state
+    case 'combat': {
+      if (!combat(s, action)) return state
+      if (!s.battle && (s.population?.rounds ?? 0) >= 100) {
+        s.population!.rounds! -= 100
+        return act(s, { type: 'end' })
+      }
+      return s
+    }
     case 'greet': {
       const message = greet(s, action.id)
       if (!message) return state

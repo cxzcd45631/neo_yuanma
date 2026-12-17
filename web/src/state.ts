@@ -293,6 +293,15 @@ export const saveSchema = z
           : !!s.weather && (!thermal(core).fatal || health === 0)
       }) &&
       s.seen.every((id) => allTiles[id]?.region === (s.region ?? 'demo')) &&
+      (!s.population?.dead ||
+        s.population.dead.every(
+          (d, i, list) =>
+            d.turn <= s.turn &&
+            d.id < s.population!.next &&
+            s.seen.includes(d.cell) &&
+            !s.population!.list.some((c) => c.id === d.id) &&
+            list.findIndex((o) => o.id === d.id) === i,
+        )) &&
       validVisit(s) &&
       validBattle(s) &&
       validSurvey(s) &&

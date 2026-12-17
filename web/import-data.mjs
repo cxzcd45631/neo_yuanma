@@ -1423,7 +1423,17 @@ const combatData = {
   block: modifier(154, 'm_fDefense'),
   dodge: modifier(153, 'm_fDefense'),
 }
+const carcasses = rows('treasuretable')
 const wildlife = {
+  yields: Object.fromEntries(
+    [399, 400, 403, 407, 408, 762, 763].map((id) => [
+      id,
+      carcasses[id].aTreasures.split(',').map((t) => {
+        const [ref, , qty] = t.split('x')
+        return { ref, count: Number(qty.split('-')[0]) }
+      }),
+    ]),
+  ),
   factions: Object.fromEntries(
     Object.values(rows('factions')).map((r) => [
       r.id,
@@ -1458,6 +1468,7 @@ const wildlife = {
           human: String(r.vBaseConditions).split(',').includes('151=1'),
           timed: String(r.vBaseConditions).split(',').includes('529=1'),
           attack: r.vAttackModes,
+          corpse: carcasses[r.nCorpseID].aTreasures.split('x')[0],
         },
       ]),
   ),
