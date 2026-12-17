@@ -104,12 +104,22 @@ def play(page, url, skills, path, check_skills, journey=None):
         follow(journey["path"], journey["keys"])
         if 86 in journey["path"]:
             s = check_node(0)
-            assert s["survey"]["cells"][str(s["player"])]["loose"]["11.3"] == 1
+            assert s["survey"]["cells"][str(s["player"])]["loose"].get("11.3") is None
+            assert any(t["item"] == "11.3" for t in s["ground"])
             press("搜刮")
             urn = page.locator(".find").filter(has_text="骨灰瓮")
             expect(urn).to_be_visible()
-            expect(urn.locator("button")).to_have_count(0)
-            press("关闭搜刮")
+            pickup = urn.get_by_role("button", name="拾取 1 件", exact=True)
+            expect(pickup).to_be_visible()
+            pickup.click()
+            page.wait_for_function(
+                "() => { const s = %s; return !s.ground.some(t => t.item === '11.3') && "
+                "s.team.player.layout?.some(t => t.item === '11.3' && t.count === 1); }" % SAVE
+            )
+            page.reload()
+            s = check_node(0)
+            assert any(t["item"] == "11.3" for t in s["team"]["player"]["layout"])
+            assert not any(t["item"] == "11.3" for t in s["ground"])
     assert not errors, errors
 
 

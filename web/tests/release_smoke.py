@@ -156,6 +156,8 @@ def play(page, url, touch, portrait):
     assert saved() == previous
 
     # Stage 62: source fonts, explicit GUIValues profiles and keyboard return paths.
+    # Let the menu-close effect replace its keydown closure before using F1.
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     page.keyboard.press("F1")
     expect(menu).to_be_visible()
     menu.get_by_label("界面布局", exact=True).select_option("800")

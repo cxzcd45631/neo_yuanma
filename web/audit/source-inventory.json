@@ -15,9 +15,9 @@
   "itemKeys": {
     "unique": 537,
     "duplicates": {},
-    "cargo": 189,
+    "cargo": 206,
     "basic": 4,
-    "either": 192,
+    "either": 209,
     "prices": 537
   },
   "encounters": {
@@ -9376,7 +9376,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wearEffects"
+      ]
     },
     {
       "id": 527,
@@ -9387,7 +9389,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wearEffects"
+      ]
     },
     {
       "id": 528,
@@ -10240,7 +10244,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wearEffects"
+      ]
     },
     {
       "id": 605,
@@ -10251,7 +10257,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wearEffects"
+      ]
     },
     {
       "id": 606,
@@ -10769,7 +10777,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wearEffects"
+      ]
     },
     {
       "id": 652,
@@ -11684,7 +11694,9 @@
       "next": "",
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wearEffects"
+      ]
     },
     {
       "id": 735,
@@ -15821,7 +15833,7 @@
       "name": "瓶子",
       "description": "瘆银色骨灰瓮",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16320,7 +16332,7 @@
       "name": "头饰",
       "description": "夜视镜(关闭)",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16700,7 +16712,7 @@
       "name": "步枪",
       "description": "高科技步枪",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16988,7 +17000,7 @@
       "name": "步枪",
       "description": "配有瞄准镜的猎枪",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -17006,7 +17018,7 @@
       "name": "步枪",
       "description": "可背带且配有瞄准镜的猎枪",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -18637,7 +18649,7 @@
       "name": "小型动物毛皮",
       "description": "小块毛皮",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19357,7 +19369,7 @@
       "name": "头饰",
       "description": "巴拉克拉防火头巾",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19366,7 +19378,7 @@
       "name": "头饰",
       "description": "战术头盔",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19420,7 +19432,7 @@
       "name": "涂抹棒",
       "description": "桃木棒（未点燃）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19429,7 +19441,7 @@
       "name": "涂抹棒",
       "description": "桃木棒（点燃）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19438,7 +19450,7 @@
       "name": "细枝",
       "description": "少量树皮和细枝",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19456,7 +19468,7 @@
       "name": "棍棒",
       "description": "棍棒",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19465,7 +19477,7 @@
       "name": "存储",
       "description": "软桦篓包",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19474,7 +19486,7 @@
       "name": "服饰(衬衫)",
       "description": "兽皮大衣",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19663,7 +19675,7 @@
       "name": "服饰(衬衫)",
       "description": "蓝蛙肩带",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19690,7 +19702,7 @@
       "name": "头饰",
       "description": "XM54防毒面具",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19852,7 +19864,7 @@
       "name": "文件",
       "description": "从蓝蛙圣书中撕下的几页",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {

@@ -129,8 +129,8 @@
   "encounter|555": {
     "logic": {
       "status": "partial",
-      "evidence": "web/src/eventAudit.test.ts",
-      "note": "防护分支注入条件，不代表正常取得"
+      "evidence": "web/src/specialItems.test.ts: event 555 changes from unprotected outcomes",
+      "note": "实际穿戴装备分支，另由 eventAudit.test.ts 注入条件对照；不代表已步行到达或取得全部防护物品"
     }
   },
   "response|2:3": {
@@ -201,6 +201,121 @@
       "status": "partial",
       "evidence": "web/src/equipment.test.ts",
       "note": "测试注入导航程序，检查安装及启动；自然取得路径与完整规则待核实"
+    }
+  },
+  "item|11.3": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: scavengingData.cargo[11.3]",
+      "note": "原表 13、名称、图片、重量、尺寸和堆叠定义"
+    }
+  },
+  "item|102.6": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: clothes[102.6], pockets[102.6], scavengingData.containerLoot[102.6]",
+      "note": "原槽位 17、2x2 容器、表 595 和 charge profile 32"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts",
+      "note": "覆盖真实来源表、穿戴、滤芯内容、耗尽和读档；正常事件入口及完整战斗损耗待核实"
+    }
+  },
+  "item|40.0": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: XM54 without a cartridge has no 605",
+      "note": "构造有效滤芯验证装备耗电与耗尽；自然取得和全部用途待核实"
+    }
+  },
+  "item|40.1": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: XM54 without a cartridge has no 605",
+      "note": "耗尽后保留在面具容器内且不产生 605"
+    }
+  },
+  "item|4.0": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: face depths stack independently",
+      "note": "另由 clothing.test.ts 验证正常公寓搜刮生成与穿戴；734/736 实时分支、层级冲突和读档"
+    }
+  },
+  "item|102.4": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: face depths stack independently",
+      "note": "与面部内层深度冲突，完整防护数值和自然入口待核实"
+    }
+  },
+  "item|102.5": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: face depths stack independently",
+      "note": "头盔层穿戴与读档；战斗防护和自然入口待核实"
+    }
+  },
+  "item|18.5": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: scavengingData.possessions[18.5], crafting.aging[18.5]",
+      "note": "全局持有条件 546 与每小时 0.5 损耗"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: lit smudge provides 546",
+      "note": "构造物品验证空手拾取、双手失败、燃尽和读档；正常点燃流程待核实"
+    }
+  },
+  "item|60.2": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: all three rifle definitions",
+      "note": "构造物品验证携带、放下与剧情需求；无自然来源、射击、肩背或弹药结论"
+    }
+  },
+  "item|60.3": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: all three rifle definitions",
+      "note": "构造物品验证携带、放下与剧情需求；射击、弹药和自然入口待核实"
+    }
+  },
+  "item|60.5": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/specialItems.test.ts: all three rifle definitions",
+      "note": "构造物品验证携带、放下与剧情需求；射击、弹药和自然入口待核实"
+    }
+  },
+  "condition|546": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/conditionState.ts: memberConditions",
+      "note": "由 specialItems.test.ts 验证实际持有 18.5、燃尽后移除；正常剧情入口待核实"
+    }
+  },
+  "condition|605": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/clothing.ts: conditions",
+      "note": "由 specialItems.test.ts 验证 XM54 与有效滤芯；SWF 对照和正常入口待核实"
+    }
+  },
+  "condition|734": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/conditionState.ts: memberConditions",
+      "note": "由面部装备实时推导，735 链式计时未伪装成剧情标记"
+    }
+  },
+  "condition|736": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/conditionState.ts: memberConditions",
+      "note": "当前由 734 提供粗制过滤器分支，原 735→736 概率链仍待完整模拟"
     }
   },
   "encounter|1929": {

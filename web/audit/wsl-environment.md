@@ -23,7 +23,7 @@ node .wsl-tools/deps/node_modules/vite/bin/vite.js build --mode standalone --con
 
 独立配置复制了当前 `vite.config.ts` 的构建选项。以后修改正式配置时应同步检查这份本地配置。它不会随仓库提交。
 
-浏览器回放使用 Ubuntu 构建产物，不截图、不读取已有存档。以下入口提供临时端口和隔离浏览器。当前本地工具目录包含 `dist → linux-dist` 和 `standalone → linux-standalone` 两个符号链接，若重建本地环境需恢复它们。
+浏览器回放使用 Ubuntu 构建产物，不截图、不读取已有存档。`audit:ui` 会更新普通 `dist`；`run-wsl-smoke.py` 则读取本工具目录下 `dist → linux-dist` 和 `standalone → linux-standalone` 两个符号链接。因此发布回放前需先执行上面两条隔离 Vite 构建命令，不能只依赖 `audit:ui` 的普通构建。若重建本地环境需恢复符号链接。
 
 ```bash
 .wsl-tools/venv/bin/python audit/run-wsl-smoke.py

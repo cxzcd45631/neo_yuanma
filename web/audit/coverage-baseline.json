@@ -366,21 +366,21 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 268,
+          "partial": 284,
           "missing": 0,
-          "unknown": 268,
+          "unknown": 252,
           "not-applicable": 0
         },
         "logic": {
-          "met": 0,
-          "partial": 11,
+          "met": 1,
+          "partial": 20,
           "missing": 0,
-          "unknown": 525,
+          "unknown": 515,
           "not-applicable": 0
         },
         "ui": {
-          "met": 0,
-          "partial": 2,
+          "met": 1,
+          "partial": 1,
           "missing": 0,
           "unknown": 534,
           "not-applicable": 0
@@ -548,16 +548,16 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 190,
+          "partial": 196,
           "missing": 0,
-          "unknown": 681,
+          "unknown": 675,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 1,
+          "partial": 5,
           "missing": 0,
-          "unknown": 870,
+          "unknown": 866,
           "not-applicable": 0
         },
         "ui": {
@@ -767,17 +767,17 @@
       "denominator": 4391,
       "status": {
         "data": {
-          "met": 1149,
-          "partial": 4,
+          "met": 1152,
+          "partial": 1,
           "missing": 69,
           "unknown": 3169,
           "not-applicable": 0
         },
         "logic": {
           "met": 35,
-          "partial": 1114,
+          "partial": 1117,
           "missing": 0,
-          "unknown": 3242,
+          "unknown": 3239,
           "not-applicable": 0
         },
         "ui": {
@@ -1406,7 +1406,10 @@
       ],
       "optics": [
         "100.0",
-        "100.1"
+        "100.1",
+        "60.2",
+        "60.3",
+        "60.5"
       ],
       "fallback": [
         {
@@ -1436,7 +1439,7 @@
         "encounters": [],
         "possess": "",
         "face": [],
-        "cargo": false,
+        "cargo": true,
         "clothes": false,
         "skill": false
       },
@@ -1452,7 +1455,7 @@
         "encounters": [],
         "possess": "=546",
         "face": [],
-        "cargo": false,
+        "cargo": true,
         "clothes": false,
         "skill": false
       },
@@ -1469,7 +1472,7 @@
         ],
         "possess": "",
         "face": [],
-        "cargo": false,
+        "cargo": true,
         "clothes": false,
         "skill": false
       },
@@ -1490,8 +1493,8 @@
         "face": [
           605
         ],
-        "cargo": false,
-        "clothes": false,
+        "cargo": true,
+        "clothes": true,
         "skill": false
       },
       {
@@ -1537,7 +1540,7 @@
           734
         ],
         "cargo": true,
-        "clothes": false,
+        "clothes": true,
         "skill": false
       },
       {
@@ -1568,7 +1571,7 @@
           734
         ],
         "cargo": true,
-        "clothes": false,
+        "clothes": true,
         "skill": false
       },
       {
@@ -1606,8 +1609,8 @@
           526,
           734
         ],
-        "cargo": false,
-        "clothes": false,
+        "cargo": true,
+        "clothes": true,
         "skill": false
       },
       {
@@ -1632,7 +1635,7 @@
         "encounters": [],
         "possess": "",
         "face": [],
-        "cargo": false,
+        "cargo": true,
         "clothes": false,
         "skill": false
       },
@@ -1652,7 +1655,7 @@
         ],
         "possess": "",
         "face": [],
-        "cargo": false,
+        "cargo": true,
         "clothes": false,
         "skill": false
       },
@@ -1675,7 +1678,7 @@
         ],
         "possess": "",
         "face": [],
-        "cargo": false,
+        "cargo": true,
         "clothes": false,
         "skill": false
       },
@@ -1882,11 +1885,11 @@
       "hacking": 6
     },
     "responseClasses": {
-      "matched": 1149,
+      "matched": 1152,
       "self": 130,
       "outside": 3039,
       "target": 69,
-      "requirement": 4
+      "requirement": 1
     },
     "unprobed": [],
     "duplicateResponses": {
@@ -1972,18 +1975,18 @@
       "source": "data/itemtypes.xml#id=2",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: scavengingData.labels",
-        "note": "搜刮名称存在，未纳入携带定义"
+        "evidence": "web/src/content.json: scavengingData.cargo[11.3]",
+        "note": "原表 13、名称、图片、重量、尺寸和堆叠定义"
       },
       "logic": {
-        "status": "partial",
-        "evidence": "web/audit/field-audit.mjs: fieldProbe",
-        "note": "宝物表 13 产出，存读档保留，不能通过 gatherResource 取得"
+        "status": "met",
+        "evidence": "web/audit/field-audit.mjs: fieldProbe; web/src/specialItems.test.ts",
+        "note": "正常路线拾取并读档；转交、放下、重复拾取失败和非法 gatherResource 均已测试"
       },
       "ui": {
-        "status": "partial",
+        "status": "met",
         "evidence": "web/audit/verify_openings.py: journeys.json #1",
-        "note": "回到地图后搜刮可见骨灰瓮，未提供拾取按钮"
+        "note": "新局步行到达节点 86，回地图点击拾取骨灰瓮，刷新后核对背包与地面"
       },
       "swf": {
         "status": "unknown",
@@ -3566,9 +3569,9 @@
       "label": "夜视镜(关闭)",
       "source": "data/itemtypes.xml#id=57",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -3745,9 +3748,9 @@
         "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: face depths stack independently",
+        "note": "另由 clothing.test.ts 验证正常公寓搜刮生成与穿戴；734/736 实时分支、层级冲突和读档"
       },
       "ui": {
         "status": "unknown",
@@ -4784,14 +4787,14 @@
       "label": "高科技步枪",
       "source": "data/itemtypes.xml#id=99",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: all three rifle definitions",
+        "note": "构造物品验证携带、放下与剧情需求；无自然来源、射击、肩背或弹药结论"
       },
       "ui": {
         "status": "unknown",
@@ -5712,14 +5715,14 @@
       "label": "配有瞄准镜的猎枪",
       "source": "data/itemtypes.xml#id=131",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: all three rifle definitions",
+        "note": "构造物品验证携带、放下与剧情需求；射击、弹药和自然入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -5770,14 +5773,14 @@
       "label": "可背带且配有瞄准镜的猎枪",
       "source": "data/itemtypes.xml#id=133",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: all three rifle definitions",
+        "note": "构造物品验证携带、放下与剧情需求；射击、弹药和自然入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -11019,9 +11022,9 @@
       "label": "小块毛皮",
       "source": "data/itemtypes.xml#id=314",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -13339,14 +13342,14 @@
       "label": "巴拉克拉防火头巾",
       "source": "data/itemtypes.xml#id=394",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: face depths stack independently",
+        "note": "与面部内层深度冲突，完整防护数值和自然入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -13368,14 +13371,14 @@
       "label": "战术头盔",
       "source": "data/itemtypes.xml#id=395",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: face depths stack independently",
+        "note": "头盔层穿戴与读档；战斗防护和自然入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -13542,9 +13545,9 @@
       "label": "桃木棒（未点燃）",
       "source": "data/itemtypes.xml#id=401",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -13571,14 +13574,14 @@
       "label": "桃木棒（点燃）",
       "source": "data/itemtypes.xml#id=402",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.possessions[18.5], crafting.aging[18.5]",
+        "note": "全局持有条件 546 与每小时 0.5 损耗"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: lit smudge provides 546",
+        "note": "构造物品验证空手拾取、双手失败、燃尽和读档；正常点燃流程待核实"
       },
       "ui": {
         "status": "unknown",
@@ -13600,9 +13603,9 @@
       "label": "少量树皮和细枝",
       "source": "data/itemtypes.xml#id=403",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -13658,9 +13661,9 @@
       "label": "棍棒",
       "source": "data/itemtypes.xml#id=405",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -13687,9 +13690,9 @@
       "label": "软桦篓包",
       "source": "data/itemtypes.xml#id=406",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -13716,9 +13719,9 @@
       "label": "兽皮大衣",
       "source": "data/itemtypes.xml#id=407",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -14325,9 +14328,9 @@
       "label": "蓝蛙肩带",
       "source": "data/itemtypes.xml#id=428",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -14359,9 +14362,9 @@
         "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: XM54 without a cartridge has no 605",
+        "note": "构造有效滤芯验证装备耗电与耗尽；自然取得和全部用途待核实"
       },
       "ui": {
         "status": "unknown",
@@ -14388,9 +14391,9 @@
         "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts: XM54 without a cartridge has no 605",
+        "note": "耗尽后保留在面具容器内且不产生 605"
       },
       "ui": {
         "status": "unknown",
@@ -14412,14 +14415,14 @@
       "label": "XM54防毒面具",
       "source": "data/itemtypes.xml#id=431",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: clothes[102.6], pockets[102.6], scavengingData.containerLoot[102.6]",
+        "note": "原槽位 17、2x2 容器、表 595 和 charge profile 32"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/specialItems.test.ts",
+        "note": "覆盖真实来源表、穿戴、滤芯内容、耗尽和读档；正常事件入口及完整战斗损耗待核实"
       },
       "ui": {
         "status": "unknown",
@@ -14934,9 +14937,9 @@
       "label": "从蓝蛙圣书中撕下的几页",
       "source": "data/itemtypes.xml#id=449",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -42473,9 +42476,9 @@
       "label": "戴上暖和的面罩",
       "source": "data/conditions.xml#id=526",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wearEffects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -42501,9 +42504,9 @@
       "label": "戴上IV型头盔",
       "source": "data/conditions.xml#id=527",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wearEffects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -43038,9 +43041,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/conditionState.ts: memberConditions",
+        "note": "由 specialItems.test.ts 验证实际持有 18.5、燃尽后移除；正常剧情入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -44657,9 +44660,9 @@
       "label": "全局派系声望增加 4（蓝蛙教徒）",
       "source": "data/conditions.xml#id=604",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wearEffects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -44685,14 +44688,14 @@
       "label": "戴生化面具",
       "source": "data/conditions.xml#id=605",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wearEffects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/clothing.ts: conditions",
+        "note": "由 specialItems.test.ts 验证 XM54 与有效滤芯；SWF 对照和正常入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -45973,9 +45976,9 @@
       "label": "欢迎来到萨吉诺",
       "source": "data/conditions.xml#id=651",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wearEffects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -48297,14 +48300,14 @@
       "label": "戴着粗制空气过滤器",
       "source": "data/conditions.xml#id=734",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wearEffects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/conditionState.ts: memberConditions",
+        "note": "由面部装备实时推导，735 链式计时未伪装成剧情标记"
       },
       "ui": {
         "status": "unknown",
@@ -48358,9 +48361,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/conditionState.ts: memberConditions",
+        "note": "当前由 734 提供粗制过滤器分支，原 735→736 概率链仍待完整模拟"
       },
       "ui": {
         "status": "unknown",
@@ -109254,8 +109257,8 @@
       },
       "logic": {
         "status": "partial",
-        "evidence": "web/src/eventAudit.test.ts",
-        "note": "防护分支注入条件，不代表正常取得"
+        "evidence": "web/src/specialItems.test.ts: event 555 changes from unprotected outcomes",
+        "note": "实际穿戴装备分支，另由 eventAudit.test.ts 注入条件对照；不代表已步行到达或取得全部防护物品"
       },
       "ui": {
         "status": "unknown",
@@ -145476,14 +145479,14 @@
       "label": "938 → 941",
       "source": "data/encounters.xml#id=938",
       "data": {
-        "status": "partial",
+        "status": "met",
         "evidence": "web/audit/response-audit.mjs: matchEdges",
-        "note": "需求未解析 60.3"
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -145500,7 +145503,7 @@
       "weight": 1,
       "raw": "60.3x1=941x1x0x0x0",
       "ordinal": 8,
-      "classification": "requirement",
+      "classification": "matched",
       "sourceFingerprint": "452350d037b4e8dfa32d5e3d1abbd62eff6798514211ee41bff7882ce112aa00"
     },
     {
@@ -145542,14 +145545,14 @@
       "label": "938 → 941",
       "source": "data/encounters.xml#id=938",
       "data": {
-        "status": "partial",
+        "status": "met",
         "evidence": "web/audit/response-audit.mjs: matchEdges",
-        "note": "需求未解析 60.5"
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -145566,7 +145569,7 @@
       "weight": 1,
       "raw": "60.5x1=941x1x0x0x0",
       "ordinal": 10,
-      "classification": "requirement",
+      "classification": "matched",
       "sourceFingerprint": "452350d037b4e8dfa32d5e3d1abbd62eff6798514211ee41bff7882ce112aa00"
     },
     {
@@ -145575,14 +145578,14 @@
       "label": "938 → 941",
       "source": "data/encounters.xml#id=938",
       "data": {
-        "status": "partial",
+        "status": "met",
         "evidence": "web/audit/response-audit.mjs: matchEdges",
-        "note": "需求未解析 60.2"
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -145599,7 +145602,7 @@
       "weight": 1,
       "raw": "60.2x1=941x1x0x0x0",
       "ordinal": 11,
-      "classification": "requirement",
+      "classification": "matched",
       "sourceFingerprint": "452350d037b4e8dfa32d5e3d1abbd62eff6798514211ee41bff7882ce112aa00"
     },
     {
