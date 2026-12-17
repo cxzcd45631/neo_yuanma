@@ -237,16 +237,14 @@ test("forward and reverse recipes have separate registration and data checks", (
     ids("reverseRecipe").map((r) => [Number(r.id), r.reverse]),
     reverse.map((r) => [r.nID, r.nReverse]),
   );
-  assert.deepEqual(
-    ids("reverseRecipe")
-      .filter((r) => r.logic.status === "partial")
-      .map((r) => r.id),
-    ["18", "19", "35"],
+  assert.equal(
+    ids("reverseRecipe").filter((r) => r.logic.status === "partial").length,
+    45,
   );
   assert.equal(find("reverseRecipe", 15).data.status, "partial");
-  assert.equal(find("reverseRecipe", 15).logic.status, "missing");
-  assert.equal(find("recipe", 3).data.status, "missing");
-  assert.equal(baseline.summaries.recipe.status.logic.missing, 84);
+  assert.equal(find("reverseRecipe", 15).logic.status, "partial");
+  assert.equal(find("recipe", 3).data.status, "partial");
+  assert.equal(baseline.summaries.recipe.status.logic.missing, 0);
   assert.deepEqual(
     baseline.details.sharedRecipeNames["分析过的水"],
     [79, 80, 81, 82],

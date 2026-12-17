@@ -1,4 +1,5 @@
-import { has } from './skills'
+import { abilities, has } from './skills'
+import { random } from './random'
 import { crafting } from './content.json'
 import { freshLabel } from './freshness'
 import { remainingAP } from './world'
@@ -12,7 +13,13 @@ import {
   receive,
   type Stack,
 } from './inventory'
-import { put, pickup, groundName, contentKey } from './scavenge'
+import {
+  put,
+  pickup,
+  groundName,
+  contentKey,
+  labels as sourceLabels,
+} from './scavenge'
 import type { Actor, Game } from './state'
 
 const { plans, components, tools } = crafting
@@ -37,7 +44,7 @@ function dismantle(id: 18 | 19) {
       .join('、'),
   }
 }
-export const recipes = {
+const baseRecipes = {
   picks: { plan: plans[15], label: '制撬锁器', yield: '撬锁器 ×1' },
   splint: { plan: plans[26], label: '制夹板', yield: '自制夹板 ×1' },
   rope: { plan: plans[35], label: '接绳', yield: '少量长绳 ×1' },
@@ -90,7 +97,67 @@ export const recipes = {
   },
   boil: { plan: plans[4], label: '煮水', yield: items.boiled.name + ' ×1' },
 }
-export type Recipe = keyof typeof recipes
+type LegacyPlan = (typeof plans)[keyof typeof plans]
+type GenericPlan =
+  (typeof crafting.genericPlans)[keyof typeof crafting.genericPlans]
+type AnyPlan = LegacyPlan | GenericPlan
+type Definition = { plan: AnyPlan; label: string; yield: string }
+const inherited = baseRecipes as Record<string, Definition>
+function outputText(groups: GenericPlan['outputs']) {
+  return groups
+    .flat()
+    .filter((entry) => entry.ref !== '0.0')
+    .map(
+      (entry) =>
+        (sourceLabels[entry.ref] ?? entry.ref) +
+        ' ×' +
+        (entry.min === entry.max
+          ? entry.min
+          : entry.min + '–' + entry.max) +
+        (entry.chance < 1 ? '（' + entry.chance * 100 + '%）' : ''),
+    )
+    .join('、')
+}
+export const recipes: Record<string, Definition> = { ...inherited }
+const forward = new Set(
+  Object.values(inherited).map((definition) => definition.plan.id),
+)
+for (const [key, plan] of Object.entries(crafting.genericPlans)) {
+  const id = Number(key)
+  if (!forward.has(id))
+    recipes['r' + id] = {
+      plan,
+      label: plan.name,
+      yield: outputText(plan.outputs),
+    }
+}
+for (const [key, reverse] of Object.entries(crafting.genericReverse)) {
+  const id = Number(key)
+  if ([18, 19, 35].includes(id)) continue
+  const plan = crafting.genericPlans[key as keyof typeof crafting.genericPlans]
+  const outputs = reverse.parts.map((part) => [
+    { ref: part.ref, chance: 1, min: part.count, max: part.count },
+  ])
+  recipes['u' + id] = {
+    plan: {
+      ...plan,
+      inputs: [
+        {
+          id: 0,
+          name: sourceLabels[plan.output] ?? plan.output,
+          matches: [plan.output],
+          count: 1,
+          tool: false,
+        },
+        ...reverse.tools,
+      ],
+      outputs,
+    },
+    label: '拆解' + (sourceLabels[plan.output] ?? plan.output),
+    yield: outputText(outputs),
+  }
+}
+export type Recipe = string
 export type CraftAction = {
   type: 'craft'
   recipe: Recipe
@@ -117,22 +184,15 @@ type Source = {
 // objects in different slots remain separate even if their labels round alike.
 function sources(s: Game, actor: Actor, recipe: Recipe) {
   const out: Source[] = []
-  if (has(s.team[actor], '91.13'))
-    out.push({
-      from: 'skill',
-      key: 'skill:91.13',
-      ref: '91.13',
-      count: 1,
-      label: '精通锁理',
-    })
-  if (has(s.team[actor], '91.11'))
-    out.push({
-      from: 'skill',
-      key: 'skill:91.11',
-      ref: '91.11',
-      count: 1,
-      label: '陷阱技能',
-    })
+  for (const [ref, ability] of Object.entries(abilities))
+    if (has(s.team[actor], ref as keyof typeof abilities))
+      out.push({
+        from: 'skill',
+        key: 'skill:' + ref,
+        ref,
+        count: 1,
+        label: ability.name,
+      })
   function add(stack: Stack | Pile, position: number) {
     if (stack.pocket || stack.durability === 0) return
     const ground = 'cell' in stack
@@ -169,15 +229,16 @@ function sources(s: Game, actor: Actor, recipe: Recipe) {
   s.ground.forEach((g, i) => {
     if (g.cell === s[actor]) add(g, i)
   })
-  const infected = s.survey?.cells[s[actor]]?.loose['98.2']
-  if (infected)
-    out.push({
-      from: 'loose',
-      key: 'loose:' + infected,
-      ref: '98.2',
-      count: infected,
-      label: '脚下 · 未鉴定水 ×' + infected,
-    })
+  const loose = s.survey?.cells[s[actor]]?.loose ?? {}
+  for (const [ref, count] of Object.entries(loose))
+    if (count)
+      out.push({
+        from: 'loose',
+        key: 'loose:' + ref,
+        ref,
+        count,
+        label: '脚下 · ' + (sourceLabels[ref] ?? ref) + ' ×' + count,
+      })
   const fire = fireAt(s, s[actor])
   if (fire)
     out.push({
@@ -195,7 +256,7 @@ export function slots(s: Game, recipe: Recipe, actor: Actor = 'player') {
   return recipes[recipe].plan.inputs.flatMap((input) => {
     const options = available.filter(
       (src) =>
-        input.matches.includes(src.ref) &&
+        (input.matches as string[]).includes(src.ref) &&
         // Ignition uses a lighter. A burning tile already has its one heat source.
         (input.id !== 1 ||
           src.ref === '39.0' ||
@@ -212,6 +273,7 @@ export function slots(s: Game, recipe: Recipe, actor: Actor = 'player') {
     return Array.from({ length: input.count }, (_, i) => ({
       tool: input.tool,
       name: input.name + (input.count > 1 ? ' ' + (i + 1) : ''),
+      invalid: 'invalid' in input ? input.invalid : undefined,
       options,
     }))
   })
@@ -250,9 +312,12 @@ function remove(s: Game, actor: Actor, src: Source) {
     }
     case 'loose': {
       const loose = s.survey!.cells[s[actor]].loose
-      if (!--loose['98.2']) delete loose['98.2']
+      if (!--loose[src.ref]) delete loose[src.ref]
       return true
     }
+    case 'fire':
+      delete s.camps!.cells[s[actor]].fire
+      return true
     default:
       return false
   }
@@ -398,6 +463,54 @@ function boil(s: Game, actor: Actor, src: Source) {
   if (receive(s.team[actor], 'boiled')) return '装入背包空瓶或半瓶煮沸水'
 }
 
+type TreasureGroup = GenericPlan['outputs']
+function generate(groups: TreasureGroup, roll: () => number) {
+  const found: { ref: string; count: number }[] = []
+  for (const group of groups) {
+    const cursor = roll()
+    let cumulative = 0
+    for (const entry of group) {
+      cumulative += entry.chance
+      if (cursor >= cumulative) continue
+      const count =
+        entry.min + Math.round(roll() * (entry.max - entry.min))
+      if (entry.ref !== '0.0') found.push({ ref: entry.ref, count })
+      break
+    }
+  }
+  return found
+}
+function produce(
+  s: Game,
+  actor: Actor,
+  ref: string,
+  count: number,
+  life?: number,
+) {
+  if (ref === '97.0' || ref === '97.1') {
+    s.camps!.cells[s[actor]].fire = { item: ref, life: 1 }
+    return '在本格取暖'
+  }
+  if (ref.startsWith('98.')) {
+    if (ref !== '98.1') {
+      const loose = s.survey!.cells[s[actor]].loose
+      loose[ref] = (loose[ref] ?? 0) + count
+      return '留在当前地点'
+    }
+    let ground = 0
+    for (let i = 0; i < count; i++)
+      if (!receive(s.team[actor], 'boiled', life)) {
+        put(s, s[actor], 'boiled', 1, life)
+        ground++
+      }
+    return ground ? '部分装瓶，其余放在脚下' : '装入已有水瓶'
+  }
+  const producedKey =
+    ref === '86.0' ? 'parts' : ref === '94.2' ? 'kit' : ref === '32.1' ? 'food' : ref
+  put(s, s[actor], producedKey as ItemKey, count, durable(ref) ? life : undefined)
+  return '放在脚下'
+}
+
 type Outcome =
   | { error: string; message?: never }
   | { error?: never; message: string; remaining: number }
@@ -417,7 +530,20 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
   const recipe = recipes[a.recipe]
   const cost = recipe.plan.hours
   if (budget < cost) return { error: '行动点不足' }
-  if ((a.recipe === 'fire' || a.recipe === 'spark') && local.fire)
+  const fireRecipe =
+    a.recipe === 'fire' ||
+    a.recipe === 'spark' ||
+    ('outputs' in recipe.plan &&
+      recipe.plan.outputs
+        .flat()
+        .some((entry) => entry.ref === '97.0' || entry.ref === '97.1'))
+  if (
+    fireRecipe &&
+    local.fire &&
+    !recipe.plan.inputs.some((input) =>
+      input.matches.some((ref) => ref === '97.0' || ref === '97.1'),
+    )
+  )
     return { error: '本格已有营火' }
   const fields = slots(s, a.recipe, actor)
   if (a.picks.length !== fields.length) return { error: '材料数量不符' }
@@ -425,7 +551,7 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
   for (const [i, field] of fields.entries()) {
     const src = field.options.find((o) => o.key === a.picks[i])
     if (!src || chosen.filter((o) => o === src).length >= src.count)
-      return { error: '缺少或已移走：' + field.name }
+      return { error: field.invalid ?? '缺少或已移走：' + field.name }
     chosen.push(src)
   }
   // Recipe.Validate inherits the least fresh consumed ingredient, excluding tools.
@@ -448,10 +574,19 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
   for (const [i, src] of chosen.entries()) {
     if (fields[i].tool) {
       if (src.from === 'fire' || src.from === 'skill') continue
-      if (src.from === 'loose' || !isTool(src.stack.item))
-        return { error: '工具不适用' }
-      const item = src.stack.item
-      const loss = tools[item].use
+      if (src.from === 'loose') {
+        if (!isTool(src.ref)) return { error: '工具不适用' }
+        // Regional resources can be reusable zero-wear tools. Durability loss
+        // still requires an actual stack with a trackable condition.
+        if (tools[src.ref].use) return { error: '原地工具无法结算耐久' }
+        continue
+      }
+      const item = contentKey(src.stack.item)
+      const tool = isTool(item)
+        ? item
+        : items[contentKey(item)].definition
+      if (!isTool(tool)) return { error: '工具不适用' }
+      const loss = tools[tool].use
       if (!loss) continue
       const life = src.stack.durability ?? 1
       const left = Number((life - loss).toPrecision(15))
@@ -544,6 +679,31 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
       local.fire = { item: a.recipe === 'fire' ? '97.0' : '97.1', life: 1 }
       destination = '在本格取暖'
       break
+    default: {
+      if (!('outputs' in recipe.plan)) break
+      const found = generate(recipe.plan.outputs, () => random(s.camps!))
+      const destinations = new Set<string>()
+      for (const product of found)
+        destinations.add(
+          produce(
+            s,
+            actor,
+            product.ref,
+            product.count,
+            recipe.plan.degradeOutput ? ingredientLife : undefined,
+          ),
+        )
+      const actual = found
+        .map(
+          (product) =>
+            (sourceLabels[product.ref] ?? product.ref) + ' ×' + product.count,
+        )
+        .join('、')
+      destination =
+        (actual ? '本次 ' + actual + ' · ' : '本次无产物 · ') +
+        [...destinations].join('、')
+      break
+    }
   }
   return {
     remaining: remainingAP(budget, cost),

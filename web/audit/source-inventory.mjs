@@ -28,7 +28,8 @@ const encounters = rows('encounters').map(r => {
 const recipes = rows('recipes').map(r => ({
   id: r.nID, name: r.strName, tools: r.strTools, consumed: r.strConsumed,
   destroyed: r.strDestroyed, treasure: r.nTreasureID, hours: r.fHours,
-  generatedPlan: Object.hasOwn(content.crafting.plans, String(r.nID)),
+  generatedPlan: Object.hasOwn(content.crafting.plans, String(r.nID)) || Object.hasOwn(content.crafting.genericPlans, String(r.nID)),
+  generatedReverse: Object.hasOwn(content.crafting.genericReverse, String(r.nID)),
 }))
 const battleMoves = rows('battlemoves').map(r => ({
   id: r.id, name: r.strName, generatedProjection: Object.hasOwn(content.combatData.actions, String(r.id)),

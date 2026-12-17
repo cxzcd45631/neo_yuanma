@@ -113,12 +113,19 @@ test("recipe IDs use nID and generated plans have matching source rows", () => {
       .filter((r) => r.generatedPlan)
       .map((r) => String(r.id))
       .sort(),
-    Object.keys(content.crafting.plans).sort(),
+    [...new Set([
+      ...Object.keys(content.crafting.plans),
+      ...Object.keys(content.crafting.genericPlans),
+    ])].sort(),
+  );
+  assert.deepEqual(
+    report.recipes.filter((r) => r.generatedReverse).map((r) => String(r.id)).sort(),
+    Object.keys(content.crafting.genericReverse).sort(),
   );
   const boil = report.recipes.find((r) => r.id === 4);
   assert.equal(boil.generatedPlan, true);
   assert.equal(content.crafting.plans["4"].output, "98.1");
-  assert.equal(report.recipes.find((r) => r.id === 3).generatedPlan, false);
+  assert.equal(report.recipes.find((r) => r.id === 3).generatedPlan, true);
 });
 test("battle and creature projections are subsets with known limits", () => {
   assert.equal(

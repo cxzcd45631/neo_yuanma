@@ -69,7 +69,8 @@ export function Workshop({ game, send }: Props) {
           ))}
       </div>
       <p>
-        {fireLabel(game, game.player)}　·　{hints[recipe]}
+        {fireLabel(game, game.player)}　·　{hints[recipe] ??
+          recipes[recipe].plan.name + '；输入、工具、概率产物和组件按原表执行。'}
       </p>
       <Materials key={recipe} game={game} recipe={recipe} send={send} />
       <small aria-live="polite">{game.log[0]}</small>

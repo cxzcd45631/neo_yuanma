@@ -15,9 +15,9 @@
   "itemKeys": {
     "unique": 537,
     "duplicates": {},
-    "cargo": 208,
+    "cargo": 251,
     "basic": 4,
-    "either": 211,
+    "either": 254,
     "prices": 537
   },
   "encounters": {
@@ -648,7 +648,8 @@
       "destroyed": "",
       "treasure": 8,
       "hours": 0.25,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 2,
@@ -658,7 +659,8 @@
       "destroyed": "",
       "treasure": 10,
       "hours": 0.1,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 3,
@@ -668,7 +670,8 @@
       "destroyed": "",
       "treasure": 20,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 4,
@@ -678,7 +681,8 @@
       "destroyed": "",
       "treasure": 20,
       "hours": 0.2,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 5,
@@ -688,7 +692,8 @@
       "destroyed": "",
       "treasure": 137,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 6,
@@ -698,7 +703,8 @@
       "destroyed": "",
       "treasure": 55,
       "hours": 0.2,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 7,
@@ -708,7 +714,8 @@
       "destroyed": "",
       "treasure": 57,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 8,
@@ -718,7 +725,8 @@
       "destroyed": "",
       "treasure": 59,
       "hours": 0.25,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 9,
@@ -728,7 +736,8 @@
       "destroyed": "",
       "treasure": 60,
       "hours": 0.25,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 10,
@@ -738,7 +747,8 @@
       "destroyed": "",
       "treasure": 61,
       "hours": 0.25,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 11,
@@ -748,7 +758,8 @@
       "destroyed": "",
       "treasure": 72,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 12,
@@ -758,7 +769,8 @@
       "destroyed": "",
       "treasure": 74,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 13,
@@ -768,7 +780,8 @@
       "destroyed": "",
       "treasure": 75,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 14,
@@ -778,7 +791,8 @@
       "destroyed": "",
       "treasure": 76,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 15,
@@ -788,7 +802,8 @@
       "destroyed": "",
       "treasure": 86,
       "hours": 0.5,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 16,
@@ -798,7 +813,8 @@
       "destroyed": "",
       "treasure": 87,
       "hours": 0.25,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 17,
@@ -808,7 +824,8 @@
       "destroyed": "",
       "treasure": 91,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 18,
@@ -818,7 +835,8 @@
       "destroyed": "",
       "treasure": 93,
       "hours": 0.25,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 19,
@@ -828,7 +846,8 @@
       "destroyed": "",
       "treasure": 96,
       "hours": 0.1,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 20,
@@ -838,7 +857,8 @@
       "destroyed": "",
       "treasure": 107,
       "hours": 0.15,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 21,
@@ -848,7 +868,8 @@
       "destroyed": 2,
       "treasure": 97,
       "hours": 0.1,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 22,
@@ -858,7 +879,8 @@
       "destroyed": 2,
       "treasure": 102,
       "hours": 0.15,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 23,
@@ -868,7 +890,8 @@
       "destroyed": "",
       "treasure": 11,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 24,
@@ -878,7 +901,8 @@
       "destroyed": "",
       "treasure": 139,
       "hours": 0.2,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 25,
@@ -888,7 +912,8 @@
       "destroyed": "",
       "treasure": 139,
       "hours": 0.05,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 26,
@@ -898,7 +923,8 @@
       "destroyed": "",
       "treasure": 148,
       "hours": 0.15,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 27,
@@ -908,7 +934,8 @@
       "destroyed": "",
       "treasure": 150,
       "hours": 0,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 28,
@@ -918,7 +945,8 @@
       "destroyed": "",
       "treasure": 153,
       "hours": 0,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 29,
@@ -928,7 +956,8 @@
       "destroyed": "",
       "treasure": 159,
       "hours": 0.25,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 30,
@@ -938,7 +967,8 @@
       "destroyed": "",
       "treasure": 161,
       "hours": 0.25,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 31,
@@ -948,7 +978,8 @@
       "destroyed": "",
       "treasure": 89,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 32,
@@ -958,7 +989,8 @@
       "destroyed": "",
       "treasure": 18,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 33,
@@ -968,7 +1000,8 @@
       "destroyed": "",
       "treasure": 8,
       "hours": 0.15,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 34,
@@ -978,7 +1011,8 @@
       "destroyed": "",
       "treasure": 10,
       "hours": 0.3,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 35,
@@ -988,7 +1022,8 @@
       "destroyed": "",
       "treasure": 100,
       "hours": 0.01,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 36,
@@ -998,7 +1033,8 @@
       "destroyed": "",
       "treasure": 103,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 37,
@@ -1008,7 +1044,8 @@
       "destroyed": "",
       "treasure": 104,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 38,
@@ -1018,7 +1055,8 @@
       "destroyed": "",
       "treasure": 105,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 39,
@@ -1028,7 +1066,8 @@
       "destroyed": "",
       "treasure": 142,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 40,
@@ -1038,7 +1077,8 @@
       "destroyed": "",
       "treasure": 356,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 41,
@@ -1048,7 +1088,8 @@
       "destroyed": "",
       "treasure": 364,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 42,
@@ -1058,7 +1099,8 @@
       "destroyed": "",
       "treasure": 367,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 43,
@@ -1068,7 +1110,8 @@
       "destroyed": "",
       "treasure": 369,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 44,
@@ -1078,7 +1121,8 @@
       "destroyed": "",
       "treasure": 370,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 45,
@@ -1088,7 +1132,8 @@
       "destroyed": "",
       "treasure": 371,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 46,
@@ -1098,7 +1143,8 @@
       "destroyed": "",
       "treasure": 372,
       "hours": 0.05,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 47,
@@ -1108,7 +1154,8 @@
       "destroyed": "",
       "treasure": 377,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 48,
@@ -1118,7 +1165,8 @@
       "destroyed": "",
       "treasure": 428,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 49,
@@ -1128,7 +1176,8 @@
       "destroyed": "",
       "treasure": 381,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 50,
@@ -1138,7 +1187,8 @@
       "destroyed": "",
       "treasure": 380,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 51,
@@ -1148,7 +1198,8 @@
       "destroyed": "",
       "treasure": 384,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 52,
@@ -1158,7 +1209,8 @@
       "destroyed": "",
       "treasure": 386,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 53,
@@ -1168,7 +1220,8 @@
       "destroyed": "",
       "treasure": 389,
       "hours": 0.5,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 54,
@@ -1178,7 +1231,8 @@
       "destroyed": "",
       "treasure": 390,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 55,
@@ -1188,7 +1242,8 @@
       "destroyed": "",
       "treasure": 391,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 56,
@@ -1198,7 +1253,8 @@
       "destroyed": "",
       "treasure": 108,
       "hours": 0.4,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 57,
@@ -1208,7 +1264,8 @@
       "destroyed": "",
       "treasure": 109,
       "hours": 0.6,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 58,
@@ -1218,7 +1275,8 @@
       "destroyed": "",
       "treasure": 140,
       "hours": 0.4,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 59,
@@ -1228,7 +1286,8 @@
       "destroyed": "",
       "treasure": 141,
       "hours": 0.6,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 60,
@@ -1238,7 +1297,8 @@
       "destroyed": "",
       "treasure": 399,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 61,
@@ -1248,7 +1308,8 @@
       "destroyed": "",
       "treasure": 400,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 62,
@@ -1258,7 +1319,8 @@
       "destroyed": "",
       "treasure": 403,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 63,
@@ -1268,7 +1330,8 @@
       "destroyed": "",
       "treasure": 405,
       "hours": 0.4,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 64,
@@ -1278,7 +1341,8 @@
       "destroyed": "",
       "treasure": 56,
       "hours": 0.5,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 65,
@@ -1288,7 +1352,8 @@
       "destroyed": "",
       "treasure": 407,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 66,
@@ -1298,7 +1363,8 @@
       "destroyed": "",
       "treasure": 408,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 67,
@@ -1308,7 +1374,8 @@
       "destroyed": "",
       "treasure": 429,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 68,
@@ -1318,7 +1385,8 @@
       "destroyed": "",
       "treasure": 74,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 69,
@@ -1328,7 +1396,8 @@
       "destroyed": "",
       "treasure": 74,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 70,
@@ -1338,7 +1407,8 @@
       "destroyed": "",
       "treasure": 470,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 71,
@@ -1348,7 +1418,8 @@
       "destroyed": "",
       "treasure": 477,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 72,
@@ -1358,7 +1429,8 @@
       "destroyed": "",
       "treasure": 478,
       "hours": 0.25,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 73,
@@ -1368,7 +1440,8 @@
       "destroyed": "",
       "treasure": 479,
       "hours": 0.4,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 74,
@@ -1378,7 +1451,8 @@
       "destroyed": "",
       "treasure": 480,
       "hours": 0.5,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 75,
@@ -1388,7 +1462,8 @@
       "destroyed": "",
       "treasure": 481,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 76,
@@ -1398,7 +1473,8 @@
       "destroyed": "",
       "treasure": 481,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 77,
@@ -1408,7 +1484,8 @@
       "destroyed": "",
       "treasure": 483,
       "hours": 0.4,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 78,
@@ -1418,7 +1495,8 @@
       "destroyed": "",
       "treasure": 484,
       "hours": 0.6,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 79,
@@ -1428,7 +1506,8 @@
       "destroyed": "",
       "treasure": 481,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 80,
@@ -1438,7 +1517,8 @@
       "destroyed": "",
       "treasure": 486,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 81,
@@ -1448,7 +1528,8 @@
       "destroyed": "",
       "treasure": 20,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 82,
@@ -1458,7 +1539,8 @@
       "destroyed": "",
       "treasure": 20,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 83,
@@ -1468,7 +1550,8 @@
       "destroyed": "",
       "treasure": 544,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 84,
@@ -1478,7 +1561,8 @@
       "destroyed": "",
       "treasure": 601,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 85,
@@ -1488,7 +1572,8 @@
       "destroyed": "",
       "treasure": 673,
       "hours": 0.2,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 86,
@@ -1498,7 +1583,8 @@
       "destroyed": "",
       "treasure": 671,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 87,
@@ -1508,7 +1594,8 @@
       "destroyed": "",
       "treasure": 672,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 88,
@@ -1518,7 +1605,8 @@
       "destroyed": "",
       "treasure": 673,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 89,
@@ -1528,7 +1616,8 @@
       "destroyed": "",
       "treasure": 673,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 90,
@@ -1538,7 +1627,8 @@
       "destroyed": "",
       "treasure": 674,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 91,
@@ -1548,7 +1638,8 @@
       "destroyed": "",
       "treasure": 675,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 92,
@@ -1558,7 +1649,8 @@
       "destroyed": "",
       "treasure": 679,
       "hours": 0.5,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 93,
@@ -1568,7 +1660,8 @@
       "destroyed": 2,
       "treasure": 681,
       "hours": 0.1,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 94,
@@ -1578,7 +1671,8 @@
       "destroyed": "",
       "treasure": 685,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 95,
@@ -1588,7 +1682,8 @@
       "destroyed": "",
       "treasure": 682,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 96,
@@ -1598,7 +1693,8 @@
       "destroyed": "",
       "treasure": 743,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 97,
@@ -1608,7 +1704,8 @@
       "destroyed": "",
       "treasure": 746,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 98,
@@ -1618,7 +1715,8 @@
       "destroyed": "",
       "treasure": 747,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 99,
@@ -1628,7 +1726,8 @@
       "destroyed": "",
       "treasure": 10,
       "hours": 0.25,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 100,
@@ -1638,7 +1737,8 @@
       "destroyed": "",
       "treasure": 748,
       "hours": 0.1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 101,
@@ -1648,7 +1748,8 @@
       "destroyed": "",
       "treasure": 748,
       "hours": 0.1,
-      "generatedPlan": true
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 102,
@@ -1658,7 +1759,8 @@
       "destroyed": "",
       "treasure": 753,
       "hours": 0.01,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 103,
@@ -1668,7 +1770,8 @@
       "destroyed": "",
       "treasure": 760,
       "hours": 0.25,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": true
     },
     {
       "id": 104,
@@ -1678,7 +1781,8 @@
       "destroyed": "",
       "treasure": 762,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     },
     {
       "id": 105,
@@ -1688,7 +1792,8 @@
       "destroyed": "",
       "treasure": 763,
       "hours": 1,
-      "generatedPlan": false
+      "generatedPlan": true,
+      "generatedReverse": false
     }
   ],
   "battleMoves": [
@@ -11818,7 +11923,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "nutrition.uses"
+      ]
     },
     {
       "id": 746,
@@ -16093,7 +16200,7 @@
       "name": "灰烬",
       "description": "七尖阁的骨灰",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16102,7 +16209,7 @@
       "name": "文件",
       "description": "一份不完整的手抄德语原稿 标题：\"伊曼努尔康德-遗著\"",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16230,7 +16337,7 @@
       "name": "药丸",
       "description": "粉色药片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16700,7 +16807,7 @@
       "name": "医疗工具",
       "description": "纳米机器人医疗包替换悬浮液",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16718,7 +16825,7 @@
       "name": "填装",
       "description": "电池",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -16934,7 +17041,7 @@
       "name": "监控录像",
       "description": "一段记录着你徒手将狗人打的屁股尿流的监控视频录像",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -17366,7 +17473,7 @@
       "name": "V-MADS 波段机",
       "description": "配有自制动力电池和螺栓支架的小型橙色盒子-标签：\"斯坦斯特德自动化\"。",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -17375,7 +17482,7 @@
       "name": "95GHz探测仪",
       "description": "一个有天线和LCD读数的黑色盒子。",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -18016,7 +18123,7 @@
       "name": "超声波驱狗器（损坏）",
       "description": "小型电子设备 贴有标签：盖尔顿\"狗无踪\" - \"为了达到最佳使用效果，请将本品握持在手中。推荐夜间使用。避免儿童接触。\"",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -18061,7 +18168,7 @@
       "name": "药丸",
       "description": "蓝色药片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19033,7 +19140,7 @@
       "name": "食物（人肉）",
       "description": "肉块（生的）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19042,7 +19149,7 @@
       "name": "食物",
       "description": "肉块（变质）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19051,7 +19158,7 @@
       "name": "食物",
       "description": "肉块（熟的）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19060,7 +19167,7 @@
       "name": "食物",
       "description": "肉块（熏制）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19069,7 +19176,7 @@
       "name": "食物",
       "description": "肉条（生的）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19078,7 +19185,7 @@
       "name": "食物",
       "description": "肉条（变质）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19087,7 +19194,7 @@
       "name": "食物",
       "description": "肉条（熟的）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19096,7 +19203,7 @@
       "name": "食物",
       "description": "肉条（熏制）（人类）",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19159,7 +19266,7 @@
       "name": "尸体",
       "description": "魔迦怨灵的尸体",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19168,7 +19275,7 @@
       "name": "文件",
       "description": "一捆从安布罗斯比尔斯寄来的信，按某种不合逻辑的方式将生物和事件分类。",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19186,7 +19293,7 @@
       "name": "书",
       "description": "未知语言书写的幼儿插画读物",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19510,7 +19617,7 @@
       "name": "填装",
       "description": "一些样子古怪的子弹",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19744,7 +19851,7 @@
       "name": "小型物件",
       "description": "塑料碎片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19834,7 +19941,7 @@
       "name": "药水瓶",
       "description": "塑料小瓶-标签：\"YpcV\"",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19852,7 +19959,7 @@
       "name": "密钥卡",
       "description": "密钥卡",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19888,7 +19995,7 @@
       "name": "文件",
       "description": "梅雷迪思·尤因的病历",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -19915,7 +20022,7 @@
       "name": "药水瓶",
       "description": "玻璃瓶-标签：\"YPC, 020.6\"",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20023,7 +20130,7 @@
       "name": "中型物件",
       "description": "黄色圆桶",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20032,7 +20139,7 @@
       "name": "大型物件",
       "description": "枪管",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20041,7 +20148,7 @@
       "name": "中型物件",
       "description": "金属盒",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20050,7 +20157,7 @@
       "name": "中型物件",
       "description": "有电气插座的金属盒",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20059,7 +20166,7 @@
       "name": "中型物件",
       "description": "带开关的小型金属盒",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20068,7 +20175,7 @@
       "name": "中型物件",
       "description": "木制步枪枪托",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20113,7 +20220,7 @@
       "name": "食物",
       "description": "少量薯片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20149,7 +20256,7 @@
       "name": "储存卡",
       "description": "司多特的用于格雷林营地的闪驱卡",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20167,7 +20274,7 @@
       "name": "钥匙",
       "description": "圆柱形钥匙",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20176,7 +20283,7 @@
       "name": "文件",
       "description": "V-MADS 系统蓝图",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20185,7 +20292,7 @@
       "name": "卡片",
       "description": "身份证",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20230,7 +20337,7 @@
       "name": "钥匙",
       "description": "失效的秘钥",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20239,7 +20346,7 @@
       "name": "储存卡",
       "description": "哈特用于格雷林营地的闪驱卡",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20473,7 +20580,7 @@
       "name": "药丸",
       "description": "蓝色药丸",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20527,7 +20634,7 @@
       "name": "药丸",
       "description": "橙色药片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -20545,7 +20652,7 @@
       "name": "药丸",
       "description": "白色药丸",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {

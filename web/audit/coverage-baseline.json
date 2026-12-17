@@ -366,9 +366,9 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 286,
+          "partial": 329,
           "missing": 0,
-          "unknown": 250,
+          "unknown": 207,
           "not-applicable": 0
         },
         "logic": {
@@ -438,9 +438,9 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 21,
+          "partial": 22,
           "missing": 0,
-          "unknown": 145,
+          "unknown": 144,
           "not-applicable": 0
         },
         "logic": {
@@ -474,15 +474,15 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 21,
-          "missing": 84,
+          "partial": 105,
+          "missing": 0,
           "unknown": 0,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 21,
-          "missing": 84,
+          "partial": 105,
+          "missing": 0,
           "unknown": 0,
           "not-applicable": 0
         },
@@ -510,15 +510,15 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 7,
-          "missing": 38,
+          "partial": 45,
+          "missing": 0,
           "unknown": 0,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 3,
-          "missing": 42,
+          "partial": 45,
+          "missing": 0,
           "unknown": 0,
           "not-applicable": 0
         },
@@ -548,9 +548,9 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 199,
+          "partial": 200,
           "missing": 0,
-          "unknown": 672,
+          "unknown": 671,
           "not-applicable": 0
         },
         "logic": {
@@ -2815,9 +2815,9 @@
       "label": "七尖阁的骨灰",
       "source": "data/itemtypes.xml#id=31",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -2844,9 +2844,9 @@
       "label": "一份不完整的手抄德语原稿 标题：\"伊曼努尔康德-遗著\"",
       "source": "data/itemtypes.xml#id=32",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -3250,9 +3250,9 @@
       "label": "粉色药片",
       "source": "data/itemtypes.xml#id=46",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -4758,9 +4758,9 @@
       "label": "纳米机器人医疗包替换悬浮液",
       "source": "data/itemtypes.xml#id=98",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -4816,9 +4816,9 @@
       "label": "电池",
       "source": "data/itemtypes.xml#id=100",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -5512,9 +5512,9 @@
       "label": "一段记录着你徒手将狗人打的屁股尿流的监控视频录像",
       "source": "data/itemtypes.xml#id=124",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -6904,9 +6904,9 @@
       "label": "配有自制动力电池和螺栓支架的小型橙色盒子-标签：\"斯坦斯特德自动化\"。",
       "source": "data/itemtypes.xml#id=172",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -6933,9 +6933,9 @@
       "label": "一个有天线和LCD读数的黑色盒子。",
       "source": "data/itemtypes.xml#id=173",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -8992,9 +8992,9 @@
       "label": "小型电子设备 贴有标签：盖尔顿\"狗无踪\" - \"为了达到最佳使用效果，请将本品握持在手中。推荐夜间使用。避免儿童接触。\"",
       "source": "data/itemtypes.xml#id=244",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -9137,9 +9137,9 @@
       "label": "蓝色药片",
       "source": "data/itemtypes.xml#id=249",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12269,9 +12269,9 @@
       "label": "肉块（生的）（人类）",
       "source": "data/itemtypes.xml#id=357",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12298,9 +12298,9 @@
       "label": "肉块（变质）（人类）",
       "source": "data/itemtypes.xml#id=358",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12327,9 +12327,9 @@
       "label": "肉块（熟的）（人类）",
       "source": "data/itemtypes.xml#id=359",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12356,9 +12356,9 @@
       "label": "肉块（熏制）（人类）",
       "source": "data/itemtypes.xml#id=360",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12385,9 +12385,9 @@
       "label": "肉条（生的）（人类）",
       "source": "data/itemtypes.xml#id=361",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12414,9 +12414,9 @@
       "label": "肉条（变质）（人类）",
       "source": "data/itemtypes.xml#id=362",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12443,9 +12443,9 @@
       "label": "肉条（熟的）（人类）",
       "source": "data/itemtypes.xml#id=363",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12472,9 +12472,9 @@
       "label": "肉条（熏制）（人类）",
       "source": "data/itemtypes.xml#id=364",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12675,9 +12675,9 @@
       "label": "魔迦怨灵的尸体",
       "source": "data/itemtypes.xml#id=371",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12704,9 +12704,9 @@
       "label": "一捆从安布罗斯比尔斯寄来的信，按某种不合逻辑的方式将生物和事件分类。",
       "source": "data/itemtypes.xml#id=372",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -12762,9 +12762,9 @@
       "label": "未知语言书写的幼儿插画读物",
       "source": "data/itemtypes.xml#id=374",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -13806,9 +13806,9 @@
       "label": "一些样子古怪的子弹",
       "source": "data/itemtypes.xml#id=410",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -14560,9 +14560,9 @@
       "label": "塑料碎片",
       "source": "data/itemtypes.xml#id=436",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -14850,9 +14850,9 @@
       "label": "塑料小瓶-标签：\"YpcV\"",
       "source": "data/itemtypes.xml#id=446",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -14908,9 +14908,9 @@
       "label": "密钥卡",
       "source": "data/itemtypes.xml#id=448",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15024,9 +15024,9 @@
       "label": "梅雷迪思·尤因的病历",
       "source": "data/itemtypes.xml#id=452",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15111,9 +15111,9 @@
       "label": "玻璃瓶-标签：\"YPC, 020.6\"",
       "source": "data/itemtypes.xml#id=455",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15459,9 +15459,9 @@
       "label": "黄色圆桶",
       "source": "data/itemtypes.xml#id=467",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15488,9 +15488,9 @@
       "label": "枪管",
       "source": "data/itemtypes.xml#id=468",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15517,9 +15517,9 @@
       "label": "金属盒",
       "source": "data/itemtypes.xml#id=469",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15546,9 +15546,9 @@
       "label": "有电气插座的金属盒",
       "source": "data/itemtypes.xml#id=470",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15575,9 +15575,9 @@
       "label": "带开关的小型金属盒",
       "source": "data/itemtypes.xml#id=471",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15604,9 +15604,9 @@
       "label": "木制步枪枪托",
       "source": "data/itemtypes.xml#id=472",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15749,9 +15749,9 @@
       "label": "少量薯片",
       "source": "data/itemtypes.xml#id=477",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15865,9 +15865,9 @@
       "label": "司多特的用于格雷林营地的闪驱卡",
       "source": "data/itemtypes.xml#id=481",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15923,9 +15923,9 @@
       "label": "圆柱形钥匙",
       "source": "data/itemtypes.xml#id=483",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15952,9 +15952,9 @@
       "label": "V-MADS 系统蓝图",
       "source": "data/itemtypes.xml#id=484",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -15981,9 +15981,9 @@
       "label": "身份证",
       "source": "data/itemtypes.xml#id=485",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -16126,9 +16126,9 @@
       "label": "失效的秘钥",
       "source": "data/itemtypes.xml#id=490",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -16155,9 +16155,9 @@
       "label": "哈特用于格雷林营地的闪驱卡",
       "source": "data/itemtypes.xml#id=491",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -16909,9 +16909,9 @@
       "label": "蓝色药丸",
       "source": "data/itemtypes.xml#id=517",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -17083,9 +17083,9 @@
       "label": "橙色药片",
       "source": "data/itemtypes.xml#id=523",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -17141,9 +17141,9 @@
       "label": "白色药丸",
       "source": "data/itemtypes.xml#id=525",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
         "status": "unknown",
@@ -23422,9 +23422,9 @@
       "label": "少量薯片",
       "source": "data/itemtypes.xml#id=477",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.uses.101.28",
+        "note": "主效果和风险编号对应，顺序及其他效果待核实"
       },
       "logic": {
         "status": "unknown",
@@ -23445,7 +23445,7 @@
       "ids": [
         745
       ],
-      "alias": null,
+      "alias": "101.28",
       "sourceFingerprint": "79d42fc6bb51375d2627aad77f4ff039c8e22f6f3db9d47b37e076932bdb1eed"
     },
     {
@@ -23682,13 +23682,13 @@
       "source": "data/recipes.xml#nID=1",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.1",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.fire",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23709,13 +23709,13 @@
       "source": "data/recipes.xml#nID=2",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.2",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.spark",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23735,14 +23735,14 @@
       "label": "消毒过的水（药物净化）",
       "source": "data/recipes.xml#nID=3",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.3",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r3",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23789,14 +23789,14 @@
       "label": "丹宁茶",
       "source": "data/recipes.xml#nID=5",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.5",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r5",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23817,13 +23817,13 @@
       "source": "data/recipes.xml#nID=6",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.6",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.roast",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23843,14 +23843,14 @@
       "label": "自制毛皮大衣",
       "source": "data/recipes.xml#nID=7",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.7",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r7",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23870,14 +23870,14 @@
       "label": "自制毛皮大衣",
       "source": "data/recipes.xml#nID=7",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.7",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u7",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23899,13 +23899,13 @@
       "source": "data/recipes.xml#nID=8",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.8",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.meat",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23926,13 +23926,13 @@
       "source": "data/recipes.xml#nID=9",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.9",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.skin",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23952,14 +23952,14 @@
       "label": "自制毛皮手套",
       "source": "data/recipes.xml#nID=10",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.10",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r10",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -23979,14 +23979,14 @@
       "label": "自制毛皮手套",
       "source": "data/recipes.xml#nID=10",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.10",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u10",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24007,14 +24007,14 @@
       "label": "松鼠陷阱",
       "source": "data/recipes.xml#nID=11",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.11",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r11",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24034,14 +24034,14 @@
       "label": "松鼠陷阱",
       "source": "data/recipes.xml#nID=11",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.11",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u11",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24062,14 +24062,14 @@
       "label": "带瞄准镜和背带的.308步枪",
       "source": "data/recipes.xml#nID=12",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.12",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r12",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24089,14 +24089,14 @@
       "label": "带瞄准镜和背带的.308步枪",
       "source": "data/recipes.xml#nID=12",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.12",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u12",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24117,14 +24117,14 @@
       "label": "带瞄准镜的.308步枪",
       "source": "data/recipes.xml#nID=13",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.13",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r13",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24144,14 +24144,14 @@
       "label": "带瞄准镜的.308步枪",
       "source": "data/recipes.xml#nID=13",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.13",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u13",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24172,14 +24172,14 @@
       "label": "带背带的.308步枪",
       "source": "data/recipes.xml#nID=14",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.14",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r14",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24199,14 +24199,14 @@
       "label": "带背带的.308步枪",
       "source": "data/recipes.xml#nID=14",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.14",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u14",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24228,13 +24228,13 @@
       "source": "data/recipes.xml#nID=15",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.15",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.picks",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24255,13 +24255,13 @@
       "source": "data/recipes.xml#nID=15",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.15",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u15",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24283,13 +24283,13 @@
       "source": "data/recipes.xml#nID=16",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.16",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.smoke",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24309,14 +24309,14 @@
       "label": "自制警报器",
       "source": "data/recipes.xml#nID=17",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.17",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r17",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24336,14 +24336,14 @@
       "label": "自制警报器",
       "source": "data/recipes.xml#nID=17",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.17",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u17",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24365,13 +24365,13 @@
       "source": "data/recipes.xml#nID=18",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.18",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.tent",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24392,13 +24392,13 @@
       "source": "data/recipes.xml#nID=18",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.18",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.untent",
-        "note": "已注册拆解"
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24420,13 +24420,13 @@
       "source": "data/recipes.xml#nID=19",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.19",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.torch",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24447,13 +24447,13 @@
       "source": "data/recipes.xml#nID=19",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.19",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.untorch",
-        "note": "已注册拆解"
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24474,14 +24474,14 @@
       "label": "精致火把",
       "source": "data/recipes.xml#nID=20",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.20",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r20",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24501,14 +24501,14 @@
       "label": "精致火把",
       "source": "data/recipes.xml#nID=20",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.20",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u20",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24530,13 +24530,13 @@
       "source": "data/recipes.xml#nID=21",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.21",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.light",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24557,13 +24557,13 @@
       "source": "data/recipes.xml#nID=21",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.21",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u21",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24585,13 +24585,13 @@
       "source": "data/recipes.xml#nID=22",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.22",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.lightFine",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24612,13 +24612,13 @@
       "source": "data/recipes.xml#nID=22",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.22",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u22",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24639,14 +24639,14 @@
       "label": "衣服上的布",
       "source": "data/recipes.xml#nID=23",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.23",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r23",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24667,13 +24667,13 @@
       "source": "data/recipes.xml#nID=24",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.24",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.wash",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24693,14 +24693,14 @@
       "label": "干净的布（消毒）",
       "source": "data/recipes.xml#nID=25",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.25",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r25",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24721,13 +24721,13 @@
       "source": "data/recipes.xml#nID=26",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.26",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.splint",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24748,13 +24748,13 @@
       "source": "data/recipes.xml#nID=26",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.26",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u26",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24775,14 +24775,14 @@
       "label": "河流/沼泽/湖泊 资源",
       "source": "data/recipes.xml#nID=27",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.27",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r27",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24802,14 +24802,14 @@
       "label": "森林 资源",
       "source": "data/recipes.xml#nID=28",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.28",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r28",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24829,14 +24829,14 @@
       "label": "空调（加热）",
       "source": "data/recipes.xml#nID=29",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.29",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r29",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24856,14 +24856,14 @@
       "label": "空调（加热）",
       "source": "data/recipes.xml#nID=29",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.29",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u29",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24884,14 +24884,14 @@
       "label": "冷冻室照明设备",
       "source": "data/recipes.xml#nID=30",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.30",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r30",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24911,14 +24911,14 @@
       "label": "冷冻室照明设备",
       "source": "data/recipes.xml#nID=30",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.30",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u30",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24939,14 +24939,14 @@
       "label": "中等营火熄灭",
       "source": "data/recipes.xml#nID=31",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.31",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r31",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24966,14 +24966,14 @@
       "label": "微弱营火熄灭",
       "source": "data/recipes.xml#nID=32",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.32",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r32",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -24993,14 +24993,14 @@
       "label": "中等营火(助燃)",
       "source": "data/recipes.xml#nID=33",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.33",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r33",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25020,14 +25020,14 @@
       "label": "微弱营火（摩擦）",
       "source": "data/recipes.xml#nID=34",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.34",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r34",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25075,13 +25075,13 @@
       "source": "data/recipes.xml#nID=35",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "反向标记对应"
+        "evidence": "web/src/content.json: crafting.genericReverse.35",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.undo",
-        "note": "已注册拆解"
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25102,14 +25102,14 @@
       "label": "可背带撬棍",
       "source": "data/recipes.xml#nID=36",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.36",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r36",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25129,14 +25129,14 @@
       "label": "可背带撬棍",
       "source": "data/recipes.xml#nID=36",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.36",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u36",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25157,14 +25157,14 @@
       "label": "可挂带望远镜",
       "source": "data/recipes.xml#nID=37",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.37",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r37",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25184,14 +25184,14 @@
       "label": "可挂带望远镜",
       "source": "data/recipes.xml#nID=37",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.37",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u37",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25212,14 +25212,14 @@
       "label": "双筒望远镜",
       "source": "data/recipes.xml#nID=38",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.38",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r38",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25239,14 +25239,14 @@
       "label": "双筒望远镜",
       "source": "data/recipes.xml#nID=38",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.38",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u38",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25267,14 +25267,14 @@
       "label": "可挂带瞄准镜",
       "source": "data/recipes.xml#nID=39",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.39",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r39",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25294,14 +25294,14 @@
       "label": "可挂带瞄准镜",
       "source": "data/recipes.xml#nID=39",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.39",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u39",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25322,14 +25322,14 @@
       "label": "箱车",
       "source": "data/recipes.xml#nID=40",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.40",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r40",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25349,14 +25349,14 @@
       "label": "箱车",
       "source": "data/recipes.xml#nID=40",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.40",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u40",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25377,14 +25377,14 @@
       "label": "购物车",
       "source": "data/recipes.xml#nID=41",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.41",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r41",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25404,14 +25404,14 @@
       "label": "购物车",
       "source": "data/recipes.xml#nID=41",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.41",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u41",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25432,14 +25432,14 @@
       "label": "拖拉式塑料雪橇",
       "source": "data/recipes.xml#nID=42",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.42",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r42",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25459,14 +25459,14 @@
       "label": "拖拉式塑料雪橇",
       "source": "data/recipes.xml#nID=42",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.42",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u42",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25487,14 +25487,14 @@
       "label": "雪橇",
       "source": "data/recipes.xml#nID=43",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.43",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r43",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25514,14 +25514,14 @@
       "label": "雪橇",
       "source": "data/recipes.xml#nID=43",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.43",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u43",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25542,14 +25542,14 @@
       "label": "破碎的瓶子",
       "source": "data/recipes.xml#nID=44",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.44",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r44",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25569,14 +25569,14 @@
       "label": "碎片",
       "source": "data/recipes.xml#nID=45",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.45",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r45",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25596,14 +25596,14 @@
       "label": "小刀",
       "source": "data/recipes.xml#nID=46",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.46",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r46",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25623,14 +25623,14 @@
       "label": "小刀",
       "source": "data/recipes.xml#nID=46",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.46",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u46",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25651,14 +25651,14 @@
       "label": "可背带的复合弓",
       "source": "data/recipes.xml#nID=47",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.47",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r47",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25678,14 +25678,14 @@
       "label": "可背带的复合弓",
       "source": "data/recipes.xml#nID=47",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.47",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u47",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25706,14 +25706,14 @@
       "label": "木质弓",
       "source": "data/recipes.xml#nID=48",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.48",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r48",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25733,14 +25733,14 @@
       "label": "木质弓",
       "source": "data/recipes.xml#nID=48",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.48",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u48",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25761,14 +25761,14 @@
       "label": "自制阔矢箭",
       "source": "data/recipes.xml#nID=49",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.49",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r49",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25788,14 +25788,14 @@
       "label": "自制阔矢箭",
       "source": "data/recipes.xml#nID=49",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.49",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u49",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25816,14 +25816,14 @@
       "label": "自制贯穿箭",
       "source": "data/recipes.xml#nID=50",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.50",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r50",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25843,14 +25843,14 @@
       "label": "自制贯穿箭",
       "source": "data/recipes.xml#nID=50",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.50",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u50",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25871,14 +25871,14 @@
       "label": "弹弓",
       "source": "data/recipes.xml#nID=51",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.51",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r51",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25898,14 +25898,14 @@
       "label": "弹弓",
       "source": "data/recipes.xml#nID=51",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.51",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u51",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25926,14 +25926,14 @@
       "label": "可背带的猎枪",
       "source": "data/recipes.xml#nID=52",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.52",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r52",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25953,14 +25953,14 @@
       "label": "可背带的猎枪",
       "source": "data/recipes.xml#nID=52",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.52",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u52",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -25981,14 +25981,14 @@
       "label": "尖刺长矛",
       "source": "data/recipes.xml#nID=53",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.53",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r53",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26008,14 +26008,14 @@
       "label": "硬化长矛",
       "source": "data/recipes.xml#nID=54",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.54",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r54",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26035,14 +26035,14 @@
       "label": "宽幅长矛",
       "source": "data/recipes.xml#nID=55",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.55",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r55",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26062,14 +26062,14 @@
       "label": "宽幅长矛",
       "source": "data/recipes.xml#nID=55",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.55",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u55",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26091,13 +26091,13 @@
       "source": "data/recipes.xml#nID=56",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.56",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.boil2",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26118,13 +26118,13 @@
       "source": "data/recipes.xml#nID=57",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.57",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.boil3",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26144,14 +26144,14 @@
       "label": "干净的布X2（煮过）",
       "source": "data/recipes.xml#nID=58",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.58",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r58",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26171,14 +26171,14 @@
       "label": "干净的布X3（煮过）",
       "source": "data/recipes.xml#nID=59",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.59",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r59",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26198,14 +26198,14 @@
       "label": "大型尸体上的肉",
       "source": "data/recipes.xml#nID=60",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.60",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r60",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26225,14 +26225,14 @@
       "label": "狗人尸体上的肉和毛皮",
       "source": "data/recipes.xml#nID=61",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.61",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r61",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26252,14 +26252,14 @@
       "label": "大型带毛皮尸体的肉",
       "source": "data/recipes.xml#nID=62",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.62",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r62",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26280,13 +26280,13 @@
       "source": "data/recipes.xml#nID=63",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.63",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.steak",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26307,13 +26307,13 @@
       "source": "data/recipes.xml#nID=64",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.64",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.smokeSteak",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26333,14 +26333,14 @@
       "label": "中型带毛皮尸体的毛皮和肉",
       "source": "data/recipes.xml#nID=65",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.65",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r65",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26360,14 +26360,14 @@
       "label": "中型带毛皮尸体的毛皮和肉",
       "source": "data/recipes.xml#nID=66",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.66",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r66",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26387,14 +26387,14 @@
       "label": "纸屑",
       "source": "data/recipes.xml#nID=67",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.67",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r67",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26414,14 +26414,14 @@
       "label": "带瞄准镜的.308步枪",
       "source": "data/recipes.xml#nID=68",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.68",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r68",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26441,14 +26441,14 @@
       "label": "带瞄准镜的.308步枪",
       "source": "data/recipes.xml#nID=68",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.68",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u68",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26469,14 +26469,14 @@
       "label": "可背带式配备瞄准镜的.308步枪",
       "source": "data/recipes.xml#nID=69",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.69",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r69",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26496,14 +26496,14 @@
       "label": "可背带式配备瞄准镜的.308步枪",
       "source": "data/recipes.xml#nID=69",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.69",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u69",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26524,14 +26524,14 @@
       "label": "人形尸体上的肉",
       "source": "data/recipes.xml#nID=70",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.70",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r70",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26551,14 +26551,14 @@
       "label": "一串烤肉",
       "source": "data/recipes.xml#nID=71",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.71",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r71",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26578,14 +26578,14 @@
       "label": "通过营火熏制的肉条",
       "source": "data/recipes.xml#nID=72",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.72",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r72",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26605,14 +26605,14 @@
       "label": "一串烤肉（中等）",
       "source": "data/recipes.xml#nID=73",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.73",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r73",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26632,14 +26632,14 @@
       "label": "通过营火熏制的肉块",
       "source": "data/recipes.xml#nID=74",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.74",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r74",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26659,14 +26659,14 @@
       "label": "消毒过的水(药物净化)",
       "source": "data/recipes.xml#nID=75",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.75",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r75",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26686,14 +26686,14 @@
       "label": "消毒过的水（煮沸）",
       "source": "data/recipes.xml#nID=76",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.76",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r76",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26713,14 +26713,14 @@
       "label": "消毒过的水x2（煮沸）",
       "source": "data/recipes.xml#nID=77",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.77",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r77",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26740,14 +26740,14 @@
       "label": "消毒过的水x3 (煮沸)",
       "source": "data/recipes.xml#nID=78",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.78",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r78",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26767,14 +26767,14 @@
       "label": "分析过的水",
       "source": "data/recipes.xml#nID=79",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.79",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r79",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26794,14 +26794,14 @@
       "label": "分析过的水",
       "source": "data/recipes.xml#nID=80",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.80",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r80",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26821,14 +26821,14 @@
       "label": "分析过的水",
       "source": "data/recipes.xml#nID=81",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.81",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r81",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26848,14 +26848,14 @@
       "label": "分析过的水",
       "source": "data/recipes.xml#nID=82",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.82",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r82",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26875,14 +26875,14 @@
       "label": "带背带的军用霰弹猎枪",
       "source": "data/recipes.xml#nID=83",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.83",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r83",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26902,14 +26902,14 @@
       "label": "带背带的军用霰弹猎枪",
       "source": "data/recipes.xml#nID=83",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.83",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u83",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26930,14 +26930,14 @@
       "label": "碎片（塑料）",
       "source": "data/recipes.xml#nID=84",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.84",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r84",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26957,14 +26957,14 @@
       "label": "带瞄准镜和背带的4mm高斯步枪",
       "source": "data/recipes.xml#nID=85",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.85",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r85",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -26984,14 +26984,14 @@
       "label": "带瞄准镜和背带的4mm高斯步枪",
       "source": "data/recipes.xml#nID=85",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.85",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u85",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27012,14 +27012,14 @@
       "label": "配有瞄准镜的4mm高斯步枪",
       "source": "data/recipes.xml#nID=86",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.86",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r86",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27039,14 +27039,14 @@
       "label": "配有瞄准镜的4mm高斯步枪",
       "source": "data/recipes.xml#nID=86",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.86",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u86",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27067,14 +27067,14 @@
       "label": "可背带的4mm高斯步枪",
       "source": "data/recipes.xml#nID=87",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.87",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r87",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27094,14 +27094,14 @@
       "label": "可背带的4mm高斯步枪",
       "source": "data/recipes.xml#nID=87",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.87",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u87",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27122,14 +27122,14 @@
       "label": "可远狙的配有瞄准镜的4mm高斯步枪",
       "source": "data/recipes.xml#nID=88",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.88",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r88",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27149,14 +27149,14 @@
       "label": "可远狙的配有瞄准镜的4mm高斯步枪",
       "source": "data/recipes.xml#nID=88",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.88",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u88",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27177,14 +27177,14 @@
       "label": "可背带的配有瞄准镜的4mm高斯步枪",
       "source": "data/recipes.xml#nID=89",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.89",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r89",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27204,14 +27204,14 @@
       "label": "可背带的配有瞄准镜的4mm高斯步枪",
       "source": "data/recipes.xml#nID=89",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.89",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u89",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27232,14 +27232,14 @@
       "label": "4mm高斯步枪",
       "source": "data/recipes.xml#nID=90",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.90",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r90",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27259,14 +27259,14 @@
       "label": "4mm高斯步枪",
       "source": "data/recipes.xml#nID=90",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.90",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u90",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27287,14 +27287,14 @@
       "label": "拆解底特律无人机残骸",
       "source": "data/recipes.xml#nID=91",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.91",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r91",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27314,14 +27314,14 @@
       "label": "高斯步枪电池",
       "source": "data/recipes.xml#nID=92",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.92",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r92",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27342,8 +27342,8 @@
       "source": "data/recipes.xml#nID=93",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.93",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
@@ -27368,14 +27368,14 @@
       "label": "铝箔薄片拼凑的雨衣",
       "source": "data/recipes.xml#nID=94",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.94",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r94",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27395,14 +27395,14 @@
       "label": "铝箔薄片拼凑的雨衣",
       "source": "data/recipes.xml#nID=94",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.94",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u94",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27423,14 +27423,14 @@
       "label": "铝箔薄片",
       "source": "data/recipes.xml#nID=95",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.95",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r95",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27450,14 +27450,14 @@
       "label": "短裤",
       "source": "data/recipes.xml#nID=96",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.96",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r96",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27477,14 +27477,14 @@
       "label": "小号电池\"电火花\"",
       "source": "data/recipes.xml#nID=97",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.97",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r97",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27504,14 +27504,14 @@
       "label": "中号电池\"电火花\"",
       "source": "data/recipes.xml#nID=98",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.98",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r98",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27531,14 +27531,14 @@
       "label": "小篝火（通过阳光聚焦点燃）",
       "source": "data/recipes.xml#nID=99",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.99",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r99",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27558,14 +27558,14 @@
       "label": "临时布袋",
       "source": "data/recipes.xml#nID=100",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.100",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r100",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27586,13 +27586,13 @@
       "source": "data/recipes.xml#nID=101",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: crafting.plans",
-        "note": "未核对全部替代材料和效果"
+        "evidence": "web/src/content.json: crafting.genericPlans.101",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/craft.ts: recipes.sack",
-        "note": "动作注册，材料与结算待核实"
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27612,14 +27612,14 @@
       "label": "断裂的树枝",
       "source": "data/recipes.xml#nID=102",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.102",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r102",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27639,14 +27639,14 @@
       "label": "断裂的树枝",
       "source": "data/recipes.xml#nID=102",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.102",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u102",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27667,14 +27667,14 @@
       "label": "鞋（破布自制）",
       "source": "data/recipes.xml#nID=103",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.103",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r103",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27694,14 +27694,14 @@
       "label": "鞋（破布自制）",
       "source": "data/recipes.xml#nID=103",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "未保留反向标记"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericReverse.103",
+        "note": "反向标志、工具和组件表对应"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无显式拆解动作"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.u103",
+        "note": "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27722,14 +27722,14 @@
       "label": "中小型带毛皮动物的肉",
       "source": "data/recipes.xml#nID=104",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.104",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r104",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -27749,14 +27749,14 @@
       "label": "中小型带毛皮动物的毛皮和肉",
       "source": "data/recipes.xml#nID=105",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-data.mjs: workshop",
-        "note": "crafting.plans 无此原版配方"
+        "status": "partial",
+        "evidence": "web/src/content.json: crafting.genericPlans.105",
+        "note": "输入、工具、产出和组件表已导入；原版实机对照暂缓"
       },
       "logic": {
-        "status": "missing",
-        "evidence": "web/src/craft.ts: recipes",
-        "note": "无此配方的正向操作，其他系统另查"
+        "status": "partial",
+        "evidence": "web/src/craft.ts: recipes.r105",
+        "note": "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
       },
       "ui": {
         "status": "unknown",
@@ -48608,9 +48608,9 @@
       "label": "吃了薯片",
       "source": "data/conditions.xml#id=745",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.uses",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",

@@ -13,6 +13,7 @@ import {
 export const items = {
   ...basics,
   ...scavengingData.cargo,
+  ...scavengingData.groundItems,
   dirty: { ...basics.water, definition: '98.2', name: '未鉴定水' },
   boiled: { ...basics.water, name: basics.water.description },
 }
@@ -97,6 +98,7 @@ export function durable(key: string) {
     !!aging(key) ||
     perishable(key) ||
     isGarment(key) ||
+    (crafting.durables as string[]).includes(key) ||
     (isTool(key) && crafting.tools[key].use > 0)
   )
 }

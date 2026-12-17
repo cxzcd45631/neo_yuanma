@@ -615,6 +615,53 @@ function scavenging() {
     labels[key] = byDefinition.get(key).strDesc;
   for (const ref of ["15.0", "41.0", ...heldItems, ...equipmentKeys])
     labels[ref] = byDefinition.get(ref).strDesc;
+  // Every recipe needs portable definitions for its original inputs, products
+  // and components. Property matching stays in workshop(); virtual skills and
+  // encounter markers are still excluded by the cargo format checks below.
+  const recipeRows = rows("recipes");
+  const recipeItemRefs = new Set();
+  const ingredientRows = rows("ingredients", "nID");
+  const ingredientProps = (value) =>
+    String(value ?? "")
+      .split(/&amp;|&/)
+      .filter(Boolean)
+      .map(Number);
+  for (const recipe of Object.values(recipeRows)) {
+    visit(recipe.nTreasureID);
+    for (const entry of tables[recipe.nTreasureID].aTreasures.split(",")) {
+      for (const alternative of entry.split("|")) {
+        const ref = alternative.split("x")[0];
+        if (ref.includes(".")) recipeItemRefs.add(ref);
+        const definition = byDefinition.get(ref);
+        if (definition?.nComponentID) {
+          visit(definition.nComponentID);
+          for (const component of tables[definition.nComponentID].aTreasures.split(","))
+            for (const part of component.split("|")) {
+              const componentRef = part.split("x")[0];
+              if (componentRef.includes(".")) recipeItemRefs.add(componentRef);
+            }
+        }
+      }
+    }
+    for (const specification of [recipe.strConsumed, recipe.strTools]) {
+      if (!specification) continue;
+      for (const pair of specification.split("+")) {
+        const ingredient = ingredientRows[Number(pair.split("x")[1])];
+        const required = ingredientProps(ingredient.strRequiredProps);
+        const forbidden = ingredientProps(ingredient.strForbidProps);
+        for (const [ref, definition] of byDefinition) {
+          const properties = String(definition.vProperties).split(",").map(Number);
+          if (
+            required.every((id) => properties.includes(id)) &&
+            !forbidden.some((id) => properties.includes(id))
+          ) {
+            recipeItemRefs.add(ref);
+            labels[ref] = definition.strDesc || definition.strName;
+          }
+        }
+      }
+    }
+  }
   const cargo = {};
   const basic = new Set(Object.values(items).map((item) => item.definition));
   basic.delete(items.food.definition);
@@ -677,6 +724,40 @@ function scavenging() {
       image: "data:image/png;base64," + png.toString("base64"),
     };
   }
+  const groundItems = {};
+  for (const [definition, name] of Object.entries(labels)) {
+    if (
+      !recipeItemRefs.has(definition) ||
+      cargo[definition] ||
+      basic.has(definition) ||
+      sites[definition] ||
+      resources[definition] ||
+      definition === "26.4" ||
+      /^(90|91|97|98)\./.test(definition) ||
+      !byDefinition.get(definition)?.vImageList
+    )
+      continue;
+    const r = byDefinition.get(definition);
+    if (r.nStackLimit < 1) continue;
+    const image = r.vImageList.split(",")[0];
+    const png = readFileSync("../img/" + image);
+    const width = Math.ceil(png.readUInt32BE(16) / 10),
+      height = Math.ceil(png.readUInt32BE(20) / 10);
+    if (width < 1 || height < 1) continue;
+    groundItems[definition] = {
+      name,
+      weight: r.fWeight,
+      definition,
+      properties: String(r.vProperties ?? "")
+        .split(",")
+        .map(Number),
+      limit: r.nStackLimit,
+      ignoreSubgroup: String(r.vProperties).split(",").includes("88"),
+      outer: { width, height, format: r.nFormatID },
+      image: "data:image/png;base64," + png.toString("base64"),
+      groundOnly: true,
+    };
+  }
   for (const [key, def] of Object.entries(clothes)) {
     if (
       !cargo[key] ||
@@ -694,6 +775,7 @@ function scavenging() {
     labels,
     sites,
     cargo,
+    groundItems,
     containerLoot,
     medicinePacks,
     possessions,
@@ -1068,20 +1150,30 @@ function workshop() {
     123: ["14.0", "14.1"],
     112: ["18.4"],
   };
-  function inputs(str, tool) {
+  function inputs(str, tool, all = false) {
     if (!str) return [];
     return str.split("+").map((pair) => {
       const [count, id] = pair.split("x").map(Number);
       const r = ingredients[id];
-      const matches = (extraInputs[id] ?? supported).filter((key) => {
-        const p = defs[key].vProperties.split(",").map(Number);
+      const candidates = all ? Object.keys(defs) : (extraInputs[id] ?? supported);
+      const matches = candidates.filter((key) => {
+        const p = String(defs[key].vProperties).split(",").map(Number);
         return (
           props(r.strRequiredProps).every((x) => p.includes(x)) &&
           !props(r.strForbidProps).some((x) => p.includes(x))
         );
       });
-      if (!matches.length) throw new Error("No material for " + pair);
-      return { id, count, tool, name: r.strName, matches };
+      if (!matches.length && !all) throw new Error("No material for " + pair);
+      return {
+        id,
+        count,
+        tool,
+        name: r.strName,
+        matches,
+        ...(matches.length
+          ? {}
+          : { invalid: "原表必需且禁止同一属性，正常游戏不可用品" }),
+      };
     });
   }
   const light = props(ingredients[49].strRequiredProps);
@@ -1122,6 +1214,68 @@ function workshop() {
         },
       ];
     }),
+  );
+  function treasureSpec(id) {
+    return tables[id].aTreasures.split(",").map((group) =>
+      group.split("|").map((entry) => {
+        const [ref, probability, amount] = entry.split("x");
+        const [min, max = min] = amount.split("-").map(Number);
+        const chance = Number(probability);
+        if (
+          !Number.isFinite(chance) ||
+          chance < 0 ||
+          !Number.isInteger(min) ||
+          !Number.isInteger(max) ||
+          min < 0 ||
+          max < min
+        )
+          throw new Error("Invalid recipe treasure " + entry);
+        return { ref, chance, min, max };
+      }),
+    );
+  }
+  const genericPlans = Object.fromEntries(
+    Object.values(recipes).map((r) => {
+      const id = Number(r.nID);
+      const outputs = treasureSpec(r.nTreasureID);
+      const first = outputs.flat().find((entry) => entry.ref !== "0.0");
+      return [
+        id,
+        {
+          name: r.strName,
+          id,
+          hours: r.fHours,
+          reverse: r.nReverse,
+          identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
+          degradeOutput: !!r.bDegradeOutput,
+          output: first?.ref ?? "0.0",
+          outputs,
+          inputs: [
+            ...inputs(r.strConsumed, false, true),
+            ...inputs(r.strTools, true, true),
+          ],
+        },
+      ];
+    }),
+  );
+  const genericReverse = Object.fromEntries(
+    Object.values(recipes)
+      .filter((r) => Number(r.nReverse))
+      .map((r) => {
+        const id = Number(r.nID);
+        const plan = genericPlans[id];
+        const parts = fixed(defs[plan.output].nComponentID);
+        return [
+          id,
+          {
+            tools:
+              Number(r.nReverse) === 2
+                ? plan.inputs.filter((input) => input.tool)
+                : [],
+            parts,
+          },
+        ];
+      }),
   );
   const components = fixed(defs[plans[35].output].nComponentID);
   if (
@@ -1167,6 +1321,31 @@ function workshop() {
       return [key, w];
     }),
   );
+  const durables = new Set();
+  for (const plan of Object.values(genericPlans)) {
+    for (const input of plan.inputs)
+      for (const key of input.matches) {
+        const row = defs[key];
+        if (input.tool && !/^(90|91|97)\./.test(key) && !tools[key])
+          tools[key] = {
+            use: row.fDegradePerUse,
+            hour: 0,
+            equip: 0,
+            remains: [],
+          };
+        if (
+          row.fDurability < 1 ||
+          row.fDegradePerUse ||
+          row.fDegradePerHour ||
+          row.fEquipDegradePerHour
+        )
+          durables.add(key);
+      }
+    if (plan.degradeOutput)
+      for (const group of plan.outputs)
+        for (const entry of group)
+          if (entry.ref.includes(".")) durables.add(entry.ref);
+  }
   const fires = Object.fromEntries(
     ["97.0", "97.1"].map((key) => {
       const r = defs[key];
@@ -1284,6 +1463,9 @@ function workshop() {
   }
   return {
     plans,
+    genericPlans,
+    genericReverse,
+    durables: [...durables],
     components: components[0],
     tools,
     fires,

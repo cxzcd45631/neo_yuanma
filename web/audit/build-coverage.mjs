@@ -158,16 +158,22 @@ for (const { key, slot, ids, label, sourceId, alias } of uses(content)) {
 for (const [i, r] of inventory.recipes.entries()) {
   const { id, reverse, forward, undo } = recipes[i];
   if (r.id !== id) throw Error("Stale inventory for recipe " + id);
+  const generic = content.crafting.genericPlans[id];
+  const genericUndo = content.crafting.genericReverse[id];
   const data = r.generatedPlan
     ? partial(
-        "web/src/content.json: crafting.plans",
-        "未核对全部替代材料和效果",
+        generic
+          ? "web/src/content.json: crafting.genericPlans." + id
+          : "web/src/content.json: crafting.plans." + id,
+        "输入、工具、产出和组件表已导入；原版实机对照暂缓",
       )
     : missing("web/import-data.mjs: workshop", "crafting.plans 无此原版配方");
-  const logic = forward
+  const logic = forward || generic
     ? partial(
-        "web/src/craft.ts: recipes." + forward,
-        "动作注册，材料与结算待核实",
+        "web/src/craft.ts: recipes." + (forward || "r" + id),
+        generic
+          ? "recipeCatalog.test.ts 逐项验证事务、产物和存读档"
+          : "动作注册，材料与结算待核实",
       )
     : missing("web/src/craft.ts: recipes", "无此配方的正向操作，其他系统另查");
   const source = "data/recipes.xml#nID=" + id;
@@ -179,11 +185,21 @@ for (const [i, r] of inventory.recipes.entries()) {
       r.name,
       source,
       S(
-        content.crafting.plans[id]?.reverse === reverse
-          ? partial("web/src/content.json: crafting.plans", "反向标记对应")
+        content.crafting.plans[id]?.reverse === reverse || genericUndo
+          ? partial(
+              genericUndo
+                ? "web/src/content.json: crafting.genericReverse." + id
+                : "web/src/content.json: crafting.plans." + id,
+              "反向标志、工具和组件表对应",
+            )
           : missing("web/import-data.mjs: workshop", "未保留反向标记"),
-        undo
-          ? partial("web/src/craft.ts: recipes." + undo, "已注册拆解")
+        undo || genericUndo
+          ? partial(
+              "web/src/craft.ts: recipes." + (undo || "u" + id),
+              genericUndo
+                ? "recipeCatalog.test.ts 逐项核对组件数量、工具与存读档"
+                : "已注册拆解",
+            )
           : missing("web/src/craft.ts: recipes", "无显式拆解动作"),
       ),
       { reverse },

@@ -38,6 +38,10 @@ export function isSupply(key: ItemKey): key is Supply {
 function supplyKey(item: ItemKey) {
   return item === "boiled" ? "water" : isSupply(item) ? item : undefined;
 }
+function groundOnly(item: ItemKey) {
+  const definition = items[item];
+  return "groundOnly" in definition && definition.groundOnly;
+}
 export function itemName(key: ItemKey) {
   return isSupply(key) ? names[key] : items[key].name;
 }
@@ -96,6 +100,7 @@ export function validLayout(m: Carrier) {
   const placed: Stack[] = [];
   for (const stack of m.layout) {
     const { item, count, at } = stack;
+    if (groundOnly(item)) return false;
     if (stack.durability !== undefined && !durable(item)) return false;
     if (
       count > items[item].limit ||
@@ -162,6 +167,7 @@ function receiver(
   );
 }
 export function canReceive(m: Carrier, item: ItemKey, shape: Shape = {}) {
+  if (groundOnly(item)) return false;
   const stacks = layout(m);
   if (!stacks) return false;
   if (!shape.pocket && receiver(m, stacks, item, shape.durability)) return true;
@@ -198,6 +204,7 @@ export function receive(
   durability?: number,
   shape: Shape = {},
 ) {
+  if (groundOnly(item)) return false;
   const stacks = layout(m);
   if (!stacks) return false;
   const target = shape.pocket

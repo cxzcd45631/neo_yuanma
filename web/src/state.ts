@@ -150,7 +150,11 @@ const current = shared.extend({
       z
         .number()
         .int()
-        .refine((id) => Object.hasOwn(crafting.plans, id)),
+        .refine(
+          (id) =>
+            Object.hasOwn(crafting.plans, id) ||
+            Object.hasOwn(crafting.genericPlans, id),
+        ),
     )
     .refine((ids) => new Set(ids).size === ids.length)
     .optional(),
