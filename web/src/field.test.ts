@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { act } from './game'
 import { campStats, currentCamp } from './camp'
-import { glassCut, healCut } from './care'
+import { accident, healWounds } from './care'
 import { carried } from './load'
 import { layout, receive } from './inventory'
 import { plan, companionTurn } from './partner'
@@ -100,8 +100,8 @@ test('same seed yields a glass cut unassisted and prevents it with a working lig
   receive(s.team.player, '39.0')
   const at = lights(s, 'player')[0].at
   const bare = act(s, { type: 'scavenge', site })
-  expect(bare.team.player.cut).toEqual({
-    severity: 0.1,
+  expect(bare.team.player.wounds?.[0]).toMatchObject({
+    cut: 0.1,
     bleed: 0.1,
     dressed: false,
   })
@@ -111,14 +111,20 @@ test('same seed yields a glass cut unassisted and prevents it with a working lig
     site,
     options: { light: { at, life: 1 } },
   })
-  expect(lit.team.player.cut).toBeUndefined()
+  expect(lit.team.player.wounds).toBeUndefined()
   expect(lights(lit, 'player')[0].durability).toBe(0.99)
   expect(s.survey!.seed).toBe(191)
 })
 test('forearm dressing requires a clean cloth and the correct patient; first aid is independent', () => {
   const { s, site } = setup()
   const injury = reload(act(s, { type: 'scavenge', site }))
-  const care = { type: 'dressCut', from: 'ally', to: 'player' } as const
+  const care = {
+    type: 'care',
+    item: '4.2',
+    part: injury.team.player.wounds![0].id,
+    from: 'ally',
+    to: 'player',
+  } as const
   receive(injury.team.ally, '4.0')
   expect(act(injury, care)).toBe(injury)
   receive(injury.team.ally, '4.2')
@@ -128,44 +134,46 @@ test('forearm dressing requires a clean cloth and the correct patient; first aid
   expect(act(far, care)).toBe(far)
   injury.team.player.health = 60
   const aid = act(injury, { type: 'aid', to: 'player' })
-  expect(aid.team.player.cut).toEqual(injury.team.player.cut)
+  expect(aid.team.player.wounds).toEqual(injury.team.player.wounds)
   const fixed = reload(act(aid, care))
-  expect(fixed.team.player.cut?.dressed).toBe(true)
+  expect(fixed.team.player.wounds?.[0].dressed).toBe(true)
   expect(layout(fixed.team.ally)?.some((t) => t.item === '4.2')).toBe(false)
   expect(act(fixed, care)).toBe(fixed)
   const after = reload(act(fixed, { type: 'end' }))
   expect(after.team.player.blood).toBeUndefined()
-  expect(after.team.player.cut?.severity).toBeCloseTo(0.095)
+  expect(after.team.player.wounds?.[0].cut).toBeCloseTo(0.095)
   const untreated = reload(act(injury, { type: 'end' }))
   expect(untreated.team.player.blood).toBeCloseTo(0.95078125)
-  expect(reload(act(untreated, { type: 'end' })).team.player.cut?.bleed).toBe(0)
+  expect(
+    reload(act(untreated, { type: 'end' })).team.player.wounds?.[0].bleed,
+  ).toBe(0)
 })
 test('sleep, camp recovery, clotting, removal and shock', () => {
   const { s } = setup()
   const m = s.team.player
-  glassCut(m)
+  accident(m, '削掉一些碎玻璃', () => 0)
   m.rest!.hours = 0
-  healCut(m, 0.04)
-  expect(m.cut?.severity).toBeCloseTo(0.0905)
-  expect(m.cut?.bleed).toBeCloseTo(0.005)
-  for (let i = 0; i < 60; i++) healCut(m, 0)
-  expect(m.cut).toBeUndefined()
+  healWounds(m, 0.04, () => 0)
+  expect(m.wounds?.[0].cut).toBeCloseTo(0.0905)
+  expect(m.wounds?.[0].bleed).toBeCloseTo(0.005)
+  for (let i = 0; i < 60; i++) healWounds(m, 0, () => 0)
+  expect(m.wounds).toBeUndefined()
   expect(m.blood).toBeUndefined()
   m.blood = 0.11
-  glassCut(m)
+  accident(m, '削掉一些碎玻璃', () => 0)
   m.rest!.hours = null
-  healCut(m, 0)
+  healWounds(m, 0, () => 0)
   expect(status(s)).toBe('lost')
 })
 test('only the injured character receives the selected accident', () => {
   const { s, site } = setup()
   s.ally = home
-  const draws = [0.01, 0.65, 0.99]
+  const draws = [0.01, 0.65, 0.99, 0.99, 0.99, 0, 0.6, 0.99]
   expect(resolveSite(s, 'ally', site, 1, () => draws.shift()!)).toContain(
     '左下臂',
   )
-  expect(s.team.ally.cut?.severity).toBe(0.1)
-  expect(s.team.player.cut).toBeUndefined()
+  expect(s.team.ally.wounds?.[0].cut).toBe(0.1)
+  expect(s.team.player.wounds).toBeUndefined()
   expect(resolveSite(s, 'ally', site, 1)).toBeNull()
 })
 test('Michigan coordinates, blocked rays, borders and disjoint map routing', () => {

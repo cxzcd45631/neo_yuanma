@@ -6,6 +6,7 @@ import type { Game } from './state'
 import './workshop.css'
 
 const hints: Record<Recipe, string> = {
+  splint: '用中型树枝和两份绳或布制作夹板，可在身体面板固定骨折。',
   rope: '从背包或脚下选 3 份短绳，可以跨堆取用。长绳可再拆解。',
   undo: '可拆解搜到或自制的长绳。短绳留在脚下。',
   fire: '用打火机点燃引火物和中型树枝。营火减弱后留下小火和灰烬。',

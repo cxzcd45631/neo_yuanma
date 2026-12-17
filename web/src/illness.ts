@@ -36,6 +36,17 @@ export function extraNeed(state: Illness | undefined, key: 'food' | 'water') {
       : 0
   return resistance(state)[key] + symptoms
 }
+export function illnessMoves(state?: Illness) {
+  return (
+    state?.effects.reduce((v, t) => v + conditions[t.id].moves * t.count, 0) ??
+    0
+  )
+}
+export function painRelief(state?: Illness) {
+  return (
+    state?.effects.reduce((v, t) => v + conditions[t.id].pain * t.count, 0) ?? 0
+  )
+}
 export function symptoms(state?: Illness) {
   return (state?.effects ?? []).flatMap((t) => {
     const def = conditions[t.id]
@@ -63,11 +74,12 @@ export function exposeTo(m: Patient, ids: number[]) {
 
 // The current hour uses the old modifiers. Roll each successor separately,
 // then schedule all new effects together so they keep their full duration.
-export function advanceIllness(m: Patient, roll: () => number) {
+export function advanceIllness(m: Patient, roll: () => number, bonus = 0) {
   const state = m.illness
   if (!state) return
   const recovery =
     0.006 +
+    bonus +
     resistance(state).recovery +
     state.effects.reduce((n, t) => n + conditions[t.id].recovery * t.count, 0)
   if (state.immune < 1) state.immune += recovery

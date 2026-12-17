@@ -88,3 +88,55 @@
   grid-column: 1/-1;
   font-size: 13px;
 }
+.packs .body-panel {
+  margin: 0;
+  padding: 7px;
+  border: 1px solid #405756;
+  background: #102025;
+  border-radius: 7px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.body-panel summary {
+  min-height: 30px;
+  line-height: 1.8;
+}
+.body-vitals,
+.body-grid,
+.diagnosis,
+.care-tools {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.body-grid > div,
+.care-tools > div {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+.packs .body-grid button {
+  flex: 0 1 33%;
+  padding: 3px 0;
+  min-width: 0;
+  color: #bfd1cf;
+}
+.packs .body-panel .affected {
+  color: #ffb593;
+  border-color: #a36948;
+}
+.packs .body-panel button[aria-pressed='true'] {
+  background: #24504b;
+  color: #fff;
+  border-color: var(--mint);
+}
+.diagnosis {
+  border-block: 1px solid #345157;
+  padding: 7px 0;
+}
+@container (width < 175px) {
+  .packs .body-grid button {
+    font-size: 11px;
+    padding-inline: 0;
+  }
+}

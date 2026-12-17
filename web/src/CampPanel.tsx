@@ -119,7 +119,7 @@ export function CampPanel({ game, send, close, start }: Props) {
               </div>
             ))}
           </div>
-          {member.cut && (
+          {member.wounds && (
             <p>当前营地每小时额外恢复系数 +{percent(stats.heal)}</p>
           )}
           <ThermalStatus game={game} actor={actor} />
@@ -228,14 +228,14 @@ export function CampPanel({ game, send, close, start }: Props) {
                     { ...rest, hours: 0 },
                     'water',
                     member.core,
-                    member.illness,
+                    member,
                   ) +
                   '，缺食 +' +
                   hourlyNeed(
                     { ...rest, hours: 0 },
                     'food',
                     member.core,
-                    member.illness,
+                    member,
                   ) +
                   ' 小时。'
                 : '疲劳值超过 16 才能入睡。'}

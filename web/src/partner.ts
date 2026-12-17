@@ -1,3 +1,4 @@
+import { applyCare, careText, planCare, type CareAction } from './care'
 import { pocketKey, type Shape } from './grid'
 import {
   sites,
@@ -169,7 +170,9 @@ export function plan(s: Game) {
     gather = false,
     aid: Actor | null = null,
     water?: WaterTask,
+    care?: CareAction,
   ) => ({
+    care,
     water,
     id,
     aid,
@@ -188,6 +191,8 @@ export function plan(s: Game) {
     return { ...target(s.ally, '小尾正在睡觉，醒后会继续原计划。'), ap: 0 }
   if (s.support) {
     const canHeal = player.health < 100 && ally.bag.kit > 0
+    const care = !canHeal && planCare(s)
+    if (care) return { ...approach(careText(care, true)), care }
     const goods = supportGoods(s).map((k) => names[k])
     const line = canHeal
       ? '收到，我带了急救箱，马上来帮你。'
@@ -255,6 +260,8 @@ export function plan(s: Game) {
   if (auto && parts(s) >= goal)
     return target(home, '零件够了，我先回冷冻机构等你。')
   if (auto) {
+    const care = planCare(s)
+    if (care) return { ...target(s.ally, careText(care, true)), care }
     const water = planWater(s, ap)
     if (water) {
       const reason =
@@ -336,7 +343,7 @@ function allyBuild(s: Game, type: string) {
     s.mode === 'gather' &&
     s.team.ally.build === 'strong' &&
     !!sites[type].strong &&
-    !s.team.ally.cut
+    !s.team.ally.wounds
   )
 }
 export function companionTurn(state: Game) {
@@ -367,6 +374,10 @@ export function companionTurn(state: Game) {
       return s
     }
     if (decision.aid && remaining >= 1) treat(s, 'ally', decision.aid)
+    if (!decision.aid) {
+      const care = planCare(s)
+      if (care && applyCare(s, care)) remember(s, careText(care))
+    }
     for (const key of supportGoods(s)) {
       if (give(s.team.ally, s.team.player, key)) {
         remember(s, '小尾应呼叫送来' + names[key] + ' ×1。')
@@ -378,6 +389,10 @@ export function companionTurn(state: Game) {
     }
     s.support = false
     record(s, '小尾已与你会合，支援结束。')
+    return s
+  }
+  if (decision.care) {
+    if (applyCare(s, decision.care)) remember(s, careText(decision.care))
     return s
   }
   if (decision.water) {
@@ -402,6 +417,7 @@ export function companionTurn(state: Game) {
         strong: allyBuild(s, loc.type),
       })
       if (result) record(s, '小尾' + result)
+      if (sleeping(rest) || !s.team.ally.health) return s
       loot = findLoot(s, s.ally)
     }
     const { item, blocked } = loot

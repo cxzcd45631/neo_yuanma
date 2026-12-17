@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { bloodState } from './blood'
 import { field } from './content.json'
-import { actors, who, type Actor, type Builds, type Game } from './state'
+import { actors, who, type Builds, type Game } from './state'
 import type { Region } from './world'
 import type { Action } from './game'
-import { dressingIssue } from './care'
 import './field.css'
 
 type Props = { game: Game; send: (action: Action) => void }
@@ -95,39 +93,5 @@ export function Visit({ send }: Pick<Props, 'send'>) {
         {field.story.leave}
       </button>
     </dialog>
-  )
-}
-export function Care({ game, send, actor }: Props & { actor: Actor }) {
-  const { build, cut, blood } = game.team[actor]
-  return (
-    <div className="injury">
-      <span>
-        {build ? field.skill[build].name : '普通体质'} · 血量{' '}
-        {((blood ?? 1) * 100).toFixed(1)}%
-        {(blood ?? 1) < 0.66 && ' · ' + bloodState(blood).name}
-      </span>
-      {cut && (
-        <>
-          <strong>
-            左下臂割伤 {(cut.severity * 100).toFixed(1)}% ·{' '}
-            {cut.dressed ? '已包扎' : cut.bleed ? '流血' : '已凝血'}
-          </strong>
-          <span>包扎消耗一份干净的布，阻止继续失血。急救箱只恢复生命。</span>
-          {!cut.dressed &&
-            actors.map((from) => {
-              const issue = dressingIssue(game, from, actor)
-              return (
-                <button
-                  key={from}
-                  disabled={!!issue}
-                  onClick={() => send({ type: 'dressCut', from, to: actor })}
-                >
-                  {who[from]}包扎{issue ? ' · ' + issue : ''}
-                </button>
-              )
-            })}
-        </>
-      )}
-    </div>
   )
 }

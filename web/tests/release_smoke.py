@@ -209,8 +209,52 @@ def play(page, url, touch, portrait):
     expect(page.locator(".member.player .symptoms")).to_contain_text("腹泻")
     expect(page.locator(".member.player .symptoms")).to_contain_text("中毒 2")
     press("关闭背包")
+    meal = saved()
+
+    # Load a pre-body-panel forearm injury alongside a separate leg fracture.
+    fixture = saved()
+    fixture["mode"] = "stay"
+    patient, helper = fixture["team"]["player"], fixture["team"]["ally"]
+    for member in (patient, helper):
+        member.pop("illness", None)
+        member["bag"] = dict(water=0, parts=0, food=0, kit=0)
+    patient["cut"] = dict(severity=0.25, bleed=0.25, dressed=False)
+    patient["layout"] = []
+    helper["wounds"] = [dict(id=110, blunt=0.8, cut=0, bleed=0, infection=0,
+                             dressed=False, splinted=False)]
+    helper["layout"] = [dict(at=0, item="4.2", count=1),
+                        dict(at=40, item="22.0", count=1)]
+    page.evaluate("s => localStorage.setItem('neo.radio.v2', JSON.stringify(s))", fixture)
+    page.reload()
+    ready()
+    wait("s.team.player.wounds?.[0]?.id===102 && !s.team.player.cut")
+    press("管理背包")
+    left = page.locator(".member.player .body-panel")
+    right = page.locator(".member.ally .body-panel")
+    press(left.locator("summary"))
+    expect(left.locator(".body-grid button")).to_have_count(17)
+    press(left.get_by_role("button", name="右下臂", exact=True))
+    expect(left.locator(".diagnosis")).to_contain_text("未发现伤势")
+    press(left.get_by_role("button", name="左下臂", exact=True))
+    expect(left.locator(".diagnosis")).to_contain_text("流血")
+    press(left.get_by_role("button", name="小尾", exact=True))
+    press(left.get_by_role("button", name="干净的布包扎 ×1"))
+    expect(left.locator(".diagnosis")).to_contain_text("已包扎止血")
+    press(right.locator("summary"))
+    expect(right.locator(".diagnosis")).to_contain_text("骨折")
+    press(right.get_by_role("button", name="夹板固定 ×1"))
+    expect(right.locator(".diagnosis")).to_contain_text("夹板已固定")
+    for panel in (left, right):
+        assert panel.evaluate("e => e.scrollWidth <= e.clientWidth+1"), "Body panel overflow"
+    press("关闭背包")
+    press("结束回合")
+    wait("s.team.ally.wounds[0].blunt<0.8 && s.team.player.wounds[0].cut<0.25")
+    checkpoint()
+    after = saved()
+    assert after["team"]["player"].get("blood", 1) == 1
+    assert not after["team"]["ally"].get("layout")
     assert not errors, errors
-    return route, saved()
+    return route, meal, after
 
 
 def main():

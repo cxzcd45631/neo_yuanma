@@ -178,7 +178,7 @@ export function SearchPanel({
             </div>
           )}
           <p>
-            先判定意外，再判定掉落。碎玻璃可能造成左下臂割伤，其他意外和惊动暂只记录。
+            先判定意外，再判定掉落。碎玻璃、跌落和坍塌等意外可能造成多处割伤或挫伤。可在背包中检查伤势。
           </p>
           <div className="search-buttons">
             <button onClick={close}>取消</button>

@@ -26,8 +26,8 @@ export function risk(item: ItemKey) {
   )
 }
 // A meal can temporarily reduce debt below zero. EndTurn floors it only
-// after adding the hourly cost. Retain quarter-hours across save and reload.
-const hours = z.number().multipleOf(0.25)
+// after adding the hourly cost. Blood loss adds 0.15h, other effects include quarter-hours.
+const hours = z.number().multipleOf(0.05)
 // Retain the combination used to refill AP even if the actor unloads or
 // eats before the next save. Only accept modifiers supported by the XML.
 const refills = new Set(
@@ -36,7 +36,11 @@ const refills = new Set(
       loadRules.levels.flatMap((load) =>
         climateRules.levels.flatMap((t) => {
           const n = food.moves + water.moves + load.moves + t.moves
-          return [n, n - movement.barefoot]
+          // Up to 5 for both legs, 2 for pain, 1 each for concussion, pneumonia and blood loss.
+          return Array.from({ length: 11 }, (_, loss) => [
+            n - loss,
+            n - movement.barefoot - loss,
+          ]).flat()
         }),
       ),
     ),

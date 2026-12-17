@@ -1,3 +1,4 @@
+import { bodyStats } from './body'
 import { visitCamp } from './camp'
 import { thermal } from './weather'
 import { carried } from './load'
@@ -24,7 +25,9 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
       exert(
         rest,
         allTiles[id].cost *
-          (carried(m).level.fatigue + thermal(m.core).fatigue),
+          (carried(m).level.fatigue +
+            thermal(m.core).fatigue +
+            bodyStats(m).fatigue),
       )
       if (before !== restName(rest))
         record(s, who[actor] + '的状态变为「' + restName(rest) + '」。')

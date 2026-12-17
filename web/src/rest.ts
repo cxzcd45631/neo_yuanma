@@ -1,4 +1,5 @@
-import { extraNeed, type Illness } from './illness'
+import { bodyStats, type Body } from './body'
+import { extraNeed } from './illness'
 import { thermal } from './weather'
 import { z } from 'zod'
 import { sleepRules as rules } from './content.json'
@@ -12,7 +13,7 @@ export const restSchema = z
       .number()
       .finite()
       .nonnegative()
-      .max(rules.blackout + 4.5),
+      .max(rules.blackout + 11),
     // Shivering can extend sleep beyond the seven-hour baseline.
     hours: z.number().int().nonnegative().nullable(),
     returning: z.literal(true).optional(),
@@ -47,13 +48,14 @@ export function hourlyNeed(
   r: Rest | undefined,
   k: Need,
   core?: number,
-  illness?: Illness,
+  member?: Body,
 ) {
   return Math.max(
     0,
     1 +
       restLevel(r)[k] +
-      extraNeed(illness, k) +
+      extraNeed(member?.illness, k) +
+      (member ? bodyStats(member)[k] : 0) +
       thermal(core)[k] +
       (sleeping(r) ? rules.asleep[k] : 0),
   )

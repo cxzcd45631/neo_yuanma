@@ -274,10 +274,6 @@ function scavenging() {
     sites[key] = {
       strong: bonus('91.8', 47),
       light: bonus('49', 930),
-      cutIndex: String(r.vAccidents ?? '')
-        .split(',')
-        .filter((v) => v && v !== '1')
-        .indexOf('104'),
       id,
       name: labels[key],
       image: r.strImg,
@@ -367,6 +363,7 @@ function scavenging() {
   // Carry ordinary finds only when their format and unrotated footprint
   // are supported. Specialized items remain on the ground under their ID.
   labels['87.0'] = byDefinition.get('87.0').strDesc
+  labels['22.0'] = byDefinition.get('22.0').strDesc
   // Animal food and its degradation products are also generated outside site loot.
   for (const key of [
     '101.9',
@@ -591,7 +588,10 @@ const sleepRules = {
 }
 // Slot 211 can apply several independent conditions to the eater.
 // PlayerCondition.Update reuses the last probability for remaining successors.
-const illnessIDs = [429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608]
+const illnessIDs = [
+  429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608, 171, 172, 198, 199,
+  200, 202, 203,
+]
 const illness = Object.fromEntries(
   illnessIDs.map((id) => {
     const c = conditions[id]
@@ -619,6 +619,8 @@ const illness = Object.fromEntries(
         stack: !!c.bStackable,
         visible: !!c.bDisplay,
         water: modifier(id, 'fWaterConsumptionRate'),
+        moves: modifier(id, 'fMovesPerTurnModifier'),
+        pain: modifier(id, 'm_fPainLeft'),
         immune: modifier(id, 'm_fImmuneLeft'),
         recovery: modifier(id, 'm_fImmuneRestoreRate'),
         next,
@@ -628,6 +630,13 @@ const illness = Object.fromEntries(
 )
 const resistance = [181, 182, 183, 184].map((id, i) => ({
   at: [0.65, 0.35, 0.05, 0][i],
+  heal: modifier(id, 'm_fHealPerHourMod'),
+  min: modifier(id, 'MinSafeTemp'),
+  max: modifier(id, 'MaxSafeTemp'),
+  rewarm: modifier(id, 'fPassiveRewarmPerHour'),
+  fatigue: modifier(id, 'fFatigueModifier'),
+  blood: modifier(id, 'm_fBloodLeft'),
+  restore: modifier(id, 'm_fBloodRestoreRate'),
   name: conditions[id].strName,
   fatal: !!conditions[id].bFatal,
   water: modifier(id, 'fWaterConsumptionRate'),
@@ -793,7 +802,7 @@ function workshop() {
   )
     throw new Error('Invalid light tool')
   const plans = Object.fromEntries(
-    [35, 1, 2, 4, 6, 8].map((id) => {
+    [35, 1, 2, 4, 6, 8, 26].map((id) => {
       const r = recipes[id]
       const output = fixed(r.nTreasureID)
       if (r.strDestroyed || output.length !== 1 || output[0].count !== 1)
@@ -824,6 +833,7 @@ function workshop() {
     plans[35].output !== '86.2' ||
     !plans[4].identify ||
     plans[4].output !== '98.1' ||
+    plans[26].output !== '22.0' ||
     plans[8].output !== '101.9' ||
     plans[6].output !== '101.11' ||
     plans[1].output !== '97.0' ||
@@ -939,8 +949,97 @@ function fieldData() {
     heal: modifier(id, 'm_fHealPerHourMod'),
     capacity: modifier(id, 'm_fEncumberanceLimit'),
     fatal: !!conditions[id].bFatal,
+    min: modifier(id, 'MinSafeTemp'),
+    rewarm: modifier(id, 'fPassiveRewarmPerHour'),
+    fatigue: modifier(id, 'm_fFatigueModifier'),
+    food: modifier(id, 'fFoodConsumptionRate'),
+    water: modifier(id, 'fWaterConsumptionRate'),
+    recovery: modifier(id, 'm_fImmuneRestoreRate'),
+    moves: modifier(id, 'fMovesPerTurnModifier'),
   }))
+  // GUIInventory's player slots have different left/right labels from AICreature.
+  // Keep the player's numbering for both members and read both threshold lists.
+  const bodySource = readFileSync('../src/GUIInventory.as', 'utf8')
+  const parts = bodySource
+    .split(/\r?\n/)
+    .filter((line) => line.includes('sprPlayer.AddWound('))
+    .map((line) => {
+      const [, id, name, chance] = line.match(
+        /grpHealthLayer,(\d+),"([^"]+)",([\d.]+),/,
+      )
+      const [, blunt, cut, fracture] = line.match(
+        /,false,(\[\[.*?\]\]),(\[.*?\])(?:,(?:false|true)(?:,([\d.]+))?)?\);/,
+      )
+      const supports = (item, condition) =>
+        String(defs[item].aEquipConditions)
+          .split(',')
+          .includes(id + '=' + condition)
+      return {
+        id: +id,
+        name,
+        chance: +chance,
+        blunt: JSON.parse(blunt),
+        cut: JSON.parse(cut),
+        fracture: fracture ? +fracture : null,
+        dress: supports('4.2', 160),
+        splint: supports('22.0', 206),
+      }
+    })
+  if (
+    parts.length !== 17 ||
+    parts.some((p) => p.splint !== !!p.fracture || p.dress === p.splint) ||
+    !defs['55.3'].aUseConditions.includes('211=171') ||
+    !defs['98.1'].aUseConditions.includes('102=162')
+  )
+    throw new Error('Unsupported body slots or supplies')
+  const accidents = Object.fromEntries(
+    Object.values(events)
+      .filter((e) => [39, 43, 103, 104, 105].includes(e.id))
+      .map((e) => [
+        e.strName,
+        String(e.aConditions)
+          .split(',')
+          .map((id) => ({
+            cut: modifier(id, 'WoundCut'),
+            blunt: modifier(id, 'WoundBruise'),
+          })),
+      ]),
+  )
+  if (Object.keys(accidents).length !== 5)
+    throw new Error('Missing injury event')
+  if (
+    conditions[193].fDuration > 1 ||
+    +conditions[193].vIDNext !== 196 ||
+    !conditions[196].bFatal
+  )
+    throw new Error('Unexpected cardiac arrest transition')
   const wound = {
+    parts,
+    accidents,
+    pain: [177, 178, 179, 180].map((id, i) => ({
+      id,
+      at: [0.75, 0.5, 0.25, 0][i],
+      name: conditions[id].strName,
+      moves: modifier(id, 'fMovesPerTurnModifier'),
+      quality: modifier(id, 'fSleepQuality'),
+    })),
+    signs: Object.fromEntries(
+      [
+        186, 187, 189, 190, 191, 192, 193, 194, 195, 197, 205, 219, 220, 221,
+      ].map((id) => [
+        id,
+        {
+          name: conditions[id].strName,
+          moves: modifier(id, 'fMovesPerTurnModifier'),
+          fatal: !!conditions[id].bFatal,
+          pain: modifier(id, 'm_fPainLeft'),
+          water: modifier(id, 'fWaterConsumptionRate'),
+          restore: modifier(id, 'm_fBloodRestoreRate'),
+        },
+      ]),
+    ),
+    disinfect: modifier(162, 'Disinfected'),
+    sleepImmune: modifier(18, 'm_fImmuneRestoreRate'),
     blood,
     cut,
     sleepHeal: modifier(18, 'm_fHealPerHourMod'),

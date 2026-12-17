@@ -1,6 +1,8 @@
+import { bodyStats } from './body'
+import { bloodState } from './blood'
 import { isWater } from './grid'
-import { clothes } from './content.json'
-import { healCut } from './care'
+import { clothes, field } from './content.json'
+import { healWounds } from './care'
 import { ageFood } from './freshness'
 import { advanceIllness, exposeTo, symptoms, resistance } from './illness'
 import { put, bottleKey } from './scavenge'
@@ -10,6 +12,7 @@ import { thermal, expose } from './weather'
 import { campStats } from './camp'
 import { clock } from './clock'
 import {
+  fallAsleep,
   hourlyNeed,
   sleeping,
   tickRest,
@@ -133,7 +136,8 @@ export function useProvision(
   if (item === 'food' ? !emptyCan(m, at) : !consume(m, item, at)) return false
   const previous = { ...d }
   exposeTo(m, change.risks)
-  for (const key of needs) d[key] = Math.min(limit[key], d[key] + change[key])
+  for (const key of needs)
+    d[key] = Math.min(limit[key], Number((d[key] + change[key]).toFixed(6)))
   reportChanges(s, a, previous)
   record(
     s,
@@ -184,6 +188,7 @@ function provision(s: Game, a: Actor, key: Need) {
 export function refillModifier(s: Game, a: Actor) {
   const m = s.team[a]
   return (
+    bodyStats(m).moves +
     penalty(m.debt!) +
     carried(m).level.moves +
     thermal(m.core).moves +
@@ -251,7 +256,12 @@ function settleNeeds(s: Game) {
     const member = s.team[a]
     wearDown(s, a)
     const stats = campStats(s, a)
-    if (healCut(member, stats.heal)) record(s, who[a] + '的左下臂割伤愈合了。')
+    const previousLevel = resistance(member.illness)
+    const previousPain = bodyStats(member).level
+    const previousBlood = bloodState(member.blood)
+    const healed = healWounds(member, stats.heal, roll)
+    if (healed.length)
+      record(s, who[a] + '的' + healed.join('、') + '伤势已愈合。')
     const last = thermal(member.core)
     d.moves = refillModifier(s, a)
     for (const key of needs)
@@ -259,13 +269,18 @@ function settleNeeds(s: Game) {
         limit[key],
         Math.max(
           0,
-          d[key] + hourlyNeed(rest, key, member.core, member.illness),
+          Number(
+            (d[key] + hourlyNeed(rest, key, member.core, member)).toFixed(6),
+          ),
         ),
       )
     if (member.illness) {
       const beforeNames = symptoms(member.illness).map((t) => t.name)
-      const previousLevel = resistance(member.illness)
-      advanceIllness(member, roll)
+      advanceIllness(
+        member,
+        roll,
+        previousBlood.recovery + (asleep ? field.wound.sleepImmune : 0),
+      )
       const afterNames = symptoms(member.illness).map((t) => t.name)
       for (const name of beforeNames)
         if (!afterNames.includes(name))
@@ -274,10 +289,22 @@ function settleNeeds(s: Game) {
         if (!beforeNames.includes(name))
           record(s, who[a] + '出现了「' + name + '」。')
       const level = resistance(member.illness)
-      if (level !== previousLevel)
+      if (level !== previousLevel) {
+        const blood = Math.max(
+          0,
+          Math.min(1, (member.blood ?? 1) + level.blood - previousLevel.blood),
+        )
+        if (blood < 1) member.blood = blood
+        else delete member.blood
+        if (bloodState(blood).fatal) member.health = 0
         record(s, who[a] + '的免疫状态变为「' + level.name + '」。')
+      }
     }
-    tickRest(rest, stats.quality)
+    const body = bodyStats(member)
+    if (body.level !== previousPain)
+      record(s, who[a] + '的疼痛状态变为「' + body.level.name + '」。')
+    tickRest(rest, Math.max(0, stats.quality))
+    if (body.shock && !sleeping(rest)) fallAsleep(rest)
     member.core = expose(
       member.core!,
       s.weather!,
@@ -289,7 +316,7 @@ function settleNeeds(s: Game) {
       record(s, who[a] + '的体温状态变为「' + current.name + '」。')
     if (current.fatal) member.health = 0
     const woke =
-      asleep && sleeping(rest) && !current.fatal
+      asleep && sleeping(rest) && !body.shock && !current.fatal
         ? wake(rest, roll, campStats(s, a).quality)
         : undefined
     reportChanges(s, a, previous)

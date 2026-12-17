@@ -87,7 +87,13 @@ export function thermal(core = normalCore) {
     rules.levels[rules.levels.length - 1]
   )
 }
-type Protection = { wet: number; min: number; max: number; insulation: number }
+type Protection = {
+  rewarm?: number
+  wet: number
+  min: number
+  max: number
+  insulation: number
+}
 const bare: Protection = { wet: 0, min: 0, max: 0, insulation: 0 }
 export function safeRange(
   core: number,
@@ -110,6 +116,6 @@ export function expose(core: number, w: Weather, asleep: boolean, gear = bare) {
     return (
       core + (4 + gear.insulation) * (1 - Math.exp((threshold - w.temp) / 40))
     )
-  const next = core + 2.16 + thermal(core).rewarm
+  const next = core + 2.16 + thermal(core).rewarm + (gear.rewarm ?? 0)
   return w.temp < high ? Math.min(normalCore, next) : next
 }

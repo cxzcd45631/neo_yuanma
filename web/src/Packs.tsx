@@ -62,8 +62,8 @@ import parts from '../../img/x2_ItmSmallParts.png'
 import kit from '../../img/x2_ItmFirstAidKit.png'
 import { WaterSource } from './WaterSource'
 import { freshLabel } from './freshness'
-import { resistance, symptoms, extraNeed, type Illness } from './illness'
-import { Care } from './FieldPanel'
+import { resistance, symptoms, extraNeed } from './illness'
+import { Care } from './BodyPanel'
 import { Workshop } from './Workshop'
 import { durabilityLabel, isGarment } from './clothing'
 import { Clothes, WearButtons, pocketLabel } from './Clothes'
@@ -128,13 +128,14 @@ function StatusLines({
   debt,
   rest,
   core,
-  illness,
+  member,
 }: {
-  illness?: Illness
+  member: Game['team'][Actor]
   debt: Debt
   rest?: Rest
   core?: number
 }) {
+  const { illness } = member
   const mod = penalty(debt)
   const rate = extraNeed(illness, 'water')
   const visible = symptoms(illness)
@@ -165,7 +166,7 @@ function StatusLines({
       )}
       {needs.map((k) => {
         const level = stage(k, debt[k])
-        const next = nextStage(k, debt[k], hourlyNeed(rest, k, core, illness))
+        const next = nextStage(k, debt[k], hourlyNeed(rest, k, core, member))
         return (
           <div key={k} className={k}>
             <b>{level.name}</b>
@@ -199,10 +200,8 @@ export function Team({ game, open }: { game: Game; open: () => void }) {
               <small>{condition(game, a)}</small>
             </span>
             <div className="stats">
-              {game.team[a].cut && (
-                <small>
-                  左下臂{game.team[a].cut.dressed ? '已包扎' : '割伤'}
-                </small>
+              {game.team[a].wounds && (
+                <small>伤处 ×{game.team[a].wounds.length}</small>
               )}
               {meters.map(([key, label, Icon]) => (
                 <span className={key} key={key} title={label}>
@@ -289,7 +288,7 @@ export function Packs({ game, send, close }: Props) {
                   <LoadInfo member={m} />
                   {game.weather && <ThermalStatus game={game} actor={a} />}
                   <StatusLines
-                    illness={m.illness}
+                    member={m}
                     debt={m.debt}
                     rest={m.rest}
                     core={m.core}

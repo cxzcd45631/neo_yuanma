@@ -1,3 +1,5 @@
+import { bodyStats } from './body'
+import { fallAsleep } from './rest'
 import {
   isWater,
   perishable,
@@ -12,7 +14,7 @@ import {
 import { isGarment, conditionFields, type Garment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
-import { glassCut } from './care'
+import { accident } from './care'
 import { crafting, clothes, scavengingData as data } from './content.json'
 import { clock } from './clock'
 import { minLight, allTiles } from './world'
@@ -93,7 +95,6 @@ export const sites: Record<
     accident: number
     alert: number
     accidents: string[]
-    cutIndex: number
     strong: Bonus | null
     light: Bonus | null
   }
@@ -486,9 +487,12 @@ export function resolveSite(
   if (risks.length && draw() < odds.accident) {
     const index = Math.floor(draw() * risks.length)
     result = '遭遇意外：' + risks[index] + '。'
-    if (index === site.cutIndex) {
-      glassCut(s.team[actor])
-      result += '左下臂割伤，可在背包中包扎。'
+    result += accident(s.team[actor], risks[index], draw)
+    const m = s.team[actor]
+    if (m.rest && bodyStats(m).shock) {
+      fallAsleep(m.rest)
+      if (actor === 'player') s.ap = 0
+      result += '疼痛导致休克。'
     }
   } else if (draw() < odds.loot) {
     const finds = deposit(s, id, cell, site.loot, draw)

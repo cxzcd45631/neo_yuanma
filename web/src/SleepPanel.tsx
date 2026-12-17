@@ -1,3 +1,4 @@
+import { bodyStats } from './body'
 import { useEffect, useRef, useState } from 'react'
 import { Droplet, Moon, Pause, Play, Salad, Sun } from 'lucide-react'
 import { clock } from './clock'
@@ -19,6 +20,7 @@ export function SleepPanel({ game, send, close }: Props) {
   const rest = player.rest!
   const asleep = sleeping(rest)
   const time = clock(game.turn)
+  const shock = bodyStats(game.team.player).shock
   const quality = campStats(game, 'player').quality
   useEffect(() => {
     const el = dialog.current!
@@ -105,16 +107,16 @@ export function SleepPanel({ game, send, close }: Props) {
             </div>
             <p>
               睡眠质量 {Math.round(quality * 100)}%，当前醒来概率{' '}
-              {Math.round(100 * wakeChance(rest, quality))}%。尝试失败再睡 1
-              小时。
+              {shock ? 0 : Math.round(100 * wakeChance(rest, quality))}
+              %。尝试失败再睡 1 小时。
             </p>
             <p>
               按当前状态，每睡 1 小时缺水增加{' '}
-              {hourlyNeed(rest, 'water', player.core, player.illness)}{' '}
-              小时，缺食增加{' '}
-              {hourlyNeed(rest, 'food', player.core, player.illness)}{' '}
+              {hourlyNeed(rest, 'water', player.core, player)} 小时，缺食增加{' '}
+              {hourlyNeed(rest, 'food', player.core, player)}{' '}
               小时。睡眠中仍可能失温。
             </p>
+            {shock && <p>休克中，疼痛缓解后才能醒来。</p>}
             <div className="rest-actions">
               <button
                 onClick={() => {

@@ -16,6 +16,7 @@ import type { Actor, Game } from './state'
 
 const { plans, components, tools } = crafting
 export const recipes = {
+  splint: { plan: plans[26], label: '制夹板', yield: '自制夹板 ×1' },
   rope: { plan: plans[35], label: '接绳', yield: '少量长绳 ×1' },
   undo: {
     plan: {
@@ -306,6 +307,9 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
   // Both found and crafted 86.2 have the same deterministic components
   // (table 363). They are not pocket contents and add no extra weight.
   switch (a.recipe) {
+    case 'splint':
+      put(s, s[actor], '22.0')
+      break
     case 'meat':
     case 'roast':
       put(s, s[actor], a.recipe === 'meat' ? '101.9' : '101.11', 1, lifeOfFood)

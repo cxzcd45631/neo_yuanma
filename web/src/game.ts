@@ -1,4 +1,5 @@
-import { dressCut } from './care'
+import { bodyStats } from './body'
+import { applyCare, careText, type CareAction } from './care'
 import { craft, type CraftAction } from './craft'
 import { managePocket, type PocketAction } from './pocket'
 import { isWater, type Pocket, type Angle } from './grid'
@@ -69,7 +70,7 @@ export type Action =
   | CampAction
   | { type: 'move' | 'assign'; id: number }
   | { type: 'visit'; choice: 'lab' | 'leave' }
-  | { type: 'dressCut'; from: Actor; to: Actor }
+  | CareAction
   | { type: 'scavenge'; site: number; options?: SearchOptions }
   | { type: 'mode'; mode: Mode }
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
@@ -140,15 +141,9 @@ export function act(state: Game, action: Action): Game {
       } else return state
       break
     }
-    case 'dressCut': {
-      if (!dressCut(s, action.from, action.to)) return state
-      record(
-        s,
-        who[action.from] +
-          '用干净的布包扎了' +
-          (action.from === action.to ? '自己' : who[action.to]) +
-          '的左下臂。',
-      )
+    case 'care': {
+      if (!applyCare(s, action)) return state
+      record(s, careText(action))
       break
     }
     case 'craft': {
@@ -341,6 +336,7 @@ export function act(state: Game, action: Action): Game {
       if (action.type === 'wake') {
         if (!rest || !sleeping(rest)) return state
         if (
+          !bodyStats(s.team.player).shock &&
           tryWake(rest, () => random(s.survey!), campStats(s, 'player').quality)
         ) {
           const moves = refillModifier(s, 'player')

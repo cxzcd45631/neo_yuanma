@@ -1,3 +1,4 @@
+import { bodyStats } from './body'
 import { angleFields, angleSchema, type Angle } from './grid'
 import { clothingStats } from './clothing'
 import { random } from './random'
@@ -177,10 +178,15 @@ export function advanceFires(s: Game) {
 }
 export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const rest = restLevel(s.team[a].rest)
-  const baseQuality = rest.quality + thermal(s.team[a].core).quality
+  const body = bodyStats(s.team[a])
+  const baseQuality =
+    rest.quality + thermal(s.team[a].core).quality + body.level.quality
   let { min, max, insulation } = clothingStats(s.team[a].worn)
+  min += body.min
+  max += body.max
   if (!site)
     return {
+      rewarm: body.rewarm,
       quality: baseQuality,
       wet: 0,
       min,
@@ -223,6 +229,7 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
     if (g.cell === s[a] && isGear(g.item) && campGear[g.item].ground)
       add(g.item, g.count)
   return {
+    rewarm: body.rewarm,
     quality: baseQuality + def.quality * sleep + bonus,
     min,
     max,

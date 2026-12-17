@@ -1,3 +1,4 @@
+import { fatalInjury, injury, woundsSchema } from './body'
 import {
   durable,
   type Pocket,
@@ -54,6 +55,7 @@ const survivor = z
   .object({
     illness: illnessSchema.optional(),
     build: z.enum(['strong', 'frail']).optional(),
+    wounds: woundsSchema.optional(),
     cut: z
       .object({
         severity: z.number().min(0.01).max(1),
@@ -73,6 +75,19 @@ const survivor = z
     worn: wornSchema.optional(),
   })
   .refine(validLayout)
+  .refine((m) => !(m.cut && m.wounds), 'Conflicting injury records')
+  .transform(({ cut, ...m }) => {
+    if (cut)
+      m.wounds = [
+        {
+          ...injury(102),
+          cut: cut.severity,
+          bleed: cut.bleed,
+          dressed: cut.dressed,
+        },
+      ]
+    return m
+  })
 const current = shared.extend({
   version: z.literal(2),
   region: z.enum(['demo', 'cryo']).optional(),
@@ -167,7 +182,7 @@ export const saveSchema = z
             (a) =>
               !s.team[a].illness &&
               !s.team[a].build &&
-              !s.team[a].cut &&
+              !s.team[a].wounds &&
               s.team[a].blood === undefined &&
               !s.team[a].debt &&
               !s.team[a].rest &&
@@ -180,8 +195,9 @@ export const saveSchema = z
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
         const { core, health, rest } = s.team[a]
-        if (resistance(s.team[a].illness).fatal && health !== 0) return false
-        if (bloodState(s.team[a].blood).fatal && health !== 0) return false
+        if (resistance(s.team[a].illness)?.fatal && health !== 0) return false
+        if (fatalInjury(s.team[a].wounds) && health !== 0) return false
+        if (bloodState(s.team[a].blood)?.fatal && health !== 0) return false
         if ((rest?.hours ?? 0) > s.turn) return false
         return core === undefined
           ? !s.weather
