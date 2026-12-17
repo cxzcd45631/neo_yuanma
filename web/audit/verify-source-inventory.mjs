@@ -149,7 +149,11 @@ test("battle and creature projections are subsets with known limits", () => {
     report.weapons.find((x) => x.key === "60.1").generatedWeapon,
     false,
   );
-  assert.ok(!Object.hasOwn(content.combatData.attacks["2"], "penetration"));
+  assert.equal(content.combatData.attacks["2"].penetration, 2);
+  assert.deepEqual(content.combatData.attacks["41"].charges, [
+    { item: "10.10", count: 1, degrade: false },
+  ]);
+  assert.deepEqual(content.combatData.weaponModes["30.1"]["21"], [40, 41, 39]);
 });
 
 test("condition audit distinguishes selected projections from absence of all implementations", () => {

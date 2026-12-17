@@ -9,6 +9,7 @@ import {
   type Wound,
 } from './body'
 import { bloodState } from './blood'
+import { absorbWorn } from './armor'
 import { field } from './content.json'
 import { exposeTo, removeConditions, resistance } from './illness'
 import { layout, takeOne } from './inventory'
@@ -45,25 +46,38 @@ export function inflict(
   m: Member,
   hits: { cut: number; blunt: number }[],
   roll: () => number,
+  penetration = 0,
 ) {
   const notes: string[] = []
   for (const hit of hits) {
     const slots = hit.cut ? cutSlots : bluntSlots
     const p = slots.find((p) => roll() <= p.chance) ?? slots[slots.length - 1]
-    const wounds = (m.wounds ??= [])
+    const absorbed = absorbWorn(m.worn, p.id, hit, penetration)
+    const actual = absorbed.hit
+    const wounds = m.wounds ?? []
     let w = wounds.find((w) => w.id === p.id)
-    if (!w) wounds.push((w = injury(p.id)))
-    const previous = chestRisks(w)
-    w.blunt = clamp(w.blunt + hit.blunt * (1 + modifier(m, 'damage')))
-    w.cut = clamp(w.cut + hit.cut * (1 + modifier(m, 'damage')))
-    for (let i = previous; i < chestRisks(w); i++) exposeTo(m, [198])
-    if (hit.cut) {
-      w.dressed = false
-      w.infection = clamp(w.infection + 0.05 * roll())
-      w.bleed = Math.max(w.bleed, w.cut)
-    } else if (p.dress && w.blunt > 0.5)
-      w.bleed = clamp(w.bleed + w.blunt - 0.5)
-    notes.push(p.name + (hit.cut ? '割伤' : fractured(w) ? '骨折' : '挫伤'))
+    if (!w && (actual.cut || actual.blunt)) {
+      w = injury(p.id)
+      wounds.push(w)
+      m.wounds = wounds
+    }
+    if (w) {
+      const previous = chestRisks(w)
+      w.blunt = clamp(w.blunt + actual.blunt * (1 + modifier(m, 'damage')))
+      w.cut = clamp(w.cut + actual.cut * (1 + modifier(m, 'damage')))
+      for (let i = previous; i < chestRisks(w); i++) exposeTo(m, [198])
+      if (actual.cut) {
+        w.dressed = false
+        w.infection = clamp(w.infection + 0.05 * roll())
+        w.bleed = Math.max(w.bleed, w.cut)
+      } else if (p.dress && actual.blunt > 0.5)
+        w.bleed = clamp(w.bleed + actual.blunt - 0.5)
+    }
+    notes.push(
+      !actual.cut && !actual.blunt && (absorbed.armor.cut || absorbed.armor.blunt)
+        ? p.name + '护甲几乎不受影响'
+        : p.name + (actual.cut ? '割伤' : w && fractured(w) ? '骨折' : '挫伤'),
+    )
   }
   if (fatalInjury(m.wounds)) m.health = 0
   return notes.length ? notes.join('、') + '。可在背包查看身体状况。' : ''

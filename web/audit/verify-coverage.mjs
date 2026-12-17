@@ -332,8 +332,8 @@ test("only successful fresh-start replay paths receive UI credit", () => {
 test("combat fixtures and Move branches stay distinct from UI and full NPC behaviour", () => {
   for (const [kind, n] of Object.entries({
     battleMove: 10,
-    attackMode: 15,
-    weapon: 9,
+    attackMode: 18,
+    weapon: 11,
     creature: 27,
   })) {
     assert.equal(baseline.summaries[kind].status.logic.partial, n);

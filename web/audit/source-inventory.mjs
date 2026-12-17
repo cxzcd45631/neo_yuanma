@@ -50,6 +50,8 @@ const conditions = rows('conditions').map(r => {
   if (Object.hasOwn(content.campaign.effects, key)) sources.push('campaign.effects')
   if (Object.hasOwn(content.nutrition.illness, key)) sources.push('nutrition.illness')
   if (Object.hasOwn(content.wearEffects, key)) sources.push('wearEffects')
+  if (Object.values(content.wildlife.types).some(type => type.armorConditions.includes(r.id)))
+    sources.push('wildlife.types.armor')
   for (const type of ['food', 'water'])
     if (content.nutrition[type].some(v => v.id === r.id)) sources.push(`nutrition.${type}`)
   if (Object.values(content.nutrition.uses).some(v => v.id === r.id)) sources.push('nutrition.uses')

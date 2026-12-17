@@ -213,6 +213,12 @@ for (const r of inventory.conditions) {
           "部分效果或派生数据存在",
         )
       : E(),
+    String(r.effects).includes("ArmorWound")
+      ? partial(
+          "web/src/armor.ts; web/src/armor.test.ts",
+          "按部位、贯穿顺序、装备损耗和存读档验证",
+        )
+      : E(),
   );
   add("condition", r.id, r.name, `data/conditions.xml#id=${r.id}`, status, {
     classification: r.id === 1 ? "blank-candidate" : "unclassified",

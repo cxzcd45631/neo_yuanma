@@ -40,15 +40,19 @@ test('range and stale rounds guard all costs, repeated actions agree after reloa
   expect(act(load(step), a)).toEqual(step)
   expect(act(load(s), { ...a, move: 'advance' })).toEqual(step)
 })
-test('ranged shots consume the correct loose round and wear down the held weapon', () => {
+test('ranged shots consume a loaded round, not loose backpack ammo, and wear the held weapon', () => {
   const s = start()
   const m = s.team.player
   m.hands = [{ at: 20, item: '30.1', count: 1 }]
   const action = { type: 'combat', target: 1, round: 1, move: '20-41' } as const
   expect(act(s, action)).toBe(s)
   expect(receive(m, '10.10')).toBe(true)
-  expect(options(s).find((o) => o.key === '20-41')?.reason).toBeUndefined()
-  const n = load(act(s, action))
+  expect(options(s).find((o) => o.key === '20-41')?.reason).toContain('弹匣')
+  const loaded = load(act(s, { type: 'reload', slot: 20, ammo: '10.10', round: 1 }))
+  expect(loaded.team.player.hands![0].pocket).toEqual([{ item: '10.10', at: 0, count: 1 }])
+  expect(options(loaded).find((o) => o.key === '20-41')?.reason).toBeUndefined()
+  const n = load(act(loaded, action))
+  expect(n.team.player.hands![0].pocket).toBeUndefined()
   expect(layout(n.team.player)?.some((t) => t.item === '10.10')).toBe(false)
   expect(n.team.player.hands![0].durability).toBe(0.99)
 })
@@ -128,4 +132,44 @@ test('defeating one of several enemies drops its cargo once and continues with t
   expect(done.population!.list).toHaveLength(0)
   expect(done.ground.map((g) => g.item)).toEqual(['parts', 'kit'])
   expect(act(done, { type: 'combat', move: 'punch', target: 2, round: 2 })).toBe(done)
+})
+
+test.each([20, 21, 66])('a valid %i-person battle remains serializable without dropping anyone', (count) => {
+  const s = start(2, count)
+  expect(s.battle?.participants).toHaveLength(count)
+  expect(s.population!.list).toHaveLength(count)
+  expect(load(s)).toEqual(s)
+})
+
+test('current-target range and its independent record stay synchronized and old dual values migrate once', () => {
+  const s = start(2, 2)
+  s.battle!.range = 8
+  s.battle!.ranges!['1'] = 8
+  const n = load(act(s, { type: 'combat', move: 'advance', target: 1, round: 1 }))
+  expect(n.battle!.ranges!['1']).toBe(n.battle!.range)
+  expect(load(n)).toEqual(n)
+  n.battle!.ranges!['1'] = n.battle!.range + 2
+  const repaired = load(n)
+  expect(repaired.battle!.ranges!['1']).toBe(repaired.battle!.range)
+  expect(load(repaired)).toEqual(repaired)
+})
+
+test('a truce with one neutral combatant does not bypass the remaining hostile', () => {
+  const s = expedition(110, 'michigan')
+  const p = s.population!
+  p.list.push(
+    { id: 1, cell: s.player, kind: 1, born: 1 },
+    { id: 2, cell: s.player, kind: 2, born: 1 },
+  )
+  p.next = 3
+  p.relations = { [species[1].faction]: -100, [species[2].faction]: 0 }
+  const engaged = act(s, { type: 'engage', id: 1 })
+  const neutral = act(engaged, { type: 'target', id: 2, round: 1 })
+  const n = load(act(neutral, { type: 'combat', move: 'truce', target: 2, round: 1 }))
+  expect(n.battle).toBeDefined()
+  expect(n.battle).toMatchObject({ target: 1, participants: [1], round: 2 })
+  expect(n.battle!.ranges!['1']).toBe(n.battle!.range)
+  expect(n.population!.list.map((c) => c.id)).toEqual([1, 2])
+  expect(n.battle!.log[0]).toContain('其他参战者仍在')
+  expect(load(n)).toEqual(n)
 })

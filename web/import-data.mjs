@@ -239,6 +239,8 @@ const weapons = [
   "28.1",
   "30.0",
   "30.1",
+  "60.3",
+  "60.5",
 ];
 const specialItems = [
   "11.3",
@@ -268,6 +270,13 @@ const heldItems = [
   "100.0",
   "100.3",
 ];
+// AttackMode.Discharge consumes charges from the weapon's own container.
+for (const key of new Set(weapons)) {
+  const row = Object.values(item).find(
+    (r) => r.nGroupID + "." + r.nSubgroupID === key,
+  );
+  if (row?.aCapacities) importContainer(row, key);
+}
 function clothing(row, definition) {
   const images = String(row.vImageList ?? "").split(",");
   const sprites = Object.fromEntries(
@@ -298,6 +307,7 @@ function clothing(row, definition) {
     image: stored,
     mirrored: !!row.bMirrored,
     depth: row.nSlotDepth,
+    equip: row.fEquipDegradePerHour,
     slots: entries.map(({ slot, image }) => {
       const ids = conditionsBySlot
         .filter(([n]) => n === slot)
@@ -309,6 +319,7 @@ function clothing(row, definition) {
           stackable: !!conditions[id].bStackable,
           ...bounds(id),
           insulation: modifier(id, "BodyInsulation"),
+          armor: armorEffects(id),
         };
       }
       const worn = sprites[slot] ?? images[image || 0] ?? stored;
@@ -810,6 +821,15 @@ function modifier(id, field) {
   if (!Number.isFinite(value))
     throw new Error("Invalid condition " + id + " " + field);
   return value;
+}
+function armorEffects(id) {
+  return String(conditions[id]?.aEffects ?? "")
+    .split(";")
+    .filter((entry) => entry.startsWith("ArmorWound="))
+    .map((entry) => {
+      const [part, cut, blunt] = entry.slice(11).split(",").map(Number);
+      return { part, cut, blunt };
+    });
 }
 function stages(hours, ids) {
   return ids.map((id, i) => ({
@@ -1819,6 +1839,23 @@ for (const row of Object.values(item)) {
 
 // Preserve subgroup 10.10 which the numeric XML parser otherwise truncates.
 profiles[16].strItemID = "10.10";
+function chargeRef(profile) {
+  const raw = String(profile.strItemID);
+  return raw.includes(".") ? raw : raw + ".0";
+}
+function attackCharges(value) {
+  return String(value ?? "")
+    .split(",")
+    .filter((id) => profiles[id])
+    .map((id) => {
+      const profile = profiles[id];
+      return {
+        item: chargeRef(profile),
+        count: profile.fPerUse,
+        degrade: !!profile.bDegrade,
+      };
+    });
+}
 const combatData = {
   actions: Object.fromEntries(
     Object.values(rows("battlemoves")).map((r) => [
@@ -1842,7 +1879,11 @@ const combatData = {
         cut: r.fDamageCut,
         blunt: r.fDamageBlunt,
         ranged: !!r.nType,
-        ammo: profiles[r.strChargeProfiles]?.strItemID?.toString() ?? "",
+        penetration: r.nPenetration,
+        charges: attackCharges(r.strChargeProfiles),
+        transfer: !!r.bTransfer,
+        sound: r.strSnd,
+        ammo: attackCharges(r.strChargeProfiles)[0]?.item ?? "",
       },
     ]),
   ),
@@ -1860,6 +1901,21 @@ const combatData = {
             ],
           ]
         : [];
+    }),
+  ),
+  weaponModes: Object.fromEntries(
+    Object.values(item).flatMap((r) => {
+      const key = r.nGroupID + "." + r.nSubgroupID;
+      if (!weapons.includes(key)) return [];
+      return [[key, Object.fromEntries(
+        Object.entries(Object.groupBy(
+          String(r.aAttackModes).split(",").filter(Boolean),
+          (entry) => entry.split("=")[0],
+        )).map(([slot, entries]) => [
+          slot,
+          entries.map((entry) => Number(entry.split("=")[1])),
+        ]),
+      )]];
     }),
   ),
   skill: Object.fromEntries(
@@ -1919,6 +1975,13 @@ const wildlife = {
           human: String(r.vBaseConditions).split(",").includes("151=1"),
           timed: String(r.vBaseConditions).split(",").includes("529=1"),
           attack: r.vAttackModes,
+          armorConditions: String(r.vBaseConditions)
+            .split(",")
+            .map((entry) => Number(entry.split("=")[0]))
+            .filter((id) => armorEffects(id).length > 0),
+          armor: String(r.vBaseConditions)
+            .split(",")
+            .flatMap((entry) => armorEffects(Number(entry.split("=")[0]))),
           corpse: carcasses[r.nCorpseID].aTreasures.split("x")[0],
         },
       ]),

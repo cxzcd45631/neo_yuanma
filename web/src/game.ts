@@ -1,7 +1,15 @@
 import { progressStory, storyTrigger, type StoryAction } from './story'
 import { city, type CityAction } from './city'
 import { trade, type Trade } from './market'
-import { harvest, combat, contact, switchTarget, type BattleAction } from './battle'
+import {
+  harvest,
+  combat,
+  contact,
+  switchTarget,
+  reloadWeapon,
+  unloadWeapon,
+  type BattleAction,
+} from './battle'
 import { roam } from './wild'
 import { populationHour, greet } from './population'
 import { teamSight } from './state'
@@ -142,7 +150,10 @@ export function act(state: Game, action: Action): Game {
     return state
   if (
     !!state.battle !==
-    (action.type === 'combat' || action.type === 'target')
+    (action.type === 'combat' ||
+      action.type === 'target' ||
+      action.type === 'reload' ||
+      action.type === 'unload')
   )
     return state
   if (status(state) !== 'active') return state
@@ -189,6 +200,10 @@ export function act(state: Game, action: Action): Game {
       return harvest(s, action.id) ? s : state
     case 'target':
       return switchTarget(s, action) ? s : state
+    case 'reload':
+      return reloadWeapon(s, action) ? s : state
+    case 'unload':
+      return unloadWeapon(s, action) ? s : state
     case 'combat': {
       if (!combat(s, action)) return state
       if (!s.battle && (s.population?.rounds ?? 0) >= 100) {

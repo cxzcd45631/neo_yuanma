@@ -6,8 +6,14 @@ export const battleSchema = z.object({
   range: z.number().int().nonnegative().max(200),
   round: z.number().int().positive(),
   log: z.array(z.string()).max(10),
-  participants: z.array(z.number().int().positive()).min(1).max(20).optional(),
+  participants: z.array(z.number().int().positive()).min(1).max(66).optional(),
   ranges: z.record(z.string(), z.number().int().nonnegative().max(200)).optional(),
+}).transform((battle) => {
+  // Older web saves could keep two different values for the current target.
+  // The visible current range is the most recent value; synchronize it once.
+  if (battle.ranges?.[String(battle.target)] !== undefined)
+    battle.ranges[String(battle.target)] = battle.range
+  return battle
 })
 export function opponent(s: Game) {
   return s.population?.list.find(
@@ -27,6 +33,7 @@ export function validBattle(s: Game) {
   return (
     new Set(ids).size === ids.length &&
     ids.includes(s.battle.target) &&
+    s.battle.ranges?.[String(s.battle.target)] === s.battle.range &&
     ids.every((id) =>
       s.population?.list.some((c) => c.id === id && c.cell === s.player),
     ) &&

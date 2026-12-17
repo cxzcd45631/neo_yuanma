@@ -3,6 +3,7 @@ import { wildlife } from './content.json'
 import type { Game } from './state'
 import { allTiles, neighbors, michiganOffset, dist, indexAt } from './world'
 import { random } from './random'
+import { items, type ItemKey } from './grid'
 
 export const species: Record<
   number,
@@ -24,8 +25,12 @@ const individual = z.object({
   trauma: z.number().min(0).optional(),
   greeted: z.literal(true).optional(),
   cargo: z
-    .array(z.enum(['food', 'parts', 'kit', '4.2']))
-    .max(3)
+    .array(
+      z.custom<ItemKey>(
+        (key) => typeof key === 'string' && Object.hasOwn(items, key),
+      ),
+    )
+    .max(20)
     .optional(),
   goal: positive.refine(wildCell).optional(),
   fatigue: z.number().nonnegative().optional(),

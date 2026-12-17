@@ -1,0 +1,15 @@
+{
+  "scope": "constructed battle and equipment",
+  "build": "dist",
+  "viewport": [
+    1440,
+    900
+  ],
+  "checks": [
+    "empty magazine disables firing while eight loose rounds remain",
+    "two one-round loads followed by full unload preserve all eight rounds",
+    "one loaded round fires, leaves no pocket and advances to round two",
+    "reload preserves the battle and all seven remaining loose rounds"
+  ],
+  "result": "PASS"
+}

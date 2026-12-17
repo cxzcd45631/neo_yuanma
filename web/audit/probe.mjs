@@ -245,9 +245,31 @@ function battleProbe({
         if (item && !o.slot) continue;
         const action = { type: "combat", target: 1, round: 1, move: o.key };
         if (o.reason) assert.equal(act(s, action), s);
-        const trial = structuredClone(s);
-        const ammo = combatData.attacks[o.mode]?.ammo;
-        if (ammo && !receive(trial.team.player, ammo)) continue;
+        let trial = structuredClone(s);
+        const attack = combatData.attacks[o.mode];
+        let supplied = true;
+        for (const charge of attack?.charges ?? []) {
+          if (charge.item === item) continue;
+          for (let i = 0; i < Math.ceil(charge.count); i++) {
+            if (!receive(trial.team.player, charge.item)) {
+              supplied = false;
+              break;
+            }
+            const next = act(trial, {
+              type: "reload",
+              slot: o.slot,
+              ammo: charge.item,
+              round: 1,
+            });
+            if (next === trial) {
+              supplied = false;
+              break;
+            }
+            trial = next;
+          }
+          if (!supplied) break;
+        }
+        if (!supplied) continue;
         if (options(trial).find((x) => x.key === o.key).reason) continue;
         if (!saveSchema.safeParse(trial).success) continue;
         assert.equal(act(trial, { ...action, target: 2 }), trial);

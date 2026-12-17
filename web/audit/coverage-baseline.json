@@ -548,16 +548,16 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 200,
+          "partial": 201,
           "missing": 0,
-          "unknown": 671,
+          "unknown": 670,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 8,
+          "partial": 22,
           "missing": 0,
-          "unknown": 863,
+          "unknown": 849,
           "not-applicable": 0
         },
         "ui": {
@@ -627,9 +627,9 @@
         },
         "logic": {
           "met": 0,
-          "partial": 15,
+          "partial": 18,
           "missing": 0,
-          "unknown": 46,
+          "unknown": 43,
           "not-applicable": 0
         },
         "ui": {
@@ -656,16 +656,16 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 9,
+          "partial": 11,
           "missing": 0,
-          "unknown": 37,
+          "unknown": 35,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 9,
+          "partial": 11,
           "missing": 0,
-          "unknown": 37,
+          "unknown": 35,
           "not-applicable": 0
         },
         "ui": {
@@ -28285,9 +28285,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -28313,9 +28313,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -28789,9 +28789,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -28813,13 +28813,13 @@
       "source": "data/conditions.xml#id=38",
       "data": {
         "status": "partial",
-        "evidence": "web/src/content.json: wearEffects",
+        "evidence": "web/src/content.json: wearEffects, wildlife.types.armor",
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -38309,9 +38309,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -39177,9 +39177,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -42397,9 +42397,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -42425,9 +42425,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -42481,9 +42481,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -42509,9 +42509,9 @@
         "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -42537,9 +42537,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -48193,9 +48193,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -51184,14 +51184,14 @@
       "label": "穿着魔迦护甲",
       "source": "data/conditions.xml#id=837",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: wildlife.types.armor",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -51469,9 +51469,9 @@
         "note": ""
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/armor.ts; web/src/armor.test.ts",
+        "note": "按部位、贯穿顺序、装备损耗和存读档验证"
       },
       "ui": {
         "status": "unknown",
@@ -53979,9 +53979,9 @@
         "note": "只导入部分字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: battleProbe",
+        "note": "构造战斗并执行，校验错误目标和过期操作"
       },
       "ui": {
         "status": "unknown",
@@ -54006,9 +54006,9 @@
         "note": "只导入部分字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: battleProbe",
+        "note": "构造战斗并执行，校验错误目标和过期操作"
       },
       "ui": {
         "status": "unknown",
@@ -54033,9 +54033,9 @@
         "note": "只导入部分字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: battleProbe",
+        "note": "构造战斗并执行，校验错误目标和过期操作"
       },
       "ui": {
         "status": "unknown",
@@ -55756,14 +55756,14 @@
       "label": "步枪",
       "source": "data/itemtypes.xml#id=131",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: combatData.weapons",
+        "note": "仅选定武器和手持槽位"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: battleProbe",
+        "note": "构造战斗并执行，校验错误目标和过期操作"
       },
       "ui": {
         "status": "unknown",
@@ -55810,14 +55810,14 @@
       "label": "步枪",
       "source": "data/itemtypes.xml#id=133",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: combatData.weapons",
+        "note": "仅选定武器和手持槽位"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: battleProbe",
+        "note": "构造战斗并执行，校验错误目标和过期操作"
       },
       "ui": {
         "status": "unknown",

@@ -3087,7 +3087,7 @@
       "key": "60.3",
       "name": "步枪",
       "attackModes": "20=4,20=5,20=6,21=4,21=5,21=6",
-      "generatedWeapon": false
+      "generatedWeapon": true
     },
     {
       "id": 132,
@@ -3101,7 +3101,7 @@
       "key": "60.5",
       "name": "步枪",
       "attackModes": "20=4,20=5,20=6,21=4,21=5,21=6",
-      "generatedWeapon": false
+      "generatedWeapon": true
     },
     {
       "id": 165,
@@ -3798,7 +3798,8 @@
       "duration": 0,
       "fatal": false,
       "selectedGeneratedFields": [
-        "wearEffects"
+        "wearEffects",
+        "wildlife.types.armor"
       ]
     },
     {
@@ -12955,7 +12956,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "wildlife.types.armor"
+      ]
     },
     {
       "id": 838,

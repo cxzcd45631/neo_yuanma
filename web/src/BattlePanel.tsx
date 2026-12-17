@@ -1,5 +1,6 @@
 import { MenuButton } from './GameMenu'
-import { combatants, options } from './battle'
+import { combatants, magazines, options } from './battle'
+import { itemName } from './inventory'
 import { useRef, useEffect } from 'react'
 import type { Game } from './state'
 import type { Action } from './game'
@@ -63,6 +64,36 @@ export function BattlePanel({
           ))}
         </div>
       )}
+      {magazines(s).map((magazine) => (
+        <div className="options" aria-label={itemName(magazine.item) + '弹匣'} key={magazine.slot}>
+          <span>
+            {itemName(magazine.item)} · 已装 {magazine.loaded}
+          </span>
+          {magazine.loads.map((load) => (
+            <button
+              key={load.ammo}
+              disabled={!!load.reason}
+              onClick={() =>
+                send({
+                  type: 'reload',
+                  slot: magazine.slot,
+                  ammo: load.ammo,
+                  round: b.round,
+                })
+              }
+            >
+              装填{load.name}（{load.count}）
+              {load.reason ? ' · ' + load.reason : ''}
+            </button>
+          ))}
+          <button
+            disabled={!magazine.loaded}
+            onClick={() => send({ type: 'unload', slot: magazine.slot, round: b.round })}
+          >
+            全部退弹
+          </button>
+        </div>
+      ))}
       <div className="options">
         {options(s).map((o) => (
           <button
