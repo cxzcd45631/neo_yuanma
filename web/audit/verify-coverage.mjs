@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rows } from './xml.mjs'
 import { decode, matchEdges } from './response-audit.mjs'
+import { compare } from './compare.mjs'
 import { hasProof } from './opening-proof.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const inventory = JSON.parse(readFileSync(new URL('./source-inventory.json', import.meta.url)))
@@ -47,7 +48,7 @@ test('every source row and response has a unique audit record', () => {
   assert.equal(ids('response').length, responses)
   assert.equal(new Set(baseline.entries.map((e) => `${e.kind}|${e.id}`)).size, baseline.entries.length)
 })
-test('four evidence statuses account for every candidate without treating unknown as zero', () => {
+test('four evidence statuses account for every scoped record without treating unknown as zero', () => {
   const valid = new Set(['met', 'partial', 'missing', 'unknown', 'not-applicable'])
   for (const row of baseline.entries)
     for (const col of ['data', 'logic', 'ui', 'swf']) {
@@ -56,11 +57,12 @@ test('four evidence statuses account for every candidate without treating unknow
         assert.ok(row[col].evidence, `${row.kind} ${row.id} ${col} missing evidence`)
     }
   for (const [kind, s] of Object.entries(baseline.summaries)) {
-    if (s.candidateDenominator === null) continue
+    assert.ok(s.verifiedUnit && s.denominator > 0, kind)
+    assert.equal(s.denominator, ids(kind).length - s.excluded.length)
     for (const col of ['data', 'logic', 'ui', 'swf'])
       assert.equal(
         Object.values(s.status[col]).reduce((a, b) => a + b, 0),
-        s.candidateDenominator,
+        s.denominator,
         `${kind} ${col}`,
       )
   }
@@ -78,17 +80,20 @@ test('sample evidence and missing classifications agree with generated data', ()
   assert.ok(!content.campaign.nodes['2264'])
   assert.equal(find('encounter', 2264).data.status, 'unknown')
 })
-test('stated exclusions and unmeasured units stay explicit', () => {
+test('scoped units, exclusions and deferred SWF status stay explicit', () => {
   assert.deepEqual(baseline.exclusions, {
     item: ['0.0'],
     creature: ['23'],
     encounter: ['1'],
-    trigger: ['1'],
+    trigger: ['1', '120', '121', '122'],
     condition: ['1'],
   })
-  assert.equal(baseline.summaries.behaviour.candidateDenominator, null)
-  assert.equal(baseline.summaries.ending.candidateDenominator, null)
-  assert.equal(baseline.summaries.response.candidateDenominator, 4391)
+  assert.equal(baseline.version, 3)
+  assert.equal(Object.keys(baseline.summaries).length, 22)
+  assert.equal(baseline.summaries.trigger.denominator, 129)
+  assert.equal(baseline.summaries.battleDecision.denominator, 8)
+  assert.equal(baseline.summaries.terminal.denominator, 2)
+  assert.equal(baseline.summaries.response.denominator, 4391)
   assert.ok(baseline.entries.every((e) => e.swf.status === 'unknown'))
 })
 
@@ -250,9 +255,12 @@ test('only successful fresh-start replay paths receive UI credit', () => {
   assert.ok(hasProof(), 'Replay the current build with npm run audit:ui')
   const paths = JSON.parse(readFileSync(new URL('./openings.json', import.meta.url)))
   const visited = new Set(paths.flatMap(([, p]) => p.slice(0, -1).map((s, i) => s + ' → ' + p[i + 1])))
+  const journeys = JSON.parse(readFileSync(new URL('./journeys.json', import.meta.url)))
+  for (const { path } of journeys)
+    for (const [i, node] of path.slice(0, -1).entries()) visited.add(node + ' → ' + path[i + 1])
   const confirmed = ids('response').filter((r) => r.ui.status === 'met')
   assert.equal(baseline.details.browserRoutes, 12)
-  assert.equal(confirmed.length, 39)
+  assert.equal(confirmed.length, 72)
   assert.deepEqual(confirmed.map((r) => r.label).sort(), [...visited].sort())
   assert.equal(confirmed.filter((e) => e.id.startsWith('2:')).length, 11)
   assert.equal(find('response', '2:3').previousUI.status, 'partial')
@@ -271,4 +279,179 @@ test('combat fixtures and Move branches stay distinct from UI and full NPC behav
   assert.equal(baseline.summaries.fatalFlag.status.data.met, 12)
   assert.ok(find('fatalFlag', 112).directEncounters.includes(1766))
   assert.equal(find('fatalFlag', 112).data.status, 'unknown')
+})
+
+test('all counted rows, exclusions and four axes can be recomputed independently', () => {
+  for (const [kind, summary] of Object.entries(baseline.summaries)) {
+    const included = ids(kind).filter((r) => !(baseline.exclusions[kind] ?? []).includes(r.id))
+    assert.equal(included.length, summary.denominator)
+    for (const [axis, counts] of Object.entries(summary.status))
+      for (const [state, total] of Object.entries(counts))
+        assert.equal(
+          included.filter((r) => r[axis].status === state).length,
+          total,
+          kind + ' ' + axis + ' ' + state,
+        )
+  }
+  for (const r of baseline.entries)
+    for (const axis of ['data', 'logic', 'ui', 'swf']) {
+      const path = r[axis].evidence.split(':')[0]
+      if (path) assert.ok(path.startsWith('web/'), path)
+    }
+})
+test('only non-null event targets count, and simultaneous triggers and uniqueness are visible', () => {
+  const all = rows('encountertriggers')
+  assert.deepEqual(
+    all.filter((r) => r.nEncounterID === 1).map((r) => [r.id, r.fChance, r.bHexBased]),
+    [
+      [1, 0, 0],
+      [120, 1, 1],
+      [121, 1, 1],
+      [122, 1, 1],
+    ],
+  )
+  const checked = ids('trigger').filter((t) => t.check)
+  assert.equal(checked.length, 99)
+  assert.equal(checked.filter((t) => t.check.randomized).length, 90)
+  assert.equal(
+    checked.reduce((n, t) => n + t.check.blocked, 0),
+    156,
+  )
+  assert.deepEqual(
+    checked.filter((t) => t.check.shadow).map((t) => [t.encounter, t.check.shadow, t.check.cell]),
+    [
+      [295, 134, 9089],
+      [2251, 70, 11526],
+    ],
+  )
+  assert.deepEqual(
+    checked.filter((t) => t.check.uniqueMismatch).map((t) => t.encounter),
+    [1907],
+  )
+  assert.equal(find('trigger', 115).check.repeated, true)
+  assert.equal(find('trigger', 5).check.repeated, false)
+  assert.equal(baseline.summaries.trigger.status.data.missing, 30)
+  assert.equal(find('trigger', 7).logic.status, 'unknown')
+})
+test('map template and browser journeys use exact XML coordinates and legitimate entry actions', () => {
+  assert.deepEqual(baseline.details.map, { cells: 12720, randomized: 10656 })
+  const routes = baseline.details.fieldRoutes
+  assert.equal(routes.length, 6)
+  assert.equal(
+    routes.reduce((n, r) => n + r.steps, 0),
+    99,
+  )
+  assert.equal(
+    routes.reduce((n, r) => n + r.responses.length, 0),
+    33,
+  )
+  for (const route of routes) {
+    const trigger = find('trigger', route.trigger)
+    assert.equal(trigger.encounter, route.nodes[0])
+    assert.equal(trigger.ui.status, 'met')
+    for (const [i, id] of route.responses.entries()) {
+      const edge = find('response', id)
+      assert.equal(edge.ui.status, 'met')
+      assert.equal(edge.target, route.nodes[i + 1] ?? 1)
+    }
+  }
+  assert.equal(find('response', '938:12').ui.status, 'met')
+  assert.equal(find('response', '938:7').ui.status, 'unknown')
+  assert.equal(find('item', '11.3').ui.status, 'partial')
+  assert.ok(!content.scavengingData.resources['11.3'])
+})
+test('controlled branch comparisons keep source eligibility separate from actual entry', () => {
+  const { conditions, optics, fallback } = baseline.details.branches
+  assert.deepEqual(
+    conditions.filter((r) => r.node === 84).map((r) => [r.flags, r.expected, r.actual]),
+    [
+      [[], [85], [85]],
+      [[546], [1753], []],
+      [[26], [1766], []],
+      [[26, 546], [1766], []],
+    ],
+  )
+  const mask = conditions.filter((r) => r.node === 555)
+  assert.deepEqual(
+    mask.map((r) => r.expected),
+    [[556, 557], [2046], [2045], [2046, 2045]],
+  )
+  for (const r of mask) assert.deepEqual(r.expected, r.actual)
+  assert.deepEqual(content.campaign.nodes[555].pre, [223, -605])
+  assert.equal(find('response', '555:7').ui.status, 'unknown')
+  assert.deepEqual(optics, ['100.0', '100.1'])
+  assert.deepEqual(fallback, [
+    { node: 3, outcomes: [16] },
+    { node: 354, outcomes: [354, 356] },
+  ])
+})
+test('trace possession, face equipment and treasure sources without inferring availability', () => {
+  const byKey = Object.fromEntries(baseline.details.dependencies.map((r) => [r.key, r]))
+  const stick = byKey['18.5']
+  assert.deepEqual(stick.direct, [681])
+  assert.equal(stick.possess, '=546')
+  assert.deepEqual(stick.recipes, [93])
+  assert.equal(find('recipe', 93).logic.status, 'missing')
+  assert.equal(rows('ingredients').find((r) => r.nID === 112).strRequiredProps, 98)
+  assert.deepEqual(
+    rows('itemtypes')
+      .filter((r) => String(r.vProperties).split(',').includes('98'))
+      .map((r) => r.nGroupID + '.' + r.nSubgroupID),
+    ['18.4'],
+  )
+  assert.deepEqual(byKey['11.3'].encounters, [86, 1756])
+  assert.deepEqual(byKey['102.6'].face, [605])
+  assert.deepEqual(byKey['102.6'].direct, [415, 596, 598, 623])
+  for (const k of ['4.0', '4.2', '102.1', '102.4']) {
+    assert.ok(byKey[k].face.includes(734))
+    assert.equal(byKey[k].clothes, false)
+  }
+  assert.equal(inventory.conditions.find((r) => r.id === 734).effects, 'ChainCondition=735,736')
+  assert.deepEqual(byKey['91.17'].direct, [328])
+  assert.deepEqual(byKey['60.5'].recipes, [12, 68, 69])
+  assert.deepEqual(byKey['60.3'].recipes, [13])
+})
+test('AI selection sites, direct lethal encounters and final state dispatch remain separate', () => {
+  assert.deepEqual(
+    ids('battleDecision').map((r) => r.id),
+    ['90.110', 'Passive', 'Position', 'Retreat', 'FallBack', 'Approach', 'Offense', 'All'],
+  )
+  assert.equal(baseline.summaries.battleDecision.status.logic.partial, 3)
+  const direct = new Set(inventory.fatalConditions.flatMap((r) => r.directEncounters))
+  assert.equal(direct.size, 65)
+  assert.deepEqual(new Set(ids('fatalEncounter').map((r) => Number(r.id))), direct)
+  assert.equal(baseline.summaries.fatalEncounter.status.logic.partial, 18)
+  assert.deepEqual(find('fatalEncounter', 1766).fatalIds, [112])
+  assert.equal(find('fatalEncounter', 1766).data.status, 'missing')
+  assert.equal(find('fatalEncounter', 556).logic.status, 'partial')
+  assert.deepEqual(
+    ids('terminal').map((r) => r.id),
+    ['GameOverState', 'EndState'],
+  )
+  assert.equal(baseline.summaries.terminal.status.logic.partial, 2)
+})
+
+test('baseline comparisons separate changed definitions, new scopes and lost evidence', () => {
+  const a = find('response', '2:3'),
+    b = find('response', '2:4'),
+    c = find('item', '11.3')
+  const before = { entries: [a, b, c], exclusions: {} }
+  const after = {
+    entries: [{ ...a, ui: { status: 'unknown' } }, { ...b, raw: '=1x1x0x0x0' }, c, find('trigger', 5)],
+    exclusions: { item: ['11.3'] },
+  }
+  assert.deepEqual(compare(before, after), {
+    added: ['trigger|5'],
+    removed: ['item|11.3'],
+    changedSource: ['response|2:4'],
+    changes: { 'response ui met→unknown': ['2:3'] },
+    lostEvidence: ['response|2:3 ui'],
+  })
+  assert.deepEqual(compare(baseline, baseline), {
+    added: [],
+    removed: [],
+    changedSource: [],
+    changes: {},
+    lostEvidence: [],
+  })
 })

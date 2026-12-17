@@ -1,4 +1,5 @@
 // Use the web game's actual modules. No DOM, player storage or network listener.
+import { fieldProbe, branchProbe } from './field-audit.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
@@ -17,15 +18,15 @@ export async function probe(audit, creation, content) {
   })
   try {
     const load = (name) => server.ssrLoadModule('/src/' + name + '.ts')
-    const { expedition, saveSchema } = await load('state')
+    const { expedition, saveSchema, status } = await load('state')
     const { beginStory, responses } = await load('story')
     const { scenes } = await load('storyData')
     const { act } = await load('game')
     const { abilities, skillList, balance } = await load('skills')
     const { receive, items } = await load('inventory')
     const { recipes } = await load('craft')
-    const start = (player = []) => {
-      const s = expedition(110, 'michigan', { player })
+    const start = (player = [], seed = 110) => {
+      const s = expedition(seed, 'michigan', { player })
       beginStory(s)
       return s
     }
@@ -73,6 +74,7 @@ export async function probe(audit, creation, content) {
       assert.equal(s.story.node, 0)
     }
 
+    const deaths = new Set()
     // Local transition tests. Synthetic states only count for logic, never UI.
     const base = start(),
       results = new Map()
@@ -116,6 +118,12 @@ export async function probe(audit, creation, content) {
         if (next === s || destination(next) !== edge.dest) continue
         const saved = reload(next)
         assert.equal(destination(saved), edge.dest)
+        if (saved.story.fatalScene) {
+          assert.equal(status(saved), 'lost')
+          assert.equal(saved.team.player.health, 0)
+          assert.equal(act(saved, { type: 'end' }), saved)
+          deaths.add(saved.story.fatalScene)
+        }
         assert.equal(act(saved, action), saved)
         // Narrow full-credit case: an explicit unconditional exit from a plain
         // page, without a pending event or ending. Never count the UI fallback.
@@ -145,7 +153,18 @@ export async function probe(audit, creation, content) {
       wildlife: content.wildlife,
       saveSchema,
     })
-    return { results, ui, actions, battle, routeCount: routes.length }
+    const field = fieldProbe({
+      world: await load('world'),
+      storySites: (await load('storyEvents')).storySites,
+      storyTrigger: (await load('story')).storyTrigger,
+      start,
+      act,
+      reload,
+      content,
+      audit,
+    })
+    const branches = branchProbe({ start, act, options, reload, receive, status, audit })
+    return { results, ui, actions, battle, field, branches, deaths, routeCount: routes.length }
   } finally {
     await server.close()
   }

@@ -13,6 +13,7 @@ function fingerprint() {
     .map((name) => 'src/' + name.replaceAll('\\', '/'))
   files.push(
     'audit/openings.json',
+    'audit/journeys.json',
     'audit/verify_openings.py',
     'index.html',
     'vite.config.ts',

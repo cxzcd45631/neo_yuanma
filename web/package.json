@@ -16,7 +16,8 @@
     "check:release": "npm test && npm run build && npm run bundle && python3 tests/release_smoke.py",
     "audit:ui": "npm run build && node audit/opening-proof.mjs",
     "audit:generate": "npm run prepare-data && node audit/source-inventory.mjs audit/source-inventory.json && node audit/build-coverage.mjs audit/coverage-baseline.json && node audit/render-summary.mjs",
-    "audit:check": "npm run prepare-data && node --test audit/verify-source-inventory.mjs audit/verify-coverage.mjs"
+    "audit:check": "npm run prepare-data && node --test audit/verify-source-inventory.mjs audit/verify-coverage.mjs",
+    "audit:diff": "node audit/compare.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.93.0",
