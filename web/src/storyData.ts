@@ -57,3 +57,6 @@ export const storySchema = z
       (!q.ending ||
         (!q.node && q.visited.includes(q.ending) && q.flags[793] === 1)),
   )
+export function restaurantScene(id: number) {
+  return (id >= 812 && id <= 838) || (id >= 886 && id <= 889)
+}

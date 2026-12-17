@@ -366,9 +366,9 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 329,
+          "partial": 332,
           "missing": 0,
-          "unknown": 207,
+          "unknown": 204,
           "not-applicable": 0
         },
         "logic": {
@@ -548,9 +548,9 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 203,
+          "partial": 209,
           "missing": 0,
-          "unknown": 668,
+          "unknown": 662,
           "not-applicable": 0
         },
         "logic": {
@@ -732,16 +732,16 @@
       "status": {
         "data": {
           "met": 50,
-          "partial": 670,
+          "partial": 701,
           "missing": 0,
-          "unknown": 1543,
+          "unknown": 1512,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 56,
+          "partial": 58,
           "missing": 0,
-          "unknown": 2207,
+          "unknown": 2205,
           "not-applicable": 0
         },
         "ui": {
@@ -767,17 +767,17 @@
       "denominator": 4391,
       "status": {
         "data": {
-          "met": 1157,
-          "partial": 1,
+          "met": 1207,
+          "partial": 7,
           "missing": 68,
-          "unknown": 3165,
+          "unknown": 3109,
           "not-applicable": 0
         },
         "logic": {
           "met": 35,
-          "partial": 1122,
+          "partial": 1172,
           "missing": 0,
-          "unknown": 3234,
+          "unknown": 3184,
           "not-applicable": 0
         },
         "ui": {
@@ -1868,6 +1868,37 @@
       ],
       "reachable": 719,
       "disconnected": [
+        812,
+        813,
+        814,
+        815,
+        816,
+        817,
+        818,
+        819,
+        820,
+        821,
+        822,
+        823,
+        824,
+        825,
+        826,
+        827,
+        828,
+        829,
+        830,
+        831,
+        832,
+        833,
+        834,
+        835,
+        836,
+        837,
+        838,
+        886,
+        887,
+        888,
+        889,
         2094
       ],
       "fieldMismatches": []
@@ -1887,10 +1918,11 @@
       "hacking": 6
     },
     "responseClasses": {
-      "matched": 1157,
-      "self": 131,
-      "outside": 3034,
+      "matched": 1207,
+      "self": 141,
+      "outside": 2968,
       "target": 68,
+      "precondition": 6,
       "requirement": 1
     },
     "unprobed": [],
@@ -9052,9 +9084,9 @@
       "label": "套餐一：红豆烩饭配炸鸡、通心粉芝士",
       "source": "data/itemtypes.xml#id=246",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.nodes",
+        "note": "响应引用"
       },
       "logic": {
         "status": "unknown",
@@ -9081,9 +9113,9 @@
       "label": "套餐二：桃子派配油炸大龙虾、卷心菜、豇豆",
       "source": "data/itemtypes.xml#id=247",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.nodes",
+        "note": "响应引用"
       },
       "logic": {
         "status": "unknown",
@@ -9110,9 +9142,9 @@
       "label": "套餐三：“凯迪拉克”堡、肉汁土豆泥、玉米面包",
       "source": "data/itemtypes.xml#id=248",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.nodes",
+        "note": "响应引用"
       },
       "logic": {
         "status": "unknown",
@@ -37382,9 +37414,9 @@
       "label": "大餐",
       "source": "data/conditions.xml#id=344",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.effects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -37410,9 +37442,9 @@
       "label": "餐厅驱逐令",
       "source": "data/conditions.xml#id=345",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.effects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -37438,9 +37470,9 @@
       "label": "餐厅常客",
       "source": "data/conditions.xml#id=346",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.effects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -37466,9 +37498,9 @@
       "label": "餐厅黑名单",
       "source": "data/conditions.xml#id=347",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.effects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -38166,9 +38198,9 @@
       "label": "餐厅拾荒妇失踪",
       "source": "data/conditions.xml#id=372",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.effects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -51410,9 +51442,9 @@
       "label": "纳因罗格诅咒静止",
       "source": "data/conditions.xml#id=845",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: campaign.effects",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "unknown",
@@ -133675,9 +133707,9 @@
       "label": "进入红侏儒餐厅。",
       "source": "data/encounters.xml#id=812",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -133703,14 +133735,14 @@
       "label": "812 → 813",
       "source": "data/encounters.xml#id=812",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -133727,7 +133759,7 @@
       "weight": 1,
       "raw": "90.71x1=813x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b91eaaa05de907e333a6651430782e9bfc52ff2a85428401cf0bd02d1e4ea424"
     },
     {
@@ -133736,14 +133768,14 @@
       "label": "812 → 816",
       "source": "data/encounters.xml#id=812",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -133760,7 +133792,7 @@
       "weight": 1,
       "raw": "90.73x1=816x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b91eaaa05de907e333a6651430782e9bfc52ff2a85428401cf0bd02d1e4ea424"
     },
     {
@@ -133769,14 +133801,14 @@
       "label": "812 → 815",
       "source": "data/encounters.xml#id=812",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -133793,7 +133825,7 @@
       "weight": 1,
       "raw": "90.10x1=815x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b91eaaa05de907e333a6651430782e9bfc52ff2a85428401cf0bd02d1e4ea424"
     },
     {
@@ -133802,14 +133834,14 @@
       "label": "812 → 817",
       "source": "data/encounters.xml#id=812",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -133826,7 +133858,7 @@
       "weight": 1,
       "raw": "90.72x1=817x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b91eaaa05de907e333a6651430782e9bfc52ff2a85428401cf0bd02d1e4ea424"
     },
     {
@@ -133836,8 +133868,8 @@
       "source": "data/encounters.xml#id=812",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -133859,7 +133891,7 @@
       "weight": 1,
       "raw": "=812x1x0x0x0",
       "ordinal": 5,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "b91eaaa05de907e333a6651430782e9bfc52ff2a85428401cf0bd02d1e4ea424"
     },
     {
@@ -133868,9 +133900,9 @@
       "label": "套餐一：炸鸡，吉士汉堡，红豆饭。价格 $24.50",
       "source": "data/encounters.xml#id=813",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -133896,14 +133928,14 @@
       "label": "813 → 836",
       "source": "data/encounters.xml#id=813",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -133920,7 +133952,7 @@
       "weight": 1,
       "raw": "=836x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "be95bbd5ebef4f7fb20295b0d8a5478d44430927b9d0193d1b3f2daa9edccbf9"
     },
     {
@@ -133929,9 +133961,9 @@
       "label": "红侏儒餐厅",
       "source": "data/encounters.xml#id=814",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -133957,14 +133989,14 @@
       "label": "814 → 827",
       "source": "data/encounters.xml#id=814",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -133981,7 +134013,7 @@
       "weight": 1,
       "raw": "=827x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "1dc0c2c0dd7974c7085885a7152b0ec7ece638e60f33ba00e09d010b86dfe773"
     },
     {
@@ -133990,14 +134022,14 @@
       "label": "814 → 821",
       "source": "data/encounters.xml#id=814",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134014,7 +134046,7 @@
       "weight": 1,
       "raw": "=821x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "1dc0c2c0dd7974c7085885a7152b0ec7ece638e60f33ba00e09d010b86dfe773"
     },
     {
@@ -134023,9 +134055,9 @@
       "label": "离开红侏儒餐厅。",
       "source": "data/encounters.xml#id=815",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134051,14 +134083,14 @@
       "label": "815 → 1",
       "source": "data/encounters.xml#id=815",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134075,7 +134107,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "06dade547c1a6be86a45b01e10195d36b99b6cf5de4e9a63bf661405748d7afe"
     },
     {
@@ -134084,9 +134116,9 @@
       "label": "套餐三：凯迪拉克汉堡，肉汁土豆泥，玉米面包。价格 $32.50",
       "source": "data/encounters.xml#id=816",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134112,14 +134144,14 @@
       "label": "816 → 818",
       "source": "data/encounters.xml#id=816",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134136,7 +134168,7 @@
       "weight": 1,
       "raw": "=818x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "a3ba1927975226d9d91c1a2721f88fd295afcdde0631486a55cd492b54287caf"
     },
     {
@@ -134145,9 +134177,9 @@
       "label": "套餐二：巨型炸虾，菠菜，豇豆，桃汁。 价格： $20",
       "source": "data/encounters.xml#id=817",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134173,14 +134205,14 @@
       "label": "817 → 822",
       "source": "data/encounters.xml#id=817",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134197,7 +134229,7 @@
       "weight": 1,
       "raw": "=822x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "e0565d60323585c729242738c2fb02b5f18e8c03bd1df7c90298a2c4a36b6991"
     },
     {
@@ -134206,9 +134238,9 @@
       "label": "留意装饰物。",
       "source": "data/encounters.xml#id=818",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134234,14 +134266,14 @@
       "label": "818 → 819",
       "source": "data/encounters.xml#id=818",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134258,7 +134290,7 @@
       "weight": 1,
       "raw": "=819x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "98f6fb24bf9ed1b08019bb041bd6c0abf6a2971bcc02256911d11a61589b331d"
     },
     {
@@ -134267,9 +134299,9 @@
       "label": "结束用餐。",
       "source": "data/encounters.xml#id=819",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134295,9 +134327,9 @@
       "label": "819 → 820",
       "source": "data/encounters.xml#id=819",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "响应字段不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134319,7 +134351,7 @@
       "weight": 1,
       "raw": "90.68x1=820x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "precondition",
       "sourceFingerprint": "68d2699e92e164868bce4ebc24c06c904c66741d8c6f0f129e512d005da855da"
     },
     {
@@ -134328,14 +134360,14 @@
       "label": "819 → 834",
       "source": "data/encounters.xml#id=819",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134352,7 +134384,7 @@
       "weight": 1,
       "raw": "90.37x1=834x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "68d2699e92e164868bce4ebc24c06c904c66741d8c6f0f129e512d005da855da"
     },
     {
@@ -134362,8 +134394,8 @@
       "source": "data/encounters.xml#id=819",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -134385,7 +134417,7 @@
       "weight": 1,
       "raw": "=819x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "68d2699e92e164868bce4ebc24c06c904c66741d8c6f0f129e512d005da855da"
     },
     {
@@ -134394,9 +134426,9 @@
       "label": "付餐钱。",
       "source": "data/encounters.xml#id=820",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134422,9 +134454,9 @@
       "label": "820 → 823",
       "source": "data/encounters.xml#id=820",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "响应字段不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134446,7 +134478,7 @@
       "weight": 1,
       "raw": "90.68x1=823x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "precondition",
       "sourceFingerprint": "2513b644f0064d65b5227536d9c9024606318f5d588180608994659936026cd3"
     },
     {
@@ -134455,14 +134487,14 @@
       "label": "820 → 824",
       "source": "data/encounters.xml#id=820",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134479,7 +134511,7 @@
       "weight": 0.35,
       "raw": "90.10x1=824x0.35x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "2513b644f0064d65b5227536d9c9024606318f5d588180608994659936026cd3"
     },
     {
@@ -134488,14 +134520,14 @@
       "label": "820 → 825",
       "source": "data/encounters.xml#id=820",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 1",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134512,7 +134544,7 @@
       "weight": 0.65,
       "raw": "90.10x1=825x0.65x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "2513b644f0064d65b5227536d9c9024606318f5d588180608994659936026cd3"
     },
     {
@@ -134522,8 +134554,8 @@
       "source": "data/encounters.xml#id=820",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -134545,7 +134577,7 @@
       "weight": 1,
       "raw": "=820x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "2513b644f0064d65b5227536d9c9024606318f5d588180608994659936026cd3"
     },
     {
@@ -134554,9 +134586,9 @@
       "label": "红侏儒餐厅",
       "source": "data/encounters.xml#id=821",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134582,14 +134614,14 @@
       "label": "821 → 812",
       "source": "data/encounters.xml#id=821",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134606,7 +134638,7 @@
       "weight": 1,
       "raw": "90.12x1=812x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "ef8e3e8a6b82fc9f446098ea20a541d78ee17ab931d322162e8c4f489c1e9dbd"
     },
     {
@@ -134615,14 +134647,14 @@
       "label": "821 → 815",
       "source": "data/encounters.xml#id=821",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134639,7 +134671,7 @@
       "weight": 1,
       "raw": "90.10x1=815x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "ef8e3e8a6b82fc9f446098ea20a541d78ee17ab931d322162e8c4f489c1e9dbd"
     },
     {
@@ -134648,14 +134680,14 @@
       "label": "821 → 832",
       "source": "data/encounters.xml#id=821",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134672,7 +134704,7 @@
       "weight": 1,
       "raw": "90.12x1=832x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "ef8e3e8a6b82fc9f446098ea20a541d78ee17ab931d322162e8c4f489c1e9dbd"
     },
     {
@@ -134682,8 +134714,8 @@
       "source": "data/encounters.xml#id=821",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -134705,7 +134737,7 @@
       "weight": 1,
       "raw": "=821x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "ef8e3e8a6b82fc9f446098ea20a541d78ee17ab931d322162e8c4f489c1e9dbd"
     },
     {
@@ -134714,9 +134746,9 @@
       "label": "继续吃虾。",
       "source": "data/encounters.xml#id=822",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134742,9 +134774,9 @@
       "label": "822 → 826",
       "source": "data/encounters.xml#id=822",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "响应字段不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134766,7 +134798,7 @@
       "weight": 1,
       "raw": "90.68x1=826x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "precondition",
       "sourceFingerprint": "dcee37e0998797a87adaaf47feabc3715646adc02d56261c61ae105ffb2c2e9d"
     },
     {
@@ -134775,14 +134807,14 @@
       "label": "822 → 834",
       "source": "data/encounters.xml#id=822",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134799,7 +134831,7 @@
       "weight": 1,
       "raw": "90.37x1=834x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "dcee37e0998797a87adaaf47feabc3715646adc02d56261c61ae105ffb2c2e9d"
     },
     {
@@ -134809,8 +134841,8 @@
       "source": "data/encounters.xml#id=822",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -134832,7 +134864,7 @@
       "weight": 1,
       "raw": "=822x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "dcee37e0998797a87adaaf47feabc3715646adc02d56261c61ae105ffb2c2e9d"
     },
     {
@@ -134841,9 +134873,9 @@
       "label": "留下$5小费。",
       "source": "data/encounters.xml#id=823",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134869,14 +134901,14 @@
       "label": "823 → 1",
       "source": "data/encounters.xml#id=823",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134893,7 +134925,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "f0a970b092858cccf62a7978f82e860638acaf26402a4d342a1f0ffb32f2c13a"
     },
     {
@@ -134902,14 +134934,14 @@
       "label": "直接离开。",
       "source": "data/encounters.xml#id=824",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/market.test.ts: original 824 creates the restaurant ban",
+        "note": "814→827→812→817→822→826 后经原 0.35 埋单分支到 824；离店重进、读档和拒单通过"
       },
       "ui": {
         "status": "unknown",
@@ -134930,14 +134962,14 @@
       "label": "824 → 1",
       "source": "data/encounters.xml#id=824",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -134954,7 +134986,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "8115c2b314bcf46af07043d5c62fbfa3ff92ef7fa663347d8dea7497ee8fb51f"
     },
     {
@@ -134963,9 +134995,9 @@
       "label": "直接离开。",
       "source": "data/encounters.xml#id=825",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -134991,14 +135023,14 @@
       "label": "825 → 1",
       "source": "data/encounters.xml#id=825",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135015,7 +135047,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "83a001dc3b20ef33440f1337be6b86e355778073d78b7bbcc155962d188b4d46"
     },
     {
@@ -135024,9 +135056,9 @@
       "label": "埋单。",
       "source": "data/encounters.xml#id=826",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135052,9 +135084,9 @@
       "label": "826 → 828",
       "source": "data/encounters.xml#id=826",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "响应字段不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135076,7 +135108,7 @@
       "weight": 1,
       "raw": "90.68x1=828x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "precondition",
       "sourceFingerprint": "84e666495416866a341edc32de214f1095284ee5024c5bcd1af1abf030085dfa"
     },
     {
@@ -135085,14 +135117,14 @@
       "label": "826 → 824",
       "source": "data/encounters.xml#id=826",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135109,7 +135141,7 @@
       "weight": 0.35,
       "raw": "90.10x1=824x0.35x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "84e666495416866a341edc32de214f1095284ee5024c5bcd1af1abf030085dfa"
     },
     {
@@ -135118,14 +135150,14 @@
       "label": "826 → 825",
       "source": "data/encounters.xml#id=826",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 1",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135142,7 +135174,7 @@
       "weight": 0.65,
       "raw": "90.10x1=825x0.65x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "84e666495416866a341edc32de214f1095284ee5024c5bcd1af1abf030085dfa"
     },
     {
@@ -135152,8 +135184,8 @@
       "source": "data/encounters.xml#id=826",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -135175,7 +135207,7 @@
       "weight": 1,
       "raw": "=826x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "84e666495416866a341edc32de214f1095284ee5024c5bcd1af1abf030085dfa"
     },
     {
@@ -135184,9 +135216,9 @@
       "label": "红侏儒餐厅",
       "source": "data/encounters.xml#id=827",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135212,14 +135244,14 @@
       "label": "827 → 812",
       "source": "data/encounters.xml#id=827",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135236,7 +135268,7 @@
       "weight": 1,
       "raw": "90.12x1=812x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "62406fca065396c6fad7cf7b89c0ea3e7216aa99310124c2513f16e814d878de"
     },
     {
@@ -135245,14 +135277,14 @@
       "label": "827 → 815",
       "source": "data/encounters.xml#id=827",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135269,7 +135301,7 @@
       "weight": 1,
       "raw": "90.10x1=815x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "62406fca065396c6fad7cf7b89c0ea3e7216aa99310124c2513f16e814d878de"
     },
     {
@@ -135279,8 +135311,8 @@
       "source": "data/encounters.xml#id=827",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -135302,7 +135334,7 @@
       "weight": 1,
       "raw": "=827x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "62406fca065396c6fad7cf7b89c0ea3e7216aa99310124c2513f16e814d878de"
     },
     {
@@ -135311,9 +135343,9 @@
       "label": "留下$4小费。",
       "source": "data/encounters.xml#id=828",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135339,14 +135371,14 @@
       "label": "828 → 1",
       "source": "data/encounters.xml#id=828",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135363,7 +135395,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b929246abf5d501f262eead79b6c8cfa7255b547d9aa22e9ad87dd0d35f2535d"
     },
     {
@@ -135372,9 +135404,9 @@
       "label": "被赶出红侏儒餐厅",
       "source": "data/encounters.xml#id=829",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135400,14 +135432,14 @@
       "label": "829 → 1",
       "source": "data/encounters.xml#id=829",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135424,7 +135456,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "7f1f4a640ba2ac46544a80c53a5ec5055b399df5d3fbdf167561f2984da75e34"
     },
     {
@@ -135433,9 +135465,9 @@
       "label": "套餐二：巨型炸虾，菠菜，豇豆，桃汁。 价格： $20",
       "source": "data/encounters.xml#id=830",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135461,14 +135493,14 @@
       "label": "830 → 837",
       "source": "data/encounters.xml#id=830",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135485,7 +135517,7 @@
       "weight": 1,
       "raw": "=837x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "d14b6e557f34eaf9416ffc34f9469487c7b7dc2efbe0355570a6a2dc71333506"
     },
     {
@@ -135494,9 +135526,9 @@
       "label": "套餐二：巨型炸虾，菠菜，豇豆，桃汁。 价格： $20",
       "source": "data/encounters.xml#id=831",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135522,14 +135554,14 @@
       "label": "831 → 829",
       "source": "data/encounters.xml#id=831",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135546,7 +135578,7 @@
       "weight": 1,
       "raw": "=829x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b820721f3b59a586b713b00aa463d632a0496efea90992207949e5fba50175f0"
     },
     {
@@ -135555,9 +135587,9 @@
       "label": "进入红侏儒餐厅。",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135583,14 +135615,14 @@
       "label": "832 → 815",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135607,7 +135639,7 @@
       "weight": 1,
       "raw": "90.10x1=815x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135616,14 +135648,14 @@
       "label": "832 → 817",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135640,7 +135672,7 @@
       "weight": 1,
       "raw": "90.72x1=817x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135649,14 +135681,14 @@
       "label": "832 → 813",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135673,7 +135705,7 @@
       "weight": 1,
       "raw": "90.71x1=813x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135682,14 +135714,14 @@
       "label": "832 → 816",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135706,7 +135738,7 @@
       "weight": 1,
       "raw": "90.73x1=816x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135715,14 +135747,14 @@
       "label": "832 → 830",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135739,7 +135771,7 @@
       "weight": 1,
       "raw": "90.72x1=830x1x0x0x0",
       "ordinal": 5,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135748,14 +135780,14 @@
       "label": "832 → 831",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135772,7 +135804,7 @@
       "weight": 1,
       "raw": "90.72x1=831x1x0x0x0",
       "ordinal": 6,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135781,14 +135813,14 @@
       "label": "832 → 886",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135805,7 +135837,7 @@
       "weight": 1,
       "raw": "90.71x1=886x1x0x0x0",
       "ordinal": 7,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135814,14 +135846,14 @@
       "label": "832 → 887",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135838,7 +135870,7 @@
       "weight": 1,
       "raw": "90.73x1=887x1x0x0x0",
       "ordinal": 8,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135847,14 +135879,14 @@
       "label": "832 → 888",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135871,7 +135903,7 @@
       "weight": 1,
       "raw": "90.71x1=888x1x0x0x0",
       "ordinal": 9,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135880,14 +135912,14 @@
       "label": "832 → 889",
       "source": "data/encounters.xml#id=832",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135904,7 +135936,7 @@
       "weight": 1,
       "raw": "90.73x1=889x1x0x0x0",
       "ordinal": 10,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135914,8 +135946,8 @@
       "source": "data/encounters.xml#id=832",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -135937,7 +135969,7 @@
       "weight": 1,
       "raw": "=832x1x0x0x0",
       "ordinal": 11,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "211045bf7819770f749bb30a655cc0f38744ffc613af9cfbf7df6cce665ff09e"
     },
     {
@@ -135946,9 +135978,9 @@
       "label": "留下$4.50小费。",
       "source": "data/encounters.xml#id=833",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -135974,14 +136006,14 @@
       "label": "833 → 1",
       "source": "data/encounters.xml#id=833",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -135998,7 +136030,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b5999e0eb0c333168fd3a97c991ff972c6621d4e3691a325b5d02cb6651bc7af"
     },
     {
@@ -136007,14 +136039,14 @@
       "label": "赶紧冲过去。",
       "source": "data/encounters.xml#id=834",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/market.test.ts: original 834 also creates the ban",
+        "note": "经 90.37 原响应到 834 并写入 345；不是手工构造标记"
       },
       "ui": {
         "status": "unknown",
@@ -136035,14 +136067,14 @@
       "label": "834 → 1",
       "source": "data/encounters.xml#id=834",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -136059,7 +136091,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "d486b7ab594122de4194c0699e8f14c21d0de77406a4d88e818a0c62f64b6246"
     },
     {
@@ -136068,9 +136100,9 @@
       "label": "埋单。",
       "source": "data/encounters.xml#id=835",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -136096,9 +136128,9 @@
       "label": "835 → 833",
       "source": "data/encounters.xml#id=835",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "响应字段不完整"
       },
       "logic": {
         "status": "unknown",
@@ -136120,7 +136152,7 @@
       "weight": 1,
       "raw": "90.68x1=833x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "precondition",
       "sourceFingerprint": "36688f49335a955e888a690156a29edbb1b0bdde75f025b146d0a5ab07055575"
     },
     {
@@ -136129,14 +136161,14 @@
       "label": "835 → 825",
       "source": "data/encounters.xml#id=835",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -136153,7 +136185,7 @@
       "weight": 0.65,
       "raw": "90.10x1=825x0.65x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "36688f49335a955e888a690156a29edbb1b0bdde75f025b146d0a5ab07055575"
     },
     {
@@ -136162,14 +136194,14 @@
       "label": "835 → 824",
       "source": "data/encounters.xml#id=835",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 2",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -136186,7 +136218,7 @@
       "weight": 0.35,
       "raw": "90.10x1=824x0.35x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "36688f49335a955e888a690156a29edbb1b0bdde75f025b146d0a5ab07055575"
     },
     {
@@ -136196,8 +136228,8 @@
       "source": "data/encounters.xml#id=835",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -136219,7 +136251,7 @@
       "weight": 1,
       "raw": "=835x1x0x0x0",
       "ordinal": 4,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "36688f49335a955e888a690156a29edbb1b0bdde75f025b146d0a5ab07055575"
     },
     {
@@ -136228,9 +136260,9 @@
       "label": "继续吃炸鸡",
       "source": "data/encounters.xml#id=836",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -136256,9 +136288,9 @@
       "label": "836 → 835",
       "source": "data/encounters.xml#id=836",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "响应字段不完整"
       },
       "logic": {
         "status": "unknown",
@@ -136280,7 +136312,7 @@
       "weight": 1,
       "raw": "90.68x1=835x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "precondition",
       "sourceFingerprint": "1e29cd35da89faaeb99f4273f1acaa0ad9014c3add8d615885b10e7465f5b5b7"
     },
     {
@@ -136289,14 +136321,14 @@
       "label": "836 → 834",
       "source": "data/encounters.xml#id=836",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -136313,7 +136345,7 @@
       "weight": 1,
       "raw": "90.37x1=834x1x0x0x0",
       "ordinal": 2,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "1e29cd35da89faaeb99f4273f1acaa0ad9014c3add8d615885b10e7465f5b5b7"
     },
     {
@@ -136323,8 +136355,8 @@
       "source": "data/encounters.xml#id=836",
       "data": {
         "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "evidence": "web/import-story.mjs: self response filtered",
+        "note": "自循环用途待验证"
       },
       "logic": {
         "status": "unknown",
@@ -136346,7 +136378,7 @@
       "weight": 1,
       "raw": "=836x1x0x0x0",
       "ordinal": 3,
-      "classification": "outside",
+      "classification": "self",
       "sourceFingerprint": "1e29cd35da89faaeb99f4273f1acaa0ad9014c3add8d615885b10e7465f5b5b7"
     },
     {
@@ -136355,9 +136387,9 @@
       "label": "被“纳因罗格”惩罚",
       "source": "data/encounters.xml#id=837",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -136383,14 +136415,14 @@
       "label": "837 → 838",
       "source": "data/encounters.xml#id=837",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -136407,7 +136439,7 @@
       "weight": 1,
       "raw": "=838x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "54aa74ec069939d0d7974c7c483f1b08637b546c79019bcc013d16927927845a"
     },
     {
@@ -136416,9 +136448,9 @@
       "label": "被“纳因罗格”惩罚",
       "source": "data/encounters.xml#id=838",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -136444,14 +136476,14 @@
       "label": "838 → 1",
       "source": "data/encounters.xml#id=838",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -136468,7 +136500,7 @@
       "weight": 1,
       "raw": "=1x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "d3b0073aeee232706082b19b7f3ea7c767426beb3b3f055d711cbb5363103de5"
     },
     {
@@ -141753,9 +141785,9 @@
       "label": "套餐一：炸鸡，吉士汉堡，红豆饭。价格 $24.50",
       "source": "data/encounters.xml#id=886",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -141781,14 +141813,14 @@
       "label": "886 → 829",
       "source": "data/encounters.xml#id=886",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -141805,7 +141837,7 @@
       "weight": 1,
       "raw": "=829x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "a7f3991c44e153300828952678732e192a0af606b725945e3efaa80764fe06be"
     },
     {
@@ -141814,9 +141846,9 @@
       "label": "套餐三：凯迪拉克汉堡，肉汁土豆泥，玉米面包。价格 $32.50",
       "source": "data/encounters.xml#id=887",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -141842,14 +141874,14 @@
       "label": "887 → 829",
       "source": "data/encounters.xml#id=887",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -141866,7 +141898,7 @@
       "weight": 1,
       "raw": "=829x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "8778a8df1bbeffff6d9c653048fb8b906bf8a2efb7884c531f885296dd4d2c59"
     },
     {
@@ -141875,9 +141907,9 @@
       "label": "套餐一：炸鸡，吉士汉堡，红豆饭。价格 $24.50",
       "source": "data/encounters.xml#id=888",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -141903,14 +141935,14 @@
       "label": "888 → 837",
       "source": "data/encounters.xml#id=888",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -141927,7 +141959,7 @@
       "weight": 1,
       "raw": "=837x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "5a82426d4832a9a2bc82cc1c3b8ff4c3e33c0fafc948ad89ef8311a64d19f13f"
     },
     {
@@ -141936,9 +141968,9 @@
       "label": "套餐三：凯迪拉克汉堡，肉汁土豆泥，玉米面包。价格 $32.50",
       "source": "data/encounters.xml#id=889",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
         "status": "unknown",
@@ -141964,14 +141996,14 @@
       "label": "889 → 837",
       "source": "data/encounters.xml#id=889",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -141988,7 +142020,7 @@
       "weight": 1,
       "raw": "=837x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "3f7d332b0631a916fefd299e7eb651987b8a8c86479e899ec2afd66594a09ed5"
     },
     {
@@ -270883,7 +270915,7 @@
       "logic": {
         "status": "partial",
         "evidence": "web/src/market.test.ts: restaurant ban refuses every meal",
-        "note": "构造原驱逐令 345，三种套餐拒绝且不扣款，诊所不受影响；另测余额、过期余额、食物效果和读档，完整餐馆剧情未覆盖"
+        "note": "824/834 原餐厅路线产生 345，离店重进与读档后三种套餐拒绝且不扣款，诊所不受影响；另测余额和过期余额"
       },
       "ui": {
         "status": "unknown",

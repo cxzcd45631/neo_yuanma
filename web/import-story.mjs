@@ -2,6 +2,7 @@
 // requirements, probabilities and positive/negative condition references.
 export function importStory({ rows, events, conditions, modifier, pngUrl }) {
   const ids = new Set([
+    ...Array.from({ length: 27 }, (_, i) => 812 + i), 886, 887, 888, 889,
     2, 3, 4, 6, 7, 8, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 66, 68, 107,
     108, 1320, 2115, 2116, 2117, 27, 84, 85, 86, 88, 89, 98, 129, 70, 2250,
     2251, 2252, 134, 1190, 1191, 766, 787, 778, 779, 780, 1022, 936, 933, 931,

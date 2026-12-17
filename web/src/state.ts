@@ -1,4 +1,4 @@
-import { storySchema } from './storyData'
+import { storySchema, restaurantScene } from './storyData'
 import { validPending } from './storyQueue'
 import { purseSchema } from './market'
 import { battleSchema, validBattle } from './battleState'
@@ -332,7 +332,7 @@ export const saveSchema = z
           (!s.story.fatalScene || s.team.player.health === 0) &&
           !!s.population &&
           (!s.story.node ||
-            (!s.inside &&
+            ((!s.inside || restaurantScene(s.story.node)) &&
               !s.battle &&
               s.returnVisit !== 'pending' &&
               !sleeping(s.team.player.rest))))) &&

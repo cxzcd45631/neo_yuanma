@@ -10,8 +10,8 @@ import { abilities, has, type Skill } from "./skills";
 import { thermal } from "./weather";
 import { memberConditions } from "./conditionState";
 import { record, type Game } from "./state";
-import { dist, indexAt, terrainAt } from "./world";
-import { scenes, effects, type Edge } from "./storyData";
+import { dist, indexAt, terrainAt, gate } from "./world";
+import { scenes, effects, restaurantScene, type Edge } from "./storyData";
 
 function eligible(s: Game, id: number) {
   const q = s.story!;
@@ -229,8 +229,24 @@ export function canVisitBank(s: Game) {
 export type StoryAction =
   | { type: "bank" }
   | { type: "choice"; node: number; key: string }
+  | { type: "cityEncounter"; id: 814 }
   | { type: "storyItem"; ref: "26.14"; cell: number };
 export function progressStory(s: Game, a: StoryAction) {
+  if (a.type === "cityEncounter") {
+    if (
+      a.id !== 814 ||
+      s.player !== gate ||
+      !s.inside ||
+      !s.purse?.band ||
+      !s.story ||
+      s.story.node ||
+      s.story.ending ||
+      !eligible(s, 814)
+    )
+      return false;
+    enter(s, 814);
+    return true;
+  }
   if (a.type === "storyItem") {
     if (
       a.ref !== "26.14" ||
@@ -252,6 +268,7 @@ export function progressStory(s: Game, a: StoryAction) {
     return true;
   }
   if (!a.node || s.story?.node !== a.node) return false;
+  if (s.inside && !restaurantScene(a.node)) return false;
   const edges = responses(s).find((r) => r.key === a.key)?.edges;
   if (!edges) return false;
   // Encounter.HandleResponse rolls again at each cumulative threshold.

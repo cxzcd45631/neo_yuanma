@@ -23,7 +23,7 @@
   "encounters": {
     "uniqueIds": 2264,
     "duplicateIds": {},
-    "generated": 720
+    "generated": 751
   },
   "omittedTargets": [
     {
@@ -7442,7 +7442,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "campaign.effects"
+      ]
     },
     {
       "id": 345,
@@ -7453,7 +7455,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "campaign.effects"
+      ]
     },
     {
       "id": 346,
@@ -7464,7 +7468,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "campaign.effects"
+      ]
     },
     {
       "id": 347,
@@ -7475,7 +7481,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "campaign.effects"
+      ]
     },
     {
       "id": 348,
@@ -7752,7 +7760,9 @@
       "next": 0,
       "duration": 0,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "campaign.effects"
+      ]
     },
     {
       "id": 373,
@@ -13052,7 +13062,9 @@
       "next": "846,612,294",
       "duration": 5,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "campaign.effects"
+      ]
     },
     {
       "id": 846,
@@ -15514,7 +15526,7 @@
       "x": 100,
       "y": 158,
       "selectedPlaceMenu": true,
-      "generatedStoryNode": false
+      "generatedStoryNode": true
     },
     {
       "id": 2,
@@ -43467,37 +43479,37 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.71x1=813x1x0x0x0,90.73x1=816x1x0x0x0,90.10x1=815x1x0x0x0,90.72x1=817x1x0x0x0,=812x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 4,
       "responses": [
         {
           "source": "90.71x1=813x1x0x0x0",
           "needs": "90.71x1",
           "target": 813,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.73x1=816x1x0x0x0",
           "needs": "90.73x1",
           "target": 816,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=815x1x0x0x0",
           "needs": "90.10x1",
           "target": 815,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.72x1=817x1x0x0x0",
           "needs": "90.72x1",
           "target": 817,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=812x1x0x0x0",
@@ -43516,16 +43528,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=836x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=836x1x0x0x0",
           "needs": "",
           "target": 836,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -43537,23 +43549,23 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=827x1x0x0x0,=821x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 2,
       "responses": [
         {
           "source": "=827x1x0x0x0",
           "needs": "",
           "target": 827,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=821x1x0x0x0",
           "needs": "",
           "target": 821,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -43565,9 +43577,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -43586,16 +43598,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=818x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=818x1x0x0x0",
           "needs": "",
           "target": 818,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -43607,16 +43619,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=822x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=822x1x0x0x0",
           "needs": "",
           "target": 822,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -43628,16 +43640,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=819x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=819x1x0x0x0",
           "needs": "",
           "target": 819,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -43649,23 +43661,23 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.68x1=820x1x0x0x0,90.37x1=834x1x0x0x0,=819x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 2,
       "responses": [
         {
           "source": "90.68x1=820x1x0x0x0",
           "needs": "90.68x1",
           "target": 820,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.37x1=834x1x0x0x0",
           "needs": "90.37x1",
           "target": 834,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=819x1x0x0x0",
@@ -43684,30 +43696,30 @@
       "encounterType": 0,
       "price": 32.5,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.68x1=823x1x0x0x0,90.10x1=824x0.35x0x0x0,90.10x1=825x0.65x0x0x0,=820x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 3,
       "responses": [
         {
           "source": "90.68x1=823x1x0x0x0",
           "needs": "90.68x1",
           "target": 823,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=824x0.35x0x0x0",
           "needs": "90.10x1",
           "target": 824,
           "weight": 0.35,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=825x0.65x0x0x0",
           "needs": "90.10x1",
           "target": 825,
           "weight": 0.65,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=820x1x0x0x0",
@@ -43726,30 +43738,30 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.12x1=812x1x0x0x0,90.10x1=815x1x0x0x0,90.12x1=832x1x0x0x0,=821x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 3,
       "responses": [
         {
           "source": "90.12x1=812x1x0x0x0",
           "needs": "90.12x1",
           "target": 812,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=815x1x0x0x0",
           "needs": "90.10x1",
           "target": 815,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.12x1=832x1x0x0x0",
           "needs": "90.12x1",
           "target": 832,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=821x1x0x0x0",
@@ -43768,23 +43780,23 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.68x1=826x1x0x0x0,90.37x1=834x1x0x0x0,=822x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 2,
       "responses": [
         {
           "source": "90.68x1=826x1x0x0x0",
           "needs": "90.68x1",
           "target": 826,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.37x1=834x1x0x0x0",
           "needs": "90.37x1",
           "target": 834,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=822x1x0x0x0",
@@ -43803,9 +43815,9 @@
       "encounterType": 0,
       "price": 5,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -43824,9 +43836,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -43845,9 +43857,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -43866,30 +43878,30 @@
       "encounterType": 0,
       "price": 20,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.68x1=828x1x0x0x0,90.10x1=824x0.35x0x0x0,90.10x1=825x0.65x0x0x0,=826x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 3,
       "responses": [
         {
           "source": "90.68x1=828x1x0x0x0",
           "needs": "90.68x1",
           "target": 828,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=824x0.35x0x0x0",
           "needs": "90.10x1",
           "target": 824,
           "weight": 0.35,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=825x0.65x0x0x0",
           "needs": "90.10x1",
           "target": 825,
           "weight": 0.65,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=826x1x0x0x0",
@@ -43908,23 +43920,23 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.12x1=812x1x0x0x0,90.10x1=815x1x0x0x0,=827x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 2,
       "responses": [
         {
           "source": "90.12x1=812x1x0x0x0",
           "needs": "90.12x1",
           "target": 812,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=815x1x0x0x0",
           "needs": "90.10x1",
           "target": 815,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=827x1x0x0x0",
@@ -43943,9 +43955,9 @@
       "encounterType": 0,
       "price": 4,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -43964,9 +43976,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -43985,16 +43997,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=837x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=837x1x0x0x0",
           "needs": "",
           "target": 837,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -44006,16 +44018,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=829x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=829x1x0x0x0",
           "needs": "",
           "target": 829,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -44027,79 +44039,79 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.10x1=815x1x0x0x0,90.72x1=817x1x0x0x0,90.71x1=813x1x0x0x0,90.73x1=816x1x0x0x0,90.72x1=830x1x0x0x0,90.72x1=831x1x0x0x0,90.71x1=886x1x0x0x0,90.73x1=887x1x0x0x0,90.71x1=888x1x0x0x0,90.73x1=889x1x0x0x0,=832x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 10,
       "responses": [
         {
           "source": "90.10x1=815x1x0x0x0",
           "needs": "90.10x1",
           "target": 815,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.72x1=817x1x0x0x0",
           "needs": "90.72x1",
           "target": 817,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.71x1=813x1x0x0x0",
           "needs": "90.71x1",
           "target": 813,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.73x1=816x1x0x0x0",
           "needs": "90.73x1",
           "target": 816,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.72x1=830x1x0x0x0",
           "needs": "90.72x1",
           "target": 830,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.72x1=831x1x0x0x0",
           "needs": "90.72x1",
           "target": 831,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.71x1=886x1x0x0x0",
           "needs": "90.71x1",
           "target": 886,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.73x1=887x1x0x0x0",
           "needs": "90.73x1",
           "target": 887,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.71x1=888x1x0x0x0",
           "needs": "90.71x1",
           "target": 888,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.73x1=889x1x0x0x0",
           "needs": "90.73x1",
           "target": 889,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=832x1x0x0x0",
@@ -44118,9 +44130,9 @@
       "encounterType": 0,
       "price": 4.5,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -44139,9 +44151,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -44160,30 +44172,30 @@
       "encounterType": 0,
       "price": 24.5,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.68x1=833x1x0x0x0,90.10x1=825x0.65x0x0x0,90.10x1=824x0.35x0x0x0,=835x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 3,
       "responses": [
         {
           "source": "90.68x1=833x1x0x0x0",
           "needs": "90.68x1",
           "target": 833,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=825x0.65x0x0x0",
           "needs": "90.10x1",
           "target": 825,
           "weight": 0.65,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=824x0.35x0x0x0",
           "needs": "90.10x1",
           "target": 824,
           "weight": 0.35,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=835x1x0x0x0",
@@ -44202,23 +44214,23 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "90.68x1=835x1x0x0x0,90.37x1=834x1x0x0x0,=836x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 2,
       "responses": [
         {
           "source": "90.68x1=835x1x0x0x0",
           "needs": "90.68x1",
           "target": 835,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.37x1=834x1x0x0x0",
           "needs": "90.37x1",
           "target": 834,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "=836x1x0x0x0",
@@ -44237,16 +44249,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=838x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=838x1x0x0x0",
           "needs": "",
           "target": 838,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -44258,9 +44270,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=1x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=1x1x0x0x0",
@@ -45777,16 +45789,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=829x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=829x1x0x0x0",
           "needs": "",
           "target": 829,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -45798,16 +45810,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=829x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=829x1x0x0x0",
           "needs": "",
           "target": 829,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -45819,16 +45831,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=837x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=837x1x0x0x0",
           "needs": "",
           "target": 837,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },
@@ -45840,16 +45852,16 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 3,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=837x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=837x1x0x0x0",
           "needs": "",
           "target": 837,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         }
       ]
     },

@@ -165,7 +165,21 @@
     "logic": {
       "status": "partial",
       "evidence": "web/src/market.test.ts: restaurant ban refuses every meal",
-      "note": "构造原驱逐令 345，三种套餐拒绝且不扣款，诊所不受影响；另测余额、过期余额、食物效果和读档，完整餐馆剧情未覆盖"
+      "note": "824/834 原餐厅路线产生 345，离店重进与读档后三种套餐拒绝且不扣款，诊所不受影响；另测余额和过期余额"
+    }
+  },
+  "encounter|824": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/market.test.ts: original 824 creates the restaurant ban",
+      "note": "814→827→812→817→822→826 后经原 0.35 埋单分支到 824；离店重进、读档和拒单通过"
+    }
+  },
+  "encounter|834": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/market.test.ts: original 834 also creates the ban",
+      "note": "经 90.37 原响应到 834 并写入 345；不是手工构造标记"
     }
   },
   "encounter|295": {

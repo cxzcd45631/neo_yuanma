@@ -70,7 +70,7 @@ test('cash and space both gate purchase; durability changes single-item value', 
 })
 import { gate } from './world'
 import { serviceAllowed } from './city'
-import { beginStory } from './story'
+import { beginStory, responses } from './story'
 import { detroit } from './content.json'
 import { injury } from './body'
 test('DMC admission, bills and treatment are atomic, survive reload and lock travel', () => {
@@ -127,4 +127,76 @@ test('restaurant ban refuses every meal atomically without blocking the clinic',
   expect(served.purse!.cents).toBe(38000)
   expect(served.team.player.debt!.food).toBe(4)
   expect(act(served, meal)).toBe(served)
+})
+
+function restaurant() {
+  const s = start()
+  s.player = gate
+  refreshExploration(s)
+  beginStory(s)
+  s.story!.node = 0
+  s.purse = { band: true, cents: 40000, stores: {} }
+  s.inside = true
+  s.team.player.debt!.food = 21
+  return saveSchema.parse(s)
+}
+function restaurantChoice(s: ReturnType<typeof restaurant>, id: number) {
+  const option = responses(s).find((r) => r.edges.some((e) => e.dest === id))
+  expect(option, `from ${s.story!.node} to ${id}`).toBeDefined()
+  const next = act(s, { type: 'choice', node: s.story!.node, key: option!.key })
+  expect(next).not.toBe(s)
+  expect(next.story!.node).toBe(id === 1 ? 0 : id)
+  return saveSchema.parse(next)
+}
+function restaurantEntry(s: ReturnType<typeof restaurant>) {
+  const entered = act(s, { type: 'cityEncounter', id: 814 })
+  expect(entered.story!.node).toBe(814)
+  return saveSchema.parse(entered)
+}
+function seedTo(s: ReturnType<typeof restaurant>, id: number) {
+  const option = responses(s).find((r) => r.edges.some((e) => e.dest === id))!
+  for (let seed = 0; seed < 1000; seed++) {
+    const trial = structuredClone(s)
+    trial.story!.seed = seed
+    const next = act(trial, { type: 'choice', node: trial.story!.node, key: option.key })
+    if (next.story!.node === id) return seed
+  }
+  throw new Error('no deterministic restaurant outcome')
+}
+function assertRestaurantBan(s: ReturnType<typeof restaurant>) {
+  for (const id of [835, 826, 820]) {
+    expect(serviceAllowed(s, id)).toBe(false)
+    expect(act(s, { type: 'service', id, balance: 40000 })).toBe(s)
+    expect(s.purse!.cents).toBe(40000)
+  }
+  const clinic = saveSchema.parse(act(s, { type: 'service', id: 864, balance: 40000 }))
+  expect(clinic.purse!.cents).toBe(21700)
+}
+
+test('original 824 creates the restaurant ban, survives reentry and never charges refused meals', () => {
+  let s = restaurantEntry(restaurant())
+  for (const id of [827, 812, 817, 822, 826]) s = restaurantChoice(s, id)
+  s.story!.seed = seedTo(s, 824)
+  s = restaurantChoice(s, 824)
+  s = restaurantChoice(s, 1)
+  expect(s.story!.flags[345]).toBe(1)
+  expect(s.purse!.cents).toBe(40000)
+
+  const outside = act(s, { type: 'city', op: 'leave' })
+  expect(outside.inside).toBeUndefined()
+  const reentered = act(outside, { type: 'city', op: 'enter' })
+  expect(reentered.inside).toBe(true)
+  s = restaurantEntry(saveSchema.parse(reentered))
+  for (const id of [821, 832, 815, 1]) s = restaurantChoice(s, id)
+  expect(s.story!.flags[345]).toBe(1)
+  expect(s.purse!.cents).toBe(40000)
+  assertRestaurantBan(s)
+})
+
+test('original 834 also creates the ban without a hand-written story flag', () => {
+  let s = restaurantEntry(restaurant())
+  for (const id of [827, 812, 817, 822, 834, 1]) s = restaurantChoice(s, id)
+  expect(s.story!.flags[345]).toBe(1)
+  expect(s.purse!.cents).toBe(40000)
+  assertRestaurantBan(s)
 })

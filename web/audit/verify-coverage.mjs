@@ -273,17 +273,22 @@ test("order, multiplicity, quantity, weights and charges cannot pass by destinat
 
 test("account for every ordered edge, including duplicate, self, exit and unresolved requirements", () => {
   assert.deepEqual(baseline.details.responseClasses, {
-    matched: 1157,
-    self: 131,
-    outside: 3034,
+    matched: 1207,
+    self: 141,
+    outside: 2968,
     target: 68,
+    precondition: 6,
     requirement: 1,
   });
   assert.deepEqual(Object.values(baseline.details.duplicateResponses), [
     ["1127:1", "1127:2"],
     ["1653:1", "1653:2"],
   ]);
-  assert.deepEqual(baseline.details.graph.disconnected, [2094]);
+  assert.deepEqual(baseline.details.graph.disconnected, [
+    812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824,
+    825, 826, 827, 828, 829, 830, 831, 832, 833, 834, 835, 836, 837,
+    838, 886, 887, 888, 889, 2094,
+  ]);
   assert.deepEqual(baseline.details.graph.fieldMismatches, []);
   assert.equal(baseline.details.graph.reachable, 719);
   assert.deepEqual(baseline.details.unprobed, []);

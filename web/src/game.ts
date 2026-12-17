@@ -144,6 +144,8 @@ export function act(state: Game, action: Action): Game {
   if (
     state.inside &&
     action.type !== 'bank' &&
+    action.type !== 'choice' &&
+    action.type !== 'cityEncounter' &&
     action.type !== 'service' &&
     action.type !== 'city'
   )
@@ -177,6 +179,7 @@ export function act(state: Game, action: Action): Game {
   const s = structuredClone(state)
   switch (action.type) {
     case 'choice':
+    case 'cityEncounter':
     case 'storyItem':
     case 'bank':
       if (!progressStory(s, action)) return state

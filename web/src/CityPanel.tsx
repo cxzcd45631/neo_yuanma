@@ -75,6 +75,11 @@ export function CityPanel({
           </button>
         ))}
       </div>
+      {page === 814 && s.story && (
+        <button onClick={() => send({ type: 'cityEncounter', id: 814 })}>
+          进入红侏儒餐厅 · 剧情用餐
+        </button>
+      )}
       {page !== 0 &&
         detroit.services
           .filter((v) => (page === 814 ? v.effect === 344 : v.effect !== 344))
