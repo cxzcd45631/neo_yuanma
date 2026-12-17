@@ -104,3 +104,12 @@ dialog.encounter {
     max-height: 128px;
   }
 }
+.narrative .passage {
+  white-space: pre-line;
+  margin: 14px 0;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.narrative .options {
+  grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr));
+}

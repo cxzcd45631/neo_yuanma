@@ -1,3 +1,4 @@
+import { storySchema } from './storyData'
 import { purseSchema } from './market'
 import { battleSchema, validBattle } from './battleState'
 import { populate, populationSchema } from './population'
@@ -128,6 +129,7 @@ const survivor = z
 const current = shared.extend({
   battle: battleSchema.optional(),
   purse: purseSchema.optional(),
+  story: storySchema.optional(),
   inside: z.literal(true).optional(),
   population: populationSchema.optional(),
   learned: z
@@ -306,6 +308,14 @@ export const saveSchema = z
             !s.population!.list.some((c) => c.id === d.id) &&
             list.findIndex((o) => o.id === d.id) === i,
         )) &&
+      (!s.story ||
+        (s.region === 'michigan' &&
+          !!s.population &&
+          (!s.story.node ||
+            (!s.inside &&
+              !s.battle &&
+              s.returnVisit !== 'pending' &&
+              !sleeping(s.team.player.rest))))) &&
       (!s.purse || s.region === 'michigan') &&
       (!s.inside ||
         (s.player === gate &&
@@ -442,6 +452,7 @@ export function together(s: Game) {
 }
 export function status(s: Game) {
   if (actors.some((a) => s.team[a].health === 0)) return 'lost'
+  if (s.story) return s.story.ending ? 'won' : 'active'
   if (parts(s) >= goal && s.player === baseFor(s.player) && together(s))
     return 'won'
   return 'active'

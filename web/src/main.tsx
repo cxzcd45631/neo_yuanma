@@ -1,3 +1,5 @@
+import { beginStory } from './story'
+import { StoryPanel } from './StoryPanel'
 import { CityPanel } from './CityPanel'
 import { BattlePanel } from './BattlePanel'
 import { stride } from './fieldwork'
@@ -220,8 +222,10 @@ function App() {
     classic = false,
     region: Region = 'demo',
     builds: Builds = {},
+    story = false,
   ) {
     const next = classic ? initial() : newExpedition(region, builds)
+    if (story) beginStory(next)
     setGame(next)
     setSelected(next.player)
     setModal(null)
@@ -322,15 +326,19 @@ function App() {
                       allTiles[game.player].row
                     : '当前任务'}
                 </small>
-                <b>修复求救电台</b>
+                <b>{game.story ? '追查身世' : '修复求救电台'}</b>
               </div>
               <i />
-              <span>
-                {task ? '回到冷冻机构会合' : '收集零件'}{' '}
-                <strong>
-                  {Math.min(goal, parts(game))} / {goal}
-                </strong>
-              </span>
+              {game.story ? (
+                <span>格雷林 · 25 / 36</span>
+              ) : (
+                <span>
+                  {task ? '回到冷冻机构会合' : '收集零件'}{' '}
+                  <strong>
+                    {Math.min(goal, parts(game))} / {goal}
+                  </strong>
+                </span>
+              )}
             </div>
             <div className="vitals">
               <div>
@@ -552,7 +560,9 @@ function App() {
           </section>
         </aside>
       </div>
-      {game.inside ? (
+      {game.story?.node && end === 'active' ? (
+        <StoryPanel game={game} send={send} />
+      ) : game.inside ? (
         <CityPanel game={game} send={send} />
       ) : game.battle && end === 'active' ? (
         <BattlePanel game={game} send={send} />
@@ -595,11 +605,17 @@ function App() {
                     </p>
                   )}
                   <p>
-                    {game.survey
-                      ? '点「搜刮」查看脚下地点和地面物品。金色菱形表示有搜刮点。选中地点并确认消耗 1 点，取消免费。地点可能随时间刷新，地面物品保留。部分地点可用打火机照明或凭魁梧体格粗暴搜刮。割伤时在「管理背包」中用干净的布包扎。重新开始时可分别分配技能点。搜刮可组合使用本人的技能，未鉴定的野果和蘑菇需谨慎食用。在城区寻找零件，普通物品也能拾取和转交。收集'
-                      : '演示模式每格搜索一次，消耗 1 点。去金色菱形标记的废墟收集'}
-                    {goal}{' '}
-                    枚零件，回到基地，让小尾在同格或相邻地格，即可修复电台。
+                    {game.story ? (
+                      '离开冷冻机构后，带着侦查技能返回寻找多功能小刀，前往北方的格雷林营地（25 / 36）。读过冷冻舱的账户记录后可在底特律储蓄银行调查线索。剧情远征无需收集电台零件。'
+                    ) : (
+                      <>
+                        {game.survey
+                          ? '点「搜刮」查看脚下地点和地面物品。金色菱形表示有搜刮点。选中地点并确认消耗 1 点，取消免费。地点可能随时间刷新，地面物品保留。部分地点可用打火机照明或凭魁梧体格粗暴搜刮。割伤时在「管理背包」中用干净的布包扎。重新开始时可分别分配技能点。搜刮可组合使用本人的技能，未鉴定的野果和蘑菇需谨慎食用。在城区寻找零件，普通物品也能拾取和转交。收集'
+                          : '演示模式每格搜索一次，消耗 1 点。去金色菱形标记的废墟收集'}
+                        {goal}{' '}
+                        枚零件，回到基地，让小尾在同格或相邻地格，即可修复电台。
+                      </>
+                    )}
                   </p>
                   <p>
                     青色虚线是小尾的计划路线。她名字旁显示本回合可用的行动点。选中已探索地格后点「派小尾」，也可以派她到你脚下的搜刮地点。完成后她会恢复原模式。切换模式可取消指派。结束回合时她独立行动，也受地形和光照影响。自主模式会优先补充紧缺物资，搜集模式允许她远行。自主或跟随时，任一人生命不高于
@@ -686,16 +702,20 @@ function App() {
                     {modal === 'reset'
                       ? '重新开始？'
                       : end === 'won'
-                        ? '信号已发出'
+                        ? game.story
+                          ? '印第安纳州'
+                          : '信号已发出'
                         : '队伍失去联系'}
                   </h2>
                   <p>
                     {modal === 'reset'
                       ? '这会覆盖本浏览器中的本次远征进度。'
                       : end === 'won'
-                        ? '第 ' +
-                          game.turn +
-                          ' 回合，你和小尾在冷冻机构修好了电台。远处传来了回应。'
+                        ? game.story
+                          ? '你逃离了格雷林，抵达印第安纳州。'
+                          : '第 ' +
+                            game.turn +
+                            ' 回合，你和小尾在冷冻机构修好了电台。远处传来了回应。'
                         : (fallen === 'player' ? '你' : '小尾') +
                           lossReason +
                           '。远征持续了 ' +
@@ -703,7 +723,9 @@ function App() {
                           ' 小时。'}
                   </p>
                   <FieldSetup
-                    start={(region, builds) => reset(false, region, builds)}
+                    start={(region, builds, story) =>
+                      reset(false, region, builds, story)
+                    }
                   />
                   <div className="search-buttons">
                     <button onClick={() => reset(true)}>旧版固定掉落</button>

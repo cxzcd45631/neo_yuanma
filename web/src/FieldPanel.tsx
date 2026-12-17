@@ -45,14 +45,14 @@ const help: Record<Skill, string> = {
 export function FieldSetup({
   start,
 }: {
-  start: (region: Region, builds: Builds) => void
+  start: (region: Region, builds: Builds, story: boolean) => void
 }) {
   const [selected, setSelected] = useState<Record<Actor, Skill[]>>({
     player: [],
     ally: [],
   })
   const [actor, select] = useState<Actor>('player')
-  const [region, setRegion] = useState<Region>('demo')
+  const [region, setRegion] = useState<Region | 'story'>('demo')
   const [confirm, warn] = useState(false)
   const current = selected[actor]
   const invalid = actors.some((a) => balance(selected[a]) < 0)
@@ -63,7 +63,12 @@ export function FieldSetup({
   function begin() {
     if (invalid) return
     if (!confirm && actors.some((a) => balance(selected[a]) > 0)) warn(true)
-    else start(region, selected)
+    else
+      start(
+        region === 'story' ? 'michigan' : region,
+        selected,
+        region === 'story',
+      )
   }
   return (
     <div className="field-panel">
@@ -73,20 +78,23 @@ export function FieldSetup({
           value={region}
           onChange={(e) => {
             warn(false)
-            setRegion(e.target.value as Region)
+            setRegion(e.target.value as Region | 'story')
           }}
         >
           <option value="demo">电台演示 · 13 × 13</option>
           <option value="cryo">密歇根 · 冷冻机构周边 9 × 9</option>
           <option value="michigan">密歇根 · 全图 60 × 212</option>
+          <option value="story">剧情远征 · 密歇根全图</option>
         </select>
       </label>
       <p>
-        {region === 'michigan'
-          ? '从 (20, 164) 的冷冻机构出发。全图每局重新生成，已探索地点可在地图中定位。'
-          : region === 'cryo'
-            ? '从 (20, 164) 出发，首次返回冷冻机构可调查走廊。'
-            : '保留演示地图与救援电台任务。'}
+        {region === 'story'
+          ? '从冷冻舱醒来，追查身世，前往格雷林。建议选择擅长侦查和体格健壮，返回冷冻机构寻找多功能小刀。'
+          : region === 'michigan'
+            ? '从 (20, 164) 的冷冻机构出发。全图每局重新生成，已探索地点可在地图中定位。'
+            : region === 'cryo'
+              ? '从 (20, 164) 出发，首次返回冷冻机构可调查走廊。'
+              : '保留演示地图与救援电台任务。'}
         两人各有 {budget} 点。弱点可换取额外技能点，再点一次取消选择。
       </p>
       <div className="skill-row">

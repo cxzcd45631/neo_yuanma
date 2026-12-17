@@ -1,0 +1,38 @@
+import { z } from 'zod'
+import { campaign } from './content.json'
+
+export type Edge = { needs: string[]; dest: number; weight: number }
+type Scene = {
+  title: string
+  body: string
+  pic: string
+  pre: number[]
+  flags: number[]
+  edges: Edge[]
+  loot: number
+}
+export const scenes: Record<number, Scene> = campaign.nodes
+export const effects: Record<
+  number,
+  (typeof campaign.effects)[keyof typeof campaign.effects]
+> = campaign.effects
+const scene = z
+  .number()
+  .int()
+  .refine((n) => !!scenes[n])
+export const storySchema = z
+  .object({
+    seed: z.number().int().min(0).max(0xffffffff),
+    node: z.union([z.literal(0), scene]),
+    visited: z.array(scene),
+    flags: z.record(z.string().regex(/^\d+$/), z.number().int().nonnegative()),
+    ending: z.literal(2198).optional(),
+  })
+  .refine(
+    (q) =>
+      q.visited.includes(2) &&
+      (!q.node || q.visited.includes(q.node)) &&
+      new Set(q.visited).size === q.visited.length &&
+      (!q.ending ||
+        (!q.node && q.visited.includes(q.ending) && q.flags[793] === 1)),
+  )

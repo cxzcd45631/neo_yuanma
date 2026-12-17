@@ -1,3 +1,4 @@
+import { importStory } from './import-story.mjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { XMLParser } from 'fast-xml-parser'
 const parser = new XMLParser({
@@ -1511,6 +1512,7 @@ writeFileSync(
   JSON.stringify(
     {
       terrains,
+      campaign: importStory({ rows, events: narratives, conditions, modifier }),
       detroit,
       commerce: {
         shops: Object.values(rows('barterhexes')),

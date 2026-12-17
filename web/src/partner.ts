@@ -53,7 +53,7 @@ import { planWater, prepareWater, type WaterTask } from './partnerWater'
 // when taking an item. Re-evaluate the piles on arrival and after a search.
 function priority(s: Game, item: ItemKey) {
   const { ally, player } = s.team
-  if (item === 'parts') return parts(s) < goal ? 12 : 0
+  if (item === 'parts') return !s.story && parts(s) < goal ? 12 : 0
   if (item === 'kit')
     return !ally.bag.kit && Math.min(player.health, ally.health) <= danger
       ? 22
@@ -277,7 +277,7 @@ export function plan(s: Game) {
         : '我有些累了，先回冷冻机构睡一觉。',
     )
   const auto = s.mode === 'auto'
-  if (auto && parts(s) >= goal)
+  if (auto && !s.story && parts(s) >= goal)
     return target(home, '零件够了，我先回冷冻机构等你。')
   if (auto) {
     const care = planCare(s)

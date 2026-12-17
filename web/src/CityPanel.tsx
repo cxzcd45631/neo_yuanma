@@ -1,3 +1,4 @@
+import { canVisitBank } from './story'
 import { useRef, useEffect, useState } from 'react'
 import { detroit } from './content.json'
 import { money } from './market'
@@ -52,6 +53,11 @@ export function CityPanel({
         </div>
       </div>
       <div className="options">
+        {canVisitBank(s) && (
+          <button onClick={() => send({ type: 'bank' })}>
+            储蓄银行 · 追查账户
+          </button>
+        )}
         {detroit.places.map((p) => (
           <button
             aria-pressed={p.id === page}
