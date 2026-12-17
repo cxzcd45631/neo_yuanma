@@ -36,6 +36,9 @@ test('invalid web archives, Flash objects and mod metadata do not overwrite prog
   for (const file of [
     '\0TCSO',
     JSON.stringify({ ...initial(), mods: ['extra'] }),
+    JSON.stringify({ ...initial(), mod: { id: 'extra' } }),
+    JSON.stringify({ ...initial(), modList: ['extra'] }),
+    JSON.stringify({ ...initial(), objSG: { m_strVersion: '1.0' } }),
     JSON.stringify({ ...initial(), version: 3 }),
     '{',
   ])
