@@ -163,7 +163,17 @@ function importContainer(row, definition) {
   };
 }
 // Ordinary storage only. Equipment sockets, liquids and food have separate rules.
-const portableContainers = new Set(["5.3", "5.4", "27.0", "5.2", "5.5", "5.6"]);
+const portableContainers = new Set([
+  "5.3",
+  "5.4",
+  "27.0",
+  "5.2",
+  "5.5",
+  "5.6",
+  "11.5",
+  "11.6",
+  "11.7",
+]);
 // GUIInventory slot 207 and ItemHardware sockets have independent capacities.
 const vehicles = {},
   sockets = {},
@@ -236,6 +246,8 @@ const specialItems = [
   "18.5",
   "40.0",
   "40.1",
+  "55.1",
+  "55.4",
   "60.2",
   "60.3",
   "60.5",
@@ -473,10 +485,15 @@ function scavenging() {
   // projected. Previously node 86's urn remained loose only because table 13
   // was visited after the cargo loop.
   for (const ref of specialItems) labels[ref] = byDefinition.get(ref).strDesc;
-  const containerLoot = { 102.6: byDefinition.get("102.6").nTreasureID };
-  for (const id of [13, 415, 558, 559, 681, 75, 132, 395, 74, 619, 620, 26])
+  const containerLoot = Object.fromEntries(
+    ["102.6", "11.5", "11.6", "11.7"].map((key) => [
+      key,
+      byDefinition.get(key).nTreasureID,
+    ]),
+  );
+  for (const id of [13, 415, 558, 559, 681, 75, 132, 395, 74, 619, 620, 26, 324, 325])
     visit(id);
-  visit(containerLoot["102.6"]);
+  for (const id of Object.values(containerLoot)) visit(id);
   visit(byDefinition.get("40.0").vDegradeTreasureIDs.split(",")[0]);
   // Current clothing tables have fixed, non-degrading components. AS3
   // returns those components in addition to the selected breakage table.
@@ -569,6 +586,13 @@ function scavenging() {
       .map(Number);
   }
   const soupCans = nestedTables("32.1", "101.0", 1);
+  const medicinePacks = {};
+  for (const [bottle, dose] of [
+    ["11.5", "55.4"],
+    ["11.6", "55.1"],
+  ])
+    for (const id of nestedTables(bottle, dose, 6))
+      medicinePacks[id] = { bottle, dose, count: 6 };
   const filledBottles = nestedTables("11.4", "98.1", 2);
   const c = conditions[99];
   if (c.aFieldNames !== "m_fMovesLeft" || c.aModifiers >= 0)
@@ -671,6 +695,7 @@ function scavenging() {
     sites,
     cargo,
     containerLoot,
+    medicinePacks,
     possessions,
     contents,
     bottleContents,
@@ -833,7 +858,7 @@ const sleepRules = {
 // Slot 211 can apply several independent conditions to the eater.
 // PlayerCondition.Update reuses the last probability for remaining successors.
 const illnessIDs = [
-  429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608, 171, 172, 198, 199,
+  429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608, 82, 169, 170, 171, 172, 198, 199,
   200, 202, 203, 621,
 ];
 const illness = Object.fromEntries(
@@ -926,7 +951,8 @@ for (const row of Object.values(item)) {
   const ids = String(row.aUseConditions ?? "")
     .split(",")
     .filter((x) => x.startsWith("211="))
-    .map((x) => Number(x.slice(4)));
+    .map((x) => Number(x.slice(4)))
+    .filter((id) => id > 0 && conditions[id]);
   if (row.fDegradePerUse !== 1 || !ids.length) continue;
   const meals = ids.filter(
     (id) => modifier(id, "fFoodDebt") || modifier(id, "fWaterDebt"),
@@ -1447,6 +1473,18 @@ function fieldData() {
     !conditions[196].bFatal
   )
     throw new Error("Unexpected cardiac arrest transition");
+  const medicine = {
+    "55.1": { add: [169, 171], cures: [], active: [169, 170, 171, 172] },
+    "55.3": { add: [171], cures: [], active: [171, 172] },
+    "55.4": {
+      add: [82],
+      cures: [40, 41, 42, 48, 49, 198, 199, 200],
+      active: [82],
+    },
+  };
+  for (const [key, def] of Object.entries(medicine))
+    if (def.add.some((id) => !defs[key].aUseConditions.includes("211=" + id)))
+      throw new Error("Unexpected medicine " + key);
   const wound = {
     parts,
     accidents,
@@ -1496,6 +1534,7 @@ function fieldData() {
     throw new Error("Unexpected cryo event");
   return {
     skill,
+    medicine,
     wound,
     region: { left, top, grid, x, y },
     michigan: { width: 60, height: 212, base: michigan.flat().join(","), pool },

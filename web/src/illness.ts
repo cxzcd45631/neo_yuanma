@@ -88,6 +88,20 @@ export function exposeTo(m: Patient, ids: number[]) {
   if (resistance(state).fatal) m.health = 0
 }
 
+export function removeConditions(m: Patient, ids: number[]) {
+  const state = m.illness
+  if (!state) return
+  for (const effect of state.effects) {
+    if (!ids.includes(effect.id)) continue
+    const def = conditions[effect.id]
+    state.immune -=
+      (def.immune * effect.count) / (1 + modifier(m, 'immune'))
+  }
+  state.effects = state.effects.filter((t) => !ids.includes(t.id))
+  state.immune = Math.max(0, Math.min(1, state.immune))
+  if (!state.effects.length && state.immune === 1) delete m.illness
+}
+
 // The current hour uses the old modifiers. Roll each successor separately,
 // then schedule all new effects together so they keep their full duration.
 export function advanceIllness(m: Patient, roll: () => number, bonus = 0) {

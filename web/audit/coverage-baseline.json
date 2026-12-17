@@ -366,16 +366,16 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 284,
+          "partial": 286,
           "missing": 0,
-          "unknown": 252,
+          "unknown": 250,
           "not-applicable": 0
         },
         "logic": {
           "met": 1,
-          "partial": 20,
+          "partial": 25,
           "missing": 0,
-          "unknown": 515,
+          "unknown": 510,
           "not-applicable": 0
         },
         "ui": {
@@ -548,16 +548,16 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 196,
+          "partial": 199,
           "missing": 0,
-          "unknown": 675,
+          "unknown": 672,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 5,
+          "partial": 8,
           "missing": 0,
-          "unknown": 866,
+          "unknown": 863,
           "not-applicable": 0
         },
         "ui": {
@@ -3279,14 +3279,14 @@
       "label": "白色药片",
       "source": "data/itemtypes.xml#id=47",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: antibiotic removes only listed infections",
+        "note": "构造患者验证清除感染、免疫值、12 小时、重复用药与中途读档"
       },
       "ui": {
         "status": "unknown",
@@ -3313,9 +3313,9 @@
         "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: original nested tables 324 and 325",
+        "note": "原表 324 的瓶内 6 剂量与读档；普通随机药瓶和界面操作待核实"
       },
       "ui": {
         "status": "unknown",
@@ -7895,9 +7895,9 @@
         "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: original nested tables 324 and 325",
+        "note": "原表 325 的瓶内 6 剂量与读档；普通随机药瓶和界面操作待核实"
       },
       "ui": {
         "status": "unknown",
@@ -7948,14 +7948,14 @@
       "label": "橙色药片",
       "source": "data/itemtypes.xml#id=208",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: scavengingData.cargo/items",
+        "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: prescription pain medicine",
+        "note": "构造剂量验证 169+171、4 小时、170+172 消退、重复用药与读档；自然取得待核实"
       },
       "ui": {
         "status": "unknown",
@@ -7982,9 +7982,9 @@
         "note": "物品字段"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/body.test.ts: pain medicine acts on the recipient",
+        "note": "既有非处方止痛药 4+1 小时与重复用药回归"
       },
       "ui": {
         "status": "unknown",
@@ -30044,14 +30044,14 @@
       "label": "增强免疫力",
       "source": "data/conditions.xml#id=82",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.illness",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: antibiotic removes only listed infections",
+        "note": "12 小时免疫恢复及中途读档，未证明全部免疫系统"
       },
       "ui": {
         "status": "unknown",
@@ -32480,14 +32480,14 @@
       "label": "使用了处方止痛药",
       "source": "data/conditions.xml#id=169",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.illness",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: prescription pain medicine",
+        "note": "与 171 共同生效 4 小时后转为 170"
       },
       "ui": {
         "status": "unknown",
@@ -32508,14 +32508,14 @@
       "label": "处方止痛药药效正在消退",
       "source": "data/conditions.xml#id=170",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.illness",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/medicine.test.ts: prescription pain medicine",
+        "note": "一小时消退及重复用药拒绝"
       },
       "ui": {
         "status": "unknown",

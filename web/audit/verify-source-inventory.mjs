@@ -84,6 +84,13 @@ test("phase 63 special-item projections retain their XML identities", () => {
   assert.equal(content.combatData.weapons["60.2"], undefined);
   assert.equal(content.crafting.plans["93"].output, "18.5");
   assert.equal(content.crafting.plans["93"].hours, 0.1);
+  assert.deepEqual(content.field.medicine["55.4"].add, [82]);
+  assert.deepEqual(content.scavengingData.medicinePacks["324"], {
+    bottle: "11.5", dose: "55.4", count: 6,
+  });
+  assert.deepEqual(content.scavengingData.medicinePacks["325"], {
+    bottle: "11.6", dose: "55.1", count: 6,
+  });
 });
 test("self responses remain separate from missing-target responses", () => {
   const cryo = report.encounterRecords.find((e) => e.id === 2);

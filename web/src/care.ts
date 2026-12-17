@@ -10,7 +10,7 @@ import {
 } from './body'
 import { bloodState } from './blood'
 import { field } from './content.json'
-import { exposeTo, resistance } from './illness'
+import { exposeTo, removeConditions, resistance } from './illness'
 import { layout, takeOne } from './inventory'
 import { sleeping } from './rest'
 import { dist } from './world'
@@ -18,6 +18,9 @@ import type { Actor, Game } from './state'
 
 type Member = Game['team'][Actor]
 const rules = field.wound
+const medicine = field.medicine
+type Medicine = keyof typeof medicine
+const oral = (item: string): item is Medicine => Object.hasOwn(medicine, item)
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
 const accidents: Record<string, { cut: number; blunt: number }[]> =
   rules.accidents
@@ -70,7 +73,9 @@ export const treatments = {
   '22.0': '夹板固定',
   water: '普通水清洗',
   boiled: '煮沸水清洗',
+  '55.1': '使用处方止痛药',
   '55.3': '使用止痛药',
+  '55.4': '使用抗生素',
 } as const
 type Supply = keyof typeof treatments
 export type CareAction = {
@@ -87,11 +92,14 @@ export function careIssue(s: Game, a: CareAction) {
   if (!s.survey || !patient.health || !helper.health) return '无法照护'
   if (sleeping(helper.rest)) return '正在睡眠'
   if (from !== to && dist(s.player, s.ally) > 1) return '需要靠近'
-  if (item === '55.3') {
+  if (oral(item)) {
     if (a.part !== 0 || sleeping(patient.rest)) return '伤员需清醒'
-    if (patient.illness?.effects.some((t) => t.id === 171 || t.id === 172))
+    const rule = medicine[item]
+    if (
+      patient.illness?.effects.some((t) => rule.active.includes(t.id))
+    )
       return '药效尚在'
-    if (!bodyStats(patient).pain) return '没有疼痛'
+    if (item !== '55.4' && !bodyStats(patient).pain) return '没有疼痛'
   } else {
     const w = patient.wounds?.find((w) => w.id === a.part)
     if (!w) return '没有这处伤'
@@ -109,8 +117,11 @@ export function careIssue(s: Game, a: CareAction) {
 export function applyCare(s: Game, a: CareAction) {
   if (careIssue(s, a) || !takeOne(s.team[a.from], a.item)) return false
   const m = s.team[a.to]
-  if (a.item === '55.3') exposeTo(m, [171])
-  else {
+  if (oral(a.item)) {
+    const rule = medicine[a.item]
+    removeConditions(m, rule.cures)
+    exposeTo(m, rule.add)
+  } else {
     const w = m.wounds!.find((w) => w.id === a.part)!
     if (a.item === '22.0') w.splinted = true
     else if (a.item === '4.2') w.dressed = true
@@ -121,8 +132,15 @@ export function applyCare(s: Game, a: CareAction) {
 export function careText(a: CareAction, preview = false) {
   const helper = preview ? '我会先' : a.from === 'ally' ? '小尾' : '你'
   const patient = a.from === a.to ? '自己' : a.to === 'ally' ? '小尾' : '你'
-  if (a.item === '55.3')
-    return helper + '为' + patient + (preview ? '使用' : '使用了') + '止痛药。'
+  if (oral(a.item))
+    return (
+      helper +
+      '为' +
+      patient +
+      (preview ? '使用' : '使用了') +
+      treatments[a.item].replace(/^使用/, '') +
+      '。'
+    )
   const verb = a.item === '4.2' ? '包扎' : a.item === '22.0' ? '固定' : '清洗'
   return (
     helper +

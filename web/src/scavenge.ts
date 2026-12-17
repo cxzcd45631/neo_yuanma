@@ -400,6 +400,13 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
       }
       const content = key as ItemKey;
       for (let i = 0; i < count; i++) {
+        const stacked = pocket.find(
+          (t) => t.item === content && t.count < items[content].limit,
+        );
+        if (stacked) {
+          stacked.count++;
+          continue;
+        }
         const at = slot(pocket, content, grid);
         if (at < 0) put(s, id, content, 1);
         else pocket.push({ item: content, at, count: 1 });
@@ -410,7 +417,19 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
   const finds = generate(table, roll, {}, (item, durability) =>
     put(s, id, item, 1, durability, initialPocket(item)),
   );
+  const pack = data.medicinePacks[String(table) as keyof typeof data.medicinePacks];
+  if (pack) {
+    const bottles = finds[pack.bottle] ?? 0;
+    if (finds[pack.dose] !== bottles * pack.count)
+      throw new Error("Unexpected nested medicine pack " + table);
+    for (let i = 0; i < bottles; i++)
+      put(s, id, pack.bottle as ItemKey, 1, undefined, [
+        { at: 0, item: pack.dose as ItemKey, count: pack.count },
+      ]);
+    delete finds[pack.dose];
+  }
   for (const [ref, n] of Object.entries(finds)) {
+    if (pack && ref === pack.bottle) continue;
     const item = portable.get(ref);
     if (item && socket(item) && !data.suppressed.includes(table)) {
       for (let i = 0; i < n; i++) {
@@ -419,6 +438,11 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
         );
         put(s, id, t.item, 1, undefined, t.pocket);
       }
+      continue;
+    }
+    if (item && Object.hasOwn(data.containerLoot, item) && !isGarment(item)) {
+      for (let i = 0; i < n; i++)
+        put(s, id, item, 1, undefined, initialPocket(item as ItemKey));
       continue;
     }
     if (item && perishable(item)) {

@@ -290,6 +290,62 @@
       "note": "构造物品验证携带、放下与剧情需求；射击、弹药和自然入口待核实"
     }
   },
+  "item|55.1": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: prescription pain medicine",
+      "note": "构造剂量验证 169+171、4 小时、170+172 消退、重复用药与读档；自然取得待核实"
+    }
+  },
+  "item|55.3": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/body.test.ts: pain medicine acts on the recipient",
+      "note": "既有非处方止痛药 4+1 小时与重复用药回归"
+    }
+  },
+  "item|55.4": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: antibiotic removes only listed infections",
+      "note": "构造患者验证清除感染、免疫值、12 小时、重复用药与中途读档"
+    }
+  },
+  "item|11.5": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: original nested tables 324 and 325",
+      "note": "原表 324 的瓶内 6 剂量与读档；普通随机药瓶和界面操作待核实"
+    }
+  },
+  "item|11.6": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: original nested tables 324 and 325",
+      "note": "原表 325 的瓶内 6 剂量与读档；普通随机药瓶和界面操作待核实"
+    }
+  },
+  "condition|82": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: antibiotic removes only listed infections",
+      "note": "12 小时免疫恢复及中途读档，未证明全部免疫系统"
+    }
+  },
+  "condition|169": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: prescription pain medicine",
+      "note": "与 171 共同生效 4 小时后转为 170"
+    }
+  },
+  "condition|170": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/medicine.test.ts: prescription pain medicine",
+      "note": "一小时消退及重复用药拒绝"
+    }
+  },
   "recipe|93": {
     "logic": {
       "status": "partial",

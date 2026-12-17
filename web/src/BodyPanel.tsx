@@ -18,6 +18,8 @@ const rows = [
   [110, 116],
 ]
 
+const oral = new Set(['55.1', '55.3', '55.4'])
+
 export function Care({
   game,
   send,
@@ -39,7 +41,7 @@ export function Care({
       type: 'care',
       from: helper,
       to: actor,
-      part: item === '55.3' ? 0 : selected,
+      part: oral.has(item) ? 0 : selected,
       item,
     }
     const issue = careIssue(game, action)
@@ -132,7 +134,7 @@ export function Care({
             </>
           )}
         </div>
-        {(current || stats.pain > 0) && (
+        {(current || stats.pain > 0 || m.illness) && (
           <div className="care-tools">
             <span>使用谁的背包</span>
             <div>
@@ -162,7 +164,9 @@ export function Care({
                 {button('water')}
               </>
             )}
+            {stats.pain > 0 && button('55.1')}
             {stats.pain > 0 && button('55.3')}
+            {m.illness && button('55.4')}
           </div>
         )}
       </details>

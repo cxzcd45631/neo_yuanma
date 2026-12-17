@@ -15,9 +15,9 @@
   "itemKeys": {
     "unique": 537,
     "duplicates": {},
-    "cargo": 206,
+    "cargo": 208,
     "basic": 4,
-    "either": 209,
+    "either": 211,
     "prices": 537
   },
   "encounters": {
@@ -4232,7 +4232,9 @@
       "next": 0,
       "duration": 12,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "nutrition.illness"
+      ]
     },
     {
       "id": 83,
@@ -5203,7 +5205,9 @@
       "next": 170,
       "duration": 4,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "nutrition.illness"
+      ]
     },
     {
       "id": 170,
@@ -5214,7 +5218,9 @@
       "next": 0,
       "duration": 1,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "nutrition.illness"
+      ]
     },
     {
       "id": 171,
@@ -16242,7 +16248,7 @@
       "name": "药丸",
       "description": "白色药片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
@@ -17693,7 +17699,7 @@
       "name": "药丸",
       "description": "橙色药片",
       "basic": [],
-      "cargo": false,
+      "cargo": true,
       "price": true
     },
     {
