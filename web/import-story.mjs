@@ -1,6 +1,6 @@
 // Explicit playable subgraph of encounters.xml. Keep the original response
 // requirements, probabilities and positive/negative condition references.
-export function importStory({ rows, events, conditions, modifier }) {
+export function importStory({ rows, events, conditions, modifier, pngUrl }) {
   const ids = new Set([
     2, 3, 4, 6, 7, 8, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 66, 68, 107,
     108, 1320, 2115, 2116, 2117, 27, 84, 85, 86, 88, 89, 98, 129, 70, 2250,
@@ -24,6 +24,20 @@ export function importStory({ rows, events, conditions, modifier }) {
       area: r.bLocBased ? r.aArea.split(',').map(Number) : [],
       terrain: r.bHexBased ? String(r.aHexTypes).split(',').map(Number) : [],
     }))
+  // Expand all continuations of the randomized one-shot events, including
+  // low probability branches outside the sequential range of encounter IDs.
+  const roots = Object.values(rows('encountertriggers'))
+    .filter((r) => r.strName?.startsWith('me_'))
+    .map((r) => r.nEncounterID)
+  const moral = new Set(roots)
+  for (const id of moral) {
+    ids.add(id)
+    for (const part of String(events[id].aResponses ?? '').split(',')) {
+      const target = Number(part.split('=')[1]?.split('x')[0])
+      if (target > 1) moral.add(target)
+    }
+  }
+  const pictures = {}
   const numbers = (v) =>
     String(v ?? '')
       .split(',')
@@ -57,8 +71,20 @@ export function importStory({ rows, events, conditions, modifier }) {
         cut: modifier(f, 'WoundCut'),
         blunt: modifier(f, 'WoundBruise'),
         heat: modifier(f, 'fCoreTemp'),
+        morality: modifier(f, 'm_nMorality'),
+        cash: modifier(f, 'Money'),
+        loss: modifier(f, 'LoseRandomItem'),
+        clear: modifier(f, 'LoseAllItems'),
+        sleep: modifier(f, 'fSleepDebt'),
+        food: modifier(f, 'fFoodDebt'),
+        water: modifier(f, 'fWaterDebt'),
+        summary: c.bDisplayGameOver
+          ? String(c.strDesc ?? '').replaceAll('&lt;us&gt;', '你')
+          : '',
       }
     }
+    if (r.strImg && r.strImg !== 'EncBlank.png')
+      pictures[r.strImg] ??= pngUrl(r.strImg)
     nodes[id] = {
       title: r.strName ?? '',
       body: String(r.strDesc ?? '')
@@ -72,5 +98,24 @@ export function importStory({ rows, events, conditions, modifier }) {
       loot: r.nTreasureID,
     }
   }
-  return { nodes, effects, triggers }
+  const ingredients = rows('ingredients', 'nID')
+  const requirements = {}
+  for (const scene of Object.values(nodes)) {
+    for (const { needs } of scene.edges)
+      for (const key of needs) {
+        if (key.includes('.')) continue
+        const r = ingredients[key]
+        const props = (v) =>
+          String(v ?? '')
+            .split(',')
+            .map(Number)
+            .filter(Boolean)
+        requirements[key] = {
+          name: r.strName,
+          required: props(r.strRequiredProps),
+          forbidden: props(r.strForbidProps),
+        }
+      }
+  }
+  return { nodes, effects, triggers, roots, pictures, requirements }
 }

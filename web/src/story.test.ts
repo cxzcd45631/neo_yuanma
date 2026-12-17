@@ -102,6 +102,23 @@ test('Grayling branches resume mid-query and the final page must be acknowledged
     2040,
   )
   expect(terminal.story!.flags[762]).toBe(1)
+  const locked = route(
+    terminal,
+    2031,
+    2041,
+    2040,
+    2031,
+    2041,
+    2040,
+    2031,
+    2041,
+    2040,
+    2031,
+    2041,
+    2042,
+  )
+  expect(locked.story!.flags[761]).toBe(1)
+  expect(responses(locked).map((o) => o.edges[0].dest)).toEqual([2050])
   const last = route(terminal, 2185, 2051, 2068, 2069, 2072, 2077, 2080, 2198)
   expect(status(last)).toBe('active')
   const end = route(last, 1)
@@ -112,4 +129,87 @@ test('defense system death locks the world', () => {
   const s = route(base(), 1948)
   expect(status(s)).toBe('lost')
   expect(s.story!.flags[744]).toBe(1)
+})
+
+import { storySites, alignment } from './storyEvents'
+import { terrainAt } from './world'
+import { campaign } from './content.json'
+function atEvent(s: Game, root: number) {
+  const map = storySites(s.mapSeed!)
+  s.player = [...map].find(([, id]) => id === root)![0]
+  s.returnVisit = 'away'
+  refreshExploration(s)
+  return storyTrigger(s)
+}
+test('90 triggers are assigned distinct terrain sites and honor earlier encounters and alignment', () => {
+  const s = route(start(), 12, 2117, 2115, 1)
+  const map = storySites(s.mapSeed!)
+  expect(map.size).toBe(90)
+  expect(storySites(111)).not.toEqual(map)
+  for (const cell of map.keys())
+    expect([10, 12, 16]).toContain(terrainAt(cell, s.mapSeed).terrain)
+  expect(atEvent(s, 256)).toBe(false)
+  expect(atEvent(s, 250)).toBe(true)
+  expect(responses(s)).toHaveLength(4)
+  const n = route(s, 252, 1)
+  expect(n.story!.morality).toBe(1)
+  expect(storyTrigger(n)).toBe(false)
+  expect(atEvent(n, 256)).toBe(true)
+  expect([3, 2, -3, -4].map(alignment)).toEqual([223, 222, 222, 224])
+  const a = route(n, 257, 1)
+  expect(route(saveSchema.parse(n), 257, 1)).toEqual(a)
+})
+test('a treasure outcome, cash and fatal result each survive reloading without double settlement', () => {
+  const s = route(start(), 12, 2117, 2115, 1)
+  expect(atEvent(s, 311)).toBe(true)
+  const loot = route(s, 313)
+  expect(
+    loot.ground
+      .filter((g) => g.cell === s.player && g.item === '101.3')
+      .reduce((n, g) => n + g.count, 0),
+  ).toBeGreaterThanOrEqual(4)
+  const n = route(loot, 1)
+  expect(n.ground).toEqual(loot.ground)
+  expect(storyTrigger(n)).toBe(false)
+  n.story!.morality = 3
+  expect(atEvent(n, 461)).toBe(true)
+  n.story!.seed = 0
+  const paid = route(n, 462, 1)
+  expect(paid.purse!.cents).toBe(10000)
+  expect(storyTrigger(paid)).toBe(false)
+  const death = route(start(), 12, 2117, 2115, 1)
+  death.story!.flags[248] = 1
+  expect(atEvent(death, 402)).toBe(true)
+  const lost = route(death, 403)
+  expect(status(lost)).toBe('lost')
+  expect(lost.story!.fatalScene).toBe(403)
+})
+test('every response has a destination and every imported page offers a way forward', () => {
+  for (const scene of Object.values(campaign.nodes)) {
+    expect(scene.edges.length).toBeGreaterThan(0)
+    for (const edge of scene.edges)
+      expect(edge.dest === 1 || Object.hasOwn(campaign.nodes, edge.dest)).toBe(
+        true,
+      )
+  }
+})
+test('event item loss clears only the player, fatigue waits for the last page', () => {
+  const s = route(start(), 12, 2117, 2115, 1)
+  s.story!.flags[243] = 1
+  expect(atEvent(s, 364)).toBe(true)
+  const stripped = route(s, 368, 1)
+  expect(stripped.team.player.bag).toEqual({
+    food: 0,
+    water: 0,
+    parts: 0,
+    kit: 0,
+  })
+  expect(stripped.team.ally).toEqual(s.team.ally)
+  expect(atEvent(stripped, 268)).toBe(true)
+  stripped.team.player.rest!.debt = 280
+  const tired = route(stripped, 269)
+  expect(tired.team.player.rest!.hours).toBeNull()
+  const blackedOut = route(tired, 1)
+  expect(blackedOut.ap).toBe(0)
+  expect(blackedOut.team.player.rest!.hours).toBe(0)
 })

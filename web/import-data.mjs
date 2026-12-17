@@ -114,6 +114,9 @@ const items = Object.fromEntries(
         {
           id,
           definition: r.nGroupID + '.' + r.nSubgroupID,
+          properties: String(r.vProperties ?? '')
+            .split(',')
+            .map(Number),
           limit: r.nStackLimit,
           ignoreSubgroup: String(r.vProperties).split(',').includes('88'),
           format: size.format,
@@ -525,6 +528,9 @@ function scavenging() {
             : name,
       weight: r.fWeight,
       definition,
+      properties: String(r.vProperties ?? '')
+        .split(',')
+        .map(Number),
       limit: r.nStackLimit,
       ignoreSubgroup: String(r.vProperties).split(',').includes('88'),
       outer: { width, height, format: r.nFormatID },
@@ -538,6 +544,7 @@ function scavenging() {
     )
       throw new Error('Unmapped clothing or replacement ' + key)
   }
+  for (const n of Object.values(campaign.nodes)) if (n.loot !== 3) visit(n.loot)
   for (const r of Object.values(rows('barterhexes')))
     visit(r.nRestockTreasureID)
   return {
@@ -554,6 +561,16 @@ function scavenging() {
     cost: -c.aModifiers,
   }
 }
+const pngUrl = (file) =>
+  'data:image/png;base64,' + readFileSync('../img/' + file).toString('base64')
+const narratives = rows('encounters')
+const campaign = importStory({
+  rows,
+  events: narratives,
+  conditions,
+  modifier,
+  pngUrl,
+})
 const scavengingData = scavenging()
 // Creature constructor: zero starting debt, one unit/hour, thresholds at
 // 1/4, 1/3, 1/2 and the full 168/72 hours. Condition effects come from XML.
@@ -1366,7 +1383,6 @@ function fieldData() {
   }
 }
 const field = fieldData()
-const narratives = rows('encounters')
 const services = [
   [813, 835, 344],
   [817, 826, 344],
@@ -1396,8 +1412,6 @@ const detroit = {
     }
   }),
 }
-const pngUrl = (file) =>
-  'data:image/png;base64,' + readFileSync('../img/' + file).toString('base64')
 const profiles = rows('chargeprofiles', 'nID')
 // Preserve subgroup 10.10 which the numeric XML parser otherwise truncates.
 profiles[16].strItemID = '10.10'
@@ -1512,7 +1526,7 @@ writeFileSync(
   JSON.stringify(
     {
       terrains,
-      campaign: importStory({ rows, events: narratives, conditions, modifier }),
+      campaign,
       detroit,
       commerce: {
         shops: Object.values(rows('barterhexes')),

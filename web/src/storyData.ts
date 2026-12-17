@@ -22,6 +22,10 @@ const scene = z
   .refine((n) => !!scenes[n])
 export const storySchema = z
   .object({
+    morality: z.number().int().default(0),
+    steps: z.number().int().nonnegative().default(0),
+    fatigue: z.number().positive().optional(),
+    fatalScene: scene.optional(),
     seed: z.number().int().min(0).max(0xffffffff),
     node: z.union([z.literal(0), scene]),
     visited: z.array(scene),
@@ -31,6 +35,9 @@ export const storySchema = z
   .refine(
     (q) =>
       q.visited.includes(2) &&
+      (!q.fatalScene ||
+        (!q.node && !q.ending && q.visited.includes(q.fatalScene))) &&
+      (!q.fatigue || q.node !== 0) &&
       (!q.node || q.visited.includes(q.node)) &&
       new Set(q.visited).size === q.visited.length &&
       (!q.ending ||

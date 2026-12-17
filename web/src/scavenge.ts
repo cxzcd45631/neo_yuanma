@@ -357,6 +357,10 @@ export function drawWater(s: Game, actor: Actor) {
   if (!--loose['98.2']) delete loose['98.2']
   return true
 }
+export function eventTreasure(s: Game, table: number, roll: Roll) {
+  const cell = s.survey!.cells[s.player]
+  return deposit(s, s.player, cell, table, roll)
+}
 function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
   const finds = generate(table, roll, {}, (item, durability) =>
     put(s, id, item, 1, durability),

@@ -54,7 +54,7 @@ def play(page, url, touch, portrait):
         # A resumed encounter is the topmost dialog until its choice is made.
         if (
             portrait
-            and not page.locator("dialog.field-panel[open]").count()
+            and not page.locator("dialog[open]:not(.rotate-screen)").count()
             and button("继续竖屏游玩").is_visible()
         ):
             press("继续竖屏游玩")
@@ -415,8 +415,103 @@ def play(page, url, touch, portrait):
     wait("s.team.player.layout[0].durability===0.9 && !s.survey.cells[s.player].locations.length")
     press("关闭搜刮")
     checkpoint()
+    tools = saved()
+
+    press("重新开始")
+    page.locator(".field-panel select").select_option("story")
+    press(skill("91.2"))
+    press("新局 · 地点搜刮")
+    press("确认开始 · 放弃剩余点数")
+    wait("s.story?.node===2")
+    scene = page.locator("dialog.narrative")
+    expect(scene).to_be_visible()
+    expect(scene).to_contain_text("冷冻睡眠舱")
+    assert scene.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.wait_for_function("document.querySelector('.passage img')?.naturalWidth>0")
+    press(scene.get_by_role("button").filter(has_text="躲起来"))
+    wait("s.story.node===8")
+    checkpoint()
+    press("继续")
+    press("检查控制台的记录。")
+    wait("s.story.flags[432]===1")
+    press("继续")
+    press("从窗户爬出。")
+    for _ in range(2):
+        press("继续")
+    press("回到地图")
+    wait("s.story.node===0")
+    ready()
+    story = saved()
+
+    def restore(fixture):
+        page.evaluate("s=>localStorage.setItem('neo.radio.v2',JSON.stringify(s))", fixture)
+        page.reload()
+        ready()
+
+    fixture = saved()
+    fixture["population"].update(next=2, list=[dict(id=1, cell=fixture["player"], kind=8, born=1)])
+    restore(fixture)
+    press("野外行动")
+    press("进入遭遇")
+    press("前进")
+    wait("s.battle?.round===2")
+    checkpoint()
+    press("撤离")
+    wait("!s.battle && s.population.rounds===2")
+    ready()
+
+    # Place the expedition directly at the two DMC locations. Travel and
+    # discovery are checked separately, the transactions use the real UI.
+    def at_dmc(row):
+        fixture = saved()
+        cell = 250 + 60 * row + 57
+        fixture.update(player=cell, returnVisit="away")
+        fixture["seen"].append(cell)
+        fixture["survey"]["cells"][str(cell)] = dict(updated=1, locations=[], loose={})
+        fixture.setdefault("purse", dict(cents=60000, stores={}))
+        restore(fixture)
+        wait(f"s.player==={cell}")
+        press("野外行动")
+
+    at_dmc(194)
+    press("当地交易站")
+    offer = page.locator(".offer").filter(has_text="追踪手环")
+    press(offer.get_by_role("button", name="买一件"))
+    press("取消")
+    assert saved()["purse"]["cents"] == 60000
+    press(offer.get_by_role("button", name="买一件"))
+    press("确认")
+    wait("s.purse.band && s.purse.cents===10000")
+    press("关闭地图面板")
+    at_dmc(192)
+    press("进入底特律大都市")
+    press("红侏儒餐厅")
+    press(page.locator(".offer").filter(has_text="套餐一").get_by_role("button"))
+    press("确认支付")
+    wait("s.inside && s.purse.cents===7550")
+    checkpoint()
+    press("储蓄银行 · 追查账户")
+    wait("s.story.node===1124 && !s.inside")
+    press("继续")
+    press("离开银行。")
+    press("回到地图")
+    wait("s.story.node===0")
+    city = saved()
+    # The unit test walks the route. Check the UI at the last resumable page.
+    finale = saved()
+    finale["story"]["node"] = 2198
+    finale["story"]["visited"].append(2198)
+    finale["story"]["flags"]["793"] = 1
+    finale["log"].insert(0, "去南方")
+    restore(finale)
+    expect(scene).to_contain_text("印第安纳州")
+    press("查看结局")
+    wait("s.story.ending===2198 && !s.story.node")
+    ready()
+    expect(page.locator(".story-report")).to_contain_text("道德")
+    checkpoint()
     assert not errors, errors
-    return route, meal, after, camp, atlas_state, saved()
+    return route, meal, after, camp, atlas_state, tools, story, city, saved()
 
 
 def main():

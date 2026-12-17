@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { expedition, saveSchema, refreshExploration } from './state'
 import { act } from './game'
-import { layout } from './inventory'
+import { layout, receive } from './inventory'
 import { indexAt } from './world'
 import { listings, price } from './market'
 function start() {
@@ -56,6 +56,14 @@ test('cash and space both gate purchase; durability changes single-item value', 
   expect(price(s, 'kit', 0.5)).toBe(1000)
   expect(act(s, a)).toBe(s)
   s.purse = { cents: 50000, stores: {} }
+  const full = structuredClone(s)
+  while (receive(full.team.player, 'kit')) {}
+  full.purse!.stores[s.player] = {
+    day: 1,
+    revision: 0,
+    lots: [{ item: 'kit', count: 1 }],
+  }
+  expect(act(full, { ...a, item: 'kit', at: 0 })).toBe(full)
   const n = saveSchema.parse(act(s, a))
   expect(n.purse).toMatchObject({ band: true, cents: 0 })
   expect(act(n, a)).toBe(n)

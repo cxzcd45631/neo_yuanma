@@ -412,6 +412,7 @@ export function act(state: Game, action: Action): Game {
     case 'move': {
       if (!canStep(s.player, action.id, s.ap)) return state
       s.ap = travel(s, 'player', [action.id], s.ap)
+      if (s.story) s.story.steps++
       if (
         (s.region === 'cryo' || s.region === 'michigan') &&
         !s.returnVisit &&

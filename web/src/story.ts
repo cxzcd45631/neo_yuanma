@@ -1,7 +1,10 @@
+import { alignment, eventEffect, settleEvent, storySites } from './storyEvents'
+import { sleeping } from './rest'
+import { eventTreasure } from './scavenge'
 import { campaign } from './content.json'
 import { random } from './random'
 import { inflict } from './care'
-import { layout } from './inventory'
+import { layout, items } from './inventory'
 import { abilities, has, type Skill } from './skills'
 import { thermal } from './weather'
 import { record, type Game } from './state'
@@ -14,19 +17,28 @@ function eligible(s: Game, id: number) {
     const n = Math.abs(f)
     const present =
       n === 412 ||
+      n === alignment(q.morality) ||
       !!q.flags[n] ||
       s.team.player.skills?.some((k) => abilities[k].ids.includes(n))
     return f > 0 ? present : !present
   })
 }
+const requirements: Record<
+  string,
+  { name: string; required: number[]; forbidden: number[] }
+> = campaign.requirements
 function requirement(s: Game, key: string) {
   if (key.startsWith('90.')) return true
   if (key.startsWith('91.')) return has(s.team.player, key as Skill)
   const m = s.team.player,
-    ref = key === '115' ? '46.0' : key
-  return [...(layout(m) ?? []), ...(m.hands ?? [])].some(
-    (i) => i.item === ref || (key === '47' && i.item.startsWith('60.')),
-  )
+    rule = requirements[key]
+  return [...(layout(m) ?? []), ...(m.hands ?? [])].some((i) => {
+    const def = items[i.item]
+    return rule
+      ? rule.required.every((p) => def.properties.includes(p)) &&
+          !rule.forbidden.some((p) => def.properties.includes(p))
+      : def.definition === key
+  })
 }
 export function responses(s: Game) {
   const q = s.story!,
@@ -47,9 +59,7 @@ export function responses(s: Game) {
   return Array.from(groups, ([key, edges]) => {
     const { dest, needs } = edges[0]
     const skills = needs
-      .map(
-        (k) => abilities[k as Skill]?.name ?? (k === '115' ? '多功能小刀' : ''),
-      )
+      .map((k) => abilities[k as Skill]?.name ?? requirements[k]?.name ?? '')
       .filter(Boolean)
       .join(' + ')
     const label =
@@ -67,6 +77,7 @@ function enter(s: Game, id: number) {
   const q = s.story!,
     m = s.team.player
   if (id === 1) {
+    settleEvent(s)
     q.node = 0
     if (q.flags[793]) q.ending = 2198
     return
@@ -86,6 +97,11 @@ function enter(s: Game, id: number) {
     })
     record(s, '冷冻机构留下了一具狗人尸体。')
   }
+  if (first && scene.loot !== 3 && id !== 6 && id !== 17) {
+    const loot = eventTreasure(s, scene.loot, () => random(q))
+    if (Object.keys(loot).length)
+      record(s, '事件物资已留在脚下，打开搜刮查看。')
+  }
   for (const f of scene.flags) {
     if (f < 0) {
       q.flags[-f] = Math.max(0, (q.flags[-f] ?? 0) - 1)
@@ -96,6 +112,7 @@ function enter(s: Game, id: number) {
     if (f === 743 && n >= 5) q.flags[744] = 1
     if (f === 634) s.ground = s.ground.filter((g) => g.cell !== s.player)
     const effect = effects[f]
+    eventEffect(s, f)
     if (effect.cut || effect.blunt)
       record(
         s,
@@ -107,13 +124,19 @@ function enter(s: Game, id: number) {
     }
     if (effect.fatal || q.flags[744]) m.health = 0
   }
-  if (!m.health) q.node = 0
+  if (!m.health) {
+    q.node = 0
+    q.fatalScene = id
+    delete q.fatigue
+  }
 }
 export function beginStory(s: Game) {
   if (s.story || s.region !== 'michigan' || s.turn !== 1) return
   s.story = {
     seed: (s.mapSeed! ^ 0xf4c031a) >>> 0,
     node: 0,
+    morality: 0,
+    steps: 0,
     visited: [],
     flags: {},
   }
@@ -126,6 +149,7 @@ export function storyTrigger(s: Game) {
     !q ||
     q.node ||
     q.ending ||
+    sleeping(s.team.player.rest) ||
     s.returnVisit === 'pending' ||
     s.battle ||
     s.inside
@@ -144,6 +168,11 @@ export function storyTrigger(s: Game) {
       return true
     }
   }
+  const root = storySites(s.mapSeed!).get(s.player)
+  if (root && !q.visited.includes(root) && eligible(s, root)) {
+    enter(s, root)
+    return true
+  }
   return false
 }
 export function canVisitBank(s: Game) {
@@ -161,12 +190,16 @@ export function progressStory(s: Game, a: StoryAction) {
   if (!a.node || s.story?.node !== a.node) return false
   const edges = responses(s).find((r) => r.key === a.key)?.edges
   if (!edges) return false
-  let pick =
-    edges.length === 1
-      ? 0
-      : random(s.story) * edges.reduce((sum, e) => sum + e.weight, 0)
-  const edge =
-    edges.find((e) => (pick -= e.weight) < 0) ?? edges[edges.length - 1]
-  enter(s, edge.dest)
+  // Encounter.HandleResponse rolls again at each cumulative threshold.
+  // When no result wins (e.g. the blank option at 354), the original
+  // self-response keeps the same page. Do not settle its effects again.
+  let threshold = 0
+  for (const edge of edges) {
+    threshold += edge.weight
+    if (threshold >= 1 || random(s.story) < threshold) {
+      enter(s, edge.dest)
+      return true
+    }
+  }
   return true
 }

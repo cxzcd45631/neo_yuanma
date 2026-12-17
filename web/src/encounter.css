@@ -113,3 +113,39 @@ dialog.encounter {
 .narrative .options {
   grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr));
 }
+.narrative .passage {
+  display: flow-root;
+}
+.narrative .passage img {
+  float: left;
+  width: min(42%, 264px);
+  max-height: 44dvh;
+  object-fit: contain;
+  margin: 0 16px 8px 0;
+  image-rendering: pixelated;
+}
+.narrative .consequence,
+.story-report strong {
+  color: var(--mint);
+}
+.narrative h2 {
+  line-height: 1.35;
+}
+.story-report {
+  margin-block: 12px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.story-report summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+@media (max-width: 500px) {
+  .narrative .passage img {
+    display: block;
+    float: none;
+    margin: 0 auto 10px;
+    width: 85%;
+    max-height: 24dvh;
+  }
+}

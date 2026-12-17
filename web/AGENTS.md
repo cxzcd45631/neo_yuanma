@@ -6,7 +6,7 @@
 
 第八至十三阶段按用户要求只做源码、XML 和网页验证，未运行原版 SWF 对照。详见[第八阶段记录](../docs/web-progress.md#第八阶段天气体温与庇护)、[第九阶段记录](../docs/web-progress.md#第九阶段衣物穿戴与保温)、[第十阶段记录](../docs/web-progress.md#第十阶段衣物耐久与损坏)、[第十一阶段记录](../docs/web-progress.md#第十一阶段衣物口袋)、[第十二阶段记录](../docs/web-progress.md#第十二阶段物品旋转与空间整理)和[第十三阶段记录](../docs/web-progress.md#第十三阶段多层容器与嵌套收纳)。
 
-本文适用于 `web/`。以下实现细节以 v0.2.1 为基线。接手时先看[当前进度和下一阶段验收方式](../docs/web-progress.md)，再查[原作规则对照和运行说明](README.md)。仓库根目录的构建脚本用于 Flash 工程。
+本文适用于 `web/`。第 47 至 57 阶段的范围和差异见[全图开发记录](../docs/web-progress.md#第-47-至-57-阶段全图开发记录)。接下来按路线图第 58 阶段处理载具、设备与电量。以下实现细节以 v0.2.1 为基线。接手时先看[当前进度和下一阶段验收方式](../docs/web-progress.md)，再查[原作规则对照和运行说明](README.md)。仓库根目录的构建脚本用于 Flash 工程。
 
 ## 先查原作，再移植给玩家，最后适配小尾
 
@@ -25,6 +25,7 @@
 | 营地 | [camp.ts](src/camp.ts) 按地格保存营地与装备。两人分别记忆所选位置。生成时使用独立的随机序列，在移动、开局和旧档迁移时初始化。渲染及计划预告只能读取，不能重抽。 |
 | 天气与体温 | [weather.ts](src/weather.ts) 只在新局、缺天气的旧档和每次时钟推进时生成天气。天气与营地、搜刮的随机序列分开。按各自营地、睡眠和体温状态结算，使用华氏度，界面取整不回写存档。|
 | 穿戴 | [clothing.ts](src/clothing.ts) 按槽位和深度限制件数。物品的收纳图取默认图片索引，穿戴图取对应槽位索引。温度、负重和赤脚状态由穿戴列表推导，别把修正量重复保存。地面用地格、物品定义和未取整的耐久比例区分同款衣物。缺省代表满耐久，0 代表已经损坏。穿脱和转交必须保留所选单件。[口袋](src/pocket.ts)只开放同槽最外层。位置、数量和内件耐久都参与地面分组，使用 [footprint](src/grid.ts) 计算装物后的实际尺寸。 |
+| 全图与剧情 | [population.ts](src/population.ts) 和 [wild.ts](src/wild.ts) 管理个体及活动，[battle.ts](src/battle.ts) 按轮次校验动作，[market.ts](src/market.ts) 使用美分与当日货架版本。[import-story.mjs](import-story.mjs) 读取剧情图。[story.ts](src/story.ts) 仅在进入新页时结算，[storyEvents.ts](src/storyEvents.ts) 按地图种子分布事件。剧情、战斗、城内和返程弹窗互斥，保留电台旧档逻辑。 |
 | 存档 | [state.ts](src/state.ts) 定义 Zod 校验与迁移，[main.tsx](src/main.tsx) 读写浏览器存储。已有 `neo.radio.v1` 和 `neo.radio.v2`。改背包结构时同步处理旧档，验证数量、归属、探索和指派。读档失败时保留原记录，避免自动保存覆盖。测试用独立浏览器上下文，注意更换端口会切换存档空间。 |
 
 ## 多层容器回归用例

@@ -1,5 +1,5 @@
 import { beginStory } from './story'
-import { StoryPanel } from './StoryPanel'
+import { StoryPanel, StoryReport, storyDeath } from './StoryPanel'
 import { CityPanel } from './CityPanel'
 import { BattlePanel } from './BattlePanel'
 import { stride } from './fieldwork'
@@ -716,12 +716,16 @@ function App() {
                           : '第 ' +
                             game.turn +
                             ' 回合，你和小尾在冷冻机构修好了电台。远处传来了回应。'
-                        : (fallen === 'player' ? '你' : '小尾') +
-                          lossReason +
-                          '。远征持续了 ' +
-                          (game.turn - 1) +
-                          ' 小时。'}
+                        : (storyDeath(game) ??
+                          (fallen === 'player' ? '你' : '小尾') +
+                            lossReason +
+                            '。远征持续了 ' +
+                            (game.turn - 1) +
+                            ' 小时。')}
                   </p>
+                  {game.story && end !== 'active' && (
+                    <StoryReport game={game} />
+                  )}
                   <FieldSetup
                     start={(region, builds, story) =>
                       reset(false, region, builds, story)

@@ -310,6 +310,7 @@ export const saveSchema = z
         )) &&
       (!s.story ||
         (s.region === 'michigan' &&
+          (!s.story.fatalScene || s.team.player.health === 0) &&
           !!s.population &&
           (!s.story.node ||
             (!s.inside &&
