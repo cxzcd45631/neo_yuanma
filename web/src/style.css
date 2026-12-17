@@ -12,6 +12,9 @@
 :root {
   --font-body:
     'Neo Pixel Tiny', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif;
+  --font-label:
+    'Neo Pixel Tiny', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif;
+  --menu-ui-zoom: 1;
   font: 16px/1.5 var(--font-body);
   color: #ebefe9;
   background: #101619;
@@ -79,6 +82,12 @@ main[data-ui-profile='1024'],
 main[data-ui-profile='1360'] {
   --font-body:
     'Neo Pixel Mid', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif;
+}
+.location,
+.mission,
+.legend,
+.field-panel label {
+  font-family: var(--font-label);
 }
 button:focus-visible,
 select:focus-visible,

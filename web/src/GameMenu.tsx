@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useEffect, useState } from 'react'
+import { createContext, useContext, useRef, useEffect, useState, type CSSProperties } from 'react'
 import { Menu, Volume2, HardDrive, Monitor, X } from 'lucide-react'
 import { backupKey, decode, defaults, type Options } from './storage'
 import { cue } from './sound'
@@ -37,6 +37,8 @@ type Props = {
   restore: (s: Game) => boolean
   failed: boolean
   optionError: boolean
+  uiZoom: number
+  labelFont: 'pixeltiny' | 'pixelmid'
 }
 export function GameMenu({
   game,
@@ -47,6 +49,8 @@ export function GameMenu({
   restore,
   failed,
   optionError,
+  uiZoom,
+  labelFont,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [message, notice] = useState('')
@@ -76,6 +80,16 @@ export function GameMenu({
       ref={ref}
       className="game-menu"
       aria-label="游戏菜单"
+      style={
+        {
+          '--menu-ui-zoom': uiZoom,
+          '--menu-max-height': `${90 / uiZoom}dvh`,
+          '--font-label':
+            labelFont === 'pixelmid'
+              ? "'Neo Pixel Mid', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif"
+              : "'Neo Pixel Tiny', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif",
+        } as CSSProperties
+      }
       onCancel={close}
     >
       <div className="menu-title">

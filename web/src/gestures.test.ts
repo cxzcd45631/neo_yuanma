@@ -4,6 +4,7 @@ import {
   clampZoom,
   constrainPan,
   dragOffset,
+  mapScale,
   pinchTransform,
   tapAllowed,
 } from './gestures'
@@ -59,6 +60,16 @@ test('pinch zoom is clamped and rejects non-finite or coincident input safely', 
       2,
     ).zoom,
   ).toBe(start.zoom)
+})
+
+test('profile camera zoom and user gesture zoom remain independent', () => {
+  expect(mapScale(580, 1, 1)).toBe(1.22)
+  expect(mapScale(580, 2, 1)).toBe(2.44)
+  expect(mapScale(580, 3, 1)).toBe(3.66)
+  expect(mapScale(580, 2, 1.5)).toBe(3.66)
+  expect(mapScale(1160, 1, 1)).toBe(2)
+  expect(mapScale(1160, 3, 1.6)).toBeCloseTo(9.6, 10)
+  expect(clampZoom(2)).toBe(1.6)
 })
 
 test('a drag remains a drag after returning to its exact starting point', () => {

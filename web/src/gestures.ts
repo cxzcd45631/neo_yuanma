@@ -31,6 +31,9 @@ export type PinchStart = {
   player: GesturePoint
   viewport: Size
 }
+export function mapScale(width: number, profileZoom = 1, gestureZoom = 1) {
+  return Math.min(2.2, Math.max(1.22, width / 580)) * profileZoom * gestureZoom
+}
 export function clampZoom(zoom: number) {
   return Number.isFinite(zoom) ? Math.min(1.6, Math.max(0.6, zoom)) : 1
 }

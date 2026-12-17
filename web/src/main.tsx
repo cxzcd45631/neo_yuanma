@@ -8,7 +8,7 @@ import { BattlePanel } from './BattlePanel'
 import { stride } from './fieldwork'
 import { handEffect } from './grid'
 import { fatalInjury } from './body'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   RadioTower,
@@ -398,7 +398,20 @@ function App() {
                 ? '无法通行'
                 : '移动'
   const screen = (
-    <main key={generation} data-ui-profile={profile.id}>
+    <main
+      key={generation}
+      data-ui-profile={profile.id}
+      data-label-font={profile.labelFont}
+      style={
+        {
+          '--font-label':
+            profile.labelFont === 'pixelmid'
+              ? "'Neo Pixel Mid', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif"
+              : "'Neo Pixel Tiny', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif",
+          '--menu-ui-zoom': profile.uiZoom,
+        } as CSSProperties
+      }
+    >
       <header>
         <div className="brand">
           <span>
@@ -451,6 +464,7 @@ function App() {
           <div className="world">
             <HexMap
               smooth={options.smooth}
+              baseZoom={profile.mapZoom}
               key={game.region ?? 'demo'}
               game={game}
               selected={selected}
@@ -915,6 +929,8 @@ function App() {
           restore={replace}
           failed={failed}
           optionError={optionError}
+          uiZoom={profile.uiZoom}
+          labelFont={profile.labelFont}
         />
       )}
     </MenuContext.Provider>

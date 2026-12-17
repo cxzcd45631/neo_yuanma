@@ -77,12 +77,13 @@ def play(page, url, touch, portrait):
             ready()
             assert saved() == before, "Reload changed the expedition"
 
-    def select_neighbor(direction):
+    def select_neighbor(direction, expected=None):
         canvas = page.locator("canvas").first
         expect(canvas).to_be_visible()
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         canvas.evaluate("e => e.scrollIntoView({block:'center',behavior:'instant'})")
         box = canvas.bounding_box()
-        scale = min(2.2, max(1.22, box["width"] / 580))
+        scale = float(page.locator(".canvas").get_attribute("data-render-scale"))
         x = box["x"] + box["width"] / 2 + direction * 80 * scale
         y = box["y"] + box["height"] * 0.54 + direction * 20 * scale
         assert page.evaluate(
@@ -94,7 +95,7 @@ def play(page, url, touch, portrait):
         else:
             page.mouse.click(x, y)
         expect(page.locator(".location b")).to_have_text(
-            "迷雾区域" if direction < 0 else "冷冻机构"
+            expected or ("迷雾区域" if direction < 0 else "冷冻机构")
         )
 
     def pinch_zoom():
@@ -135,7 +136,7 @@ def play(page, url, touch, portrait):
         before = saved()
         canvas = page.locator("canvas").first
         box = canvas.bounding_box()
-        scale = min(2.2, max(1.22, box["width"] / 580))
+        scale = float(page.locator(".canvas").get_attribute("data-render-scale"))
         x = box["x"] + box["width"] / 2 + 80 * scale
         y = box["y"] + box["height"] * 0.54 + 20 * scale
         session = page.context.new_cdp_session(page) if touch else None
@@ -279,12 +280,43 @@ def play(page, url, touch, portrait):
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     page.keyboard.press("F1")
     expect(menu).to_be_visible()
-    menu.get_by_label("界面布局", exact=True).select_option("800")
-    expect(page.locator("main")).to_have_attribute("data-ui-profile", "800")
-    page.wait_for_function("document.fonts.check('16px \\\"Neo Pixel Tiny\\\"')")
-    menu.get_by_label("界面布局", exact=True).select_option("1024")
-    expect(page.locator("main")).to_have_attribute("data-ui-profile", "1024")
-    page.wait_for_function("document.fonts.check('16px \\\"Neo Pixel Mid\\\"')")
+    profiles = [
+        ("800", "Neo Pixel Tiny", "Neo Pixel Tiny", 1, 1),
+        ("1024", "Neo Pixel Mid", "Neo Pixel Tiny", 1, 1),
+        ("1360", "Neo Pixel Mid", "Neo Pixel Mid", 2, 1),
+        ("1600", "Neo Pixel Tiny", "Neo Pixel Tiny", 1, 2),
+        ("2400", "Neo Pixel Tiny", "Neo Pixel Tiny", 1, 3),
+    ]
+    for profile, body_font, label_font, menu_zoom, map_zoom in profiles:
+        menu.get_by_label("界面布局", exact=True).select_option(profile)
+        expect(page.locator("main")).to_have_attribute("data-ui-profile", profile)
+        expect(page.locator("main")).to_have_attribute(
+            "data-label-font", "pixelmid" if label_font == "Neo Pixel Mid" else "pixeltiny"
+        )
+        assert body_font in page.locator("main").evaluate("e => getComputedStyle(e).fontFamily")
+        assert label_font in page.locator(".location").evaluate("e => getComputedStyle(e).fontFamily")
+        assert page.locator("body").evaluate("e => getComputedStyle(e).lineBreak") == "strict"
+        expected_menu_zoom = 1 if touch else menu_zoom
+        actual_menu_zoom = menu.evaluate("e => getComputedStyle(e).zoom")
+        assert actual_menu_zoom == str(expected_menu_zoom), (profile, actual_menu_zoom, expected_menu_zoom)
+        map_canvas = page.locator(".canvas")
+        expect(map_canvas).to_have_attribute("data-profile-zoom", str(map_zoom))
+        expect(map_canvas).to_have_attribute("data-gesture-zoom", "1")
+        assert f"有效缩放 {map_zoom * 100}%" in map_canvas.get_attribute("aria-label")
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        expected_scale = min(2.2, max(1.22, map_canvas.bounding_box()["width"] / 580)) * map_zoom
+        actual_scale = float(map_canvas.get_attribute("data-render-scale"))
+        assert abs(actual_scale - expected_scale) < 0.000001, (profile, actual_scale, expected_scale)
+        if not touch and map_zoom > 1:
+            press("继续游戏")
+            select_neighbor(1, "平原")
+            press("回到角色")
+            page.set_viewport_size(dict(width=900, height=1440))
+            expect(map_canvas).to_have_attribute("data-profile-zoom", str(map_zoom))
+            assert f"有效缩放 {map_zoom * 100}%" in map_canvas.get_attribute("aria-label")
+            page.set_viewport_size(dict(width=1440, height=900))
+            press("游戏菜单")
+            menu = page.locator(".game-menu")
     menu.get_by_label("界面布局", exact=True).select_option("auto")
     press("继续游戏")
     page.keyboard.press("i")

@@ -38,6 +38,7 @@ import {
   beginPan,
   dragOffset,
   tapAllowed,
+  mapScale,
   type GesturePoint,
   type PanStart,
 } from './gestures'
@@ -46,6 +47,7 @@ const gold = 0xffbe57,
   teal = 0x60f5d9
 type Props = {
   smooth: boolean
+  baseZoom: number
   send: (a: Action) => void
   game: Game
   select: (id: number) => void
@@ -300,6 +302,16 @@ export function HexMap(props: Props) {
   const [zoom, setZoom] = useState(1)
   const path = useMemo(() => plan(props.game).path, [props.game])
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const previousBaseZoom = useRef(props.baseZoom)
+  useEffect(() => {
+    const previous = previousBaseZoom.current
+    if (previous === props.baseZoom) return
+    setPan((current) => ({
+      x: (current.x * props.baseZoom) / previous,
+      y: (current.y * props.baseZoom) / previous,
+    }))
+    previousBaseZoom.current = props.baseZoom
+  }, [props.baseZoom])
   function changeZoom(next: number) {
     const value = clampZoom(next)
     setPan({ x: (pan.x * value) / zoom, y: (pan.y * value) / zoom })
@@ -435,7 +447,8 @@ export function HexMap(props: Props) {
         multiple.current = false
       }
       const center = allTiles[props.game.player]
-      const size = Math.min(2.2, Math.max(1.22, app.screen.width / 580)) * zoom
+      const size = mapScale(app.screen.width, props.baseZoom, zoom)
+      el.dataset.renderScale = String(size)
       app.stage.scale.set(size)
       app.stage.position.set(
         app.screen.width / 2 - center.x * size + pan.x,
@@ -486,14 +499,16 @@ export function HexMap(props: Props) {
     observer.observe(el)
     render()
     return () => observer.disconnect()
-  }, [stage, props.smooth, props.game, props.selected, zoom, pan])
+  }, [stage, props.smooth, props.game, props.selected, props.baseZoom, zoom, pan])
   return (
     <>
       <div
         className="canvas"
         ref={host}
         tabIndex={0}
-        aria-label={`游戏地图。WASD 或方向键平移，Shift 加速。当前缩放 ${Math.round(zoom * 100)}%。`}
+        data-profile-zoom={props.baseZoom}
+        data-gesture-zoom={zoom}
+        aria-label={`游戏地图。WASD 或方向键平移，Shift 加速。档案 ${Math.round(props.baseZoom * 100)}%，手势 ${Math.round(zoom * 100)}%，有效缩放 ${Math.round(props.baseZoom * zoom * 100)}%。`}
         onKeyDown={(e) => {
           const delta = mapPanDelta(e.key, e.shiftKey)
           if (!delta) return
@@ -538,7 +553,7 @@ export function HexMap(props: Props) {
               width: host.current.clientWidth,
               height: host.current.clientHeight,
             }
-            const unit = Math.min(2.2, Math.max(1.22, view.width / 580))
+            const unit = mapScale(view.width, props.baseZoom)
             const next = pinchTransform(
               {
                 distance: start.distance,

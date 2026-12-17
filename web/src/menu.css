@@ -1,6 +1,8 @@
 .game-menu {
+  zoom: var(--menu-ui-zoom);
+  font-family: var(--font-label);
   width: min(420px, 94vw);
-  max-height: 90dvh;
+  max-height: var(--menu-max-height, 90dvh);
   padding: 20px;
   border: 1px solid #42615d;
   background: #142023;
@@ -117,6 +119,12 @@
   min-width: 36px;
   margin-left: auto;
   flex-shrink: 0;
+}
+@media (max-width: 900px) {
+  .game-menu {
+    zoom: 1;
+    max-height: 90dvh;
+  }
 }
 @media (max-width: 470px) {
   main > header .tools {

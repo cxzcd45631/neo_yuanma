@@ -198,12 +198,12 @@
 
 按用户要求暂缓原版 SWF 对照，不截图。本阶段依据 AS3、原版字体、网页单元测试和 Chromium 回放，没有把响应式网页布局称为原版固定坐标界面的逐像素复刻。
 
-- **布局档案**　[GUIValues](../src/GUIValues.as#L25) 定义 800 × 450、1024 × 768、1360 × 768、1600 × 900、2400 × 1350 五档。前三档分别设置正文和标签字体，后两档继承 800 档并只把镜头缩放改为 2、3。[原版自动选择](../src/GUIEscMenu.as#L242)按窗口宽高逆序匹配。网页 [ui.ts](../web/src/ui.ts) 保留五档参数和 18 种自动匹配记录，菜单可强制指定档案或恢复自动；旧 `neo.options.v1` 没有布局字段时按自动处理。小窗口仍使用既有响应式布局，不模拟修改操作系统分辨率。
-- **原版字体**　网页通过 `@font-face` 使用 [PixelTiny](../src/Preloader_PixelTiny.as) 与 [PixelMid](../src/Preloader_PixelMid.as)，1024 和 1360 档案使用 PixelMid，其余档案使用 PixelTiny，中文缺字仍回退系统中文字体。原 PixelMid 的 format-4 `cmap` 声明长度短于目录中实际保留的字形映射，Chromium OTS 报 `bad glyph id offset`；[font-compat.mjs](../web/font-compat.mjs) 只在构建时把实际存在的映射转换为 Unicode format 12 并重算 SFNT 校验，原始 TTF 不变，生成副本不入库。
+- **布局档案**　[GUIValues](../src/GUIValues.as#L25) 定义五档，前三档分别设置正文和标签字体，后两档继承 800 档并把镜头缩放改为 2、3。网页保留 18 种自动匹配及手动覆盖。`labelFont` 已接入地点、任务、图例和菜单：1024 正文 PixelMid、标签 PixelTiny，1360 两者 PixelMid。`uiZoom` 按原 `GUIEscMenu.UI.Zoom` 只作用于游戏菜单，1360 宽屏为 2，并通过反向高度约束保持缩放后最多 90% 视口且可滚动；窄屏响应式降为 1。`mapZoom` 是独立档案基准，和用户 0.6–1.6 手势倍率相乘；准星只复位手势，切换档案按比例保留平移，旋转后继续有效。
+- **原版字体**　网页通过 `@font-face` 使用 [PixelTiny](../src/Preloader_PixelTiny.as) 与 [PixelMid](../src/Preloader_PixelMid.as)：1024、1360 正文用 PixelMid，其余正文用 PixelTiny；1024 标签仍按原表用 PixelTiny，1360 标签用 PixelMid。中文缺字回退系统中文字体。原 PixelMid 的 format-4 `cmap` 声明长度短于目录中实际保留的字形映射，Chromium OTS 报 `bad glyph id offset`；[font-compat.mjs](../web/font-compat.mjs) 只在构建时把实际存在的映射转换为 Unicode format 12 并重算 SFNT 校验，原始 TTF 不变，生成副本不入库。
 - **键盘和返回**　按 [PlayState.KeyHandler](../src/PlayState.as#L3232) 接入 F1 菜单、I/Q 背包、C 身体、M 地图、R 营地、X 制作、E 搜刮和空格结束回合。地图获得焦点后 WASD/方向键平移，普通步长 8、Shift 为 32，与原版一致。输入控件、弹窗和修饰键组合不触发全局快捷键；弹窗继续用原生关闭和焦点返回。
 - **结算与文字**　按 [EndState](../src/EndState.as#L55) 和 [GameOverState](../src/GameOverState.as#L50) 的天数、小时格式生成结算文本，保留死因、剧情统计和最近记录，并提供原作已有的复制记录入口。正文和按钮使用严格中文换行、可见焦点及窄屏溢出保护。
 
-**验证**　Windows Node.js 下 36 个测试文件共 365 项通过，包含五档档案、18 种分辨率匹配、快捷键、地图平移、结算格式和字体转换回归。普通版与单文件版均通过类型检查和构建。WSL Ubuntu、Playwright 1.66、Chromium 160 对两种构建分别完成 1440 × 900、844 × 390、390 × 844 回放，六组最终存档一致；实际检查两种字体加载、800/1024 菜单切换、F1 和 I 返回路径。构建仍有既有大分块提示，两种原字体合计约 27 MB，加载优化留到第 74 阶段。
+**验证**　43 个测试文件共 549 项通过；普通版与单文件版通过类型检查和构建；18 条正常入口、35 项审计及六组发布回放通过。五档均在浏览器核对正文/标签计算字体、菜单倍率、地图基准和有效倍率；1600/2400 另核对 Pixi 实际比例、相邻格 85“平原”、准星返回 84“冷冻机构”和旋转后倍率。中文严格换行、F1/I 返回路径继续通过，未逐像素截图。
 
 **范围与下一阶段**　本阶段未逐像素重建原版所有贴图边框，未运行 SWF，也未在实体手机上测试。第 63 阶段先让节点 86 的骨灰瓮可从正常搜刮界面拾取并保存，再核对 XM54 面具、粗制过滤器、桃木棒及游乐场物品需求，避免只增加剧情目标而没有正常取得路径。
 
