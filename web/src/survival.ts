@@ -8,6 +8,7 @@ import { ageFood } from "./freshness";
 import { advanceIllness, exposeTo, symptoms, resistance } from "./illness";
 import { put, bottleKey } from "./scavenge";
 import { clothingStats } from "./clothing";
+import { syncEquipmentConditions } from "./conditionState";
 import { random } from "./random";
 import { thermal, expose } from "./weather";
 import { campStats } from "./camp";
@@ -354,6 +355,7 @@ function settleNeeds(s: Game) {
 }
 
 export function settle(s: Game) {
+  for (const a of actors) syncEquipmentConditions(s.team[a]);
   // Decide transfers before eating so the actor iteration order cannot change the outcome.
   if (together(s) && !actors.some((a) => sleeping(s.team[a].rest))) {
     for (const key of needs)

@@ -319,6 +319,8 @@ function clothing(row, definition) {
           stackable: !!conditions[id].bStackable,
           ...bounds(id),
           insulation: modifier(id, "BodyInsulation"),
+          vision: modifier(id, "VisionRange"),
+          detection: modifier(id, "BaseDetectionLevel"),
           armor: armorEffects(id),
         };
       }
@@ -983,7 +985,7 @@ const sleepRules = {
 // PlayerCondition.Update reuses the last probability for remaining successors.
 const illnessIDs = [
   429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608, 82, 169, 170, 171, 172, 198, 199,
-  200, 202, 203, 621,
+  200, 202, 203, 621, 735, 736,
 ];
 const illness = Object.fromEntries(
   illnessIDs.map((id) => {
@@ -1001,7 +1003,7 @@ const illness = Object.fromEntries(
           throw new Error("Unsupported condition transition " + id);
         return { to, chance };
       });
-    if (!Number.isInteger(c.fDuration) || c.fDuration <= 0)
+    if (!Number.isFinite(c.fDuration) || c.fDuration <= 0)
       throw new Error("Invalid condition duration");
     return [
       id,

@@ -4,7 +4,9 @@ import { beginStory, responses } from "./story";
 import { eventTreasure, put } from "./scavenge";
 import { layout } from "./inventory";
 import { memberConditions } from "./conditionState";
-import { expedition, saveSchema, type Game } from "./state";
+import { expedition, saveSchema, teamSight, refreshExploration, type Game } from "./state";
+import { advanceIllness } from "./illness";
+import { clothingStats } from "./clothing";
 import { scavengingData as data } from "./content.json";
 import type { Garment } from "./clothing";
 
@@ -179,6 +181,90 @@ test("a hand-only item fails cleanly when both hands are occupied", () => {
   put(s, s.player, "18.5");
   expect(act(s, { type: "pickup", actor: "player", item: "18.5" })).toBe(s);
   expect(s.ground).toEqual([{ cell: s.player, item: "18.5", count: 1 }]);
+});
+
+test("XM54 applies vision and detection only with a live cartridge and preserves explored history", () => {
+  const s = expedition(65, "michigan");
+  s.turn = 4;
+  s.ground = [];
+  s.team.ally.rest!.hours = 3;
+  expect(teamSight(s).size).toBe(13);
+  put(s, s.player, "102.6");
+  const empty = wearGround(s, "102.6");
+  expect(teamSight(empty).size).toBe(13);
+  expect(clothingStats(empty.team.player.worn)).toMatchObject({ vision: 0, detection: 0 });
+
+  const valid = expedition(65, "michigan");
+  valid.turn = 4;
+  valid.ground = [];
+  valid.team.ally.rest!.hours = 3;
+  put(valid, valid.player, "102.6", 1, undefined, [{ at: 0, item: "40.0", count: 1, durability: 0.08 }]);
+  const on = wearGround(valid, "102.6");
+  expect(teamSight(on).size).toBe(7);
+  expect(clothingStats(on.team.player.worn)).toMatchObject({ vision: -1, detection: 0.125 });
+  refreshExploration(on);
+  const explored = new Set(on.seen);
+  expect(reload(on)).toEqual(on);
+  const off = act(on, { type: "remove", actor: "player", item: "102.6", slot: 17, cell: on.player, to: "ground" });
+  expect(teamSight(off).size).toBe(13);
+  expect(clothingStats(off.team.player.worn)).toMatchObject({ vision: 0, detection: 0 });
+  expect([...explored].every((id) => off.seen.includes(id))).toBe(true);
+
+  const depleted = act(on, { type: "end" });
+  expect(depleted.team.player.worn!.find((t) => t.item === "102.6")?.pocket).toEqual([
+    { at: 0, item: "40.1", count: 1 },
+  ]);
+  const unequipped = structuredClone(depleted);
+  delete unequipped.team.player.worn;
+  expect(teamSight(depleted).size).toBe(teamSight(unequipped).size);
+  expect([...explored].every((id) => depleted.seen.includes(id))).toBe(true);
+});
+
+test("coarse filter chains 735 and 736 by source time and successor rolls without render draws", () => {
+  const s = expedition(67, "michigan");
+  s.ground = [];
+  put(s, s.player, "4.0");
+  const on = wearGround(s, "4.0");
+  expect(on.team.player.illness?.effects).toEqual([
+    { id: 735, left: 0.01, count: 1 },
+    { id: 736, left: 0.01, count: 1 },
+  ]);
+  beginStory(on);
+  on.story!.node = 555;
+  on.story!.visited = [2, 555];
+  on.story!.flags[223] = 1;
+  expect(eventBranch(on, "90.69")).toContain(2045);
+
+  const kept = structuredClone(on);
+  advanceIllness(kept.team.player, stream(0, 0));
+  expect(kept.team.player.illness?.effects).toEqual([
+    { id: 735, left: 0.01, count: 1 },
+    { id: 736, left: 0.01, count: 1 },
+  ]);
+  const expired = structuredClone(on);
+  advanceIllness(expired.team.player, stream(0, 0.5));
+  expect(expired.team.player.illness?.effects).toEqual([{ id: 735, left: 0.01, count: 1 }]);
+  expect(memberConditions(expired.team.player).has(736)).toBe(false);
+  expect(eventBranch(expired, "90.69")).toEqual([556, 557]);
+  const before = JSON.stringify(expired);
+  expect(eventBranch(expired, "90.69")).toEqual([556, 557]);
+  expect(JSON.stringify(expired)).toBe(before);
+  const resumed = reload(expired);
+  advanceIllness(resumed.team.player, stream(0, 0));
+  expect(memberConditions(resumed.team.player).has(736)).toBe(true);
+  resumed.story!.node = 0;
+  const off = act(resumed, { type: "remove", actor: "player", item: "4.0", slot: 17, cell: resumed.player, to: "ground" });
+  expect(memberConditions(off.team.player).has(734)).toBe(false);
+  expect(memberConditions(off.team.player).has(735)).toBe(false);
+  expect(memberConditions(off.team.player).has(736)).toBe(false);
+
+  const ticking = structuredClone(on);
+  ticking.story!.node = 0;
+  const continuous = act(ticking, { type: "end" });
+  const reread = act(reload(ticking), { type: "end" });
+  expect(reread).toEqual(continuous);
+  expect(continuous.team.player.illness?.effects.some((t) => t.id === 735 && t.left === 0.01)).toBe(true);
+  expect(reload(continuous)).toEqual(continuous);
 });
 
 test("event 555 changes from unprotected outcomes when real face cloth is worn", () => {

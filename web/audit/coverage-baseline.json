@@ -548,16 +548,16 @@
       "status": {
         "data": {
           "met": 0,
-          "partial": 201,
+          "partial": 203,
           "missing": 0,
-          "unknown": 670,
+          "unknown": 668,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 22,
+          "partial": 23,
           "missing": 0,
-          "unknown": 849,
+          "unknown": 848,
           "not-applicable": 0
         },
         "ui": {
@@ -44697,7 +44697,7 @@
       "logic": {
         "status": "partial",
         "evidence": "web/src/clothing.ts: conditions",
-        "note": "由 specialItems.test.ts 验证 XM54 与有效滤芯；SWF 对照和正常入口待核实"
+        "note": "由 specialItems.test.ts 验证 XM54 与有效滤芯、VisionRange -1、BaseDetectionLevel +0.125、耗尽及卸下；SWF 对照和正常入口待核实"
       },
       "ui": {
         "status": "unknown",
@@ -48309,7 +48309,7 @@
       "logic": {
         "status": "partial",
         "evidence": "web/src/conditionState.ts: memberConditions",
-        "note": "由面部装备实时推导，735 链式计时未伪装成剧情标记"
+        "note": "由面部装备实时推导，dress/settle 同步首戴和卸下；735/736 不伪装成剧情标记"
       },
       "ui": {
         "status": "unknown",
@@ -48330,14 +48330,14 @@
       "label": "粗制空气过滤器的检测信号",
       "source": "data/conditions.xml#id=735",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.illness",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/illness.ts: advanceIllness",
+        "note": "0.01 小时计时、必然自续及对 736 的 0.34 后继概率由固定随机序列和读档测试核对"
       },
       "ui": {
         "status": "unknown",
@@ -48358,14 +48358,14 @@
       "label": "粗制空气过滤器激活",
       "source": "data/conditions.xml#id=736",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/content.json: nutrition.illness",
+        "note": "部分效果或派生数据存在"
       },
       "logic": {
         "status": "partial",
         "evidence": "web/src/conditionState.ts: memberConditions",
-        "note": "当前由 734 提供粗制过滤器分支，原 735→736 概率链仍待完整模拟"
+        "note": "首戴立即激活，0.01 小时后消退；735 以 0.34 概率补回，剧情选项只读取已结算条件"
       },
       "ui": {
         "status": "unknown",

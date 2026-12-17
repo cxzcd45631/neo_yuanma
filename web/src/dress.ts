@@ -2,6 +2,7 @@ import { angleFields, type Angle, pocketFields, type Pocket } from './grid'
 import { conditionFields, fitsLayer, isGarment, type Worn } from './clothing'
 import { takeOne, items, receive } from './inventory'
 import { sleeping } from './rest'
+import { syncEquipmentConditions } from './conditionState'
 import { groundPile, put } from './scavenge'
 import type { Game, Actor } from './state'
 
@@ -56,6 +57,7 @@ export function dress(s: Game, action: DressAction) {
       ...angleFields(angle),
     })
     member.worn = worn
+    syncEquipmentConditions(member)
     return '穿上了' + items[item].name
   }
   const i = worn.findIndex(
@@ -72,6 +74,7 @@ export function dress(s: Game, action: DressAction) {
   else if (!receive(member, item, durability, worn[i])) return false
   worn.splice(i, 1)
   if (!worn.length) delete member.worn
+  syncEquipmentConditions(member)
   return (
     '脱下了' +
     items[item].name +

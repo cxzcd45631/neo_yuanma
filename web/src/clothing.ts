@@ -84,6 +84,8 @@ export function clothingStats(worn: Worn[] = []) {
   let min = 0,
     max = 0,
     insulation = 0,
+    vision = 0,
+    detection = 0,
     shoes = 0;
   const active = new Set<number>();
   for (const piece of worn) {
@@ -98,9 +100,11 @@ export function clothingStats(worn: Worn[] = []) {
       min += effect.min;
       max += effect.max;
       insulation += effect.insulation;
+      vision += effect.vision;
+      detection += effect.detection;
     }
   }
   // Each shod foot clears one instance of the non-stackable condition 210.
   const moves = shoes === 2 ? -movement.barefoot : 0;
-  return { min, max, insulation, moves };
+  return { min, max, insulation, vision, detection, moves };
 }

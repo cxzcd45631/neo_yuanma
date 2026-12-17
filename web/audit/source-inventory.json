@@ -11810,7 +11810,9 @@
       "next": "735,736",
       "duration": 0.01,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "nutrition.illness"
+      ]
     },
     {
       "id": 736,
@@ -11821,7 +11823,9 @@
       "next": "",
       "duration": 0.01,
       "fatal": false,
-      "selectedGeneratedFields": []
+      "selectedGeneratedFields": [
+        "nutrition.illness"
+      ]
     },
     {
       "id": 737,

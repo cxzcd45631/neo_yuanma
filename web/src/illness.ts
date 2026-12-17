@@ -9,7 +9,7 @@ const conditions: Record<number, Condition> = nutrition.illness
 const symptom = z
   .object({
     id: z.number().int(),
-    left: z.number().int().positive(),
+    left: z.number().positive(),
     count: z.number().int().positive(),
   })
   .refine(({ id, left, count }) => {

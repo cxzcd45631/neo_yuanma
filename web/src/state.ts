@@ -25,7 +25,7 @@ import {
   pocketKey,
   validPocket,
 } from './grid'
-import { durabilitySchema, isGarment, wornSchema } from './clothing'
+import { durabilitySchema, isGarment, wornSchema, clothingStats } from './clothing'
 import { normalCore, thermal, weatherAt, weatherSchema } from './weather'
 import { campsSchema, validCamps, visitCamp } from './camp'
 import { restSchema, freshRest, sleeping } from './rest'
@@ -424,7 +424,9 @@ export function teamSight(
         : visible(
             s[a],
             s.turn,
-            modifier(s.team?.[a], 'vision') + handEffect(s.team?.[a], 'vision'),
+            modifier(s.team?.[a], 'vision') +
+              handEffect(s.team?.[a], 'vision') +
+              clothingStats(s.team?.[a].worn).vision,
             s.mapSeed,
           ),
     ),
