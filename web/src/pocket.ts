@@ -30,7 +30,7 @@ import type { Actor, Game } from './state'
 
 type Address = Pick<Stack, 'at' | 'item'>
 export type Route = {
-  root: (Address & { held?: true }) | { garment: Garment }
+  root: (Address & { held?: true; vehicle?: true }) | { garment: Garment }
   inside: Address[]
 }
 export type PocketAction = (
@@ -66,7 +66,17 @@ export function resolveContainer(member: Carrier, { root, inside }: Route) {
     const w = worn.find((t) => t.item === root.garment)
     if (!w || !accessible(worn, w)) return
     holder = w
-  } else holder = find(root.held ? member.hands : layout(member), root)
+  } else
+    holder = find(
+      root.vehicle
+        ? member.vehicle
+          ? [member.vehicle]
+          : []
+        : root.held
+          ? member.hands
+          : layout(member),
+      root,
+    )
   for (const ref of inside) holder = find(holder?.pocket, ref)
   return holder && pocketOf(holder.item) ? holder : undefined
 }
@@ -77,9 +87,10 @@ function insertion(piece: Holder, source: Stack) {
   if (!grid || !accepts(piece.item, source)) return '格式不符'
   const size = isWater(source.item) ? '水瓶过大' : '尺寸过大'
   const stacks = piece.pocket ?? []
-  const target = isWater(source.item)
-    ? undefined
-    : destination(stacks, source.item, undefined, source.durability)
+  const target =
+    source.pocket || isWater(source.item)
+      ? undefined
+      : destination(stacks, source.item, undefined, source.durability)
   if (target) return { target, at: target.at }
   if (slot([], source.item, grid, source) < 0) return size
   const at = slot(stacks, source.item, grid, source)
@@ -120,6 +131,8 @@ function move(member: Carrier, action: PocketAction) {
     else (owner.pocket ??= []).push(entry)
     if (
       !validLayout(member) ||
+      (member.vehicle &&
+        !validPocket(member.vehicle.item, member.vehicle.pocket)) ||
       member.hands?.some((w) => !validPocket(w.item, w.pocket)) ||
       member.worn?.some((w) => !validPocket(w.item, w.pocket))
     )

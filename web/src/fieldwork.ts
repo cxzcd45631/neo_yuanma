@@ -1,6 +1,6 @@
 import { species } from './population'
 import { field, movement } from './content.json'
-import { handEffect } from './grid'
+import { handEffect, traction } from './grid'
 import { bodyStats } from './body'
 import { illnessScent } from './illness'
 import { carried } from './load'
@@ -20,6 +20,7 @@ export function endurance(s: Game) {
     0,
     1 +
       modifier(m, 'reserve') +
+      traction(m).reserve +
       bodyStats(m).reserve +
       carried(m).level.reserve,
   )
@@ -67,6 +68,7 @@ export function leaveTrail(s: Game, a: Actor, id: number, budget: number) {
   const strength =
     4 +
     modifier(m, 'scent') +
+    traction(m).scent +
     bodyStats(m).scent +
     illnessScent(m.illness) +
     (m.wounds?.some((w) => w.bleed > 0) ? effects.bleed : 0) +

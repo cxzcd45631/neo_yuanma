@@ -1,3 +1,4 @@
+import { isVehicle } from './grid'
 import { campaign } from './content.json'
 import { alignment } from './storyEvents'
 import { useRef, useEffect } from 'react'
@@ -42,6 +43,10 @@ export function StoryPanel({
       {(node === 1912 || node === 1925) && (
         <p>切开栅栏需要在手中或背包外层携带多功能小刀。</p>
       )}
+      {(node === 1929 || node === 1933) &&
+        game.ground.some(
+          (g) => g.cell === game.player && isVehicle(g.item),
+        ) && <p>穿过围栏时，留在这里的载具和车内物品会被没收。</p>}
       {node === 2040 && <p>已用查询次数 {flags[762] ?? 0} / 5</p>}
       <div className="options">
         {responses(game).map(({ key, label, skills }) => (

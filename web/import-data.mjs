@@ -74,7 +74,7 @@ const formats = rows('containertypes')
 function container(id) {
   const row = item[id]
   const [width, height] = row.aCapacities.split('x').map(Number)
-  const accepts = row.aContentIDs.split(',').map(Number)
+  const accepts = String(row.aContentIDs).split(',').map(Number)
   if (!accepts.every((n) => formats[n]) || !(width > 0 && height > 0))
     throw new Error('Invalid container ' + id)
   return { id, width, height, accepts, weight: row.fWeight }
@@ -164,6 +164,61 @@ function importContainer(row, definition) {
 }
 // Ordinary storage only. Equipment sockets, liquids and food have separate rules.
 const portableContainers = new Set(['5.3', '5.4', '27.0', '5.2', '5.5', '5.6'])
+// GUIInventory slot 207 and ItemHardware sockets have independent capacities.
+const vehicles = {},
+  sockets = {},
+  programs = []
+const electronic = []
+const equipmentLoot = new Set()
+for (const row of Object.values(item)) {
+  const key = row.nGroupID + '.' + row.nSubgroupID
+  if (String(row.vEquipSlots).split(',').includes('207')) {
+    const ids = row.aEquipConditions
+      .split(',')
+      .filter((v) => v.startsWith('207='))
+      .map((v) => Number(v.slice(4)))
+    const effect = (field) =>
+      ids.reduce((sum, id) => sum + modifier(id, field), 0)
+    vehicles[key] = {
+      capacity: effect('m_fEncumberanceLimit'),
+      scent: effect('m_fScent'),
+      visibility: effect('m_fVisibility'),
+      reserve: effect('m_fMoveReserve'),
+    }
+    importContainer(row, key)
+  }
+  if (row.nGroupID === 35) programs.push(key)
+  if (![8, 33, 34].includes(row.nGroupID)) continue
+  const switches = Object.fromEntries(
+    String(row.aSwitchIDs ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map((s) => s.split('=')),
+  )
+  sockets[key] = {
+    ...container(row.id),
+    switches,
+    loot: row.nTreasureID,
+    battery: row.nGroupID === 33,
+    locked: row.strName.includes('锁'),
+  }
+  electronic.push(key)
+  equipmentLoot.add(row.nTreasureID)
+}
+const rtgRemains = Number(
+  Object.values(item)
+    .find((r) => r.nGroupID === 33 && r.nSubgroupID === 6)
+    .vDegradeTreasureIDs.split(',')[0],
+)
+equipmentLoot.add(rtgRemains)
+const equipmentKeys = new Set([
+  ...Object.keys(vehicles),
+  ...electronic,
+  ...programs,
+  '10.3',
+  '13.1',
+])
+
 const weapons = [
   '13.0',
   '21.3',
@@ -250,34 +305,39 @@ function scavenging() {
     if (visiting.has(id) || !tables[id])
       throw new Error('Bad treasure reference ' + id)
     visiting.add(id)
-    groups[id] = tables[id].aTreasures.split(',').map((group) =>
-      group.split('|').map((entry) => {
-        const [ref, probability, amount] = entry.split('x')
-        const [min, max = min] = amount.split('-').map(Number)
-        const chance = Number(probability)
-        if (
-          !Number.isFinite(chance) ||
-          chance < 0 ||
-          !Number.isInteger(min) ||
-          !Number.isInteger(max) ||
-          min < 0 ||
-          max < min
-        )
-          throw new Error('Bad treasure amount ' + entry)
-        if (ref.includes('.')) {
-          const r = byDefinition.get(ref)
-          if (ref.startsWith('12.')) {
-            if (!camps[ref.slice(3)]) throw new Error('Unknown camp ' + ref)
-          } else {
-            if (!r) throw new Error('Unknown item ' + ref)
-            labels[ref] = r.strDesc || r.strName
-          }
-        } else visit(Number(ref))
-        return { ref, chance, min, max }
-      }),
-    )
+    // File tables 446/447 include missing definitions and have no data viewer yet.
+    groups[id] = tables[id].aTreasures
+      .split(',')
+      .filter((g) => !equipmentLoot.has(id) || !/^(446|447)x/.test(g))
+      .map((group) =>
+        group.split('|').map((entry) => {
+          const [ref, probability, amount] = entry.split('x')
+          const [min, max = min] = amount.split('-').map(Number)
+          const chance = Number(probability)
+          if (
+            !Number.isFinite(chance) ||
+            chance < 0 ||
+            !Number.isInteger(min) ||
+            !Number.isInteger(max) ||
+            min < 0 ||
+            max < min
+          )
+            throw new Error('Bad treasure amount ' + entry)
+          if (ref.includes('.')) {
+            const r = byDefinition.get(ref)
+            if (ref.startsWith('12.')) {
+              if (!camps[ref.slice(3)]) throw new Error('Unknown camp ' + ref)
+            } else {
+              if (!r) throw new Error('Unknown item ' + ref)
+              labels[ref] = r.strDesc || r.strName
+            }
+          } else visit(Number(ref))
+          return { ref, chance, min, max }
+        }),
+      )
     visiting.delete(id)
   }
+  for (const id of equipmentLoot) visit(id)
   for (const id of new Set([
     4,
     5,
@@ -478,7 +538,7 @@ function scavenging() {
     '101.15',
   ])
     labels[key] = byDefinition.get(key).strDesc
-  for (const ref of ['15.0', '41.0', ...heldItems])
+  for (const ref of ['15.0', '41.0', ...heldItems, ...equipmentKeys])
     labels[ref] = byDefinition.get(ref).strDesc
   const cargo = {}
   const basic = new Set(Object.values(items).map((item) => item.definition))
@@ -490,7 +550,8 @@ function scavenging() {
       basic.has(definition) ||
       sites[definition] ||
       (!pack.accepts.includes(r.nFormatID) &&
-        !heldItems.includes(definition)) ||
+        !heldItems.includes(definition) &&
+        !equipmentKeys.has(definition)) ||
       !r.vImageList ||
       r.nStackLimit < 1
     )
@@ -508,13 +569,16 @@ function scavenging() {
     const png = readFileSync('../img/' + image)
     if (!Number.isFinite(r.fWeight) || r.fWeight < 0)
       throw new Error('Invalid weight ' + definition)
-    const width = png.readUInt32BE(16) / 10,
+    const width = vehicles[definition]
+        ? Math.ceil(png.readUInt32BE(16) / 10)
+        : png.readUInt32BE(16) / 10,
       height = png.readUInt32BE(20) / 10
     if (
       !Number.isInteger(width) ||
       !Number.isInteger(height) ||
-      (width > pack.width && definition !== '15.0') ||
-      height > pack.height
+      ((width > pack.width || height > pack.height) &&
+        definition !== '15.0' &&
+        !equipmentKeys.has(definition))
     ) {
       if (wearable) throw new Error('Invalid clothing footprint ' + definition)
       continue
@@ -1042,7 +1106,7 @@ function workshop() {
     }),
   )
   const hand = Object.fromEntries(
-    heldItems.map((key) => {
+    [...heldItems, ...electronic].map((key) => {
       const row = defs[key]
       const slots = row.vEquipSlots
         .split(',')
@@ -1074,18 +1138,21 @@ function workshop() {
     }),
   )
   const aging = Object.fromEntries(
-    [...heldItems, '15.0', '2.1'].map((key) => {
-      const spec = wear(key, weapons.includes(key))
-      // GetDegradedItems includes surviving components. Spent torch fuel is destroyed.
-      if (!hand[key]?.light) spec.remains.push(...fixed(defs[key].nComponentID))
-      if (
-        spec.remains.some(
-          (t) => !scavengingData.cargo[t.ref] && t.ref !== '86.0',
+    [...heldItems, ...Object.keys(vehicles), '33.6', '15.0', '2.1'].map(
+      (key) => {
+        const spec = wear(key, weapons.includes(key) || key === '33.6')
+        // GetDegradedItems includes surviving components. Spent torch fuel is destroyed.
+        if (!hand[key]?.light && key !== '33.6')
+          spec.remains.push(...fixed(defs[key].nComponentID))
+        if (
+          spec.remains.some(
+            (t) => !scavengingData.cargo[t.ref] && t.ref !== '86.0',
+          )
         )
-      )
-        throw new Error('Unknown remains ' + key)
-      return [key, spec]
-    }),
+          throw new Error('Unknown remains ' + key)
+        return [key, spec]
+      },
+    ),
   )
   const reverse = Object.fromEntries(
     [18, 19].map((id) => {
@@ -1413,6 +1480,47 @@ const detroit = {
   }),
 }
 const profiles = rows('chargeprofiles', 'nID')
+// PlayerResponse.Validate checks the selected item's hourly rate for each
+// response separately. Software draws from the host, targets use their own cells.
+function chargeFor(scene, definition, dest) {
+  const part = narratives[scene].aResponses
+    .split(',')
+    .find((v) => v.startsWith(definition + 'x1=' + dest + 'x'))
+  if (!part) throw Error('Missing hardware response ' + scene)
+  const hours = Number(part.split('=')[1].split('x')[3])
+  const row = Object.values(item).find(
+    (r) => r.nGroupID + '.' + r.nSubgroupID === definition,
+  )
+  return Math.ceil(hours * profiles[row.strChargeProfiles].fPerHour)
+}
+const actions = {
+  35.1: {
+    charge: chargeFor(1080, '35.1', 1085),
+    targetCharge: chargeFor(1085, '8.7', 1088),
+  },
+  35.2: {
+    charge: chargeFor(1080, '35.2', 1096),
+    targetCharge: chargeFor(1096, '8.11', 1098),
+  },
+  35.3: {
+    charge: chargeFor(1080, '35.3', 1093),
+    targetCharge: chargeFor(1093, '8.15', 1091),
+  },
+  35.5: { charge: chargeFor(1083, '35.5', 1103) },
+  35.7: { charge: chargeFor(1084, '35.7', 1104) },
+}
+
+for (const row of Object.values(item)) {
+  const key = row.nGroupID + '.' + row.nSubgroupID
+  if (equipmentKeys.has(key) && !scavengingData.cargo[key])
+    throw new Error('Missing equipment ' + key)
+  if (!sockets[key]) continue
+  const profile = profiles[row.strChargeProfiles]
+  sockets[key].hour = profile?.fPerHour ?? 0
+  if (profile && String(profile.strItemID) !== '10.3')
+    throw new Error('Unexpected power unit ' + key)
+}
+
 // Preserve subgroup 10.10 which the numeric XML parser otherwise truncates.
 profiles[16].strItemID = '10.10'
 const combatData = {
@@ -1536,6 +1644,14 @@ writeFileSync(
             [r.fMonetaryValue, r.fMonetaryValueAlt],
           ]),
         ),
+      },
+      equipment: {
+        vehicles,
+        sockets,
+        programs,
+        actions,
+        rtgRemains,
+        gps: modifier(428, 'UseGPS'),
       },
       combatData,
       wildlife,

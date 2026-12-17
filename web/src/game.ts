@@ -6,6 +6,7 @@ import { roam } from './wild'
 import { populationHour, greet } from './population'
 import { teamSight } from './state'
 import { type FieldAction, fieldAction, fieldHour } from './fieldwork'
+import { useGear, type GearAction } from './equipment'
 import { useHand, type HandAction } from './hand'
 import { handEffect } from './grid'
 import { type Discovery, investigations } from './skills'
@@ -77,6 +78,7 @@ import {
 } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | GearAction
   | StoryAction
   | CityAction
   | Trade
@@ -224,8 +226,10 @@ export function act(state: Game, action: Action): Game {
       }
       break
     }
+    case 'gear':
     case 'hand': {
-      const result = useHand(s, action)
+      const result =
+        action.type === 'gear' ? useGear(s, action) : useHand(s, action)
       if (!result) return state
       record(s, who[action.actor] + result + '。')
       refreshExploration(s)

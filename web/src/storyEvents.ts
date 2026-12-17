@@ -3,7 +3,7 @@ import { random } from './random'
 import { exposeTo } from './illness'
 import { exert } from './rest'
 import { items, layout, takeOne, removeBottle, itemName } from './inventory'
-import { isWater } from './grid'
+import { isWater, isVehicle, type Stack } from './grid'
 import { updateMeters } from './metabolism'
 import { terrainAt, regions, michiganHome } from './world'
 import { record, type Game } from './state'
@@ -39,6 +39,7 @@ export function alignment(score: number) {
 function forfeit(s: Game, slot: number, prop: number) {
   const m = s.team.player
   if (slot) {
+    if (slot === -1 || slot === 207) delete m.vehicle
     if (slot === -1 || slot === 22) {
       m.layout = []
       m.bag = { food: 0, parts: 0, water: 0, kit: 0 }
@@ -82,6 +83,25 @@ export function eventEffect(s: Game, id: number) {
   const q = s.story!,
     m = s.team.player,
     e = effects[id]
+  // Player.Confiscate(117,0,1) searches the current ground slot as well
+  // as the carried slots. Keep the actual nested cargo in the locker.
+  if (id === 811) {
+    const held: Stack[] = []
+    if (m.vehicle) {
+      held.push(m.vehicle)
+      delete m.vehicle
+    }
+    s.ground = s.ground.filter((g) => {
+      if (g.cell !== s.player || !isVehicle(g.item)) return true
+      const { cell, ...pile } = g
+      held.push({ ...pile, item: g.item, at: 207 })
+      return false
+    })
+    if (held.length) {
+      q.locker = held
+      record(s, '营地没收了栅栏旁的载具和车内物品。')
+    }
+  }
   q.morality += e.morality
   if (e.cash) {
     const purse = (s.purse ??= { stores: {}, cents: 0 })

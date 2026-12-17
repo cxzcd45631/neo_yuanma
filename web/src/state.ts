@@ -13,7 +13,10 @@ import {
 } from './skills'
 import { fatalInjury, injury, woundsSchema } from './body'
 import {
+  items,
   handItem,
+  isVehicle,
+  isModule,
   handEffect,
   durable,
   type Pocket,
@@ -92,6 +95,16 @@ const survivor = z
     bag: oldBag.extend({ kit: count }),
     layout: z.array(stackSchema).optional(),
     worn: wornSchema.optional(),
+    vehicle: stackSchema
+      .refine(
+        (t) =>
+          t.at === 207 &&
+          t.count === 1 &&
+          isVehicle(t.item) &&
+          (t.durability ?? 1) > 0 &&
+          validPocket(t.item, t.pocket),
+      )
+      .optional(),
     hands: z
       .array(stackSchema)
       .min(1)
@@ -269,6 +282,7 @@ export const saveSchema = z
               !s.team[a].debt &&
               !s.team[a].rest &&
               !s.team[a].hands &&
+              !s.team[a].vehicle &&
               !s.team[a].worn &&
               Number.isInteger(s.ap) &&
               !s.team[a].layout?.some(
@@ -282,7 +296,7 @@ export const saveSchema = z
       (s.region === 'michigan') === (s.mapSeed !== undefined) &&
       (!!s.survey ||
         (!s.trails && !s.hidden && !s.running && s.reserve === undefined)) &&
-      (!s.running || s.reserve !== 0) &&
+      (!s.running || (s.reserve !== 0 && !s.team.player.vehicle)) &&
       (s.reserve ?? 0) <= 1 + modifier(s.team.player, 'reserve') &&
       Object.keys(s.trails ?? {}).every(
         (k) => s.seen.includes(+k) && allTiles[+k]?.passable,
@@ -331,7 +345,8 @@ export const saveSchema = z
       s.ground.every(
         (g) =>
           (g.durability === undefined || (!!s.survey && durable(g.item))) &&
-          (!g.pocket || (!!s.survey && validPocket(g.item, g.pocket))) &&
+          (!!s.survey || !g.pocket) &&
+          validPocket(g.item, g.pocket) &&
           s.seen.includes(g.cell) &&
           allTiles[g.cell]?.passable &&
           (s.survey ||
@@ -369,8 +384,15 @@ export const saveSchema = z
       // once without rolling new loot or changing the survey cursor.
       for (const [cell, area] of Object.entries(s.survey.cells)) {
         for (const [key, count] of Object.entries(area.loose)) {
-          if (!isGarment(key) && !handItem(key)) continue
-          put(s, Number(cell), key, count)
+          if (
+            !Object.hasOwn(items, key) ||
+            (!isGarment(key) &&
+              !handItem(key) &&
+              !isVehicle(key) &&
+              !isModule(key))
+          )
+            continue
+          put(s, Number(cell), key as keyof typeof items, count)
           delete area.loose[key]
         }
       }
@@ -443,6 +465,7 @@ export function parts(s: Game) {
       ...(m.worn ?? []),
       ...(m.layout ?? []),
       ...(m.hands ?? []),
+      ...(m.vehicle ? [m.vehicle] : []),
     ])
       n += storedParts(piece.pocket)
     return n

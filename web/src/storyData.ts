@@ -1,3 +1,4 @@
+import { isVehicle, stackSchema, validPocket } from './grid'
 import { z } from 'zod'
 import { campaign } from './content.json'
 
@@ -22,6 +23,15 @@ const scene = z
   .refine((n) => !!scenes[n])
 export const storySchema = z
   .object({
+    locker: z
+      .array(
+        stackSchema.refine(
+          (t) =>
+            isVehicle(t.item) && t.at === 207 && validPocket(t.item, t.pocket),
+        ),
+      )
+      .min(1)
+      .optional(),
     morality: z.number().int().default(0),
     steps: z.number().int().nonnegative().default(0),
     fatigue: z.number().positive().optional(),
@@ -35,6 +45,7 @@ export const storySchema = z
   .refine(
     (q) =>
       q.visited.includes(2) &&
+      (!q.locker || !!q.flags[811]) &&
       (!q.fatalScene ||
         (!q.node && !q.ending && q.visited.includes(q.fatalScene))) &&
       (!q.fatigue || q.node !== 0) &&

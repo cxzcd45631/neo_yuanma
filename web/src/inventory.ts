@@ -3,6 +3,7 @@ import { conditionFields, type Worn } from './clothing'
 import {
   items,
   durable,
+  socket,
   isWater,
   type Water,
   fits,
@@ -44,6 +45,7 @@ export type Carrier = {
   layout?: Stack[]
   worn?: Worn[]
   hands?: Stack[]
+  vehicle?: Stack
   debt?: Debt
   blood?: number
   skills?: Skill[]
@@ -96,6 +98,7 @@ export function validLayout(m: Carrier) {
     if (stack.durability !== undefined && !durable(item)) return false
     if (
       count > items[item].limit ||
+      (socket(item) && stack.pocket && count !== 1) ||
       !validPocket(item, stack.pocket) ||
       !fits(placed, item, at, undefined, stack)
     )
@@ -134,6 +137,7 @@ export function destination(
 ) {
   return stacks.find(
     (s) =>
+      !s.pocket &&
       s !== except &&
       s.item === item &&
       (s.durability ?? 1) === durability &&
@@ -159,7 +163,7 @@ function receiver(
 export function canReceive(m: Carrier, item: ItemKey, shape: Shape = {}) {
   const stacks = layout(m)
   if (!stacks) return false
-  if (receiver(m, stacks, item, shape.durability)) return true
+  if (!shape.pocket && receiver(m, stacks, item, shape.durability)) return true
   return !(m.debt && isWater(item)) && slot(stacks, item, undefined, shape) >= 0
 }
 function append(
@@ -193,7 +197,9 @@ export function receive(
 ) {
   const stacks = layout(m)
   if (!stacks) return false
-  const target = receiver(m, stacks, item, durability)
+  const target = shape.pocket
+    ? undefined
+    : receiver(m, stacks, item, durability)
   if (!target) {
     if (m.debt && isWater(item)) return false
     return append(m, stacks, item, 1, durability, shape)
@@ -388,6 +394,8 @@ export function merge(from: Carrier, at: number, to: Carrier, into: number) {
     !source ||
     !target ||
     source === target ||
+    source.pocket ||
+    target.pocket ||
     source.item !== target.item ||
     (source.durability ?? 1) !== (target.durability ?? 1)
   )

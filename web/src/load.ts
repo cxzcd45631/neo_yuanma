@@ -1,6 +1,6 @@
 import { modifier } from './skills'
 import { bloodState } from './blood'
-import { isWater } from './grid'
+import { isWater, traction } from './grid'
 import { bottle, loadRules, pack } from './content.json'
 import { items, layout, supplies, type Carrier, type Stack } from './inventory'
 import { restLevel } from './rest'
@@ -35,6 +35,7 @@ export function carried(m: Carrier) {
     0,
     grams(
       loadRules.capacity +
+        traction(m).capacity +
         bloodState(m.blood).capacity +
         modifier(m, 'capacity') +
         restLevel(m.rest).capacity +
@@ -57,6 +58,7 @@ export function carried(m: Carrier) {
       }, grams(pack.weight))
   const weight =
     packedWeight +
+    (m.vehicle ? stackGrams(m.vehicle) : 0) +
     (m.hands ?? []).reduce((sum, t) => sum + stackGrams(t), 0) +
     (m.worn ?? []).reduce((g, w) => g + stackGrams({ ...w, count: 1 }), 0)
   const level = loadLevel(weight, capacity)

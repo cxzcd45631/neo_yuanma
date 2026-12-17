@@ -1,5 +1,8 @@
 import {
   pocketOf,
+  socket,
+  energy,
+  powered,
   pocketKey,
   type Angle,
   angleLabel,
@@ -93,7 +96,25 @@ export function storedImage(piece: Pick<Worn, 'item' | 'pocket'>) {
     (piece.pocket && pocketOf(piece.item)?.image) || items[piece.item].image
   )
 }
-export function pocketLabel(pocket: Pocket, prefix = ' · 袋内 '): string {
+export function pocketLabel(
+  pocket: Pocket,
+  prefix = ' · 袋内 ',
+  owner?: string,
+): string {
+  if (owner && socket(owner)) {
+    const device = { item: owner, pocket }
+    const software =
+      powered(device) && !socket(owner)?.locked
+        ? (pocket ?? [])
+            .filter((t) => !socket(t.item))
+            .map((t) => itemName(t.item))
+        : []
+    return (
+      ' · 电量 ' +
+      energy(device) +
+      (software.length ? ' · ' + software.join('、') : '')
+    )
+  }
   return pocket
     ? prefix +
         pocket
@@ -106,7 +127,7 @@ export function pocketLabel(pocket: Pocket, prefix = ' · 袋内 '): string {
               (t.durability === undefined
                 ? ''
                 : ' ' + durabilityLabel(t.durability)) +
-              (t.pocket ? '（' + pocketLabel(t.pocket, '') + '）' : ''),
+              (t.pocket ? '（' + pocketLabel(t.pocket, '', t.item) + '）' : ''),
           )
           .join('、')
     : ''

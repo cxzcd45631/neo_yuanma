@@ -306,12 +306,12 @@ export function SearchPanel({
               {describe(game.team.player, g.item, groundName(g.item))} ×
               {g.count}
               {angleLabel(g.angle)}
-              {!isGarment(g.item) && pocketLabel(g.pocket)}
+              {!durable(g.item) && pocketLabel(g.pocket, undefined, g.item)}
               {durable(g.item) && (
                 <span className="garment-life">
                   {freshLabel(g.item, g.durability) ||
                     durabilityLabel(g.durability)}
-                  {pocketLabel(g.pocket)}
+                  {pocketLabel(g.pocket, undefined, g.item)}
                 </span>
               )}
             </span>

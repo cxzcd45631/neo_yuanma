@@ -1,4 +1,6 @@
-import { nutrition } from './content.json'
+import { powerHour } from './power'
+import { random } from './random'
+import { nutrition, equipment } from './content.json'
 import {
   aging,
   isWater,
@@ -7,7 +9,7 @@ import {
   type Stack,
   type ItemKey,
 } from './grid'
-import { put, bottleKey } from './scavenge'
+import { generate, put, bottleKey } from './scavenge'
 import { itemName } from './inventory'
 import { actors, record, who, type Game } from './state'
 
@@ -51,14 +53,26 @@ function survives(
   if (t.durability > 0) return true
   drops.push(() => {
     const copies = t.count ?? 1
-    for (const part of spec.remains)
+    if (t.item === '33.6' && s.survey) {
+      const debris = generate(equipment.rtgRemains, () => random(s.survey!))
+      for (const [id, n] of Object.entries(debris))
+        put(s, cell, id === '86.0' ? 'parts' : (id as ItemKey), n * copies)
+    }
+    for (const part of spec.remains) {
+      if (part.ref === '13.1') {
+        const loose = s.survey!.cells[cell].loose
+        loose[part.ref] = (loose[part.ref] ?? 0) + copies * part.count
+        continue
+      }
       put(
         s,
         cell,
         part.ref === '86.0' ? 'parts' : (part.ref as ItemKey),
         copies * part.count,
       )
+    }
     for (const inner of t.pocket ?? []) {
+      if (inner.item === '10.3') continue
       if (isWater(inner.item))
         put(
           s,
@@ -103,6 +117,7 @@ function ages(
     t.pocket = t.pocket.filter((child) => ages(s, cell, child, drops, onExpiry))
     if (!t.pocket.length) delete t.pocket
   }
+  powerHour(t)
   if (!perishable(t.item)) return survives(s, cell, t, held, drops)
   const rule = nutrition.decay[t.item]
   const life = Number(((t.durability ?? 1) - rule.hour).toFixed(9))
@@ -137,6 +152,8 @@ export function ageFood(s: Game) {
       expired += n
     }
     const keep = (t: Stack) => ages(s, s[a], t, drops, count)
+    if (m.vehicle && !ages(s, s[a], m.vehicle, drops, count, true))
+      delete m.vehicle
     if (m.hands) {
       m.hands = m.hands.filter((t) => ages(s, s[a], t, drops, count, true))
       if (!m.hands.length) delete m.hands

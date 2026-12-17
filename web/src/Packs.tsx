@@ -1,3 +1,5 @@
+import { GearPanel } from './GearPanel'
+import { socket, energy, aging } from './grid'
 import { describe, unknownPlant } from './skills'
 import {
   isWater,
@@ -495,6 +497,13 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
       </div>
       {game.survey && (
         <>
+          <GearPanel
+            key={'gear' + from}
+            actor={from}
+            game={game}
+            send={send}
+            browse={browse}
+          />
           <Clothes key={from} actor={from} game={game} send={send} />
           <section aria-label="手持装备" className="hands">
             {slots.map((slot) => {
@@ -522,9 +531,11 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   </span>
                   {effects.light > 0 && (
                     <span>
-                      照明 +{effects.light} · 还可燃烧{' '}
+                      照明 +{effects.light} · 还可使用{' '}
                       {Math.ceil(
-                        (piece.durability ?? 1) / crafting.aging[item].hour,
+                        socket(item)
+                          ? energy(piece) / socket(item)!.hour
+                          : (piece.durability ?? 1) / aging(item)!.hour,
                       )}{' '}
                       小时
                     </span>
@@ -578,11 +589,13 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   {[
                     'garment' in route.root
                       ? '穿戴'
-                      : route.root.held
-                        ? route.root.at === 20
-                          ? '左手'
-                          : '右手'
-                        : '背包',
+                      : route.root.vehicle
+                        ? '载具'
+                        : route.root.held
+                          ? route.root.at === 20
+                            ? '左手'
+                            : '右手'
+                          : '背包',
                     'garment' in route.root
                       ? itemName(route.root.garment) + '口袋'
                       : itemName(route.root.item),
@@ -645,7 +658,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     (freshLabel(s.item, s.durability) ||
                       durabilityLabel(s.durability))
                   : '') +
-                pocketLabel(s.pocket)
+                pocketLabel(s.pocket, undefined, s.item)
               return (
                 <button
                   key={s.at}
@@ -724,16 +737,16 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   {footprint(source).width} × {footprint(source).height} 格
                   {angleLabel(source.angle)} · 上限 {items[source.item].limit}
                   {debt && <> · {kilos(stackGrams(source))} kg</>}
-                  {!isGarment(source.item) && source.pocket && (
+                  {!durable(source.item) && source.pocket && (
                     <span className="garment-life">
-                      {pocketLabel(source.pocket, '袋内 ')}
+                      {pocketLabel(source.pocket, '袋内 ', source.item)}
                     </span>
                   )}
                   {durable(source.item) && (
                     <span className="garment-life">
                       {freshLabel(source.item, source.durability) ||
                         durabilityLabel(source.durability)}
-                      {pocketLabel(source.pocket)}
+                      {pocketLabel(source.pocket, undefined, source.item)}
                     </span>
                   )}
                 </p>
@@ -1051,7 +1064,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                   {durable(item) &&
                     (freshLabel(item, durability) ||
                       durabilityLabel(durability)) + ' · '}
-                  {pocket && pocketLabel(pocket, '袋内 ') + ' · '}
+                  {pocket && pocketLabel(pocket, '袋内 ', item) + ' · '}
                   {item === '15.0'
                     ? '从营地放置'
                     : handItem(item) && issue

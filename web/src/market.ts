@@ -2,10 +2,17 @@ import { z } from 'zod'
 import { commerce, field } from './content.json'
 import { random } from './random'
 import { clock } from './clock'
-import { items, isWater, durable, type ItemKey } from './grid'
+import {
+  isVehicle,
+  isModule,
+  items,
+  isWater,
+  durable,
+  type ItemKey,
+} from './grid'
 import { itemName, layout, takeOne, receive, canReceive } from './inventory'
 import { describe, has, type Skill } from './skills'
-import { generate } from './scavenge'
+import { generate, put } from './scavenge'
 import { indexAt } from './world'
 import type { Game } from './state'
 const shops = commerce.shops
@@ -113,7 +120,11 @@ export function tradeIssue(s: Game, a: Trade) {
     if (!offer || offer.item !== a.item) return '已售出'
     if ((s.purse?.cents ?? 0) < price(s, a.item, offer.life)) return '余额不足'
     if (a.item === '89.1') return s.purse?.band ? '已有手环' : undefined
-    if (!canReceive(s.team.player, a.item, { durability: offer.life }))
+    if (
+      !isVehicle(a.item) &&
+      !isModule(a.item) &&
+      !canReceive(s.team.player, a.item, { durability: offer.life })
+    )
       return '背包装不下'
   } else {
     if (!shop.bBuys || a.item === '89.1') return '不收购'
@@ -133,6 +144,8 @@ export function trade(s: Game, a: Trade) {
   if (a.side === 'buy') {
     const lot = stock.lots[a.at]
     if (a.item === '89.1') purse.band = true
+    else if (isVehicle(a.item) || isModule(a.item))
+      put(s, s.player, a.item, 1, lot.life)
     else if (!receive(s.team.player, a.item, lot.life)) return
     delta = -price(s, a.item, lot.life)
     if (!--lot.count) stock.lots.splice(a.at, 1)

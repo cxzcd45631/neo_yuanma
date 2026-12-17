@@ -17,6 +17,7 @@ function eligible(s: Game, id: number) {
     const n = Math.abs(f)
     const present =
       n === 412 ||
+      ((n === 477 || n === 488) && !!s.team.player.vehicle) ||
       n === alignment(q.morality) ||
       !!q.flags[n] ||
       s.team.player.skills?.some((k) => abilities[k].ids.includes(n))

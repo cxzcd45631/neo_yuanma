@@ -3,6 +3,7 @@ import { modifier } from './skills'
 import { bodyStats } from './body'
 import {
   handEffect,
+  traction,
   durable,
   stackSchema,
   isWater,
@@ -253,6 +254,7 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
     seen =
       def.visibility * visibility +
       stride(s, a).visibility +
+      traction(s.team[a]).visibility +
       handEffect(s.team[a], 'visibility'),
     bonus = 0
   // Ground slot 200 and active camp 208 affect the owner. Condition 107

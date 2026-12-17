@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  equipment,
   items as basics,
   nutrition,
   crafting,
@@ -24,6 +25,51 @@ export function isTool(key: string): key is keyof typeof crafting.tools {
 }
 export function perishable(key: string): key is keyof typeof nutrition.decay {
   return Object.hasOwn(nutrition.decay, key)
+}
+export type Vehicle = keyof typeof equipment.vehicles
+export function isVehicle(key: string): key is Vehicle {
+  return Object.hasOwn(equipment.vehicles, key)
+}
+export function traction(m: { vehicle?: Stack }) {
+  const key = m.vehicle?.item
+  return key && isVehicle(key)
+    ? equipment.vehicles[key]
+    : { capacity: 0, reserve: 0, visibility: 0, scent: 0 }
+}
+type Socket = {
+  width: number
+  height: number
+  accepts: number[]
+  battery: boolean
+  locked: boolean
+  loot: number
+  hour: number
+  switches: Partial<Record<'On' | 'Off' | 'Open' | 'Close', ItemKey>>
+}
+export function socket(key: string): Socket | undefined {
+  if (!Object.hasOwn(equipment.sockets, key)) return
+  const spec = equipment.sockets[
+    key as keyof typeof equipment.sockets
+  ] as Socket
+  // Two AA pairs. Store each cell independently so charges never average.
+  return key.startsWith('34.')
+    ? { ...spec, width: spec.width * items['33.1'].limit }
+    : spec
+}
+export function isModule(key: string) {
+  return equipment.programs.includes(key) || key === '10.3'
+}
+export function energy(t: { item: string; pocket?: Stack[] }): number {
+  return (t.pocket ?? []).reduce(
+    (n, c) =>
+      n +
+      (c.item === '10.3' ? c.count : socket(c.item)?.battery ? energy(c) : 0),
+    0,
+  )
+}
+export function powered(t: { item: string; pocket?: Stack[] }) {
+  const rate = socket(t.item)?.hour ?? 0
+  return rate > 0 && energy(t) >= Math.ceil(rate / 10)
 }
 export type HandItem = keyof typeof crafting.hand
 export function handItem(key: string): key is HandItem {
@@ -81,7 +127,12 @@ const baseStack = z.object({
     .number()
     .int()
     .min(0)
-    .max(pack.width * pack.height - 1),
+    .max(
+      Math.max(
+        pack.width * pack.height,
+        ...Object.values(pockets).map((g) => g.width * g.height),
+      ) - 1,
+    ),
   item: z.custom<ItemKey>(
     (key) => typeof key === 'string' && Object.hasOwn(items, key),
   ),
@@ -231,19 +282,28 @@ export function expands(item: ItemKey) {
   )
 }
 export function accepts(owner: string, stack: Stack) {
-  const grid = pocketOf(owner)
+  const grid = socket(owner) ?? pocketOf(owner)
   if (!grid?.accepts.includes(items[stack.item].outer.format)) return false
   // AcceptsItem allows a matching definition only for empty, flexible copies.
   return owner !== stack.item || (!stack.pocket && expands(stack.item))
 }
 export function validPocket(owner: string, pocket?: Pocket): boolean {
+  const port = socket(owner)
+  if (port && port.hour > 0 && !powered({ item: owner, pocket })) return false
   if (!pocket) return true
-  const grid = pocketOf(owner)
+  const grid = port ?? pocketOf(owner)
   return (
     !!grid &&
     pocket.every(
       (s, i) =>
         accepts(owner, s) &&
+        (!socket(s.item) || !s.pocket || s.count === 1) &&
+        (!port ||
+          (port.battery
+            ? s.item === '10.3'
+            : (socket(s.item)?.battery ||
+                equipment.programs.includes(s.item)) &&
+              s.count === 1)) &&
         (s.durability === undefined || durable(s.item)) &&
         s.count <= items[s.item].limit &&
         fits(pocket.slice(0, i), s.item, s.at, grid, s) &&

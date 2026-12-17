@@ -1,5 +1,6 @@
 import { exposeTo } from './illness'
-import { handItem } from './grid'
+import { factory } from './power'
+import { handItem, isModule, isVehicle, socket } from './grid'
 import {
   has,
   rewardFor,
@@ -126,6 +127,8 @@ const portable = new Map<string, GroundKey>(
 portable.set('98.1', 'water')
 // Keep loose 98.2 in its original survey cell for old saves and direct boiling.
 portable.delete('98.2')
+// The 20-cell pole still uses the resource pile, including broken travois.
+portable.delete('13.1')
 // Keep the existing "food" key for a filled can. A bare shell is cargo.
 portable.set('32.1', '32.1')
 portable.set('101.0', 'food')
@@ -147,7 +150,12 @@ const area = z.object({
       .refine(
         (k) =>
           Object.hasOwn(labels, k) &&
-          (!portable.has(k) || handItem(k) || isGarment(k) || k === '101.0') &&
+          (!portable.has(k) ||
+            handItem(k) ||
+            isModule(k) ||
+            isVehicle(k) ||
+            isGarment(k) ||
+            k === '101.0') &&
           !Object.hasOwn(sites, k),
       ),
     positive,
@@ -366,9 +374,19 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
     put(s, id, item, 1, durability),
   )
   // Separate age rolls preserve existing seeded site and garment sequences.
+  const cells = { seed: s.survey!.seed ^ id ^ table ^ 0x4c169bbb }
   const age = { seed: s.survey!.seed ^ id ^ table ^ 0x51aef00d }
   for (const [ref, n] of Object.entries(finds)) {
     const item = portable.get(ref)
+    if (item && socket(item) && !data.suppressed.includes(table)) {
+      for (let i = 0; i < n; i++) {
+        const t = factory(item as ItemKey, (table) =>
+          generate(table, () => random(cells)),
+        )
+        put(s, id, t.item, 1, undefined, t.pocket)
+      }
+      continue
+    }
     if (item && perishable(item)) {
       for (let i = 0; i < n; i++)
         put(s, id, item, 1, Math.max(0.000001, random(age)))
