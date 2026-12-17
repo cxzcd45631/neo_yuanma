@@ -74,3 +74,33 @@ dialog.encounter {
     grid-template-columns: repeat(4, 1fr);
   }
 }
+.city-scene {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin: 12px 0;
+}
+.city-scene img {
+  width: 42%;
+  max-height: 200px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  border-radius: 4px;
+}
+.city-scene p {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.city button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: currentColor;
+}
+@media (max-width: 520px) {
+  .city-scene {
+    display: block;
+  }
+  .city-scene img {
+    width: 100%;
+    max-height: 128px;
+  }
+}

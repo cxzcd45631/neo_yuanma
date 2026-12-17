@@ -1,3 +1,4 @@
+import { city, type CityAction } from './city'
 import { trade, type Trade } from './market'
 import { harvest, combat, contact, type BattleAction } from './battle'
 import { roam } from './wild'
@@ -75,6 +76,7 @@ import {
 } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | CityAction
   | Trade
   | BattleAction
   | { type: 'greet'; id: number }
@@ -126,6 +128,8 @@ function triggerReturn(s: Game) {
     s.returnVisit = 'pending'
 }
 export function act(state: Game, action: Action): Game {
+  if (state.inside && action.type !== 'service' && action.type !== 'city')
+    return state
   if (!!state.battle !== (action.type === 'combat')) return state
   if (status(state) !== 'active') return state
   if ((state.returnVisit === 'pending') !== (action.type === 'visit'))
@@ -147,6 +151,13 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'city':
+    case 'service': {
+      const note = city(s, action)
+      if (!note) return state
+      record(s, note)
+      break
+    }
     case 'trade': {
       const note = trade(s, action)
       if (!note) return state

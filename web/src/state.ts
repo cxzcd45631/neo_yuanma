@@ -33,6 +33,7 @@ import { illnessSchema, resistance } from './illness'
 import { bloodState } from './blood'
 import { z } from 'zod'
 import {
+  gate,
   baseFor,
   cryoHome,
   michiganHome,
@@ -127,6 +128,7 @@ const survivor = z
 const current = shared.extend({
   battle: battleSchema.optional(),
   purse: purseSchema.optional(),
+  inside: z.literal(true).optional(),
   population: populationSchema.optional(),
   learned: z
     .array(
@@ -305,6 +307,11 @@ export const saveSchema = z
             list.findIndex((o) => o.id === d.id) === i,
         )) &&
       (!s.purse || s.region === 'michigan') &&
+      (!s.inside ||
+        (s.player === gate &&
+          !!s.purse?.band &&
+          !s.battle &&
+          !sleeping(s.team.player.rest))) &&
       validVisit(s) &&
       validBattle(s) &&
       validSurvey(s) &&

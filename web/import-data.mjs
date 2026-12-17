@@ -1365,6 +1365,36 @@ function fieldData() {
   }
 }
 const field = fieldData()
+const narratives = rows('encounters')
+const services = [
+  [813, 835, 344],
+  [817, 826, 344],
+  [816, 820, 344],
+  [854, 863, 365],
+  [849, 864, 354],
+  [851, 865, 552],
+  [857, 868, 352],
+]
+const detroit = {
+  places: Object.values(rows('dmcplaces'))
+    .filter((t) => [814, 842, 1123].includes(t.nEncounterID))
+    .map((t) => ({
+      id: t.nEncounterID,
+      name: narratives[t.nEncounterID].strName,
+    })),
+  entry: [33, 30].map((id) => narratives[id].strDesc),
+  services: services.map(([name, id, effect]) => {
+    const r = narratives[id]
+    return {
+      id,
+      label: narratives[name].strName.split(/[：—]| - /)[0].trim(),
+      price: Math.round(r.fPrice * 100),
+      effect,
+      food: modifier(effect, 'fFoodDebt'),
+      water: modifier(effect, 'fWaterDebt'),
+    }
+  }),
+}
 const pngUrl = (file) =>
   'data:image/png;base64,' + readFileSync('../img/' + file).toString('base64')
 const profiles = rows('chargeprofiles', 'nID')
@@ -1481,6 +1511,7 @@ writeFileSync(
   JSON.stringify(
     {
       terrains,
+      detroit,
       commerce: {
         shops: Object.values(rows('barterhexes')),
         prices: Object.fromEntries(

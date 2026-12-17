@@ -1,3 +1,4 @@
+import { CityPanel } from './CityPanel'
 import { BattlePanel } from './BattlePanel'
 import { stride } from './fieldwork'
 import { handEffect } from './grid'
@@ -551,7 +552,9 @@ function App() {
           </section>
         </aside>
       </div>
-      {game.battle && end === 'active' ? (
+      {game.inside ? (
+        <CityPanel game={game} send={send} />
+      ) : game.battle && end === 'active' ? (
         <BattlePanel game={game} send={send} />
       ) : game.returnVisit === 'pending' && end === 'active' ? (
         <Visit game={game} send={send} />

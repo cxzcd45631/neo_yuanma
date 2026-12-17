@@ -1,3 +1,5 @@
+import { gate } from './world'
+import { detroit } from './content.json'
 import { MarketPanel } from './MarketPanel'
 import { marketAt } from './market'
 import { layout } from './inventory'
@@ -301,6 +303,22 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
                 <p>
                   移动消耗 ×{pace.cost}　奔跑储备 {reserve.left} / {reserve.max}
                 </p>
+                {s.player === gate &&
+                  (s.purse?.band ? (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        setMode(null)
+                        send({ type: 'city', op: 'enter' })
+                      }}
+                    >
+                      进入底特律大都市
+                    </button>
+                  ) : (
+                    <p>
+                      {detroit.entry[0]}　可到棚户区集市 (57,194) 购买手环。
+                    </p>
+                  ))}
                 {marketAt(s) && (
                   <button className="primary" onClick={() => setMode('trade')}>
                     当地交易站

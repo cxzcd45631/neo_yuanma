@@ -60,3 +60,33 @@ test('cash and space both gate purchase; durability changes single-item value', 
   expect(n.purse).toMatchObject({ band: true, cents: 0 })
   expect(act(n, a)).toBe(n)
 })
+import { gate } from './world'
+import { injury } from './body'
+test('DMC admission, bills and treatment are atomic, survive reload and lock travel', () => {
+  const s = start()
+  s.player = gate
+  refreshExploration(s)
+  const enter = { type: 'city', op: 'enter' } as const
+  expect(act(s, enter)).toBe(s)
+  s.purse = { band: true, cents: 40000, stores: {} }
+  s.team.player.wounds = [
+    { ...injury(102), cut: 0.2, bleed: 0.2, infection: 0.1 },
+  ]
+  s.team.player.debt!.food = 21
+  const n = saveSchema.parse(act(s, enter))
+  expect(n.inside).toBe(true)
+  expect(act(n, { type: 'end' })).toBe(n)
+  const a = { type: 'service', id: 826, balance: 40000 } as const
+  const meal = saveSchema.parse(act(n, a))
+  expect(meal.team.player.debt?.food).toBe(4)
+  expect(act(meal, a)).toBe(meal)
+  const healed = saveSchema.parse(act(meal, { ...a, id: 865, balance: 38000 }))
+  expect(healed.team.player.wounds?.[0]).toMatchObject({
+    infection: 0,
+    bleed: 0,
+    dressed: true,
+  })
+  expect(healed.purse?.cents).toBe(400)
+  expect(act(healed, { ...a, balance: 400 })).toBe(healed)
+  expect(act(healed, { type: 'city', op: 'leave' }).inside).toBeUndefined()
+})
