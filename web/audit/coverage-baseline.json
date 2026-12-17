@@ -732,16 +732,16 @@
       "status": {
         "data": {
           "met": 50,
-          "partial": 668,
+          "partial": 669,
           "missing": 0,
-          "unknown": 1545,
+          "unknown": 1544,
           "not-applicable": 0
         },
         "logic": {
           "met": 0,
-          "partial": 55,
+          "partial": 56,
           "missing": 0,
-          "unknown": 2208,
+          "unknown": 2207,
           "not-applicable": 0
         },
         "ui": {
@@ -767,17 +767,17 @@
       "denominator": 4391,
       "status": {
         "data": {
-          "met": 1152,
+          "met": 1154,
           "partial": 1,
-          "missing": 69,
-          "unknown": 3169,
+          "missing": 68,
+          "unknown": 3168,
           "not-applicable": 0
         },
         "logic": {
           "met": 35,
-          "partial": 1117,
+          "partial": 1119,
           "missing": 0,
-          "unknown": 3239,
+          "unknown": 3237,
           "not-applicable": 0
         },
         "ui": {
@@ -1866,7 +1866,7 @@
         1190,
         1907
       ],
-      "reachable": 718,
+      "reachable": 719,
       "disconnected": [],
       "fieldMismatches": []
     },
@@ -1885,10 +1885,10 @@
       "hacking": 6
     },
     "responseClasses": {
-      "matched": 1152,
+      "matched": 1154,
       "self": 130,
-      "outside": 3039,
-      "target": 69,
+      "outside": 3038,
+      "target": 68,
       "requirement": 1
     },
     "unprobed": [],
@@ -234347,14 +234347,14 @@
       "label": "检查你的东西。",
       "source": "data/encounters.xml#id=1916",
       "data": {
-        "status": "unknown",
+        "status": "partial",
         "evidence": "web/src/content.json: campaign.nodes",
-        "note": "节点没有生成，可能另有其他表现"
+        "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/story.test.ts: Grayling inventory check opens original table 456",
+        "note": "构造格雷林路线进入 1916，原表 456 的虚拟物品 90.70 只结算一次，返回 2018 和读档通过；自然取得路线未新增"
       },
       "ui": {
         "status": "unknown",
@@ -234375,14 +234375,14 @@
       "label": "1916 → 2018",
       "source": "data/encounters.xml#id=1916",
       "data": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/audit/probe.mjs: seed 0",
+        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
       },
       "ui": {
         "status": "unknown",
@@ -234399,7 +234399,7 @@
       "weight": 1,
       "raw": "=2018x1x0x0x0",
       "ordinal": 1,
-      "classification": "outside",
+      "classification": "matched",
       "sourceFingerprint": "b1379581ad3a893664a0ff56fe9ec98fd9e5eeabc511d99e1108a6dbc65e56e7"
     },
     {
@@ -244986,14 +244986,14 @@
       "label": "2018 → 1916",
       "source": "data/encounters.xml#id=2018",
       "data": {
-        "status": "missing",
-        "evidence": "web/import-story.mjs: target not included",
-        "note": "该响应的目标未导入剧情图"
+        "status": "met",
+        "evidence": "web/audit/response-audit.mjs: matchEdges",
+        "note": "需求、数量、目标、顺序、权重、充能和前置对应"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/story.test.ts: Grayling inventory check opens original table 456",
+        "note": "原 90.66 到 1916 已接通并返回；2018 的其他缺失目标仍保留"
       },
       "ui": {
         "status": "unknown",
@@ -245010,7 +245010,7 @@
       "weight": 1,
       "raw": "90.66x1=1916x1x0x0x0",
       "ordinal": 3,
-      "classification": "target",
+      "classification": "matched",
       "sourceFingerprint": "cdbb46dd32977ea594e0ba1fecefb186fc8cab478d53c3afd92616c80d362a44"
     },
     {

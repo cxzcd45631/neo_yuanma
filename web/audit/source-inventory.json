@@ -23,7 +23,7 @@
   "encounters": {
     "uniqueIds": 2264,
     "duplicateIds": {},
-    "generated": 718
+    "generated": 719
   },
   "omittedTargets": [
     {
@@ -563,15 +563,6 @@
       "source": "90.13x1=1990x1x0x0x0",
       "needs": "90.13x1",
       "target": 1990,
-      "weight": 1,
-      "reason": "target-not-generated"
-    },
-    {
-      "sourceId": 2018,
-      "sourceName": "维修的机库内",
-      "source": "90.66x1=1916x1x0x0x0",
-      "needs": "90.66x1",
-      "target": 1916,
       "weight": 1,
       "reason": "target-not-generated"
     },
@@ -73616,9 +73607,9 @@
       "encounterType": 0,
       "price": 0,
       "treasure": 456,
-      "generated": false,
+      "generated": true,
       "sourceResponses": "=2018x1x0x0x0",
-      "generatedEdges": null,
+      "generatedEdges": 1,
       "responses": [
         {
           "source": "=2018x1x0x0x0",
@@ -76677,7 +76668,7 @@
       "treasure": 3,
       "generated": true,
       "sourceResponses": "90.34x1=2022x1x0x0x0,90.9x1=2023x1x0x0x0,90.66x1=1916x1x0x0x0,90.10x1=2161x1x0x0x0,=2018x1x0x0x0",
-      "generatedEdges": 2,
+      "generatedEdges": 3,
       "responses": [
         {
           "source": "90.34x1=2022x1x0x0x0",
@@ -76698,7 +76689,7 @@
           "needs": "90.66x1",
           "target": 1916,
           "weight": 1,
-          "reason": "target-not-generated"
+          "reason": "included-by-target"
         },
         {
           "source": "90.10x1=2161x1x0x0x0",

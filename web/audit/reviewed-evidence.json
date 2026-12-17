@@ -140,6 +140,20 @@
       "note": "新局选择藏匿后操作"
     }
   },
+  "encounter|1916": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: Grayling inventory check opens original table 456",
+      "note": "构造格雷林路线进入 1916，原表 456 的虚拟物品 90.70 只结算一次，返回 2018 和读档通过；自然取得路线未新增"
+    }
+  },
+  "response|2018:3": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: Grayling inventory check opens original table 456",
+      "note": "原 90.66 到 1916 已接通并返回；2018 的其他缺失目标仍保留"
+    }
+  },
   "cityPlace|1": {
     "logic": {
       "status": "partial",

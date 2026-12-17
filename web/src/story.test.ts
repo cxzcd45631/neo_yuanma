@@ -125,6 +125,20 @@ test('Grayling branches resume mid-query and the final page must be acknowledged
   expect(status(end)).toBe('won')
   expect(act(end, { type: 'end' })).toBe(end)
 })
+test('Grayling inventory check opens original table 456 once and returns across saves', () => {
+  const s = route(base(), 1949, 1953, 1965, 1967, 1971, 1979, 1982, 2018)
+  expect(responses(s).some((r) => r.key === '90.66' && r.edges.some((e) => e.dest === 1916))).toBe(true)
+  const checked = route(s, 1916)
+  const marker = (g: Game) => g.survey!.cells[g.player].loose['90.70'] ?? 0
+  expect(checked.story!.node).toBe(1916)
+  expect(campaign.nodes['1916'].loot).toBe(456)
+  expect(marker(checked)).toBe(marker(s) + 1)
+  expect(checked.story!.visited.filter((id) => id === 1916)).toHaveLength(1)
+  const again = route(route(checked, 2018), 1916)
+  expect(again.ground).toEqual(checked.ground)
+  expect(marker(again)).toBe(marker(checked))
+  expect(again.story!.visited.filter((id) => id === 1916)).toHaveLength(1)
+})
 test('defense system death locks the world', () => {
   const s = route(base(), 1948)
   expect(status(s)).toBe('lost')
