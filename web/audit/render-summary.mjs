@@ -138,18 +138,18 @@ lines.push(
       " |",
   ),
   "",
-  "以下为构造状态的规则检查。原版 DM 逐项加入队列，网页 storyTrigger 命中首项就返回。",
+  "以下为构造状态的规则检查。原版 DM 逐项 push、从队尾 pop；网页保存同样的 LIFO pending 队列。",
   "",
   ...rows("trigger")
-    .filter((e) => e.check?.shadow)
+    .filter((e) => e.check?.queued)
     .map(
       (e) =>
         "- 种子 110，格 " +
         e.check.cell +
-        " 先触发 " +
-        e.check.shadow +
-        "。在测试中将它标为已访问后，才触发 " +
+        " 首先触发 " +
         e.encounter +
+        "，待触发队列为 " +
+        e.check.queued.join("、") +
         "。",
     ),
   ...rows("trigger")

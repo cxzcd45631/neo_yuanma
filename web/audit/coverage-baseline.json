@@ -739,9 +739,9 @@
         },
         "logic": {
           "met": 0,
-          "partial": 54,
+          "partial": 55,
           "missing": 0,
-          "unknown": 2209,
+          "unknown": 2208,
           "not-applicable": 0
         },
         "ui": {
@@ -86268,9 +86268,9 @@
         "note": "节点存在，效果和边可能不完整"
       },
       "logic": {
-        "status": "unknown",
-        "evidence": "",
-        "note": ""
+        "status": "partial",
+        "evidence": "web/src/story.test.ts: simultaneous fixed and random encounters",
+        "note": "构造原前置 235，验证与固定地标 134 同格时按 LIFO 入队及中途读档；正常无前置路线仍只到 134"
       },
       "ui": {
         "status": "unknown",
@@ -86429,8 +86429,8 @@
       },
       "logic": {
         "status": "partial",
-        "evidence": "web/audit/probe.mjs: seed 0",
-        "note": "构造来源与条件，验证跳转及读档，成本与效果待查"
+        "evidence": "web/src/story.test.ts: simultaneous fixed and random encounters",
+        "note": "选择 90.10 到 300，退出后接续排队的 134；不代表全部响应或自然入口已验证"
       },
       "ui": {
         "status": "unknown",
@@ -265975,6 +265975,7 @@
         "blocked": 0,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": false,
         "uniqueMismatch": false
@@ -266071,6 +266072,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266312,6 +266314,7 @@
         "blocked": 0,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266437,6 +266440,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266533,6 +266537,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266571,6 +266576,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266609,6 +266615,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266647,6 +266654,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266685,6 +266693,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266723,6 +266732,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266761,6 +266771,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266780,7 +266791,7 @@
       "logic": {
         "status": "partial",
         "evidence": "web/audit/field-audit.mjs: fieldProbe",
-        "note": "同格其他事件优先，标为已访问后可触发"
+        "note": "构造命中格、其他格、前置和重访"
       },
       "ui": {
         "status": "unknown",
@@ -266798,7 +266809,10 @@
         "cell": 9089,
         "blocked": 2,
         "repeated": false,
-        "shadow": 134,
+        "shadow": null,
+        "queued": [
+          134
+        ],
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266837,6 +266851,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266875,6 +266890,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266913,6 +266929,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266951,6 +266968,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -266989,6 +267007,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267027,6 +267046,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267065,6 +267085,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267103,6 +267124,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267141,6 +267163,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267179,6 +267202,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267217,6 +267241,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267255,6 +267280,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267293,6 +267319,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267331,6 +267358,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267369,6 +267397,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267407,6 +267436,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267445,6 +267475,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267483,6 +267514,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267521,6 +267553,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267559,6 +267592,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267597,6 +267631,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267635,6 +267670,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267673,6 +267709,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267711,6 +267748,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267749,6 +267787,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267787,6 +267826,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267825,6 +267865,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267863,6 +267904,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267901,6 +267943,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267939,6 +267982,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -267977,6 +268021,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268015,6 +268060,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268053,6 +268099,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268091,6 +268138,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268129,6 +268177,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268167,6 +268216,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268205,6 +268255,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268243,6 +268294,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268281,6 +268333,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268319,6 +268372,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268357,6 +268411,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268395,6 +268450,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268433,6 +268489,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268471,6 +268528,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268509,6 +268567,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268547,6 +268606,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268585,6 +268645,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268623,6 +268684,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268661,6 +268723,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268699,6 +268762,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268737,6 +268801,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268775,6 +268840,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268813,6 +268879,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268851,6 +268918,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268889,6 +268957,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268927,6 +268996,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -268965,6 +269035,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269003,6 +269074,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269041,6 +269113,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269079,6 +269152,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269117,6 +269191,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269155,6 +269230,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269193,6 +269269,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269231,6 +269308,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269269,6 +269347,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269307,6 +269386,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269345,6 +269425,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269383,6 +269464,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269421,6 +269503,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269459,6 +269542,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269497,6 +269581,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269535,6 +269620,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269573,6 +269659,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269611,6 +269698,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269649,6 +269737,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269687,6 +269776,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269725,6 +269815,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269763,6 +269854,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269801,6 +269893,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269839,6 +269932,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269877,6 +269971,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -269915,6 +270010,7 @@
         "blocked": 2,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": true,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270069,6 +270165,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": false,
         "uniqueMismatch": false
@@ -270107,6 +270204,7 @@
         "blocked": 1,
         "repeated": true,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270184,7 +270282,7 @@
       "logic": {
         "status": "partial",
         "evidence": "web/audit/field-audit.mjs: fieldProbe",
-        "note": "同格其他事件优先，标为已访问后可触发"
+        "note": "构造命中格、其他格、前置和重访"
       },
       "ui": {
         "status": "unknown",
@@ -270202,7 +270300,10 @@
         "cell": 11526,
         "blocked": 0,
         "repeated": false,
-        "shadow": 70,
+        "shadow": null,
+        "queued": [
+          70
+        ],
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270386,6 +270487,7 @@
         "blocked": 1,
         "repeated": false,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": false
@@ -270627,6 +270729,7 @@
         "blocked": 1,
         "repeated": true,
         "shadow": null,
+        "queued": null,
         "randomized": false,
         "aiPassable": true,
         "uniqueMismatch": true

@@ -38,6 +38,7 @@ export const storySchema = z
     fatalScene: scene.optional(),
     seed: z.number().int().min(0).max(0xffffffff),
     node: z.union([z.literal(0), scene]),
+    pending: z.array(scene).max(132).optional(),
     visited: z.array(scene),
     flags: z.record(z.string().regex(/^\d+$/), z.number().int().nonnegative()),
     ending: z.literal(2198).optional(),

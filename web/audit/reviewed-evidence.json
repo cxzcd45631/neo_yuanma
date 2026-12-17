@@ -140,6 +140,20 @@
       "note": "新局选择藏匿后操作"
     }
   },
+  "encounter|295": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: simultaneous fixed and random encounters",
+      "note": "构造原前置 235，验证与固定地标 134 同格时按 LIFO 入队及中途读档；正常无前置路线仍只到 134"
+    }
+  },
+  "response|295:5": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: simultaneous fixed and random encounters",
+      "note": "选择 90.10 到 300，退出后接续排队的 134；不代表全部响应或自然入口已验证"
+    }
+  },
   "behaviourMethod|TimeToSleep": {
     "logic": {
       "status": "partial",

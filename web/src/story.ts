@@ -88,6 +88,21 @@ export function responses(s: Game) {
     return { key, edges, label, skills };
   });
 }
+function nextPending(s: Game) {
+  const q = s.story!
+  if (
+    q.node ||
+    q.ending ||
+    !s.team.player.health ||
+    sleeping(s.team.player.rest) ||
+    !q.pending?.length
+  )
+    return false
+  const id = q.pending.pop()!
+  if (!q.pending.length) delete q.pending
+  enter(s, id)
+  return true
+}
 function enter(s: Game, id: number) {
   const q = s.story!,
     m = s.team.player;
@@ -170,7 +185,9 @@ export function storyTrigger(s: Game) {
     s.inside
   )
     return false;
+  if (q.pending?.length) return nextPending(s);
   const t = terrainAt(s.player, s.mapSeed);
+  const matches: number[] = [];
   for (const { id, unique, area, terrain } of campaign.triggers) {
     if ((unique && id !== 1907 && q.visited.includes(id)) || !eligible(s, id))
       continue;
@@ -178,17 +195,16 @@ export function storyTrigger(s: Game) {
     if (
       (terrain as number[]).includes(t.terrain) ||
       (area.length && dist(indexAt("michigan", x, y)!, s.player) <= r)
-    ) {
-      enter(s, id);
-      return true;
-    }
+    )
+      matches.push(id);
   }
   const root = storySites(s.mapSeed!).get(s.player);
-  if (root && !q.visited.includes(root) && eligible(s, root)) {
-    enter(s, root);
-    return true;
-  }
-  return false;
+  if (root && !q.visited.includes(root) && eligible(s, root)) matches.push(root);
+  if (!matches.length) return false;
+  const id = matches.pop()!;
+  if (matches.length) q.pending = matches;
+  enter(s, id);
+  return true;
 }
 export function canVisitBank(s: Game) {
   return !!s.inside && !!s.story && eligible(s, 1124);
@@ -213,6 +229,7 @@ export function progressStory(s: Game, a: StoryAction) {
     threshold += edge.weight;
     if (threshold >= 1 || random(s.story) < threshold) {
       enter(s, edge.dest);
+      if (!s.story!.node) nextPending(s);
       return true;
     }
   }

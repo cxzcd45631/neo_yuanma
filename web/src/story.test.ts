@@ -159,6 +159,31 @@ test('90 triggers are assigned distinct terrain sites and honor earlier encounte
   const a = route(n, 257, 1)
   expect(route(saveSchema.parse(n), 257, 1)).toEqual(a)
 })
+test('simultaneous fixed and random encounters retain their LIFO queue across saves', () => {
+  const s = route(
+    start(['91.0', '91.4', '91.5', '91.11', '91.12']),
+    3, 16, 19, 2116, 2115, 1,
+  )
+  s.player = 9089
+  s.returnVisit = 'away'
+  refreshExploration(s)
+  expect(storySites(s.mapSeed!).get(9089)).toBe(295)
+  // Node 295 requires the earlier Blue Frog clue. Inject only that original flag;
+  // the normal no-flag journey continues to prove encounter 134 alone.
+  s.story!.flags[235] = 1
+  expect(storyTrigger(s)).toBe(true)
+  expect(s.story!.node).toBe(295)
+  expect(s.story!.pending).toEqual([134])
+  const restored = saveSchema.parse(JSON.parse(JSON.stringify(s)))
+  expect(saveSchema.safeParse({ ...s, story: { ...s.story, pending: [100000] } }).success).toBe(false)
+  const queued = route(restored, 300, 1)
+  expect(queued.story!.node).toBe(134)
+  expect(queued.story!.pending).toBeUndefined()
+  expect(queued.story!.visited).toEqual(expect.arrayContaining([295, 300, 134]))
+  const closed = route(queued, 1)
+  expect(closed.story!.node).toBe(0)
+  expect(storyTrigger(closed)).toBe(false)
+})
 test('a treasure outcome, cash and fatal result each survive reloading without double settlement', () => {
   const s = route(start(), 12, 2117, 2115, 1)
   expect(atEvent(s, 311)).toBe(true)

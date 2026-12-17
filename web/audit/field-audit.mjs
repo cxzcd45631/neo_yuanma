@@ -154,9 +154,10 @@ export function fieldProbe({
     }
     const enter = (s) => storyTrigger(s) && s.story.node === dest;
     const positive = fixture(cell, pre);
-    // AS3 DM iterates all matches. Web storyTrigger stops after one. Record
-    // the shadowing scene, then isolate this predicate with that visit set.
+    // AS3 DM pushes every match and pops the last one first. Keep the old
+    // shadow detector as a regression guard, and record the actual LIFO queue.
     const shadow = enter(positive) ? null : positive.story.node;
+    const queued = positive.story.pending ?? null;
     const isolated = () => {
       const s = fixture(cell, pre);
       if (shadow) s.story.visited.push(shadow);
@@ -186,6 +187,7 @@ export function fieldProbe({
       blocked,
       repeated,
       shadow,
+      queued,
       randomized,
       aiPassable: !!t.bAIPassable,
       uniqueMismatch: repeated === !!t.bUnique,
