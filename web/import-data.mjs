@@ -1344,6 +1344,20 @@ const field = fieldData()
 const pngUrl = (file) =>
   'data:image/png;base64,' + readFileSync('../img/' + file).toString('base64')
 const wildlife = {
+  factions: Object.fromEntries(
+    Object.values(rows('factions')).map((r) => [
+      r.id,
+      {
+        name: r.strName,
+        standing: Object.fromEntries(
+          r.dictFactions
+            .split(',')
+            .map((entry) => entry.split('=').map(Number)),
+        ),
+      },
+    ]),
+  ),
+
   sources: Object.values(rows('creaturesources')).filter(
     (r) => r.nX >= 0 && r.nY >= 0,
   ),

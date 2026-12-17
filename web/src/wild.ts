@@ -2,7 +2,7 @@ import { campStats } from './camp'
 import { handEffect } from './grid'
 import { record, type Actor } from './state'
 import { clock } from './clock'
-import { type Individual, species, wildCell } from './population'
+import { type Individual, species, standing, wildCell } from './population'
 import { random } from './random'
 import type { Game } from './state'
 import { afterStep, neighbors, terrainAt, dist, visible } from './world'
@@ -106,7 +106,9 @@ function seek(s: Game, c: Individual, sight: number[]) {
 export function roam(s: Game) {
   const p = s.population
   if (!p) return
+  const caught = new Set<number>()
   for (const c of p.list) {
+    if (caught.has(c.id)) continue
     c.hunger = (c.hunger ?? 0) + 1
     if (resting(s, c)) continue
     c.fatigue = (c.fatigue ?? 0) + 1
@@ -117,7 +119,7 @@ export function roam(s: Game) {
       const sight = visible(c.cell, s.turn, 0, s.mapSeed)
       const human = species[c.kind].human
       if (human && seek(s, c, sight)) break
-      if (detects(s, c, 'player') && !human) {
+      if (detects(s, c, 'player') && standing(p, c.kind) < 0) {
         if (c.kind === 8) c.activity = '躲避'
         else {
           c.activity = '追踪'
@@ -129,11 +131,30 @@ export function roam(s: Game) {
       const target = p.list.find(
         (o) =>
           o !== c &&
+          !caught.has(o.id) &&
+          standing(p, c.kind, species[o.kind].faction) < 0 &&
           sight.includes(o.cell) &&
-          (deer ? o.kind !== 8 : o.kind === 8 && (c.hunger ?? 0) >= 6),
+          (deer
+            ? o.kind !== 8
+            : o.kind === 8
+              ? (c.hunger ?? 0) >= 6
+              : species[o.kind].faction !== species[c.kind].faction),
       )
       if (target) c.activity = deer ? '躲避' : '追踪'
-      if (target && !deer && target.cell === c.cell) break
+      if (target && !deer && target.cell === c.cell) {
+        if (target.kind === 8) {
+          caught.add(target.id)
+          c.hunger = 0
+          c.activity = '觅食'
+        } else {
+          const retreat = step(s, target, c.cell, true)
+          if (retreat !== undefined) {
+            target.cell = retreat
+            target.activity = '躲避'
+          }
+        }
+        break
+      }
       const id = step(s, c, c.goal ?? target?.cell, deer)
       if (id === undefined) break
       c.cell = id
@@ -141,4 +162,5 @@ export function roam(s: Game) {
       ap = afterStep(id, s.turn, ap, 0, s.mapSeed)
     }
   }
+  p.list = p.list.filter((c) => !caught.has(c.id))
 }

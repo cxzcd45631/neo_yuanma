@@ -1,3 +1,4 @@
+import { species, standing, factions } from './population'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { bodyStats } from './body'
@@ -283,6 +284,36 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
                 <p>
                   移动消耗 ×{pace.cost}　奔跑储备 {reserve.left} / {reserve.max}
                 </p>
+                {s.population?.list
+                  .filter((c) => c.cell === s.player)
+                  .map((c) => (
+                    <div className="atlas-jump" key={c.id}>
+                      <strong>
+                        {species[c.kind].name} · {c.activity ?? '警戒'}
+                      </strong>
+                      {species[c.kind].human &&
+                        !c.nap &&
+                        !c.greeted &&
+                        standing(s.population!, c.kind) >= 0 && (
+                          <button
+                            onClick={() => send({ type: 'greet', id: c.id })}
+                          >
+                            提议交谈
+                          </button>
+                        )}
+                    </div>
+                  ))}
+                {s.population?.relations && (
+                  <p>
+                    声望变化　
+                    {Object.entries(s.population.relations)
+                      .map(
+                        ([f, n]) =>
+                          factions[+f].name + ' ' + (n > 0 ? '+' : '') + n,
+                      )
+                      .join(' · ')}
+                  </p>
+                )}
                 <div className="pace">
                   <button
                     aria-pressed={!!s.running}

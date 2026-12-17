@@ -50,7 +50,7 @@ test('grazing, uninterrupted rest and movement advance identically after reload'
     p.list.push({
       id: p.next++,
       kind,
-      cell,
+      cell: kind === 26 ? gate : cell,
       born: 1,
       hunger: 6,
       fatigue: kind === 1 ? 145 : 0,
@@ -61,7 +61,7 @@ test('grazing, uninterrupted rest and movement advance identically after reload'
   expect(reload(s)).toEqual(copy)
   expect(p.list[0].hunger).toBe(0)
   expect(p.list[1].nap).toBe(6)
-  expect(dist(p.list[2].cell, cell)).toBeLessThanOrEqual(4)
+  expect(dist(p.list[2].cell, gate)).toBeLessThanOrEqual(4)
   for (let i = 0; i < 6; i++) roam(s)
   expect(p.list[1].nap).toBeUndefined()
   expect(p.list[1].fatigue).toBe(0)
@@ -83,5 +83,26 @@ test('two scavengers cannot claim the same supply, scout only reports visible oc
   expect(s.ground.some((g) => g.cell === s.player && g.item === 'kit')).toBe(
     false,
   )
+  expect(reload(s)).toEqual(s)
+})
+import { standing } from './population'
+test('greetings are local, affect the faction, and cannot be farmed after loading', () => {
+  const s = expedition(16, 'michigan'),
+    p = s.population!
+  p.list.push({ id: p.next++, cell: s.player, kind: 2, born: 1 })
+  const action = { type: 'greet', id: 1 } as const
+  const n = reload(act(s, action))
+  expect(standing(n.population!, 11)).toBe(1)
+  expect(standing(n.population!, 1)).toBe(-100)
+  expect(act(n, action)).toBe(n)
+})
+test('offscreen predation resolves once without revealing terrain', () => {
+  const s = expedition(110, 'michigan'),
+    p = s.population!
+  for (const kind of [1, 8])
+    p.list.push({ id: p.next++, cell: gate, kind, born: 1, hunger: 8 })
+  roam(s)
+  expect(p.list.map((c) => c.kind)).toEqual([1])
+  expect(s.seen).not.toContain(gate)
   expect(reload(s)).toEqual(s)
 })

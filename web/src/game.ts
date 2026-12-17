@@ -1,5 +1,5 @@
 import { roam } from './wild'
-import { populationHour } from './population'
+import { populationHour, greet } from './population'
 import { teamSight } from './state'
 import { type FieldAction, fieldAction, fieldHour } from './fieldwork'
 import { useHand, type HandAction } from './hand'
@@ -73,6 +73,7 @@ import {
 } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | { type: 'greet'; id: number }
   | FieldAction
   | CraftAction
   | PocketAction
@@ -141,6 +142,12 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'greet': {
+      const message = greet(s, action.id)
+      if (!message) return state
+      record(s, message)
+      break
+    }
     case 'run':
     case 'hide':
     case 'cover':

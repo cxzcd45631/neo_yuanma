@@ -21,6 +21,7 @@ const individual = z.object({
   kind: positive.refine((n) => !!species[n]),
   cell: positive.refine(wildCell),
   born: positive,
+  greeted: z.literal(true).optional(),
   cargo: z
     .array(z.enum(['food', 'parts', 'kit', '4.2']))
     .max(3)
@@ -38,6 +39,12 @@ export const populationSchema = z
   .object({
     seed: z.number().int().min(0).max(0xffffffff),
     next: positive,
+    relations: z
+      .record(
+        z.string().refine((k) => Object.hasOwn(wildlife.factions, k)),
+        z.number().int(),
+      )
+      .optional(),
     list: z.array(individual).max(66),
   })
   .refine(
@@ -97,4 +104,40 @@ export function populationHour(s: Game, sight: Set<number>) {
   const n = Math.min(src.nMin, 6 - local, 66 - p.list.length)
   for (let i = 0; i < n; i++)
     p.list.push({ id: p.next++, kind, cell, born: s.turn })
+}
+
+export const factions: Record<
+  number,
+  { name: string; standing: Record<number, number> }
+> = wildlife.factions
+export function standing(p: Population, kind: number, other = 0) {
+  const f = species[kind].faction
+  return (
+    (factions[f].standing[other] ?? -100) +
+    (other === 0 ? (p.relations?.[f] ?? 0) : 0)
+  )
+}
+export function reputation(p: Population, f: number, change: number) {
+  const rel = (p.relations ??= {})
+  rel[f] = (rel[f] ?? 0) + change
+}
+export function greet(s: Game, id: number) {
+  const p = s.population,
+    c = p?.list.find((c) => c.id === id)
+  if (
+    !p ||
+    !c ||
+    !species[c.kind].human ||
+    c.nap ||
+    c.greeted ||
+    c.cell !== s.player ||
+    standing(p, c.kind) < 0
+  )
+    return
+  c.greeted = true
+  const f = species[c.kind].faction
+  reputation(p, f, 1)
+  return (
+    '你和' + species[c.kind].name + '交谈。' + factions[f].name + '声望 +1。'
+  )
 }
