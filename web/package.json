@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run src",
     "preview": "vite preview",
-    "prepare-data": "node import-data.mjs",
+    "prepare-data": "node import-data.mjs && node prepare-fonts.mjs",
     "predev": "npm run prepare-data",
     "pretest": "npm run prepare-data",
     "prebuild": "npm run prepare-data",

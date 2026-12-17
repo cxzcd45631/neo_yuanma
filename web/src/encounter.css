@@ -108,7 +108,10 @@ dialog.encounter {
   white-space: pre-line;
   margin: 14px 0;
   line-height: 1.8;
-  overflow-wrap: anywhere;
+  line-break: strict;
+  overflow-wrap: break-word;
+  word-break: normal;
+  text-wrap: pretty;
 }
 .narrative .options {
   grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr));

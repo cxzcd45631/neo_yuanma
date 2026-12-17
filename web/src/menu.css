@@ -45,6 +45,16 @@
 .game-menu input {
   accent-color: var(--mint);
 }
+.game-menu select {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 8px;
+  color: inherit;
+  background: #202d32;
+  border: 1px solid #3e5055;
+  border-radius: 5px;
+  font: inherit;
+}
 .game-menu input[type='range'] {
   min-width: 0;
   flex: 1;

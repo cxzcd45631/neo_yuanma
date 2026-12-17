@@ -30,6 +30,7 @@ import { allTiles, baseFor, viewport, bounds, canStep } from './world'
 import { type Game, teamSight } from './state'
 import { plan } from './partner'
 import { Crosshair, Minus, Plus } from 'lucide-react'
+import { mapPanDelta } from './ui'
 const outline = [-50, 0, -30, -20, 30, -20, 50, 0, 30, 20, -30, 20]
 const gold = 0xffbe57,
   teal = 0x60f5d9
@@ -157,7 +158,7 @@ function draw(
     const text = new Text({
       text: label,
       style: {
-        fontFamily: 'sans-serif',
+        fontFamily: '"Neo Pixel Tiny", sans-serif',
         fontSize: 10,
         fontWeight: 'bold',
         fill: 0x11191c,
@@ -299,6 +300,22 @@ export function HexMap(props: Props) {
     dx: number
     dy: number
   } | null>(null)
+  function panBy(dx: number, dy: number) {
+    if (!stage) return
+    const c = allTiles[props.game.player],
+      scale = stage.app.stage.scale.x,
+      area = bounds(c.id)
+    setPan((current) => ({
+      x: Math.max(
+        (c.x - area.x) * scale,
+        Math.min(c.x * scale, current.x + dx),
+      ),
+      y: Math.max(
+        (c.y - area.y) * scale,
+        Math.min(c.y * scale, current.y + dy),
+      ),
+    }))
+  }
   useEffect(() => {
     let disposed = false,
       ready = false
@@ -315,6 +332,7 @@ export function HexMap(props: Props) {
         height: el.clientHeight,
       })
       ready = true
+      await document.fonts.load('10px "Neo Pixel Tiny"')
       if (disposed) {
         app.destroy(true)
         return
@@ -442,7 +460,17 @@ export function HexMap(props: Props) {
       <div
         className="canvas"
         ref={host}
+        tabIndex={0}
+        aria-label="游戏地图。WASD 或方向键平移，Shift 加速。"
+        onKeyDown={(e) => {
+          const delta = mapPanDelta(e.key, e.shiftKey)
+          if (!delta) return
+          e.preventDefault()
+          e.stopPropagation()
+          panBy(delta.x, delta.y)
+        }}
         onPointerDown={(e) => {
+          e.currentTarget.focus({ preventScroll: true })
           e.currentTarget.setPointerCapture(e.pointerId)
           gesture.current = { x: e.clientX, y: e.clientY, dx: pan.x, dy: pan.y }
         }}

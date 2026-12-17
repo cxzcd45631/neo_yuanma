@@ -16,6 +16,9 @@ const settings = z.object({
   mute: z.boolean(),
   smooth: z.boolean(),
   autosave: z.boolean(),
+  layout: z
+    .enum(['auto', '800', '1024', '1360', '1600', '2400'])
+    .default('auto'),
 })
 export type Options = z.infer<typeof settings>
 export const defaults: Options = {
@@ -24,6 +27,7 @@ export const defaults: Options = {
   mute: false,
   smooth: false,
   autosave: true,
+  layout: 'auto',
 }
 export function preferences() {
   try {

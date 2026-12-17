@@ -80,6 +80,8 @@ import { available } from './scavenge'
 import { WeatherBadge, Precipitation } from './WeatherDisplay'
 import { thermal } from './weather'
 import { MobileView } from './MobileView'
+import { RunReport } from './RunReport'
+import { interfaceCommand, selectedProfile } from './ui'
 import './mobile.css'
 import companion from '../../companion_100x77.png'
 const modesUI = {
@@ -112,6 +114,22 @@ function App() {
   const [session] = useState(load)
   const [menu, showMenu] = useState(false)
   const [options, change] = useState(preferences)
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }))
+  const profile = selectedProfile(
+    options.layout,
+    viewport.width,
+    viewport.height,
+  )
+  useEffect(() => {
+    function resize() {
+      setViewport({ width: window.innerWidth, height: window.innerHeight })
+    }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
   const [optionError, setOptionError] = useState(false)
   const [generation, restart] = useState(0)
   const [pendingBackup, setPendingBackup] = useState(false)
@@ -251,6 +269,57 @@ function App() {
     )
       setSelected(next.player)
   }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null
+      if (
+        e.repeat ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        target?.closest('input, select, textarea, [contenteditable=true]') ||
+        document.querySelector('dialog[open]') ||
+        menu ||
+        modal ||
+        end !== 'active'
+      )
+        return
+      if (e.key === ' ' && target?.closest('button, a')) return
+      const command = interfaceCommand(e.key)
+      if (!command) return
+      e.preventDefault()
+      if (command === 'menu') showMenu(true)
+      if (command === 'packs') setModal('packs')
+      if (command === 'conditions' || command === 'craft') {
+        setModal('packs')
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const panel = document.querySelector<HTMLDetailsElement>(
+              command === 'craft'
+                ? 'dialog.packs .workshop'
+                : 'dialog.packs .member.player .body-panel',
+            )
+            if (panel) {
+              panel.open = true
+              panel.scrollIntoView({ block: 'nearest' })
+            }
+          }),
+        )
+      }
+      if (command === 'camp' && rest) setModal('rest')
+      if (
+        command === 'scavenge' &&
+        selected === game.player &&
+        game.survey
+      )
+        setModal('survey')
+      if (command === 'map')
+        document.querySelector<HTMLButtonElement>('.map-toggle')?.click()
+      if (command === 'end') send({ type: 'end' })
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [game, menu, modal, end, selected, rest])
   function save() {
     try {
       persist(localStorage, game, pendingBackup)
@@ -329,7 +398,7 @@ function App() {
                 ? '无法通行'
                 : '移动'
   const screen = (
-    <main key={generation}>
+    <main key={generation} data-ui-profile={profile.id}>
       <header>
         <div className="brand">
           <span>
@@ -758,6 +827,11 @@ function App() {
                     </p>
                   )}
                   <p>
+                    快捷键沿用原作：F1 打开菜单，I / Q 打开背包，C 查看身体状况，X
+                    打开制作，M 打开地图，R 打开营地，E 打开搜刮，空格结束回合。地图获得焦点后可用
+                    WASD 或方向键平移，按住 Shift 加速。
+                  </p>
+                  <p>
                     进度保存在本浏览器。
                     {failed &&
                       '当前无法自动保存。开始新局前会尝试备份原始存档。'}
@@ -801,6 +875,15 @@ function App() {
                   </p>
                   {game.story && end !== 'active' && (
                     <StoryReport game={game} />
+                  )}
+                  {end !== 'active' && (
+                    <RunReport
+                      game={game}
+                      reason={
+                        storyDeath(game) ??
+                        (fallen === 'player' ? '你' : '小尾') + lossReason
+                      }
+                    />
                   )}
                   {end !== 'active' && <MenuButton />}
                   <FieldSetup

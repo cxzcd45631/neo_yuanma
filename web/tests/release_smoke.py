@@ -155,6 +155,21 @@ def play(page, url, touch, portrait):
     ready()
     assert saved() == previous
 
+    # Stage 62: source fonts, explicit GUIValues profiles and keyboard return paths.
+    page.keyboard.press("F1")
+    expect(menu).to_be_visible()
+    menu.get_by_label("界面布局", exact=True).select_option("800")
+    expect(page.locator("main")).to_have_attribute("data-ui-profile", "800")
+    page.wait_for_function("document.fonts.check('16px \\\"Neo Pixel Tiny\\\"')")
+    menu.get_by_label("界面布局", exact=True).select_option("1024")
+    expect(page.locator("main")).to_have_attribute("data-ui-profile", "1024")
+    page.wait_for_function("document.fonts.check('16px \\\"Neo Pixel Mid\\\"')")
+    menu.get_by_label("界面布局", exact=True).select_option("auto")
+    press("继续游戏")
+    page.keyboard.press("i")
+    expect(page.locator("dialog.packs")).to_be_visible()
+    press("关闭背包")
+
     def skill(key):
         return page.locator(f'[data-skill="{key}"]')
 

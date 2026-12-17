@@ -2,6 +2,7 @@ import { createContext, useContext, useRef, useEffect, useState } from 'react'
 import { Menu, Volume2, HardDrive, Monitor, X } from 'lucide-react'
 import { backupKey, decode, defaults, type Options } from './storage'
 import { cue } from './sound'
+import { interfaceProfiles, type LayoutChoice } from './ui'
 import type { Game } from './state'
 import './menu.css'
 
@@ -129,6 +130,24 @@ export function GameMenu({
           </label>
           <button onClick={() => change(defaults)}>恢复默认设置</button>
         </div>
+        <label>
+          界面布局
+          <select
+            aria-label="界面布局"
+            value={o.layout}
+            onChange={(e) =>
+              change({ ...o, layout: e.target.value as LayoutChoice })
+            }
+          >
+            <option value="auto">自动匹配窗口</option>
+            {interfaceProfiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.width} × {p.height}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>沿用原版 GUIValues 的像素字体、标签和缩放档案；窗口较小时仍保留响应式操作。</p>
         {optionError && <p role="alert">偏好设置仅在本次会话生效。</p>}
         <h3>
           <HardDrive /> 进度 · 第 {game.turn} 回合

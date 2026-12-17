@@ -1,8 +1,18 @@
+@font-face {
+  font-family: 'Neo Pixel Tiny';
+  src: url('../../assets/fonts/169_Preloader_PixelTiny_pixeltiny.ttf')
+    format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Neo Pixel Mid';
+  src: url('./generated/pixelmid.ttf') format('truetype');
+  font-display: swap;
+}
 :root {
-  font:
-    14px/1.5 'Microsoft Yahei',
-    'Noto Sans CJK SC',
-    sans-serif;
+  --font-body:
+    'Neo Pixel Tiny', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif;
+  font: 16px/1.5 var(--font-body);
   color: #ebefe9;
   background: #101619;
   --gold: #ffc46b;
@@ -22,9 +32,16 @@ p,
 ol {
   margin: 0;
 }
+body {
+  line-break: strict;
+  overflow-wrap: break-word;
+}
 button {
   cursor: pointer;
   font: inherit;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: break-word;
   color: inherit;
   background: #202d32;
   border: 1px solid #3e5055;
@@ -56,6 +73,22 @@ main {
   min-height: 690px;
   display: flex;
   flex-direction: column;
+  font-family: var(--font-body);
+}
+main[data-ui-profile='1024'],
+main[data-ui-profile='1360'] {
+  --font-body:
+    'Neo Pixel Mid', 'Microsoft Yahei', 'Noto Sans CJK SC', sans-serif;
+}
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+.canvas:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.canvas:focus-visible {
+  outline-offset: -2px;
 }
 header,
 .brand,
@@ -547,6 +580,25 @@ li.ai {
 [role='dialog'] h2,
 .fail {
   color: var(--gold);
+}
+.run-report {
+  margin: 14px 0;
+  line-break: strict;
+}
+.run-report > strong {
+  color: var(--mint);
+}
+.run-report details {
+  margin-top: 10px;
+}
+.run-report summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+.run-report p[role='status'] {
+  min-height: 1.2em;
+  margin: 7px 0;
+  font-size: 12px;
 }
 @media (max-height: 800px) {
   aside section {
