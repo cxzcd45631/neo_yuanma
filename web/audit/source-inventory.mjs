@@ -1,14 +1,8 @@
 // Inventory of source records and selected generated-data fields. This does not
 // classify gameplay, reachability, or original-SWF equivalence.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { XMLParser } from 'fast-xml-parser'
-const parser = new XMLParser({ ignoreAttributes: false, processEntities: false })
+import { rows } from './xml.mjs'
 const content = JSON.parse(readFileSync(new URL('../src/content.json', import.meta.url)))
-function rows(name) {
-  const file = new URL(`../../data/${name}.xml`, import.meta.url)
-  const tables = parser.parse(readFileSync(file, 'utf8')).pma_xml_export.database.table
-  return tables.map(t => Object.fromEntries(t.column.map(c => [c['@_name'], c['#text'] ?? ''])))
-}
 const names = ['itemtypes', 'recipes', 'conditions', 'battlemoves', 'attackmodes', 'creatures', 'encounters', 'maps', 'encountertriggers', 'dmcplaces']
 const counts = Object.fromEntries(names.map(name => [name, rows(name).length]))
 const items = rows('itemtypes').map(r => {

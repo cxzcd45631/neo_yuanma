@@ -1,5 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import { auditGraph } from './response-audit.mjs'
+import { probe } from './probe.mjs'
+import { creationOptions, uses, recipeScope, methods, duplicates, movementDecisions } from './scope.mjs'
+import { hasProof } from './opening-proof.mjs'
+
 // Source-record baseline. Unknown means insufficient evidence, never zero coverage.
 const inventory = JSON.parse(readFileSync(new URL('./source-inventory.json', import.meta.url)))
 const content = JSON.parse(readFileSync(new URL('../src/content.json', import.meta.url)))
@@ -7,78 +12,394 @@ const review = JSON.parse(readFileSync(new URL('./reviewed-evidence.json', impor
 const E = (status = 'unknown', evidence = '', note = '') => ({ status, evidence, note })
 const S = (data = E(), logic = E(), ui = E(), swf = E()) => ({ data, logic, ui, swf })
 const partial = (evidence, note = '') => E('partial', evidence, note)
+const met = (evidence, note) => E('met', evidence, note)
+const missing = (evidence, note) => E('missing', evidence, note)
+const creation = creationOptions(content)
+const audit = auditGraph(inventory, content)
+const runtime = await probe(audit, creation, content)
+const browser = hasProof()
+const recipes = recipeScope(runtime.actions)
 const entries = []
 function add(kind, id, label, source, status, extra = {}) {
+  if (runtime.battle[kind]?.has(id))
+    status.logic = partial(
+      'web/audit/probe.mjs: battleProbe',
+      kind === 'creature' ? '构造同格接敌与读档' : '构造战斗并执行，校验错误目标和过期操作',
+    )
   entries.push({ kind, id: String(id), label, source, ...status, ...extra })
 }
+const starting = new Set(creation.choices.map((r) => r.key))
+const referenced = new Set(
+  [...audit.responses.values()].filter((r) => r.reason === 'matched').flatMap((r) => r.edge.needs),
+)
 for (const r of inventory.items) {
-  // Group numbers are retained as identity, not treated as proof of function.
   const group = Number(r.key.split('.')[0])
-  let status = S(r.cargo || r.basic.length ? partial('web/src/content.json: scavengingData.cargo/items', '所选字段存在，完整字段与关联待核实') : E())
-  add('item', r.key, r.description || r.name, `data/itemtypes.xml#id=${r.id}`, status, {sourceId:r.id, classification: r.key === '0.0' ? 'blank-candidate' : group === 90 ? 'group-90-response' : group === 91 || group === 96 ? 'group-skill-or-trait-candidate' : 'unclassified'})
-}
-for (const r of inventory.recipes) {
-  let status = S(r.generatedPlan ? partial('web/src/content.json: crafting.plans', '未核对全部替代材料和效果') : E())
-  add('recipe', r.id, r.name, `data/recipes.xml#nID=${r.id}`, status)
-}
-for (const r of inventory.conditions) {
-  let status = S(r.selectedGeneratedFields.length ? partial('web/src/content.json: ' + r.selectedGeneratedFields.join(', '), '部分效果或派生数据存在') : E())
-  add('condition', r.id, r.name, `data/conditions.xml#id=${r.id}`, status, {classification:r.id === 1 ? 'blank-candidate' : 'unclassified'})
-}
-for (const r of inventory.battleMoves) add('battleMove', r.id, r.name, `data/battlemoves.xml#id=${r.id}`, S(r.generatedProjection ? partial('web/src/content.json: combatData.actions', '缺少原版前置条件与效果字段') : E()))
-for (const r of inventory.attackModes) add('attackMode', r.id, r.name, `data/attackmodes.xml#id=${r.id}`, S(r.generatedProjection ? partial('web/src/content.json: combatData.attacks', '只导入部分字段') : E()))
-for (const r of inventory.weapons) add('weapon', r.key, r.name, `data/itemtypes.xml#id=${r.id}`, S(r.generatedWeapon ? partial('web/src/content.json: combatData.weapons', '仅选定武器和手持槽位') : E()))
-for (const r of inventory.creatures) add('creature', r.id, r.name, `data/creatures.xml#id=${r.id}`, S(r.generatedProjection ? partial('web/src/content.json: wildlife.types', '非玩家类型的部分数据') : E()), {classification:r.id === 23 ? 'player-excluded' : 'non-player'})
-for (const r of inventory.encounterRecords) {
-  let status = S(r.generated ? partial('web/src/content.json: campaign.nodes', '节点存在，效果和边可能不完整') : E('unknown', 'web/src/content.json: campaign.nodes', '节点没有生成，可能另有其他表现'))
-  if (r.id === 1) status = S()
-  add('encounter', r.id, r.name, `data/encounters.xml#id=${r.id}`, status, {classification:r.id === 1 ? 'null-encounter-excluded' : 'candidate'})
-  if (r.id === 1) continue
-  r.responses.forEach((edge, index) => {
-    let data = E()
-    if (r.generated && edge.reason === 'target-not-generated') data = partial('web/import-story.mjs: target not included', '此剧情图缺失目标分支，其他实现路径待核实')
-    else if (r.generated && edge.reason === 'self') data = E('unknown', 'web/import-story.mjs: self response filtered', '自循环用途待验证')
-    else if (r.generated && edge.reason === 'included-by-target') data = partial('web/src/content.json: campaign.nodes edges', '目标存在，条件、概率与效果待逐条核验')
-    add('response', `${r.id}:${index + 1}`, `${r.id} → ${edge.target}`, `data/encounters.xml#id=${r.id}`, S(data), {needs:edge.needs,target:edge.target,weight:edge.weight,raw:edge.source,ordinal:index+1})
+  const classification =
+    r.key === '0.0'
+      ? 'blank'
+      : group === 90
+        ? 'proxy'
+        : starting.has(r.key)
+          ? 'creation'
+          : [91, 96].includes(group)
+            ? 'other-skill-trait'
+            : 'other-definition'
+  const data =
+    r.cargo || r.basic.length
+      ? partial('web/src/content.json: scavengingData.cargo/items', '物品字段')
+      : starting.has(r.key)
+        ? partial('web/src/content.json: field.skill.abilities', '开局选择')
+        : referenced.has(r.key)
+          ? partial('web/src/content.json: campaign.nodes', '响应引用')
+          : E()
+  add('item', r.key, r.description || r.name, 'data/itemtypes.xml#id=' + r.id, S(data), {
+    sourceId: r.id,
+    classification,
   })
 }
-for (const r of inventory.maps) add('map', r.id, r.name, `data/maps.xml#id=${r.id}`, S(r.selectedMichiganSource ? partial('web/import-data.mjs: rows(maps)[2]', '源地图地形被读取并转换') : E()))
-for (const r of inventory.triggers) add('trigger', r.id, r.name, `data/encountertriggers.xml#id=${r.id}`, S(r.selectedFixedTrigger || r.selectedRandomRoot ? partial('web/src/content.json: campaign.triggers/roots', '按遭遇号映射，原始条件需复核') : E()), {classification:r.id === 1 ? 'blank-candidate' : 'candidate', encounter:r.encounter})
-for (const r of inventory.cityPlaces) add('cityPlace', r.id, r.image, `data/dmcplaces.xml#id=${r.id}`, S(r.selectedPlaceMenu || r.generatedStoryNode ? partial('web/src/content.json: detroit.places/campaign.nodes', '另有银行专用入口') : E()), {encounter:r.encounter,x:r.x,y:r.y})
+for (const { key, table, label, cost, ids, excludes, exact } of creation.choices) {
+  const data = exact ? met('web/audit/scope.mjs: creationOptions', '选项名、点数、214 槽状态与互斥') : E()
+  const logic = exact ? met('web/audit/probe.mjs: skillList', '选点、重复、互斥、超支与存读档') : E()
+  const ui =
+    exact && browser ? met('web/audit/verify_openings.py: check_skills', '选择、剩余点数、互斥及取消') : E()
+  add('creationChoice', key, label, 'data/treasuretable.xml#id=' + table, S(data, logic, ui), {
+    cost,
+    ids,
+    excludes,
+  })
+}
+for (const { key, slot, ids, label, sourceId, alias } of uses(content)) {
+  const data = alias
+    ? partial('web/src/content.json: nutrition.uses.' + alias, '主效果和风险编号对应，顺序及其他效果待核实')
+    : E()
+  add('itemUse', key + '@' + slot, label, 'data/itemtypes.xml#id=' + sourceId, S(data), { slot, ids, alias })
+}
+for (const [i, r] of inventory.recipes.entries()) {
+  const { id, reverse, forward, undo } = recipes[i]
+  if (r.id !== id) throw Error('Stale inventory for recipe ' + id)
+  const data = r.generatedPlan
+    ? partial('web/src/content.json: crafting.plans', '未核对全部替代材料和效果')
+    : missing('web/import-data.mjs: workshop', 'crafting.plans 无此原版配方')
+  const logic = forward
+    ? partial('web/src/craft.ts: recipes.' + forward, '动作注册，材料与结算待核实')
+    : missing('web/src/craft.ts: recipes', '无此配方的正向操作，其他系统另查')
+  const source = 'data/recipes.xml#nID=' + id
+  add('recipe', id, r.name, source, S(data, logic))
+  if (reverse)
+    add(
+      'reverseRecipe',
+      id,
+      r.name,
+      source,
+      S(
+        content.crafting.plans[id]?.reverse === reverse
+          ? partial('web/src/content.json: crafting.plans', '反向标记对应')
+          : missing('web/import-data.mjs: workshop', '未保留反向标记'),
+        undo
+          ? partial('web/src/craft.ts: recipes.' + undo, '已注册拆解')
+          : missing('web/src/craft.ts: recipes', '无显式拆解动作'),
+      ),
+      { reverse },
+    )
+}
+for (const r of inventory.conditions) {
+  let status = S(
+    r.selectedGeneratedFields.length
+      ? partial('web/src/content.json: ' + r.selectedGeneratedFields.join(', '), '部分效果或派生数据存在')
+      : E(),
+  )
+  add('condition', r.id, r.name, `data/conditions.xml#id=${r.id}`, status, {
+    classification: r.id === 1 ? 'blank-candidate' : 'unclassified',
+  })
+}
+for (const r of inventory.battleMoves)
+  add(
+    'battleMove',
+    r.id,
+    r.name,
+    `data/battlemoves.xml#id=${r.id}`,
+    S(
+      r.generatedProjection
+        ? partial('web/src/content.json: combatData.actions', '缺少原版前置条件与效果字段')
+        : E(),
+    ),
+  )
+for (const r of inventory.attackModes)
+  add(
+    'attackMode',
+    r.id,
+    r.name,
+    `data/attackmodes.xml#id=${r.id}`,
+    S(r.generatedProjection ? partial('web/src/content.json: combatData.attacks', '只导入部分字段') : E()),
+  )
+for (const r of inventory.weapons)
+  add(
+    'weapon',
+    r.key,
+    r.name,
+    `data/itemtypes.xml#id=${r.id}`,
+    S(r.generatedWeapon ? partial('web/src/content.json: combatData.weapons', '仅选定武器和手持槽位') : E()),
+  )
+for (const r of inventory.creatures)
+  add(
+    'creature',
+    r.id,
+    r.name,
+    `data/creatures.xml#id=${r.id}`,
+    S(r.generatedProjection ? partial('web/src/content.json: wildlife.types', '非玩家类型的部分数据') : E()),
+    { classification: r.id === 23 ? 'player-excluded' : 'non-player' },
+  )
+const responseEvidence = 'web/audit/response-audit.mjs: matchEdges'
+for (const r of inventory.encounterRecords) {
+  const source = 'data/encounters.xml#id=' + r.id
+  const scene = audit.scenes.get(r.id)
+  const data = scene?.plain
+    ? met('web/audit/response-audit.mjs: auditGraph', '纯叙事页及唯一无需求响应')
+    : scene
+      ? partial('web/src/content.json: campaign.nodes', '节点存在，效果和边可能不完整')
+      : r.id === 1
+        ? E()
+        : E('unknown', 'web/src/content.json: campaign.nodes', '节点没有生成，可能另有其他表现')
+  const classification =
+    r.id === 1 ? 'null-encounter-excluded' : ['normal', 'scavenge', 'combat', 'hacking'][r.encounterType]
+  add('encounter', r.id, r.name, source, S(data), { classification })
+  if (r.id === 1) continue
+  r.responses.forEach((edge, index) => {
+    const id = r.id + ':' + (index + 1)
+    const { reason, unresolved } = audit.responses.get(id)
+    let data = E()
+    if (reason === 'target')
+      data = missing('web/import-story.mjs: target not included', '该响应的目标未导入剧情图')
+    else if (reason === 'self')
+      data = E('unknown', 'web/import-story.mjs: self response filtered', '自循环用途待验证')
+    else if (reason === 'matched')
+      data = met(responseEvidence, '需求、数量、目标、顺序、权重、充能和前置对应')
+    else if (reason === 'requirement') data = partial(responseEvidence, '需求未解析 ' + unresolved.join('+'))
+    else if (reason !== 'outside') data = partial(responseEvidence, '响应字段不完整')
+    const result = runtime.results.get(id)
+    const evidence = 'web/audit/probe.mjs: seed ' + result?.seed
+    const logic = result?.met
+      ? met(evidence, '普通无条件退出，非法、过期、读档及副作用检查')
+      : result
+        ? partial(evidence, '构造来源与条件，验证跳转及读档，成本与效果待查')
+        : E()
+    add('response', id, r.id + ' → ' + edge.target, source, S(data, logic), {
+      needs: edge.needs,
+      target: edge.target,
+      weight: edge.weight,
+      raw: edge.source,
+      ordinal: index + 1,
+      classification: reason,
+    })
+  })
+}
+for (const r of inventory.maps)
+  add(
+    'map',
+    r.id,
+    r.name,
+    `data/maps.xml#id=${r.id}`,
+    S(
+      r.selectedMichiganSource
+        ? partial('web/import-data.mjs: rows(maps)[2]', '源地图地形被读取并转换')
+        : E(),
+    ),
+  )
+for (const r of inventory.triggers)
+  add(
+    'trigger',
+    r.id,
+    r.name,
+    `data/encountertriggers.xml#id=${r.id}`,
+    S(
+      r.selectedFixedTrigger || r.selectedRandomRoot
+        ? partial('web/src/content.json: campaign.triggers/roots', '按遭遇号映射，原始条件需复核')
+        : E(),
+    ),
+    { classification: r.id === 1 ? 'blank-candidate' : 'candidate', encounter: r.encounter },
+  )
+for (const r of inventory.cityPlaces)
+  add(
+    'cityPlace',
+    r.id,
+    r.image,
+    `data/dmcplaces.xml#id=${r.id}`,
+    S(
+      r.selectedPlaceMenu || r.generatedStoryNode
+        ? partial('web/src/content.json: detroit.places/campaign.nodes', '另有银行专用入口')
+        : E(),
+    ),
+    { encounter: r.encounter, x: r.x, y: r.y },
+  )
 // These are named AS3 methods, a reproducible method inventory rather than a
 // complete count of every behaviour hidden within the large Move method.
-const behaviours = [
-  ['EquipBestWeapon', '选择武器'], ['TakeItem', '收纳和替换物品'],
-  ['ExchangeFactionInfo', '交流派系信息'], ['GetBattleMove2', '选择战斗动作'],
-  ['Move', '野外移动与决策'], ['DepositLoot', '储存战利品'],
-  ['LootHex', '搜集地面物品'], ['TimeToSleep', '决定睡眠时机'],
-  ['ApproachHex', '接近目标'], ['HandleEncounter', '处理遭遇'],
-]
-for (const [id, name] of behaviours) add('behaviourMethod', id, name, `src/AICreature.as#${id}`, S(), {classification:'method-inventory'})
-add('behaviour', 'unclassified', 'NPC 行为条目尚待建立', 'src/AICreature.as', S(), {classification:'denominator-unknown'})
-for (const ending of inventory.endings) add('endingTarget', ending.target, ending.encounter ?? '未找到目标遭遇', 'data/conditions.xml: EndGame; src/Player.as#EndGame', S(ending.generatedNode ? partial('web/src/content.json: campaign.nodes', '结局文本节点存在，触发路径待核验') : E()), ending)
-add('ending', 'unclassified', '死亡及其他结局分类尚待建立', 'src/PlayState.as#EndGame', S(), {classification:'denominator-unknown'})
+const behaviours = new Map([
+  ['EquipBestWeapon', '选择武器'],
+  ['TakeItem', '收纳和替换物品'],
+  ['ExchangeFactionInfo', '交流派系信息'],
+  ['GetBattleMove2', '选择战斗动作'],
+  ['Move', '野外移动与决策'],
+  ['DepositLoot', '储存战利品'],
+  ['LootHex', '搜集地面物品'],
+  ['TimeToSleep', '决定睡眠时机'],
+  ['ApproachHex', '接近目标'],
+  ['HandleEncounter', '处理遭遇'],
+])
+for (const id of methods())
+  add('behaviourMethod', id, behaviours.get(id) ?? id, `src/AICreature.as#${id}`, S(), {
+    classification: 'method-inventory',
+  })
+for (const { id, label, anchor, fn, note } of movementDecisions()) {
+  const logic = fn
+    ? partial('web/src/wild.ts: ' + fn, note)
+    : missing('web/src/wild.ts: roam', '野外决策未实现该分支，参见 population.ts 的个体状态')
+  add(
+    'movementDecision',
+    id,
+    label,
+    'src/AICreature.as#Move',
+    S(E('not-applicable', '', '原版代码分支，无独立数据行'), logic),
+    { anchor },
+  )
+}
+add('behaviour', 'unclassified', 'NPC 行为条目尚待建立', 'src/AICreature.as', S(), {
+  classification: 'denominator-unknown',
+})
+for (const ending of inventory.endings)
+  add(
+    'endingTarget',
+    ending.target,
+    ending.encounter ?? '未找到目标遭遇',
+    'data/conditions.xml: EndGame; src/Player.as#EndGame',
+    S(
+      ending.generatedNode
+        ? partial('web/src/content.json: campaign.nodes', '结局文本节点存在，触发路径待核验')
+        : E(),
+    ),
+    ending,
+  )
+for (const fatal of inventory.fatalConditions) {
+  const { id, name, directEncounters } = fatal
+  const found =
+    content.campaign.effects[id]?.fatal ||
+    ['food', 'water'].some((k) => content.nutrition[k].some((c) => c.id === id && c.fatal))
+  const data = found
+    ? met('web/src/content.json: campaign.effects / nutrition.food / nutrition.water', '该编号的致死标志一致')
+    : E()
+  const logic = [2, 32].includes(id)
+    ? partial('web/src/metabolism.test.ts: fatal thirst or hunger', '债务阈值与读档')
+    : E()
+  add('fatalFlag', id, name, 'data/conditions.xml#id=' + id, S(data, logic), { directEncounters })
+}
+add('ending', 'unclassified', '死亡及其他结局分类尚待建立', 'src/PlayState.as#EndGame', S(), {
+  classification: 'denominator-unknown',
+})
 // Hand-reviewed evidence is maintained separately so a rescan never resets it.
-const byId = new Map(entries.map(entry => [`${entry.kind}|${entry.id}`, entry]))
+const byId = new Map(entries.map((entry) => [`${entry.kind}|${entry.id}`, entry]))
 for (const [key, columns] of Object.entries(review)) {
   const entry = byId.get(key)
   if (!entry) throw new Error(`Reviewed entry no longer exists: ${key}`)
   for (const [column, value] of Object.entries(columns)) {
-    if (!['data', 'logic', 'ui', 'swf'].includes(column)) throw new Error(`Unknown evidence column: ${column}`)
-    if (!['met', 'partial', 'missing', 'unknown', 'not-applicable'].includes(value.status)) throw new Error(`Invalid status: ${key}`)
-    if (['met', 'partial', 'missing'].includes(value.status) && !value.evidence) throw new Error(`Missing evidence: ${key}`)
+    if (!['data', 'logic', 'ui', 'swf'].includes(column))
+      throw new Error(`Unknown evidence column: ${column}`)
+    if (!['met', 'partial', 'missing', 'unknown', 'not-applicable'].includes(value.status))
+      throw new Error(`Invalid status: ${key}`)
+    if (['met', 'partial', 'missing'].includes(value.status) && !value.evidence)
+      throw new Error(`Missing evidence: ${key}`)
     entry[column] = value
   }
 }
+// A successful browser replay upgrades only the action actually taken.
+// Keep the earlier reviewed evidence intact in reviewed-evidence.json.
+if (browser)
+  for (const [key, route] of runtime.ui) {
+    const entry = byId.get(key)
+    const proof = 'web/audit/verify_openings.py: openings.json #' + route
+    if (entry.kind === 'response' && ['unknown', 'partial'].includes(entry.ui.status)) {
+      if (entry.ui.evidence) entry.previousUI = entry.ui
+      entry.ui = met(proof, '新局点击并观察目标，回到地图后刷新')
+    } else if (entry.ui.status === 'unknown') entry.ui = partial(proof, '从新局到达，其他分支待核实')
+  }
 const exclusions = { item: ['0.0'], creature: ['23'], encounter: ['1'], trigger: ['1'], condition: ['1'] }
-const order = ['item','recipe','condition','battleMove','attackMode','weapon','creature','encounter','response','map','trigger','cityPlace','behaviourMethod','behaviour','endingTarget','ending']
-const columns = ['data','logic','ui','swf']
-const summaries = Object.fromEntries(order.map(kind => {
-  const all = entries.filter(x => x.kind === kind)
-  const counted = all.filter(x => !(exclusions[kind] ?? []).includes(x.id) && x.classification !== 'denominator-unknown')
-  const status = Object.fromEntries(columns.map(col => [col, Object.fromEntries(['met','partial','missing','unknown','not-applicable'].map(v => [v,counted.filter(x => x[col].status === v).length]))]))
-  return [kind, {sourceRecords:all.length, excluded:all.filter(x => (exclusions[kind] ?? []).includes(x.id)).map(x => x.id), candidateDenominator: kind === 'behaviour' || kind === 'ending' ? null : counted.length, status}]
-}))
-const result = { version:1, description:'Provisional source-record baseline, not a measured completion rate. Unknown and partial statuses are not successes.', exclusions, summaries, entries }
+const order = [...new Set(entries.map((e) => e.kind))]
+// A verified denominator covers only the stated unit, never every use or path.
+const units = {
+  creationChoice: '开局可选项',
+  itemUse: '物品与使用槽组合',
+  recipe: '正向配方定义',
+  reverseRecipe: '可拆解配方定义',
+  creature: '非玩家生物定义',
+  behaviourMethod: 'AICreature 方法声明',
+  movementDecision: 'Move 选目标的决策分支',
+  endingTarget: 'EndGame 目标编号',
+  fatalFlag: '致死标记',
+}
+const columns = ['data', 'logic', 'ui', 'swf']
+const summaries = Object.fromEntries(
+  order.map((kind) => {
+    const all = entries.filter((x) => x.kind === kind)
+    const counted = all.filter(
+      (x) => !(exclusions[kind] ?? []).includes(x.id) && x.classification !== 'denominator-unknown',
+    )
+    const status = Object.fromEntries(
+      columns.map((col) => [
+        col,
+        Object.fromEntries(
+          ['met', 'partial', 'missing', 'unknown', 'not-applicable'].map((v) => [
+            v,
+            counted.filter((x) => x[col].status === v).length,
+          ]),
+        ),
+      ]),
+    )
+    return [
+      kind,
+      {
+        verifiedUnit: units[kind] ?? null,
+        sourceRecords: all.length,
+        excluded: all.filter((x) => (exclusions[kind] ?? []).includes(x.id)).map((x) => x.id),
+        candidateDenominator: kind === 'behaviour' || kind === 'ending' ? null : counted.length,
+        status,
+      },
+    ]
+  }),
+)
+const classificationCounts = (kind) =>
+  Object.fromEntries(
+    Object.entries(
+      Object.groupBy(
+        entries.filter((e) => e.kind === kind),
+        (e) => e.classification,
+      ),
+    ).map(([k, v]) => [k, v.length]),
+  )
+const responseRows = entries.filter((e) => e.kind === 'response')
+const details = {
+  browserRoutes: browser ? runtime.routeCount : 0,
+  graph: audit.graph,
+  itemClasses: classificationCounts('item'),
+  encounterTypes: classificationCounts('encounter'),
+  responseClasses: classificationCounts('response'),
+  unprobed: responseRows
+    .filter((e) => e.data.status === 'met' && e.logic.status === 'unknown')
+    .map((e) => e.id),
+  duplicateResponses: duplicates(responseRows, (e) => e.source + ' ' + e.raw),
+  sharedRecipeNames: duplicates(inventory.recipes, (r) => r.name),
+  sharedCityCoordinates: duplicates(inventory.cityPlaces, (r) => [r.x, r.y].join(',')),
+}
+const result = {
+  version: 2,
+  description: 'Source units and scoped evidence. Counts do not measure overall gameplay parity.',
+  exclusions,
+  summaries,
+  details,
+  entries,
+}
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(result, null, 2) + '\n')
-console.log(JSON.stringify(summaries,null,2))
+console.table(
+  Object.entries(summaries).map(([kind, s]) => ({
+    kind,
+    total: s.candidateDenominator,
+    ...Object.fromEntries(columns.map((k) => [k, s.status[k].met])),
+  })),
+)

@@ -112,10 +112,13 @@ test('live ending targets and fatal conditions are distinct source inventories',
   assert.match(endGame, /new EndState\(\)/)
 })
 
-test('selected behaviour methods exist in original source', () => {
+test('all AICreature declarations include getter and setter identities', () => {
   const source = readFileSync(new URL('../../src/AICreature.as', import.meta.url), 'utf8')
   const baseline = JSON.parse(readFileSync(new URL('./coverage-baseline.json', import.meta.url)))
   const methods = baseline.entries.filter(e => e.kind === 'behaviourMethod')
-  assert.equal(methods.length, 10)
-  for (const method of methods) assert.match(source, new RegExp(`function\\s+${method.id}\\s*\\(`))
+  const names = source.split('\n').filter(line=>line.includes(' function '))
+    .map(line=>line.split(' function ')[1].split('(')[0])
+  assert.equal(names.length,29)
+  assert.deepEqual(methods.map(m=>m.id),names)
+  assert.ok(names.includes('get SaveData') && names.includes('set SaveData'))
 })

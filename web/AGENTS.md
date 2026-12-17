@@ -8,7 +8,7 @@
 
 第八至十三阶段按用户要求只做源码、XML 和网页验证，未运行原版 SWF 对照。详见[第八阶段记录](../docs/web-progress.md#第八阶段天气体温与庇护)、[第九阶段记录](../docs/web-progress.md#第九阶段衣物穿戴与保温)、[第十阶段记录](../docs/web-progress.md#第十阶段衣物耐久与损坏)、[第十一阶段记录](../docs/web-progress.md#第十一阶段衣物口袋)、[第十二阶段记录](../docs/web-progress.md#第十二阶段物品旋转与空间整理)和[第十三阶段记录](../docs/web-progress.md#第十三阶段多层容器与嵌套收纳)。
 
-本文适用于 `web/`。第 47 至 57 阶段的范围和差异见[全图开发记录](../docs/web-progress.md#第-47-至-57-阶段全图开发记录)。接手前查[第 58 至 60 阶段联调记录](../docs/web-progress.md#第-58-至-60-阶段载具菜单与联调)和[发布检查](../docs/web-release.md)，接下来按第 61 阶段统计覆盖范围。以下实现细节以 v0.2.1 为基线。接手时先看[当前进度和下一阶段验收方式](../docs/web-progress.md)，再查[原作规则对照和运行说明](README.md)。仓库根目录的构建脚本用于 Flash 工程。
+本文适用于 `web/`。第 47 至 57 阶段的范围和差异见[全图开发记录](../docs/web-progress.md#第-47-至-57-阶段全图开发记录)。接手前查[第 58 至 60 阶段联调记录](../docs/web-progress.md#第-58-至-60-阶段载具菜单与联调)和[发布检查](../docs/web-release.md)，第 61 阶段已建立[第二版覆盖基线](../docs/web-coverage.md#第-61-阶段第二版基线)。在 web 目录用 `npm run audit:check` 复核。网页输入变化后先跑 `npm run audit:ui` 和 `npm run audit:generate`，再检查。人工证据写在 `audit/reviewed-evidence.json`，构造状态的测试不计入正常入口。以下实现细节以 v0.2.1 为基线。接手时先看[当前进度和下一阶段验收方式](../docs/web-progress.md)，再查[原作规则对照和运行说明](README.md)。仓库根目录的构建脚本用于 Flash 工程。
 
 ## 先查原作，再移植给玩家，最后适配小尾
 
