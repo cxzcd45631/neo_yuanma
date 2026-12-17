@@ -1,7 +1,8 @@
+import { options } from './battle'
 import { useRef, useEffect } from 'react'
 import type { Game } from './state'
 import type { Action } from './game'
-import { opponent } from './battle'
+import { opponent } from './battleState'
 import { species } from './population'
 import './encounter.css'
 export function BattlePanel({
@@ -34,20 +35,30 @@ export function BattlePanel({
       <div className="face">
         <img src={kind.image} alt="" />
         <h2>{kind.name}</h2>
+        <span>
+          对方创伤 {Math.round((c.trauma ?? 0) * 100)}%<br />
+          你的伤处 {s.team.player.wounds?.length ?? 0}
+        </span>
       </div>
+      <p>每轮 36 秒 · 武器标注有效距离。拉开距离更容易撤离。</p>
       <div className="options">
-        <button
-          onClick={() =>
-            send({
-              type: 'combat',
-              target: b.target,
-              round: b.round,
-              move: 'withdraw',
-            })
-          }
-        >
-          撤离
-        </button>
+        {options(s).map((o) => (
+          <button
+            key={o.key}
+            disabled={!!o.reason}
+            onClick={() =>
+              send({
+                type: 'combat',
+                target: b.target,
+                round: b.round,
+                move: o.key,
+              })
+            }
+          >
+            {o.label}
+            {o.reason ? ' · ' + o.reason : ''}
+          </button>
+        ))}
       </div>
       <ol aria-live="polite">
         {b.log.map((l, i) => (

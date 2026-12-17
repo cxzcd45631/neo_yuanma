@@ -36,8 +36,15 @@ function chestRisks(w: Wound) {
   return count
 }
 export function accident(m: Member, name: string, roll: () => number) {
+  return inflict(m, accidents[name] ?? [], roll)
+}
+export function inflict(
+  m: Member,
+  hits: { cut: number; blunt: number }[],
+  roll: () => number,
+) {
   const notes: string[] = []
-  for (const hit of accidents[name] ?? []) {
+  for (const hit of hits) {
     const slots = hit.cut ? cutSlots : bluntSlots
     const p = slots.find((p) => roll() <= p.chance) ?? slots[slots.length - 1]
     const wounds = (m.wounds ??= [])

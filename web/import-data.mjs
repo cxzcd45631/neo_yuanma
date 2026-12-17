@@ -160,7 +160,27 @@ function importContainer(row, definition) {
 }
 // Ordinary storage only. Equipment sockets, liquids and food have separate rules.
 const portableContainers = new Set(['5.3', '5.4', '27.0', '5.2', '5.5', '5.6'])
-const heldItems = ['5.2', '5.5', '5.6', '18.2', '18.3', '100.0', '100.3']
+const weapons = [
+  '13.0',
+  '21.3',
+  '21.4',
+  '46.0',
+  '32.0',
+  '86.6',
+  '28.1',
+  '30.0',
+  '30.1',
+]
+const heldItems = [
+  ...weapons,
+  '5.2',
+  '5.5',
+  '5.6',
+  '18.2',
+  '18.3',
+  '100.0',
+  '100.3',
+]
 function clothing(row, definition) {
   const slots = String(row.vEquipSlots)
     .split(',')
@@ -955,13 +975,13 @@ function workshop() {
     plans[2].output !== '97.1'
   )
     throw new Error('Workshop definitions changed')
-  function wear(key) {
+  function wear(key, combatOnly = false) {
     const r = defs[key]
     return {
       use: r.fDegradePerUse,
       hour: r.fDegradePerHour,
       equip: r.fEquipDegradePerHour,
-      remains: fixed(r.vDegradeTreasureIDs.split(',')[0]),
+      remains: combatOnly ? [] : fixed(r.vDegradeTreasureIDs.split(',')[0]),
     }
   }
   const tools = Object.fromEntries(
@@ -1035,7 +1055,7 @@ function workshop() {
   )
   const aging = Object.fromEntries(
     [...heldItems, '15.0', '2.1'].map((key) => {
-      const spec = wear(key)
+      const spec = wear(key, weapons.includes(key))
       // GetDegradedItems includes surviving components. Spent torch fuel is destroyed.
       if (!hand[key]?.light) spec.remains.push(...fixed(defs[key].nComponentID))
       if (
@@ -1345,6 +1365,64 @@ function fieldData() {
 const field = fieldData()
 const pngUrl = (file) =>
   'data:image/png;base64,' + readFileSync('../img/' + file).toString('base64')
+const profiles = rows('chargeprofiles', 'nID')
+// Preserve subgroup 10.10 which the numeric XML parser otherwise truncates.
+profiles[16].strItemID = '10.10'
+const combatData = {
+  actions: Object.fromEntries(
+    Object.values(rows('battlemoves')).map((r) => [
+      r.id,
+      {
+        name: r.strName,
+        min: r.nMinRange,
+        max: r.nMaxRange,
+        fatigue: r.fFatigue,
+        chance: r.fChance,
+        order: r.fOrder,
+      },
+    ]),
+  ),
+  attacks: Object.fromEntries(
+    Object.values(rows('attackmodes')).map((r) => [
+      r.id,
+      {
+        name: r.strName,
+        range: r.nRange,
+        cut: r.fDamageCut,
+        blunt: r.fDamageBlunt,
+        ranged: !!r.nType,
+        ammo: profiles[r.strChargeProfiles]?.strItemID?.toString() ?? '',
+      },
+    ]),
+  ),
+  weapons: Object.fromEntries(
+    Object.values(item).flatMap((r) => {
+      const key = r.nGroupID + '.' + r.nSubgroupID
+      return weapons.includes(key)
+        ? [
+            [
+              key,
+              r.aAttackModes
+                .split(',')
+                .filter((t) => t.startsWith('20='))
+                .map((t) => Number(t.split('=')[1])),
+            ],
+          ]
+        : []
+    }),
+  ),
+  skill: Object.fromEntries(
+    Object.entries(field.skill.abilities).map(([key, skill]) => [
+      key,
+      {
+        attack: skill.ids.reduce((n, i) => n + modifier(i, 'AttDmgMult'), 0),
+        defense: skill.ids.reduce((n, i) => n + modifier(i, 'm_fDefense'), 0),
+      },
+    ]),
+  ),
+  block: modifier(154, 'm_fDefense'),
+  dodge: modifier(153, 'm_fDefense'),
+}
 const wildlife = {
   factions: Object.fromEntries(
     Object.values(rows('factions')).map((r) => [
@@ -1390,6 +1468,7 @@ writeFileSync(
   JSON.stringify(
     {
       terrains,
+      combatData,
       wildlife,
       crafting,
       field,

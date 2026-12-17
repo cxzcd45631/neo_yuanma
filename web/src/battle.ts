@@ -1,4 +1,13 @@
-import { z } from 'zod'
+import { combatData as data, movement } from './content.json'
+import { reputation } from './population'
+import { clock } from './clock'
+import { aging, handEffect } from './grid'
+import { layout, takeOne, type ItemKey } from './inventory'
+import { inflict } from './care'
+import { exert } from './rest'
+import { modifier } from './skills'
+import { record } from './state'
+import { opponent } from './battleState'
 import { random } from './random'
 import { species, standing } from './population'
 import { sleeping } from './rest'
@@ -6,28 +15,9 @@ import type { Game } from './state'
 import { detects } from './wild'
 import { terrainAt } from './world'
 
-export const battleSchema = z.object({
-  target: z.number().int().positive(),
-  range: z.number().int().nonnegative().max(200),
-  round: z.number().int().positive(),
-  log: z.array(z.string()).max(10),
-})
 export type BattleAction =
   | { type: 'engage'; id: number }
-  | { type: 'combat'; target: number; round: number; move: 'withdraw' }
-export function opponent(s: Game) {
-  return s.population?.list.find(
-    (c) => c.id === s.battle?.target && c.cell === s.player,
-  )
-}
-export function validBattle(s: Game) {
-  return (
-    !s.battle ||
-    (!!opponent(s) &&
-      s.returnVisit !== 'pending' &&
-      !sleeping(s.team.player.rest))
-  )
-}
+  | { type: 'combat'; target: number; round: number; move: string }
 export function contact(s: Game, id?: number) {
   const p = s.population
   if (
@@ -54,16 +44,195 @@ export function contact(s: Game, id?: number) {
   }
   return true
 }
+const attacks: Record<
+  number,
+  (typeof data.attacks)[keyof typeof data.attacks]
+> = data.attacks
+const moves: Record<number, (typeof data.actions)[keyof typeof data.actions]> =
+  data.actions
+const weapons: Record<string, number[]> = data.weapons
+type Option = {
+  key: string
+  id: number
+  mode?: number
+  slot?: number
+  label: string
+  reason?: string
+}
+export function options(s: Game) {
+  const b = s.battle!,
+    m = s.team.player,
+    c = opponent(s)!
+  const list: Option[] = []
+  function add(key: string, id: number, mode?: number, slot?: number) {
+    const move = moves[id],
+      w = mode && attacks[mode]
+    const ammo = w ? w.ammo : ''
+    const reason =
+      b.range < move.min
+        ? '距离太近'
+        : (move.max >= 0 && b.range > move.max) || (w && b.range > w.range)
+          ? '超出范围'
+          : ammo && !layout(m)?.some((t) => t.item === ammo)
+            ? '缺少弹药'
+            : undefined
+    list.push({
+      key,
+      id,
+      mode,
+      slot,
+      label: w ? w.name + ' · ' + w.range + ' 格' : move.name,
+      reason,
+    })
+  }
+  for (const t of m.hands ?? [])
+    for (const id of weapons[t.item] ?? [])
+      add(t.at + '-' + id, attacks[id].ranged ? 17 : 2, id, t.at)
+  add('punch', 2, 1)
+  add('advance', 7)
+  add('charge', 10)
+  add('back', 24)
+  add('run', 6)
+  add('block', 11)
+  add('dodge', 26)
+  if (species[c.kind].human) add('truce', 47)
+  add('withdraw', 21)
+  return list
+}
+function skill(s: Game, stat: 'attack' | 'defense') {
+  return s.team.player.skills?.reduce((n, k) => n + data.skill[k][stat], 0) ?? 0
+}
+function damage(roll: () => number, w: (typeof attacks)[number], mult: number) {
+  const mid = (base: number) =>
+    base ? Math.max(0.01, base * (0.5 + 0.5 * (2 * roll() - 1) ** 3) * mult) : 0
+  return { cut: mid(w.cut), blunt: mid(w.blunt) }
+}
 export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
-  const b = s.battle
-  if (
-    !b ||
-    a.target !== b.target ||
-    a.round !== b.round ||
-    !opponent(s) ||
-    a.move !== 'withdraw'
-  )
+  const b = s.battle,
+    p = s.population,
+    c = opponent(s)
+  if (!b || !p || !c || b.target !== a.target || b.round !== a.round)
     return false
-  delete s.battle
+  const option = options(s).find((o) => o.key === a.move)
+  if (!option || option.reason) return false
+  const m = s.team.player,
+    t = terrainAt(s.player, s.mapSeed),
+    kind = species[c.kind],
+    move = moves[option.id],
+    roll = () => random(p)
+  const light = t.light[clock(s.turn).period] - 0.5
+  const foe = attacks[kind.attack]
+  const hostile = standing(p, c.kind) < 0 && c.kind !== 8 && !c.nap
+  const notes = [move.name]
+  let defense = skill(s, 'defense'),
+    exit = ''
+  const chance =
+    Math.max(0, b.range - t.minRange) / Math.max(1, t.maxRange - t.minRange) +
+    0.1 * (movement.base + (m.debt?.moves ?? 0) - kind.moves)
+  switch (a.move) {
+    case 'withdraw':
+      if (!hostile || roll() < chance) exit = '你撤离了遭遇。'
+      else notes.push('对方紧追不舍')
+      break
+    case 'advance':
+      b.range--
+      break
+    case 'charge':
+      b.range -= 2
+      reputation(p, kind.faction, -1)
+      break
+    case 'back':
+      b.range++
+      break
+    case 'run':
+      b.range += 2
+      break
+    case 'block':
+    case 'dodge':
+      if (roll() < move.chance)
+        defense += a.move === 'block' ? data.block : data.dodge
+      else notes.push('防御失败')
+      break
+    case 'truce':
+      if (standing(p, c.kind) >= -1) {
+        exit = '双方停战。'
+        if (!c.greeted) {
+          reputation(p, kind.faction, 1)
+          c.greeted = true
+        }
+      } else notes.push('对方拒绝停战')
+      break
+    default: {
+      const w = attacks[option.mode!]
+      if (w.ammo && !takeOne(m, w.ammo as ItemKey)) return false
+      const held = m.hands?.find((t) => t.at === option.slot)
+      if (held) {
+        const loss = aging(held.item)?.use ?? 0
+        held.durability = Number(((held.durability ?? 1) - loss).toFixed(9))
+        if (held.durability <= 0) {
+          m.hands = m.hands!.filter((t) => t !== held)
+          if (!m.hands.length) delete m.hands
+          notes.push('武器损坏')
+        }
+      }
+      reputation(p, kind.faction, -10)
+      const fraction = b.range / (w.range + 1)
+      const hit = w.ranged
+        ? (1 + fraction * (light - (s.weather?.precip ? 0.15 : 0))) *
+          (1 - fraction)
+        : 1 + light * 0.25
+      if (c.nap || roll() <= Math.max(0.05, hit)) {
+        const wound = damage(
+          roll,
+          w,
+          (w.ranged ? 1 : 0.5 + skill(s, 'attack')) * (c.nap ? 3 : 1),
+        )
+        c.trauma = (c.trauma ?? 0) + wound.blunt + wound.cut
+        notes.push(w.name + '命中')
+      } else notes.push('未命中')
+      delete c.nap
+      if ((c.trauma ?? 0) >= 1) {
+        exit = kind.name + '倒下了。'
+        p.list = p.list.filter((o) => o.id !== c.id)
+      }
+    }
+  }
+  b.range = Math.max(0, b.range)
+  exert(m.rest!, move.fatigue * (1 + modifier(m, 'fatigue')))
+  if (sleeping(m.rest)) {
+    s.ap = 0
+    exit = '你因疲劳昏厥。'
+  }
+  if (!exit) {
+    if (c.kind === 8) {
+      b.range += 2
+      notes.push('鹿正在逃离')
+    } else if (!c.nap && standing(p, c.kind) < 0) {
+      if (b.range > foe.range) {
+        b.range -= Math.min(2, b.range)
+        notes.push('对方逼近')
+      } else if (
+        roll() <=
+        Math.max(0.05, 1 - defense + (light + handEffect(m, 'light')) * 0.25)
+      ) {
+        const wound = damage(roll, foe, 0.5)
+        notes.push(
+          '对方用' +
+            foe.name +
+            '击中你，' +
+            inflict(m, [wound], roll).split('。')[0],
+        )
+        if (!m.health) exit = '你倒下了。'
+      } else notes.push('对方未能击中你')
+    }
+    if (b.range > t.maxRange + 4) exit = '双方拉开了距离。'
+  }
+  b.log.unshift('第 ' + b.round + ' 轮 · ' + notes.join('，'))
+  b.log.length = Math.min(10, b.log.length)
+  b.round++
+  if (exit) {
+    record(s, b.log[0] + '。' + exit)
+    delete s.battle
+  }
   return true
 }

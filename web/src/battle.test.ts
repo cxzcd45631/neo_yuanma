@@ -27,3 +27,26 @@ test('contact locks exploration, survives reload and rejects dangling combatants
   s.population!.list = []
   expect(saveSchema.safeParse(s).success).toBe(false)
 })
+import { receive, layout } from './inventory'
+import { options } from './battle'
+test('range and stale rounds guard all costs, repeated actions agree after reload', () => {
+  const s = start(),
+    a = { type: 'combat', target: 1, round: 1, move: 'punch' } as const
+  expect(act(s, a)).toBe(s)
+  const step = act(s, { ...a, move: 'advance' })
+  expect(step.battle!.range).toBe(s.battle!.range - 1)
+  expect(act(load(step), a)).toEqual(step)
+  expect(act(load(s), { ...a, move: 'advance' })).toEqual(step)
+})
+test('ranged shots consume the correct loose round and wear down the held weapon', () => {
+  const s = start()
+  const m = s.team.player
+  m.hands = [{ at: 20, item: '30.1', count: 1 }]
+  const action = { type: 'combat', target: 1, round: 1, move: '20-41' } as const
+  expect(act(s, action)).toBe(s)
+  expect(receive(m, '10.10')).toBe(true)
+  expect(options(s).find((o) => o.key === '20-41')?.reason).toBeUndefined()
+  const n = load(act(s, action))
+  expect(layout(n.team.player)?.some((t) => t.item === '10.10')).toBe(false)
+  expect(n.team.player.hands![0].durability).toBe(0.99)
+})

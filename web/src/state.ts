@@ -1,4 +1,4 @@
-import { battleSchema, validBattle } from './battle'
+import { battleSchema, validBattle } from './battleState'
 import { populate, populationSchema } from './population'
 import {
   has,

@@ -21,6 +21,7 @@ const individual = z.object({
   kind: positive.refine((n) => !!species[n]),
   cell: positive.refine(wildCell),
   born: positive,
+  trauma: z.number().min(0).optional(),
   greeted: z.literal(true).optional(),
   cargo: z
     .array(z.enum(['food', 'parts', 'kit', '4.2']))
