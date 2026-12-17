@@ -130,18 +130,9 @@ export function roam(s: Game) {
     c.activity = '游荡'
     let ap = species[c.kind].moves
     while (ap > 0) {
-      if (forage(s, c)) break
       const sight = visible(c.cell, s.turn, 0, s.mapSeed)
       const human = species[c.kind].human
-      if (human && seek(s, c, sight)) break
-      if (detects(s, c, 'player') && standing(p, c.kind) < 0) {
-        if (c.kind === 8) c.activity = '躲避'
-        else {
-          c.activity = '追踪'
-          if (c.cell === s.player) break
-        }
-        if (wildCell(s.player)) c.goal = s.player
-      } else if (c.cell === c.goal) delete c.goal
+      const playerThreat = detects(s, c, 'player') && standing(p, c.kind) < 0
       const deer = c.kind === 8
       const target = p.list.find(
         (o) =>
@@ -155,6 +146,20 @@ export function roam(s: Game) {
               ? (c.hunger ?? 0) >= 6
               : species[o.kind].faction !== species[c.kind].faction),
       )
+      // A visible fight or prey takes precedence over autonomous eating and
+      // looting. Hidden/neutral occupants still use the ordinary survival branch.
+      if (!playerThreat && !target) {
+        if (forage(s, c)) break
+        if (human && seek(s, c, sight)) break
+      }
+      if (playerThreat) {
+        if (deer) c.activity = '躲避'
+        else {
+          c.activity = '追踪'
+          if (c.cell === s.player) break
+        }
+        if (wildCell(s.player)) c.goal = s.player
+      } else if (c.cell === c.goal) delete c.goal
       if (target) c.activity = deer ? '躲避' : '追踪'
       if (target && !deer && target.cell === c.cell) {
         if (target.kind === 8) {

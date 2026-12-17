@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { expedition, saveSchema, teamSight, type Game } from './state'
-import { sourceAt, populationHour, wildCell } from './population'
+import { sourceAt, populationHour, wildCell, type Individual } from './population'
 import { indexAt, michiganHome, gate } from './world'
 const reload = (s: Game) => saveSchema.parse(JSON.parse(JSON.stringify(s)))
 test('population migrates once, follows weighted sources and spawns outside sight', () => {
@@ -38,7 +38,7 @@ test('timed patrols stay in sight and expire offscreen without reusing ids', () 
   expect(p.list).toHaveLength(0)
   expect(reload(s).population!.next).toBe(2)
 })
-import { roam } from './wild'
+import { roam, detects } from './wild'
 import { dist, regions, terrainAt } from './world'
 test('grazing, uninterrupted rest and movement advance identically after reload', () => {
   const s = expedition(19, 'michigan')
@@ -79,7 +79,7 @@ import { put } from './scavenge'
 test('two scavengers cannot claim the same supply, scout only reports visible occupants', () => {
   const s = expedition(16, 'michigan'),
     p = s.population!
-  for (const kind of [2, 3])
+  for (const kind of [2, 2])
     p.list.push({ id: p.next++, cell: s.player, kind, born: 1 })
   s.ground = []
   put(s, s.player, 'kit', 1)
@@ -142,4 +142,70 @@ test('a sleeping deer wakes for a colocated predator instead of resting through 
   expect(deer.activity).toBe('躲避')
   expect(deer.cell).not.toBe(gate)
   expect(reload(s)).toEqual(s)
+})
+
+function threatFixture(hidden: boolean, neutral = false) {
+  const s = expedition(16, 'michigan'), p = s.population!
+  if (!neutral) p.relations = { [species[2].faction]: -100 }
+  const c: Individual = {
+    id: p.next++, cell: s.player, kind: 2, born: 1,
+    fatigue: neutral ? 0 : 145, hunger: 5, cargo: ['food' as const],
+    ...(neutral ? {} : { nap: 7 }),
+  }
+  p.list.push(c)
+  s.ground = []
+  put(s, s.player, 'kit')
+  if (hidden) {
+    const local = s.camps!.cells[s.player]
+    local.sites = [{ type: '2', factors: [1, 1, 1, 1, 1], gear: [] }]
+  }
+  return { s, c }
+}
+
+test('visible threats preempt eating and looting while hidden or neutral actors use survival actions', () => {
+  const visible = threatFixture(false)
+  const awake = { ...visible.c, nap: undefined }
+  expect(detects(visible.s, awake, 'player')).toBe(true)
+  const visibleReload = reload(visible.s)
+  roam(visible.s)
+  roam(visibleReload)
+  expect(reload(visible.s)).toEqual(visibleReload)
+  expect(visible.c.nap).toBeUndefined()
+  expect(visible.c.activity).toBe('追踪')
+  expect(visible.c.hunger).toBe(6)
+  expect(visible.c.cargo).toEqual(['food'])
+  expect(visible.s.ground.some((g) => g.item === 'kit')).toBe(true)
+
+  const hidden = threatFixture(true)
+  expect(detects(hidden.s, { ...hidden.c, nap: undefined }, 'player')).toBe(false)
+  const hiddenReload = reload(hidden.s)
+  roam(hidden.s)
+  roam(hiddenReload)
+  expect(reload(hidden.s)).toEqual(hiddenReload)
+  expect(hidden.c.activity).toBe('觅食')
+  expect(hidden.c.hunger).toBe(0)
+  expect(hidden.c.cargo).toEqual([])
+  expect(hidden.s.ground.some((g) => g.item === 'kit')).toBe(true)
+
+  const neutral = threatFixture(false, true)
+  roam(neutral.s)
+  expect(neutral.c.activity).toBe('觅食')
+  expect(neutral.c.hunger).toBe(0)
+  expect(neutral.c.cargo).toEqual([])
+  expect(neutral.s.ground.some((g) => g.item === 'kit')).toBe(true)
+})
+
+test('a visible deer is hunted before the predator eats carried food', () => {
+  const s = expedition(110, 'michigan'), p = s.population!
+  const predator: Individual = { id: p.next++, cell: gate, kind: 1, born: 1, hunger: 5, cargo: ['food' as const] }
+  p.list.push(predator)
+  p.list.push({ id: p.next++, cell: gate, kind: 8, born: 1 })
+  const copy = reload(s)
+  roam(s)
+  roam(copy)
+  expect(reload(s)).toEqual(copy)
+  expect(p.list.map((c) => c.kind)).toEqual([1])
+  expect(predator.activity).toBe('觅食')
+  expect(predator.hunger).toBe(0)
+  expect(predator.cargo).toEqual(['food'])
 })
