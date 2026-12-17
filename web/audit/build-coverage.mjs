@@ -11,6 +11,7 @@ import { auditGraph } from './response-audit.mjs'
 import { probe } from './probe.mjs'
 import { creationOptions, uses, recipeScope, methods, duplicates, movementDecisions } from './scope.mjs'
 import { hasProof } from './opening-proof.mjs'
+import { sourceFingerprint, sourceManifest } from './source-fingerprints.mjs'
 
 // Source-record baseline. Unknown means insufficient evidence, never zero coverage.
 const inventory = JSON.parse(readFileSync(new URL('./source-inventory.json', import.meta.url)))
@@ -34,7 +35,9 @@ function add(kind, id, label, source, status, extra = {}) {
       'web/audit/probe.mjs: battleProbe',
       kind === 'creature' ? '构造同格接敌与读档' : '构造战斗并执行，校验错误目标和过期操作',
     )
-  entries.push({ kind, id: String(id), label, source, ...status, ...extra })
+  const entry = { kind, id: String(id), label, source, ...status, ...extra }
+  entry.sourceFingerprint = sourceFingerprint(entry)
+  entries.push(entry)
 }
 const starting = new Set(creation.choices.map((r) => r.key))
 const referenced = new Set(
@@ -472,6 +475,7 @@ const details = {
 }
 const result = {
   version: 3,
+  sourceManifest: sourceManifest(),
   description: 'Source units and scoped evidence. Counts do not measure overall gameplay parity.',
   exclusions,
   summaries,

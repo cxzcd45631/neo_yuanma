@@ -21,17 +21,20 @@ export function compare(previous, current) {
     removed = [],
     changedSource = [],
     changes = {},
-    lostEvidence = []
+    lostEvidence = [],
+    unknownSource = []
   for (const [key, row] of after) {
     const old = before.get(key)
     if (!old) {
       added.push(key)
       continue
     }
-    if (row.source !== old.source || row.raw !== old.raw) {
+    if (row.source !== old.source || row.raw !== old.raw ||
+        (row.sourceFingerprint && old.sourceFingerprint && row.sourceFingerprint !== old.sourceFingerprint)) {
       changedSource.push(key)
       continue
     }
+    if (!row.sourceFingerprint || !old.sourceFingerprint) unknownSource.push(key)
     for (const axis of ['data', 'logic', 'ui', 'swf']) {
       const from = old[axis].status,
         to = row[axis].status
@@ -42,7 +45,12 @@ export function compare(previous, current) {
     }
   }
   for (const key of before.keys()) if (!after.has(key)) removed.push(key)
-  return { added, removed, changedSource, changes, lostEvidence }
+  const oldManifest = previous.sourceManifest, newManifest = current.sourceManifest
+  const changedSourceFiles = oldManifest && newManifest
+    ? [...new Set([...Object.keys(oldManifest), ...Object.keys(newManifest)])].sort()
+        .filter(file => oldManifest[file] !== newManifest[file])
+    : null
+  return { added, removed, changedSource, unknownSource, changedSourceFiles, changes, lostEvidence }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

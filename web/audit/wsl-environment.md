@@ -30,3 +30,20 @@ node .wsl-tools/deps/node_modules/vite/bin/vite.js build --mode standalone --con
 ```
 
 本地依赖安装时如连接较慢，可临时使用可信国内镜像。切换来源时仍应核对锁文件、版本及可获得的校验值。Chromium 和 Node 等二进制下载不得仅凭镜像文件名认定完整。
+
+## 当前审计命令
+
+本机 Windows 与 Ubuntu 共用工作区，项目 `node_modules` 是 Windows 安装。Ubuntu 可使用已安装的 Linux 原生依赖，进入 `web/` 后执行以下命令。`NODE_PATH` 用于 Rollup 的原生依赖查找，`PYTHON` 选用本地 Playwright 环境。
+
+```bash
+export PATH="$PWD/.wsl-tools/node-v24.24.0-linux-x64/bin:$PWD/.wsl-tools:$PATH"
+export NODE_PATH="$PWD/.wsl-tools/deps/node_modules"
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.wsl-tools/browsers"
+export PYTHON="$PWD/.wsl-tools/venv/bin/python"
+npm run audit:ui
+npm run audit:generate
+npm run audit:check
+npm test
+```
+
+`audit:ui` 自行构建普通版并重放，生成源码及产物指纹。执行前需有 Chromium，脚本通过 PATH 查找 `chromium`，也可使用 Playwright 安装的浏览器路径。旧版清单没有原版定义指纹，比较时显示未知，不能判定定义未变化。

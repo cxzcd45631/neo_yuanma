@@ -221,5 +221,5 @@ lines.push(
 const result = lines.join('\n')
 const target = new URL('./coverage-summary.md', import.meta.url)
 if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== result) throw new Error('Coverage summary is stale')
+  if (readFileSync(target, 'utf8').replaceAll('\r\n', '\n') !== result) throw new Error('Coverage summary is stale')
 } else writeFileSync(target, result)

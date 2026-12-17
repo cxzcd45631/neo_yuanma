@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "test": "vitest run src",
     "preview": "vite preview",
     "prepare-data": "node import-data.mjs",
     "predev": "npm run prepare-data",
@@ -14,7 +14,7 @@
     "prebuild": "npm run prepare-data",
     "bundle": "npm run prepare-data && tsc --noEmit && vite build --mode standalone --outDir standalone",
     "check:release": "npm test && npm run build && npm run bundle && python3 tests/release_smoke.py",
-    "audit:ui": "npm run build && node audit/opening-proof.mjs",
+    "audit:ui": "node audit/opening-proof.mjs",
     "audit:generate": "npm run prepare-data && node audit/source-inventory.mjs audit/source-inventory.json && node audit/build-coverage.mjs audit/coverage-baseline.json && node audit/render-summary.mjs",
     "audit:check": "npm run prepare-data && node --test audit/verify-source-inventory.mjs audit/verify-coverage.mjs",
     "audit:diff": "node audit/compare.mjs"

@@ -444,6 +444,8 @@ test('baseline comparisons separate changed definitions, new scopes and lost evi
     added: ['trigger|5'],
     removed: ['item|11.3'],
     changedSource: ['response|2:4'],
+    unknownSource: [],
+    changedSourceFiles: null,
     changes: { 'response ui met→unknown': ['2:3'] },
     lostEvidence: ['response|2:3 ui'],
   })
@@ -451,7 +453,23 @@ test('baseline comparisons separate changed definitions, new scopes and lost evi
     added: [],
     removed: [],
     changedSource: [],
+    unknownSource: [],
+    changedSourceFiles: [],
     changes: {},
     lostEvidence: [],
   })
+})
+
+
+test('source comparisons detect changed definitions and flag legacy snapshots', () => {
+  const row = find('item', '11.3')
+  const base = { entries: [row], exclusions: {}, sourceManifest: { 'data/itemtypes.xml': 'before' } }
+  const changed = { entries: [{ ...row, sourceFingerprint: 'changed' }], exclusions: {}, sourceManifest: { 'data/itemtypes.xml': 'after', 'src/New.as': 'new' } }
+  const result = compare(base, changed)
+  assert.deepEqual(result.changedSource, ['item|11.3'])
+  assert.deepEqual(result.changedSourceFiles, ['data/itemtypes.xml', 'src/New.as'])
+  const legacy = { entries: [{ ...row, sourceFingerprint: undefined }], exclusions: {} }
+  const old = compare(legacy, base)
+  assert.deepEqual(old.unknownSource, ['item|11.3'])
+  assert.equal(old.changedSourceFiles, null)
 })
