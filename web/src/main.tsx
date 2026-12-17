@@ -1,3 +1,4 @@
+import { BattlePanel } from './BattlePanel'
 import { stride } from './fieldwork'
 import { handEffect } from './grid'
 import { fatalInjury } from './body'
@@ -550,7 +551,9 @@ function App() {
           </section>
         </aside>
       </div>
-      {game.returnVisit === 'pending' && end === 'active' ? (
+      {game.battle && end === 'active' ? (
+        <BattlePanel game={game} send={send} />
+      ) : game.returnVisit === 'pending' && end === 'active' ? (
         <Visit game={game} send={send} />
       ) : (modal === 'rest' || asleep) && end === 'active' ? (
         <SleepPanel game={game} send={send} close={() => setModal(null)} />

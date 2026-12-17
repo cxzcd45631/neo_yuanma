@@ -291,6 +291,14 @@ export function AtlasControls({ game: s, selected, send, center }: Props) {
                       <strong>
                         {species[c.kind].name} · {c.activity ?? '警戒'}
                       </strong>
+                      <button
+                        onClick={() => {
+                          setMode(null)
+                          send({ type: 'engage', id: c.id })
+                        }}
+                      >
+                        进入遭遇
+                      </button>
                       {species[c.kind].human &&
                         !c.nap &&
                         !c.greeted &&

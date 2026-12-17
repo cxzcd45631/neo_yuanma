@@ -1,3 +1,4 @@
+import { combat, contact, type BattleAction } from './battle'
 import { roam } from './wild'
 import { populationHour, greet } from './population'
 import { teamSight } from './state'
@@ -73,6 +74,7 @@ import {
 } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | BattleAction
   | { type: 'greet'; id: number }
   | FieldAction
   | CraftAction
@@ -122,6 +124,7 @@ function triggerReturn(s: Game) {
     s.returnVisit = 'pending'
 }
 export function act(state: Game, action: Action): Game {
+  if (!!state.battle !== (action.type === 'combat')) return state
   if (status(state) !== 'active') return state
   if ((state.returnVisit === 'pending') !== (action.type === 'visit'))
     return state
@@ -142,6 +145,10 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'engage':
+      return contact(s, action.id) ? s : state
+    case 'combat':
+      return combat(s, action) ? s : state
     case 'greet': {
       const message = greet(s, action.id)
       if (!message) return state
@@ -373,6 +380,7 @@ export function act(state: Game, action: Action): Game {
         s.returnVisit = 'away'
       record(s, '你抵达了' + terrainAt(s.player, s.mapSeed).name + '。')
       triggerReturn(s)
+      if (status(s) === 'active') contact(s)
       break
     }
     case 'search':
@@ -436,6 +444,7 @@ export function act(state: Game, action: Action): Game {
       roam(result)
       populationHour(result, teamSight(result))
       triggerReturn(result)
+      if (status(result) === 'active') contact(result)
       const time = clock(result.turn)
       if (time.period !== clock(s.turn).period)
         record(result, '现在是' + time.label + '。')

@@ -54,6 +54,8 @@ const terrains = Object.fromEntries(
     {
       name: r.strName,
       cost: r.nTerrainCost,
+      minRange: r.nMinRange,
+      maxRange: r.nMaxRange,
       groundTable: r.nTreasureID,
       campTable: r.nDefaultCampID,
       campLimit: r.nCampItems,

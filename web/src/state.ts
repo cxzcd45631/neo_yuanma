@@ -1,3 +1,4 @@
+import { battleSchema, validBattle } from './battle'
 import { populate, populationSchema } from './population'
 import {
   has,
@@ -123,6 +124,7 @@ const survivor = z
     return m
   })
 const current = shared.extend({
+  battle: battleSchema.optional(),
   population: populationSchema.optional(),
   learned: z
     .array(
@@ -292,6 +294,7 @@ export const saveSchema = z
       }) &&
       s.seen.every((id) => allTiles[id]?.region === (s.region ?? 'demo')) &&
       validVisit(s) &&
+      validBattle(s) &&
       validSurvey(s) &&
       validCamps(s) &&
       actors.every((a) => allTiles[s[a]]?.passable && s.seen.includes(s[a])) &&
