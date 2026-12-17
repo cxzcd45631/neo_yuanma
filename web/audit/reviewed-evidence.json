@@ -1,0 +1,213 @@
+{
+  "item|5.3": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: scavengingData.cargo[5.3]",
+      "note": "选定字段"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/container.test.ts",
+      "note": "测试构造物品，覆盖嵌套、交接、空间不足和存档"
+    }
+  },
+  "item|98.1": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: items.water",
+      "note": "基础水定义"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/craft.test.ts",
+      "note": "瓶装与转交用例，完整用途待核实"
+    }
+  },
+  "item|90.1": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: campaign.nodes[2].edges",
+      "note": "剧情响应条件"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts",
+      "note": "无技能开场的破窗路径"
+    }
+  },
+  "item|91.0": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: field.skill.abilities[91.0]",
+      "note": "技能字段"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts",
+      "note": "开场技能分支，其他效果待核实"
+    }
+  },
+  "item|91.2": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: field.skill.abilities[91.2]",
+      "note": "技能字段"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts",
+      "note": "开场技能路线"
+    },
+    "ui": {
+      "status": "partial",
+      "evidence": "web/tests/release_smoke.py: 剧情远征开场",
+      "note": "从新局选择藏匿并进入节点 8"
+    }
+  },
+  "recipe|35": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: crafting.plans[35]",
+      "note": "选定配方字段"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/craft.test.ts: rope preview and wrong materials",
+      "note": "覆盖制造、拆解、材料不足和存档，替代物待核实"
+    }
+  },
+  "recipe|4": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: crafting.plans[4]",
+      "note": "选定配方字段"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/craft.test.ts: boiling rejects missing tools",
+      "note": "缺工具等规则测试"
+    }
+  },
+  "condition|2": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: nutrition.food",
+      "note": "饥饿阶段"
+    },
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/metabolism.test.ts: fatal thirst or hunger",
+      "note": "边界和读档测试"
+    }
+  },
+  "condition|40": {
+    "data": {
+      "status": "partial",
+      "evidence": "web/src/content.json: nutrition.illness[40]",
+      "note": "时长与后继映射存在"
+    }
+  },
+  "encounter|2": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: cryo choices",
+      "note": "无技能、技能与非法操作路径，完整效果待核实"
+    },
+    "ui": {
+      "status": "partial",
+      "evidence": "web/tests/release_smoke.py: 剧情远征开场",
+      "note": "从新局选择藏匿并进入节点 8，其他分支待验证"
+    }
+  },
+  "encounter|8": {
+    "ui": {
+      "status": "partial",
+      "evidence": "web/tests/release_smoke.py: 剧情远征开场",
+      "note": "从新局以藏匿技能进入，其他路径待验证"
+    }
+  },
+  "encounter|555": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/eventAudit.test.ts",
+      "note": "防护分支注入条件，不代表正常取得"
+    }
+  },
+  "response|2:3": {
+    "ui": {
+      "status": "partial",
+      "evidence": "web/tests/release_smoke.py: 剧情远征开场",
+      "note": "新局选择藏匿后操作"
+    }
+  },
+  "behaviourMethod|TimeToSleep": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/population.test.ts: grazing, uninterrupted rest and movement advance identically after reload",
+      "note": "测试构造疲劳 NPC，验证休息和读档；原版决策条件尚未逐项对照"
+    }
+  },
+  "behaviourMethod|Move": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/population.test.ts: grazing, uninterrupted rest and movement advance identically after reload",
+      "note": "测试构造 NPC 并检查移动和读档；寻路与行动选择尚待对照"
+    }
+  },
+  "behaviourMethod|TakeItem": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/population.test.ts: two scavengers cannot claim the same supply",
+      "note": "测试构造 NPC 和地面物资；拾取条件及装备选择尚待对照"
+    }
+  },
+  "endingTarget|2198": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/story.test.ts: Grayling branches resume mid-query and the final page must be acknowledged once",
+      "note": "测试设置位置并注入 46.0，从指定路径抵达末页并确认胜利；正常取得和完整路径待核实"
+    }
+  },
+  "item|3.4": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/equipment.test.ts",
+      "note": "测试注入购物车，检查挂接、货舱、耐久和存档；自然取得路径与完整规则待核实"
+    }
+  },
+  "item|34.0": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/equipment.test.ts",
+      "note": "测试注入手电与电池，检查供电、耗电和读档；自然取得路径与完整规则待核实"
+    }
+  },
+  "item|34.1": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/equipment.test.ts",
+      "note": "测试注入开启状态手电，检查耗电和损坏状态；自然取得路径与完整规则待核实"
+    }
+  },
+  "item|33.1": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/equipment.test.ts",
+      "note": "测试注入电池，检查安装、耗电与电量转移；自然取得路径与完整规则待核实"
+    }
+  },
+  "item|35.7": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/equipment.test.ts",
+      "note": "测试注入导航程序，检查安装及启动；自然取得路径与完整规则待核实"
+    }
+  },
+  "encounter|1929": {
+    "logic": {
+      "status": "partial",
+      "evidence": "web/src/equipment.test.ts: Grayling uses vehicle condition 477 before 811 and offers the fence warning",
+      "note": "直接设置节点及载具，核对 1937、2092 分支；正常入口待核实"
+    }
+  }
+}
