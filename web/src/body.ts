@@ -1,3 +1,4 @@
+import { modifier, type Profile } from './skills'
 import { z } from 'zod'
 import { field } from './content.json'
 import { bloodState } from './blood'
@@ -37,7 +38,11 @@ export const woundsSchema = z
   .min(1)
   .max(bodyParts.length)
   .refine((ws) => new Set(ws.map((w) => w.id)).size === ws.length)
-export type Body = { wounds?: Wound[]; illness?: Illness; blood?: number }
+export type Body = Profile & {
+  wounds?: Wound[]
+  illness?: Illness
+  blood?: number
+}
 export function injury(id: number): Wound {
   return {
     id,
@@ -98,7 +103,7 @@ export function bodyStats(m: Body) {
   }
   const blood = bloodState(m.blood)
   let moves = blood.moves,
-    water = blood.water,
+    water = blood.water + modifier(m, 'water'),
     restore = 0
   for (const id of active) {
     const sign = signs[id]
@@ -107,7 +112,10 @@ export function bodyStats(m: Body) {
     water += sign.water
     restore += sign.restore
   }
-  pain = Math.max(0, Math.min(1, pain - painRelief(m.illness)))
+  pain = Math.max(
+    0,
+    Math.min(1, (pain - painRelief(m.illness)) / (1 + modifier(m, 'pain'))),
+  )
   const level = rules.pain.find((p) => 1 - pain >= p.at)!
   const immune = resistance(m.illness)
   return {
@@ -115,12 +123,12 @@ export function bodyStats(m: Body) {
     level,
     moves: moves + level.moves + illnessMoves(m.illness),
     water,
-    food: blood.food,
+    food: blood.food + modifier(m, 'food'),
     restore,
     shock: level.id === 180 || active.has(193),
     min: blood.min + immune.min,
     max: immune.max,
     rewarm: blood.rewarm + immune.rewarm,
-    fatigue: blood.fatigue + immune.fatigue,
+    fatigue: blood.fatigue + immune.fatigue + modifier(m, 'fatigue'),
   }
 }

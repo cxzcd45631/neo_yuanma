@@ -145,6 +145,7 @@ test('hydrating food is a valid choice when thirsty, even with no bottled water'
   empty(s, 'player')
   thirst(s, 'ally')
   put(s, start, '101.1')
+  s.team.ally.skills = ['91.12']
   put(s, start, '101.14')
   expect(plan(s).line).toContain(itemName('101.14'))
   expect(act(s, { type: 'end' }).team.ally.debt!.water).toBe(24.5)

@@ -1,3 +1,4 @@
+import { type Skill } from './skills'
 import { conditionFields, type Worn } from './clothing'
 import {
   items,
@@ -44,7 +45,7 @@ export type Carrier = {
   worn?: Worn[]
   debt?: Debt
   blood?: number
-  build?: 'strong' | 'frail'
+  skills?: Skill[]
   rest?: Rest
 }
 type Definition = Pick<

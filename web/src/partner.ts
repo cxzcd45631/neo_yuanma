@@ -1,3 +1,4 @@
+import { modifier, has, unknownPlant } from './skills'
 import { applyCare, careText, planCare, type CareAction } from './care'
 import { pocketKey, type Shape } from './grid'
 import {
@@ -6,6 +7,8 @@ import {
   cost,
   pickup,
   resolveSite,
+  siteSkills,
+  skillAvailable,
   pickupIssue,
   tooHeavy,
   groundName,
@@ -101,7 +104,12 @@ function findLoot(s: Game, id: number) {
     if (pile.cell !== id) continue
     const key = pile.item
     const contents = contentKey(key)
-    if (risk(contents) || pile.durability === 0) continue
+    if (
+      unknownPlant(s.team.ally, contents) ||
+      risk(contents) ||
+      pile.durability === 0
+    )
+      continue
     const empty =
       key === '11.4' &&
       !canReceive(s.team.ally, 'water') &&
@@ -162,7 +170,7 @@ function refusal(s: Game, id: GroundKey) {
 export function plan(s: Game) {
   const home = baseFor(s.player)
   const route = routes(s.ally, s.seen)
-  const sight = visible(s.ally, s.turn)
+  const sight = visible(s.ally, s.turn, modifier(s.team.ally, 'vision'))
   const ap = turnBudget(s.ally, s.turn, s.team.ally.debt?.moves)
   const target = (
     id: number,
@@ -341,7 +349,7 @@ export function plan(s: Game) {
 function allyBuild(s: Game, type: string) {
   return (
     s.mode === 'gather' &&
-    s.team.ally.build === 'strong' &&
+    has(s.team.ally, '91.8') &&
     !!sites[type].strong &&
     !s.team.ally.wounds
   )
@@ -415,6 +423,11 @@ export function companionTurn(state: Game) {
       }
       const result = resolveSite(s, 'ally', loc.id, remaining, undefined, {
         strong: allyBuild(s, loc.type),
+        skills: siteSkills(loc.type).filter(
+          (k) =>
+            skillAvailable(s, 'ally', loc.type, k) &&
+            (k !== '91.2' || s.mode !== 'gather'),
+        ),
       })
       if (result) record(s, '小尾' + result)
       if (sleeping(rest) || !s.team.ally.health) return s

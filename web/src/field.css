@@ -140,3 +140,66 @@
     padding-inline: 0;
   }
 }
+[role='dialog']:has(.skill-list) {
+  width: min(94%, 760px);
+  padding: clamp(16px, 3vw, 26px);
+  max-height: 94dvh;
+}
+[role='dialog']:has(.skill-list) p {
+  margin: 8px 0;
+  line-height: 1.55;
+}
+.skill-row,
+.skill-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+.skill-list {
+  max-height: clamp(214px, 42dvh, 500px);
+  margin: 6px 0;
+  overflow: auto;
+  background: #101c20;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 0 10px 10px;
+}
+.skill-list h3 {
+  font-size: 14px;
+  color: var(--mint);
+  margin: 12px 0 5px;
+}
+.skill-grid button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 6px;
+  text-align: left;
+  padding: 8px 10px;
+  margin: 0;
+}
+.skill-grid small {
+  color: #cad8da;
+  font-size: 12px;
+  grid-column: 1/-1;
+}
+.skill-grid b,
+.field-panel [role='status'] {
+  color: var(--gold);
+}
+.skill-row button[aria-pressed='true'],
+.skill-grid button[aria-pressed='true'] {
+  border-color: var(--mint);
+  background: #214842;
+}
+.field-panel .clue {
+  white-space: pre-line;
+}
+@media (max-width: 590px) {
+  .skill-grid {
+    grid-template-columns: 1fr;
+  }
+  .skill-row button {
+    padding: 0 4px;
+    font-size: 13px;
+  }
+}

@@ -1,3 +1,4 @@
+import { modifier } from './skills'
 import { bodyStats } from './body'
 import { visitCamp } from './camp'
 import { thermal } from './weather'
@@ -17,8 +18,9 @@ export function travel(s: Game, actor: Actor, path: number[], budget: number) {
     if (!canStep(s[actor], id, budget)) break
     budget = afterStep(id, s.turn, budget)
     s[actor] = id
-    s.seen = reveal(s.seen, id, s.turn)
-    if (s.survey) observe(s, visible(id, s.turn))
+    const vision = modifier(m, 'vision')
+    s.seen = reveal(s.seen, id, s.turn, vision)
+    if (s.survey) observe(s, visible(id, s.turn, vision))
     if (rest) {
       visitCamp(s, id)
       const before = restName(rest)

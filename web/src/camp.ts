@@ -1,3 +1,4 @@
+import { modifier } from './skills'
 import { bodyStats } from './body'
 import { angleFields, angleSchema, type Angle } from './grid'
 import { clothingStats } from './clothing'
@@ -180,14 +181,17 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const rest = restLevel(s.team[a].rest)
   const body = bodyStats(s.team[a])
   const baseQuality =
-    rest.quality + thermal(s.team[a].core).quality + body.level.quality
+    modifier(s.team[a], 'quality') +
+    rest.quality +
+    thermal(s.team[a].core).quality +
+    body.level.quality
   let { min, max, insulation } = clothingStats(s.team[a].worn)
   min += body.min
   max += body.max
   if (!site)
     return {
       rewarm: body.rewarm,
-      quality: baseQuality,
+      quality: Math.max(0, baseQuality),
       wet: 0,
       min,
       max,
@@ -230,7 +234,7 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
       add(g.item, g.count)
   return {
     rewarm: body.rewarm,
-    quality: baseQuality + def.quality * sleep + bonus,
+    quality: Math.max(0, baseQuality + def.quality * sleep + bonus),
     min,
     max,
     insulation,

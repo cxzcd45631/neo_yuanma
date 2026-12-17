@@ -1,3 +1,4 @@
+import { type Discovery, investigations } from './skills'
 import { bodyStats } from './body'
 import { applyCare, careText, type CareAction } from './care'
 import { craft, type CraftAction } from './craft'
@@ -18,6 +19,7 @@ import {
   bottleKey,
   cost,
   resolveSite,
+  investigate,
   drawWater,
   pickup,
   put,
@@ -69,7 +71,7 @@ export type Action =
   | DressAction
   | CampAction
   | { type: 'move' | 'assign'; id: number }
-  | { type: 'visit'; choice: 'lab' | 'leave' }
+  | { type: 'visit'; choice: 'lab' | 'leave' | Discovery }
   | CareAction
   | { type: 'scavenge'; site: number; options?: SearchOptions }
   | { type: 'mode'; mode: Mode }
@@ -138,7 +140,11 @@ export function act(state: Game, action: Action): Game {
       } else if (action.choice === 'leave') {
         s.returnVisit = 'left'
         record(s, '你放弃了调查冷冻室的机会。')
-      } else return state
+      } else {
+        if (!investigate(s, action.choice)) return state
+        const { event } = investigations[action.choice]
+        record(s, event.label + (event.table !== 3 ? '物品已放在脚下。' : ''))
+      }
       break
     }
     case 'care': {

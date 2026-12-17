@@ -1,3 +1,4 @@
+import { modifier, type Profile } from './skills'
 import { z } from 'zod'
 import { nutrition } from './content.json'
 
@@ -23,7 +24,7 @@ export const illnessSchema = z.object({
     .refine((e) => new Set(e.map((v) => v.id)).size === e.length),
 })
 export type Illness = z.infer<typeof illnessSchema>
-type Patient = { illness?: Illness; health: number }
+type Patient = Profile & { illness?: Illness; health: number }
 
 export function resistance(state?: Illness) {
   return nutrition.resistance.find((level) => (state?.immune ?? 1) >= level.at)!
@@ -67,7 +68,10 @@ export function exposeTo(m: Patient, ids: number[]) {
       if (!def.stack) continue
       current.count++
     } else state.effects.push({ id, left: def.hours, count: 1 })
-    state.immune = Math.max(0, state.immune + def.immune)
+    state.immune = Math.max(
+      0,
+      state.immune + def.immune / (1 + modifier(m, 'immune')),
+    )
   }
   if (resistance(state).fatal) m.health = 0
 }
@@ -82,12 +86,14 @@ export function advanceIllness(m: Patient, roll: () => number, bonus = 0) {
     bonus +
     resistance(state).recovery +
     state.effects.reduce((n, t) => n + conditions[t.id].recovery * t.count, 0)
-  if (state.immune < 1) state.immune += recovery
+  if (state.immune < 1)
+    state.immune +=
+      (recovery + modifier(m, 'recovery')) / (1 + modifier(m, 'immune'))
   const add: number[] = []
   state.effects = state.effects.filter((t) => {
     if (--t.left > 0) return true
     const def = conditions[t.id]
-    state.immune -= def.immune * t.count
+    state.immune -= (def.immune * t.count) / (1 + modifier(m, 'immune'))
     for (const { to, chance } of def.next) if (roll() < chance) add.push(to)
     return false
   })

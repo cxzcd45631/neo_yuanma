@@ -1,3 +1,4 @@
+import { has } from './skills'
 import { crafting } from './content.json'
 import { freshLabel } from './freshness'
 import { remainingAP } from './world'
@@ -36,6 +37,7 @@ export const recipes = {
   },
   fire: { plan: plans[1], label: '生营火', yield: '营火 ×1' },
   spark: { plan: plans[2], label: '生小火', yield: '微弱营火 ×1' },
+  skin: { plan: plans[9], label: '剥皮取肉', yield: '生肉条 ×1、毛皮 ×1' },
   meat: { plan: plans[8], label: '取肉', yield: '生肉条 ×1' },
   roast: { plan: plans[6], label: '烤肉', yield: '熟肉条 ×1' },
   boil: { plan: plans[4], label: '煮水', yield: items.boiled.name + ' ×1' },
@@ -59,6 +61,7 @@ type Source = {
   | { from: 'pack'; stack: Stack }
   | { from: 'ground'; stack: Pile }
   | { from: 'loose' }
+  | { from: 'skill' }
   | { from: 'fire' }
 )
 
@@ -66,6 +69,14 @@ type Source = {
 // objects in different slots remain separate even if their labels round alike.
 function sources(s: Game, actor: Actor) {
   const out: Source[] = []
+  if (has(s.team[actor], '91.11'))
+    out.push({
+      from: 'skill',
+      key: 'skill:91.11',
+      ref: '91.11',
+      count: 1,
+      label: '陷阱技能',
+    })
   function add(stack: Stack | Pile, position: number) {
     if (stack.pocket || stack.durability === 0) return
     const ground = 'cell' in stack
@@ -273,7 +284,7 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
     wear = ''
   for (const [i, src] of chosen.entries()) {
     if (fields[i].tool) {
-      if (src.from === 'fire') continue
+      if (src.from === 'fire' || src.from === 'skill') continue
       if (src.from === 'loose' || !isTool(src.stack.item))
         return { error: '工具不适用' }
       const item = src.stack.item
@@ -310,9 +321,11 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
     case 'splint':
       put(s, s[actor], '22.0')
       break
+    case 'skin':
     case 'meat':
     case 'roast':
-      put(s, s[actor], a.recipe === 'meat' ? '101.9' : '101.11', 1, lifeOfFood)
+      put(s, s[actor], a.recipe === 'roast' ? '101.11' : '101.9', 1, lifeOfFood)
+      if (a.recipe === 'skin') put(s, s[actor], '4.1')
       break
     case 'rope':
       put(s, s[actor], '86.2')

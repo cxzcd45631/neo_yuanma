@@ -1,3 +1,4 @@
+import { describe, unknownPlant } from './skills'
 import {
   isWater,
   durable,
@@ -413,7 +414,11 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
   }
   const debt = game.team[from].debt
   const use = source && debt && effect(source.item)
-  const warning = source && risk(source.item)
+  const warning =
+    source &&
+    (unknownPlant(game.team[from], source.item)
+      ? '尚未鉴定，食用可能中毒。'
+      : risk(source.item))
   const bottled = !!debt && isWater(source?.item)
   const splittable =
     source && stacks && canSplit(game.team[from], stacks, source)
@@ -526,7 +531,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
             {stacks.map((s) => {
               const { width, height } = footprint(s)
               const label =
-                itemName(s.item) +
+                describe(game.team[from], s.item, itemName(s.item)) +
                 ' ×' +
                 s.count +
                 angleLabel(s.angle) +
@@ -603,7 +608,12 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
             ) : (
               <>
                 <strong>
-                  {itemName(source.item)} ×{source.count}
+                  {describe(
+                    game.team[from],
+                    source.item,
+                    itemName(source.item),
+                  )}{' '}
+                  ×{source.count}
                 </strong>
                 <p>
                   {footprint(source).width} × {footprint(source).height} 格
@@ -924,7 +934,7 @@ function Storage({ game, send }: Pick<Props, 'game' | 'send'>) {
                     })
                   }
                 >
-                  {groundName(item)} ×{count}
+                  {describe(game.team[from], item, groundName(item))} ×{count}
                   {angleLabel(angle)} ·{' '}
                   {durable(item) &&
                     (freshLabel(item, durability) ||
@@ -1116,7 +1126,7 @@ function Contents({
           return (
             <div key={t.at} className="pocket-item">
               <span>
-                {itemName(t.item)} ×{t.count}
+                {describe(member, t.item, itemName(t.item))} ×{t.count}
                 {angleLabel(t.angle)} · {kilos(stackGrams(t))} kg{' '}
                 {durable(t.item) && (
                   <span className="garment-life">

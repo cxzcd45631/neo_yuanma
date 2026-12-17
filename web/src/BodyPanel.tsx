@@ -53,8 +53,9 @@ export function Care({
   return (
     <div className="injury">
       <span>
-        {m.build ? field.skill[m.build].name : '普通体质'} · 血量{' '}
-        {percent(m.blood ?? 1)}
+        {m.skills?.map((k) => field.skill.abilities[k].name).join('、') ||
+          '普通体质'}{' '}
+        · 血量 {percent(m.blood ?? 1)}
         {(m.blood ?? 1) < 0.66 && ' · ' + bloodState(m.blood).name}
       </span>
       <details className="body-panel">

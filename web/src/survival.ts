@@ -1,3 +1,4 @@
+import { unknownPlant } from './skills'
 import { bodyStats } from './body'
 import { bloodState } from './blood'
 import { isWater } from './grid'
@@ -128,7 +129,8 @@ export function useProvision(
     change = effect(item)
   if (!s.survey || !d || !change || m.health === 0 || sleeping(m.rest))
     return false
-  if (change.risks.length && !acceptRisk) return false
+  if ((change.risks.length || unknownPlant(m, item)) && !acceptRisk)
+    return false
   const stack = layout(m)?.find((t) => t.at === at)
   if (!stack || stack.item !== item || stack.durability === 0) return false
   const lastDrink =
@@ -161,6 +163,7 @@ export function relief(s: Game, a: Actor, item: ItemKey, key: Need) {
   const use = effect(item)
   if (
     !use ||
+    unknownPlant(s.team[a], item) ||
     use.risks.length ||
     use[key] >= 0 ||
     (use.water > 0 && due(s, a, 'water'))

@@ -1,7 +1,8 @@
+import { has } from './skills'
 import { angleLabel } from './grid'
 import { useState } from 'react'
 import { BedDouble, Check, Tent, X, MapPin } from 'lucide-react'
-import { campTypes } from './content.json'
+import { campTypes, field } from './content.json'
 import { fireLabel, campStats, campSlot, isGear } from './camp'
 import { allTiles } from './world'
 import { layout, canReceive, items } from './inventory'
@@ -119,6 +120,19 @@ export function CampPanel({ game, send, close, start }: Props) {
               </div>
             ))}
           </div>
+          {active?.type === '8' &&
+            [
+              has(member, '91.15') ? 247 : 245,
+              has(member, '91.14') ? 248 : 246,
+            ].map((n) => {
+              const branch = field.story.branches[n as 247 | 245 | 248 | 246]
+              return (
+                <details key={n}>
+                  <summary>{branch.label}</summary>
+                  <p>{branch.text}</p>
+                </details>
+              )
+            })}
           {member.wounds && (
             <p>当前营地每小时额外恢复系数 +{percent(stats.heal)}</p>
           )}

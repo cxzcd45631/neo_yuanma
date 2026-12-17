@@ -257,9 +257,13 @@ function scavenging() {
         .split('=')[1]
         .split('x')
         .map(Number)
-      if (chance !== 1 || +mod.vLoot !== 3 || mod.nType !== 1)
+      const extra = +mod.vLoot === 3 ? 0 : +mod.vLoot
+      if (extra) visit(extra)
+      if (chance !== 1 || mod.nType !== 1 || !Number.isInteger(extra))
         throw new Error('Unsupported search bonus')
       return {
+        extra,
+        label: mod.strName.replace(/。$/, ''),
         loot: mod.fLootChance,
         accident: mod.fAccidentChance,
         alert: mod.fCreatureChance,
@@ -272,7 +276,19 @@ function scavenging() {
       }
     }
     sites[key] = {
-      strong: bonus('91.8', 47),
+      strong: bonus('91.8', 47) ?? bonus('91.8', 109),
+      skills: Object.fromEntries(
+        [
+          ['91.2', 46],
+          ['91.12', 59],
+          ['91.15', 2202],
+          ['91.1', 1535],
+          ['91.4', 1536],
+        ].flatMap(([key, n]) => {
+          const effect = bonus(key, n)
+          return effect ? [[key, effect]] : []
+        }),
+      ),
       light: bonus('49', 930),
       id,
       name: labels[key],
@@ -771,6 +787,7 @@ function workshop() {
     '86.6',
     '16.0',
     '101.9',
+    '91.11',
   ]
   const props = (v) =>
     v == null
@@ -802,10 +819,14 @@ function workshop() {
   )
     throw new Error('Invalid light tool')
   const plans = Object.fromEntries(
-    [35, 1, 2, 4, 6, 8, 26].map((id) => {
+    [35, 1, 2, 4, 6, 8, 26, 9].map((id) => {
       const r = recipes[id]
       const output = fixed(r.nTreasureID)
-      if (r.strDestroyed || output.length !== 1 || output[0].count !== 1)
+      if (
+        r.strDestroyed ||
+        output.length !== (id === 9 ? 2 : 1) ||
+        output.some((t) => t.count !== 1)
+      )
         throw new Error('Unsupported recipe ' + id)
       return [
         id,
@@ -816,6 +837,7 @@ function workshop() {
           identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
           degradeOutput: !!r.bDegradeOutput,
           output: output[0].ref,
+          extras: output.slice(1).map((t) => t.ref),
           inputs: [
             ...inputs(r.strConsumed, false),
             ...inputs(r.strTools, true),
@@ -834,6 +856,8 @@ function workshop() {
     !plans[4].identify ||
     plans[4].output !== '98.1' ||
     plans[26].output !== '22.0' ||
+    plans[9].output !== '101.9' ||
+    plans[9].extras[0] !== '4.1' ||
     plans[8].output !== '101.9' ||
     plans[6].output !== '101.11' ||
     plans[1].output !== '97.0' ||
@@ -919,21 +943,77 @@ function fieldData() {
   const defs = Object.fromEntries(
     Object.values(item).map((r) => [r.nGroupID + '.' + r.nSubgroupID, r]),
   )
-  function build(ref, condition) {
-    const r = defs[ref]
-    if (!r.aPossessConditions.includes('214=' + condition))
-      throw new Error('Missing trait condition')
-    return {
-      name: r.strName,
-      points: r.fWeight,
-      capacity: modifier(condition, 'm_fEncumberanceLimit'),
+  // DM.as:99 uses these two tables, not every entry in groups 91/96.
+  const tables = rows('treasuretable')
+  const pairs = [
+    ['91.4', '96.0'],
+    ['91.7', '96.1'],
+    ['91.8', '96.2'],
+    ['91.9', '96.3'],
+    ['91.6', '96.11'],
+  ]
+  const abilities = {}
+  for (const table of [587, 588]) {
+    for (const entry of tables[table].aTreasures.split(',')) {
+      const [ref, chance, count] = entry.split('x')
+      const r = defs[ref]
+      const ids = r.aPossessConditions
+        .split(',')
+        .filter((x) => x.startsWith('214='))
+        .map((x) => Number(x.slice(4)))
+      if (+chance !== 1 || +count !== 1 || !ids.length || !(r.fWeight > 0))
+        throw new Error('Invalid starting skill ' + entry)
+      const stat = (key) => ids.reduce((n, id) => n + modifier(id, key), 0)
+      abilities[ref] = {
+        name: r.strName.replace(/^(能力|技能|特质)[：:]\s*/, ''),
+        cost: r.fWeight * (table === 588 ? -1 : 1),
+        ids,
+        excludes:
+          pairs.find((p) => p.includes(ref))?.find((k) => k !== ref) ?? null,
+        capacity: stat('m_fEncumberanceLimit'),
+        vision: stat('VisionRange'),
+        fatigue: stat('m_fFatigueModifier'),
+        quality: stat('fSleepQuality'),
+        food: stat('fFoodConsumptionRate'),
+        water: stat('fWaterConsumptionRate'),
+        heal: stat('m_fHealPerHourMod'),
+        blood: stat('m_fBloodRestoreRate'),
+        recovery: stat('m_fImmuneRestoreRate'),
+        immune: stat('m_fImmuneLeftBase'),
+        pain: stat('m_fPainLeftBase'),
+        damage: stat('DefDmgMult'),
+      }
     }
   }
-  const skill = {
-    strong: build('91.8', 60),
-    frail: build('96.2', 61),
-    budget: Number(vars.nSkillPoints.strValue),
+  const identify = {}
+  for (const key of Object.keys(scavengingData.cargo)) {
+    const def = defs[key]
+    if (!def.strDescAlt) continue
+    const skill = Object.keys(abilities).find((k) =>
+      abilities[k].ids.includes(def.nCondID),
+    )
+    if (skill) identify[key] = { skill, alt: def.strDescAlt }
   }
+  const skill = {
+    budget: Number(vars.nSkillPoints.strValue),
+    abilities,
+    identify,
+  }
+  const branches = Object.fromEntries(
+    [239, 242, 1319, 243, 245, 246, 247, 248].map((n) => {
+      const e = events[n]
+      const source = n >= 245 && n <= 248 ? 244 : 237
+      if (!events[source].aResponses.includes('=' + n + 'x'))
+        throw new Error('Missing cryo branch ' + n)
+      return [n, { label: e.strName, text: e.strDesc, table: e.nTreasureID }]
+    }),
+  )
+  if (
+    branches[239].table !== 5 ||
+    branches[242].table !== 67 ||
+    !abilities['91.11'].ids.includes(831)
+  )
+    throw new Error('Unexpected skill rewards')
   const cut = modifier(67, 'WoundCut')
   if (
     +events[104].aConditions !== 67 ||
@@ -1063,6 +1143,7 @@ function fieldData() {
     wound,
     region: { left, top, grid, x, y },
     story: {
+      branches,
       title: events[237].strName,
       body: events[237].strDesc,
       lab: lab.strName,

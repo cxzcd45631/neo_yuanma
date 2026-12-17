@@ -89,12 +89,38 @@ def play(page, url, touch, portrait):
 
     page.goto(url)
     ready()
+    def skill(key):
+        return page.locator(f'[data-skill="{key}"]')
+
+    previous = saved()
     press("重新开始")
-    fields = page.locator(".field-panel select")
-    for index, value in enumerate(["cryo", "strong", "frail"]):
-        fields.nth(index).select_option(value)
+    expect(page.locator("[data-skill]")).to_have_count(22)
+    press(skill("91.8"))
+    expect(skill("96.2")).to_be_disabled()
+    for key in ("91.1", "91.9", "91.12"):
+        press(skill(key))
+    expect(button("新局 · 地点搜刮")).to_be_disabled()
+    press("清空当前角色")
+    press("随机分配")
+    expect(button("新局 · 地点搜刮")).to_be_enabled()
+    press("关闭")
+    assert saved() == previous, "Cancelled setup overwrote the expedition"
+    press("重新开始")
+    page.locator(".field-panel select").select_option("cryo")
+    for key in ("91.8", "91.1", "91.5", "91.15"):
+        press(skill(key))
+    press("小尾 · 剩余 15 点")
+    press(skill("96.2"))
+    expect(skill("91.8")).to_be_disabled()
+    expect(button("你 · 剩余 1 点")).to_be_visible()
+    expect(button("小尾 · 剩余 19 点")).to_be_visible()
+    assert page.locator(".skill-list").evaluate("e => e.scrollWidth <= e.clientWidth+1")
     press("新局 · 地点搜刮")
+    assert saved() == previous
+    press("确认开始 · 放弃剩余点数")
     wait("s.region==='cryo'")
+    assert saved()["team"]["player"]["skills"] == ["91.8", "91.1", "91.5", "91.15"]
+    assert saved()["team"]["ally"]["skills"] == ["96.2"]
     # Stage the crew, not the search result, map, camp rolls or event.
     state = saved()
     for member in state["team"].values():
@@ -114,6 +140,10 @@ def play(page, url, touch, portrait):
     before = saved()
     press("搜刮")
     press(page.locator(".site").filter(has_text="一片森林"))
+    rough = page.get_by_role("checkbox", name="粗暴搜刮", exact=True)
+    press(rough)
+    expect(rough).to_be_checked()
+    expect(page.get_by_role("checkbox", name="用植物学知识搜刮", exact=False)).to_be_disabled()
     press("取消")
     assert saved() == before
     press("搜刮")
@@ -170,15 +200,26 @@ def play(page, url, touch, portrait):
     press(page.locator(".actions button").filter(has_text="移动"))
     wait("s.returnVisit==='pending'")
     checkpoint()
+    press("擅长跟踪 · 搜寻线索。")
+    press("擅长医务 · 找一些紧急医疗用品。")
+    wait("s.discoveries?.includes('medicine') && s.ground.some(g=>g.cell===s.player && g.item==='kit')")
+    checkpoint()
+    expect(page.locator(".clue")).to_have_count(2)
+    expect(button("擅长医务 · 找一些紧急医疗用品。")).to_have_count(0)
     press("前往走廊进行探索。")
     wait("s.returnVisit==='lab'")
     ready()
     press("营地与睡眠")
     press(page.locator(".camp-option").filter(has_text="17号实验室"))
+    expect(page.locator(".camp-main")).to_contain_text("检查空调系统。")
     press("关闭营地")
     wait("s.camps.cells[s.player].player===1")
     checkpoint()
     route = saved()
+    # Keep the helper on the adjacent forest tile for the later care scenario.
+    # Searching the medical cabinet advances the survey RNG before this turn.
+    press("留守")
+    wait("s.mode==='stay'")
 
     # Use a second inventory to test opt-in risk and a real expiry on the next tick.
     fixture = saved()
@@ -192,6 +233,7 @@ def play(page, url, touch, portrait):
     press("管理背包")
     expect(page.locator(".pack-grid button[aria-label*='1 小时后变质']")).to_be_visible()
     press(page.locator(".pack-grid button[aria-label^='蘑菇']"))
+    expect(page.locator(".meal .risk")).to_contain_text("尚未鉴定")
     press("冒险进食 · 1 份")
     wait("s.team.player.illness?.effects[0]?.id===77")
     press("关闭背包")

@@ -66,7 +66,7 @@ export function stage(key: Need, hours: number) {
 export function nextStage(key: Need, hours: number, rate = 1) {
   const next = nutrition[key].find((level) => level.at > Math.max(0, hours))
   // Even a large surplus is cleared at the next hourly update.
-  if (next)
+  if (next && rate > 0)
     return {
       ...next,
       remaining: Math.ceil((next.at - Math.max(-rate, hours)) / rate),

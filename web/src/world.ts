@@ -138,10 +138,12 @@ export function dark(id: number, turn: number) {
 }
 // MapUtils.GetVisibleHexes always checks the immediate ring, even at range 0.
 // At each outer ring the last ray on each side splits into two.
-export function visible(origin: number, turn: number) {
+export function visible(origin: number, turn: number, bonus = 0) {
   const period = clock(turn).period,
     tile = allTiles[origin]
-  const range = Math.floor(tile.light[period] * vision + tile.visionBonus)
+  const range = Math.floor(
+    tile.light[period] * (vision + bonus) + tile.visionBonus,
+  )
   const result = [origin]
   let rays = [true]
   for (let r = 1; r <= Math.max(1, range); r++) {
@@ -161,8 +163,13 @@ export function visible(origin: number, turn: number) {
   }
   return result
 }
-export function reveal(visited: number[], origin: number, turn: number) {
-  return [...new Set([...visited, ...visible(origin, turn)])]
+export function reveal(
+  visited: number[],
+  origin: number,
+  turn: number,
+  bonus = 0,
+) {
+  return [...new Set([...visited, ...visible(origin, turn, bonus)])]
 }
 export function turnBudget(origin: number, turn: number, modifier = 0) {
   // Creature.EndTurn gives zero moves below -50, otherwise at least one.

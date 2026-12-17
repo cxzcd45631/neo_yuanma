@@ -1,3 +1,12 @@
+import {
+  has,
+  skillList,
+  legacySkills,
+  modifier,
+  type Skill,
+  discoveries,
+  investigations,
+} from './skills'
 import { fatalInjury, injury, woundsSchema } from './body'
 import {
   durable,
@@ -54,6 +63,7 @@ const oldBag = z.object({ food: count, water: count, parts: count })
 const survivor = z
   .object({
     illness: illnessSchema.optional(),
+    skills: skillList.optional(),
     build: z.enum(['strong', 'frail']).optional(),
     wounds: woundsSchema.optional(),
     cut: z
@@ -76,7 +86,9 @@ const survivor = z
   })
   .refine(validLayout)
   .refine((m) => !(m.cut && m.wounds), 'Conflicting injury records')
-  .transform(({ cut, ...m }) => {
+  .refine((m) => !(m.build && m.skills), 'Conflicting skill records')
+  .transform(({ cut, build, ...m }) => {
+    if (build) m.skills = [legacySkills[build]]
     if (cut)
       m.wounds = [
         {
@@ -91,6 +103,11 @@ const survivor = z
 const current = shared.extend({
   version: z.literal(2),
   region: z.enum(['demo', 'cryo']).optional(),
+  discoveries: z
+    .array(z.enum(discoveries))
+    .min(1)
+    .refine((list) => new Set(list).size === list.length)
+    .optional(),
   returnVisit: z.enum(['away', 'pending', 'lab', 'left']).optional(),
   survey: surveySchema.optional(),
   camps: campsSchema.optional(),
@@ -147,6 +164,20 @@ function upgrade({ health, bag, ...rest }: z.infer<typeof legacy>): Game {
   }
 }
 function validVisit(s: Game) {
+  if (
+    s.discoveries?.some((d) => {
+      const skill = investigations[d].skill
+      if (!s.survey) return true
+      if (d === 'medicine' || d === 'eagle')
+        return !actors.some((a) => has(s.team[a], skill!))
+      return (
+        !s.returnVisit ||
+        s.returnVisit === 'away' ||
+        (!!skill && !has(s.team.player, skill))
+      )
+    })
+  )
+    return false
   if (s.region !== 'cryo') return !s.returnVisit
   if (
     Object.entries(s.camps?.cells ?? {}).some(
@@ -181,7 +212,7 @@ export const saveSchema = z
         : actors.every(
             (a) =>
               !s.team[a].illness &&
-              !s.team[a].build &&
+              !s.team[a].skills &&
               !s.team[a].wounds &&
               s.team[a].blood === undefined &&
               !s.team[a].debt &&
@@ -270,7 +301,9 @@ export function teamSight(
 ) {
   return new Set(
     actors.flatMap((a) =>
-      sleeping(s.team?.[a].rest) ? [] : visible(s[a], s.turn),
+      sleeping(s.team?.[a].rest)
+        ? []
+        : visible(s[a], s.turn, modifier(s.team?.[a], 'vision')),
     ),
   )
 }
@@ -333,7 +366,7 @@ export function remember(s: Game, message: string) {
   s.memories.length = Math.min(s.memories.length, 20)
 }
 
-export type Builds = Partial<Record<Actor, 'strong' | 'frail'>>
+export type Builds = Partial<Record<Actor, Skill[] | keyof typeof legacySkills>>
 export function expedition(
   seed: number,
   region: Region = 'demo',
@@ -344,10 +377,18 @@ export function expedition(
   if (region === 'cryo') {
     s.player = cryoHome
     s.ally = cryoHome + 1
-    s.seen = [...teamSight(s)]
     s.log.unshift('密歇根 · 冷冻机构。离开后再回来，可以调查走廊。')
   }
-  for (const a of actors) if (builds[a]) s.team[a].build = builds[a]
+  for (const a of actors) {
+    const choice = builds[a]
+    if (choice) {
+      const selected = skillList.parse(
+        Array.isArray(choice) ? choice : [legacySkills[choice]],
+      )
+      if (selected.length) s.team[a].skills = selected
+    }
+  }
+  s.seen = [...teamSight(s)]
   s.weather = weatherAt(s.turn, seed)
   s.survey = { seed: seed >>> 0, nextId: 1, cells: {} }
   for (const a of actors) {

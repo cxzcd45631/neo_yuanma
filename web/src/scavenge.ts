@@ -1,3 +1,11 @@
+import {
+  has,
+  rewardFor,
+  abilities,
+  investigations,
+  type Skill,
+  type Discovery,
+} from './skills'
 import { bodyStats } from './body'
 import { fallAsleep } from './rest'
 import {
@@ -78,6 +86,8 @@ type Entry = { ref: string; chance: number; min: number; max: number }
 const groups: Record<string, Entry[][]> = data.groups
 export const labels: Record<string, string> = data.labels
 type Bonus = {
+  extra: number
+  label: string
   loot: number
   accident: number
   alert: number
@@ -95,6 +105,7 @@ export const sites: Record<
     accident: number
     alert: number
     accidents: string[]
+    skills: Partial<Record<Skill, Bonus>>
     strong: Bonus | null
     light: Bonus | null
   }
@@ -382,7 +393,26 @@ export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
     }
   }
 }
+export function investigate(s: Game, key: Discovery) {
+  if (
+    s.returnVisit !== 'pending' ||
+    !s.survey ||
+    !Object.hasOwn(investigations, key) ||
+    s.discoveries?.includes(key)
+  )
+    return false
+  const { skill, event } = investigations[key]
+  if (skill && !has(s.team.player, skill)) return false
+  const survey = s.survey
+  if (event.table !== 3)
+    deposit(s, s.player, survey.cells[s.player], event.table, () =>
+      random(survey),
+    )
+  ;(s.discoveries ??= []).push(key)
+  return true
+}
 export type SearchOptions = {
+  skills?: Skill[]
   strong?: boolean
   light?: { at: number; life: number }
 }
@@ -396,6 +426,27 @@ export function lightWear(type: string) {
   const wear = crafting.tools['39.0']
   return bonus ? bonus.uses * wear.use + bonus.hours * wear.equip : 0
 }
+export function siteSkills(type: string) {
+  return Object.keys(sites[type].skills) as Skill[]
+}
+export function skillAvailable(s: Game, actor: Actor, type: string, k: Skill) {
+  const reward = rewardFor(k)
+  return (
+    Object.hasOwn(sites[type].skills, k) &&
+    has(s.team[actor], k) &&
+    !(reward && s.discoveries?.includes(reward))
+  )
+}
+function bonuses(type: string, options: SearchOptions) {
+  const site = sites[type]
+  return [
+    options.strong && site.strong,
+    options.light && site.light,
+    ...siteSkills(type)
+      .filter((k) => options.skills?.includes(k))
+      .map((k) => site.skills[k]),
+  ].filter((mod): mod is Bonus => !!mod)
+}
 export function searchAllowed(
   s: Game,
   actor: Actor,
@@ -404,7 +455,14 @@ export function searchAllowed(
 ) {
   const site = sites[type]
   if (!site || site.loot === null) return false
-  if (options.strong && (!site.strong || s.team[actor].build !== 'strong'))
+  const selected = options.skills ?? []
+  if (
+    !Array.isArray(selected) ||
+    new Set(selected).size !== selected.length ||
+    !selected.every((k) => skillAvailable(s, actor, type, k))
+  )
+    return false
+  if (options.strong && (!site.strong || !has(s.team[actor], '91.8')))
     return false
   const lamp = options.light
   return (
@@ -423,13 +481,13 @@ export function chances(
 ) {
   const site = sites[type]
   const light = Math.min(1, allTiles[id].light[clock(turn).period] / minLight)
-  const mods = [options.strong && site.strong, options.light && site.light]
+  const mods = bonuses(type, options)
   function adjust(key: 'loot' | 'accident' | 'alert', base: number) {
     return Math.min(
       1,
       Math.max(
         0,
-        mods.reduce((n, m) => n + (m ? m[key] : 0), base),
+        mods.reduce((n, m) => n + m[key], base),
       ),
     )
   }
@@ -479,11 +537,8 @@ export function resolveSite(
   const odds = chances(loc.type, id, s.turn, options)
   cell.locations.splice(cell.locations.indexOf(loc), 1)
   let result = '没有发现物品。'
-  const risks = [
-    ...site.accidents,
-    ...(options.strong && site.strong ? site.strong.risks : []),
-    ...(options.light && site.light ? site.light.risks : []),
-  ]
+  const mods = bonuses(loc.type, options)
+  const risks = [...site.accidents, ...mods.flatMap((m) => m.risks)]
   if (risks.length && draw() < odds.accident) {
     const index = Math.floor(draw() * risks.length)
     result = '遭遇意外：' + risks[index] + '。'
@@ -496,6 +551,17 @@ export function resolveSite(
     }
   } else if (draw() < odds.loot) {
     const finds = deposit(s, id, cell, site.loot, draw)
+    for (const mod of mods) {
+      if (!mod.extra) continue
+      for (const [key, n] of Object.entries(
+        deposit(s, id, cell, mod.extra, draw),
+      ))
+        finds[key] = (finds[key] ?? 0) + n
+    }
+    for (const k of options.skills ?? []) {
+      const reward = rewardFor(k)
+      if (reward) (s.discoveries ??= []).push(reward)
+    }
     const list = Object.entries(finds).map(([key, n]) => {
       const item = portable.get(key)
       return (item ? groundName(item) : labels[key]) + ' ×' + n
@@ -504,6 +570,9 @@ export function resolveSite(
   }
   if (draw() < odds.alert) result += '动静可能惊动了附近的生物。'
   return (
+    (options.skills?.length
+      ? '运用' + options.skills.map((k) => abilities[k].name).join('、') + '，'
+      : '') +
     (options.strong ? '粗暴' : '') +
     (options.light ? '借光' : '') +
     '搜刮了' +

@@ -1,26 +1,80 @@
 import { useState, useEffect, useRef } from 'react'
 import { field } from './content.json'
-import { actors, who, type Builds, type Game } from './state'
+import { actors, who, type Actor, type Builds, type Game } from './state'
+import {
+  abilities,
+  balance,
+  budget,
+  choices,
+  conflict,
+  randomSkills,
+  has,
+  discoveries,
+  investigations,
+  type Skill,
+} from './skills'
 import type { Region } from './world'
 import type { Action } from './game'
 import './field.css'
 
-type Props = { game: Game; send: (action: Action) => void }
-const builds = ['strong', 'frail'] as const
+const help: Record<Skill, string> = {
+  '91.0': '电子设备破解待接入',
+  '91.1': '伤势恢复更快，辨认药瓶，寻找医疗用品',
+  '91.2': '谨慎搜寻，降低惊动和掉落概率',
+  '91.3': '近战待接入',
+  '91.4': '视距 +1，可发现冷冻舱旁的物品',
+  '91.5': '在冷冻室追查痕迹',
+  '91.6': '每点地形消耗少积累 0.5 疲劳',
+  '91.7': '消耗较少食水，恢复较慢',
+  '91.8': '负重上限 +50 kg，可粗暴搜刮',
+  '91.9': '更耐痛，免疫力更强，恢复更快',
+  '91.11': '处理小型动物时可兼得肉和毛皮',
+  '91.12': '辨认野果和蘑菇，野外搜刮有额外收获',
+  '91.13': '开锁待接入',
+  '91.14': '辨认微型电池，检查实验室电路',
+  '91.15': '降低废墟搜刮风险，检查实验室空调',
+  '91.16': '辨认弓箭、枪械与弹药，远程战斗待接入',
+  '96.0': '视距 −1',
+  '96.1': '消耗更多食水，恢复较快',
+  '96.2': '负重上限 −45 kg',
+  '96.3': '伤害和痛感增加，免疫力降低，恢复较慢',
+  '96.5': '睡眠质量 −35 个百分点',
+  '96.11': '每点地形消耗多积累 1 疲劳',
+}
+
 export function FieldSetup({
   start,
 }: {
   start: (region: Region, builds: Builds) => void
 }) {
-  const [selected, setSelected] = useState<Builds>({})
+  const [selected, setSelected] = useState<Record<Actor, Skill[]>>({
+    player: [],
+    ally: [],
+  })
+  const [actor, select] = useState<Actor>('player')
   const [region, setRegion] = useState<Region>('demo')
+  const [confirm, warn] = useState(false)
+  const current = selected[actor]
+  const invalid = actors.some((a) => balance(selected[a]) < 0)
+  function change(keys: Skill[]) {
+    warn(false)
+    setSelected({ ...selected, [actor]: keys })
+  }
+  function begin() {
+    if (invalid) return
+    if (!confirm && actors.some((a) => balance(selected[a]) > 0)) warn(true)
+    else start(region, selected)
+  }
   return (
     <div className="field-panel">
       <label>
         探索区域
         <select
           value={region}
-          onChange={(e) => setRegion(e.target.value as Region)}
+          onChange={(e) => {
+            warn(false)
+            setRegion(e.target.value as Region)
+          }}
         >
           <option value="demo">电台演示 · 13 × 13</option>
           <option value="cryo">密歇根 · 冷冻机构周边 9 × 9</option>
@@ -28,45 +82,103 @@ export function FieldSetup({
       </label>
       <p>
         {region === 'cryo'
-          ? '从 (20, 164) 出发，西南是城郊废墟。首次返回冷冻机构可调查走廊。'
-          : '保留原演示地图与救援电台任务。'}
+          ? '从 (20, 164) 出发，首次返回冷冻机构可调查走廊。'
+          : '保留演示地图与救援电台任务。'}
+        两人各有 {budget} 点。弱点可换取额外技能点，再点一次取消选择。
       </p>
-      {actors.map((a) => {
-        const kind = selected[a],
-          def = kind && field.skill[kind]
-        const balance =
-          field.skill.budget +
-          (def ? def.points * (kind === 'strong' ? -1 : 1) : 0)
-        return (
-          <label key={a}>
-            {who[a]} · 剩余 {balance} 技能点
-            <select
-              value={kind ?? ''}
-              onChange={(e) =>
-                setSelected({ ...selected, [a]: e.target.value || undefined })
-              }
-            >
-              <option value="">普通体质</option>
-              {builds.map((k) => (
-                <option value={k} key={k}>
-                  {field.skill[k].name} · 负重上限 {k === 'strong' ? '+' : ''}
-                  {field.skill[k].capacity} kg
-                </option>
-              ))}
-            </select>
-          </label>
-        )
-      })}
-      <p>
-        两种体质互斥。魁梧可选粗暴搜刮，收益和风险都会提高。小尾在搜集模式下可自行使用。
-      </p>
-      <button className="primary" onClick={() => start(region, selected)}>
-        新局 · 地点搜刮
+      <div className="skill-row">
+        {actors.map((a) => (
+          <button
+            key={a}
+            data-actor={a}
+            aria-pressed={actor === a}
+            onClick={() => {
+              select(a)
+              warn(false)
+            }}
+            className={balance(selected[a]) < 0 ? 'low' : ''}
+          >
+            {who[a]} · 剩余 {balance(selected[a])} 点
+          </button>
+        ))}
+      </div>
+      <div
+        className="skill-list"
+        key={actor}
+        aria-label={who[actor] + '的技能与弱点'}
+      >
+        {[false, true].map((flaw) => (
+          <section key={String(flaw)}>
+            <h3>{flaw ? '弱点' : '技能与特质'}</h3>
+            <div className="skill-grid">
+              {choices
+                .filter((k) => abilities[k].cost < 0 === flaw)
+                .map((k) => {
+                  const { name, cost } = abilities[k]
+                  const opposite = conflict(current, k)
+                  const active = current.includes(k)
+                  return (
+                    <button
+                      key={k}
+                      data-skill={k}
+                      disabled={!!opposite}
+                      aria-pressed={active}
+                      onClick={() =>
+                        change(
+                          active
+                            ? current.filter((x) => x !== k)
+                            : [...current, k],
+                        )
+                      }
+                    >
+                      <span>
+                        {active ? '✓ ' : ''}
+                        {name}
+                      </span>
+                      <b>
+                        {flaw ? '+' : '−'}
+                        {Math.abs(cost)} 点
+                      </b>
+                      <small>
+                        {opposite
+                          ? '与「' + abilities[opposite].name + '」互斥'
+                          : help[k]}
+                      </small>
+                    </button>
+                  )
+                })}
+            </div>
+          </section>
+        ))}
+      </div>
+      <div className="skill-row">
+        <button onClick={() => change(randomSkills(Math.random))}>
+          随机分配
+        </button>
+        <button disabled={!current.length} onClick={() => change([])}>
+          清空当前角色
+        </button>
+      </div>
+      <div role="status">
+        {invalid
+          ? '技能点不足，请取消部分技能或选择弱点。'
+          : confirm
+            ? '还有未分配的技能点。开局后不能重新分配。'
+            : ''}
+      </div>
+      <button className="primary" disabled={invalid} onClick={begin}>
+        {confirm ? '确认开始 · 放弃剩余点数' : '新局 · 地点搜刮'}
       </button>
     </div>
   )
 }
-export function Visit({ send }: Pick<Props, 'send'>) {
+export function Visit({
+  game,
+  send,
+}: {
+  game: Game
+  send: (action: Action) => void
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = ref.current!
@@ -82,7 +194,25 @@ export function Visit({ send }: Pick<Props, 'send'>) {
     >
       <h2>{field.story.title}</h2>
       <p>{field.story.body}</p>
-      <p>这是一次性调查。选择离开后无法再调查走廊。</p>
+      {discoveries.map((choice) => {
+        const { skill, event } = investigations[choice]
+        if (skill && !has(game.team.player, skill)) return null
+        const label = (skill ? abilities[skill].name + ' · ' : '') + event.label
+        if (game.discoveries?.includes(choice))
+          return (
+            <details open key={choice}>
+              <summary>{label}</summary>
+              <p className="clue">{event.text}</p>
+              {event.table !== 3 && <small>已调查，物品留在地面。</small>}
+            </details>
+          )
+        return (
+          <button key={choice} onClick={() => send({ type: 'visit', choice })}>
+            {label}
+          </button>
+        )
+      })}
+      <p>进入走廊或离开都会结束这次调查。</p>
       <button
         className="primary"
         onClick={() => send({ type: 'visit', choice: 'lab' })}

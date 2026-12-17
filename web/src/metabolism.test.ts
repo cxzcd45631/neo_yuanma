@@ -109,6 +109,7 @@ test('negative debt is clamped at turn end, not before the hourly cost', () => {
 })
 test('cracker adds half an hour of thirst, unconfirmed risks and non-food items do nothing', () => {
   const s = start()
+  s.team.player.skills = ['91.12']
   setDebt(s, 'player', 4, 23.5)
   for (const key of ['101.1', '101.7', '101.14'] as const)
     expect(receive(s.team.player, key)).toBe(true)
@@ -177,6 +178,7 @@ test('companion can pick and eat a berry, leaving the risky mushroom to age', ()
   const s = start()
   s.team.ally.bag.food = 0
   s.team.player.bag.food = 0
+  s.team.ally.skills = ['91.12']
   setDebt(s, 'ally', 42, 12)
   s.target = s.ally
   s.ground = [

@@ -49,7 +49,7 @@ test('builds are exclusive and apply only to their own actor and valid sites', (
   expect(searchAllowed(s, 'player', '103.9', { strong: true })).toBe(true)
   expect(searchAllowed(s, 'ally', '103.9', { strong: true })).toBe(false)
   expect(searchAllowed(s, 'player', '103.8', { strong: true })).toBe(false)
-  delete s.team.player.build
+  delete s.team.player.skills
   expect(act(s, { type: 'scavenge', site, options: { strong: true } })).toBe(s)
   expect(act(s, { type: 'scavenge', site }).ap).toBe(4)
 })
@@ -58,8 +58,8 @@ test('the companion uses its own strength only in gather mode and only on suppor
   s.ally = s.player
   s.target = s.player
   s.mode = 'gather'
-  s.team.ally.build = 'strong'
-  delete s.team.player.build
+  s.team.ally.skills = ['91.8']
+  delete s.team.player.skills
   const before = structuredClone(s)
   plan(s)
   expect(s).toEqual(before)

@@ -1,3 +1,4 @@
+import { modifier } from './skills'
 import {
   bodyParts,
   bodyStats,
@@ -43,8 +44,8 @@ export function accident(m: Member, name: string, roll: () => number) {
     let w = wounds.find((w) => w.id === p.id)
     if (!w) wounds.push((w = injury(p.id)))
     const previous = chestRisks(w)
-    w.blunt = clamp(w.blunt + hit.blunt)
-    w.cut = clamp(w.cut + hit.cut)
+    w.blunt = clamp(w.blunt + hit.blunt * (1 + modifier(m, 'damage')))
+    w.cut = clamp(w.cut + hit.cut * (1 + modifier(m, 'damage')))
     for (let i = previous; i < chestRisks(w); i++) exposeTo(m, [198])
     if (hit.cut) {
       w.dressed = false
@@ -168,7 +169,12 @@ export function healWounds(m: Member, campHeal: number, roll: () => number) {
   const before = bloodState(m.blood),
     immune = resistance(m.illness)
   const heal =
-    0.1 + before.heal + immune.heal + campHeal + (asleep ? rules.sleepHeal : 0)
+    0.1 +
+    modifier(m, 'heal') +
+    before.heal +
+    immune.heal +
+    campHeal +
+    (asleep ? rules.sleepHeal : 0)
   const healed: string[] = []
   let blood = m.blood ?? 1,
     loss = 0
@@ -205,11 +211,12 @@ export function healWounds(m: Member, campHeal: number, roll: () => number) {
   }
   if (loss) {
     const state = (m.illness ??= { immune: 1, effects: [] })
-    state.immune = clamp(state.immune - loss)
+    state.immune = clamp(state.immune - loss / (1 + modifier(m, 'immune')))
   }
   if (blood < 1) {
     const restore =
       0.00078125 +
+      modifier(m, 'blood') +
       bodyStats(m).restore +
       immune.restore +
       (asleep ? rules.sleepBlood : 0)

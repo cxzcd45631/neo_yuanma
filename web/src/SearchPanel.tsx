@@ -1,3 +1,4 @@
+import { has, abilities, describe } from './skills'
 import { angleLabel, pocketKey, durable } from './grid'
 import { WaterSource } from './WaterSource'
 import { freshLabel } from './freshness'
@@ -5,6 +6,8 @@ import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
   lights,
+  siteSkills,
+  skillAvailable,
   lightWear,
   type SearchOptions,
   chances,
@@ -77,6 +80,7 @@ export function SearchPanel({
           : options.light
             ? '借光'
             : '徒手'}
+        {options.skills?.map((k) => ' · ' + abilities[k].name)}
       </p>
       {acted && (
         <div role="status" className="receipt">
@@ -125,58 +129,89 @@ export function SearchPanel({
       })}
       {cell.locations.length > 0 && (
         <>
-          {loc && (sites[loc.type].strong || sites[loc.type].light) && (
-            <div className="search-kit">
-              {sites[loc.type].strong && (
-                <label className="toggle">
-                  <input
-                    type="checkbox"
-                    checked={!!options.strong}
-                    disabled={game.team.player.build !== 'strong'}
-                    onChange={(e) =>
-                      choose({ ...options, strong: e.target.checked })
-                    }
-                  />
-                  粗暴搜刮
-                  {game.team.player.build !== 'strong' ? ' · 需要身材魁梧' : ''}
-                </label>
-              )}
-              {sites[loc.type].light && (
-                <label>
-                  手持光源
-                  <select
-                    value={options.light?.at ?? ''}
-                    onChange={(e) => {
-                      const lamp = lamps.find(
-                        (t) => String(t.at) === e.target.value,
-                      )
-                      choose({
-                        ...options,
-                        light: lamp
-                          ? { at: lamp.at, life: lamp.durability ?? 1 }
-                          : undefined,
-                      })
-                    }}
-                  >
-                    <option value="">
-                      不使用{!lamps.length ? ' · 背包缺少可用打火机' : ''}
-                    </option>
-                    {lamps.map((t) => (
-                      <option key={t.at} value={t.at}>
-                        打火机 #{t.at + 1} · {durabilityLabel(t.durability)}
+          {loc &&
+            (sites[loc.type].strong ||
+              sites[loc.type].light ||
+              siteSkills(loc.type).length > 0) && (
+              <div className="search-kit">
+                {sites[loc.type].strong && (
+                  <label className="toggle">
+                    <input
+                      type="checkbox"
+                      checked={!!options.strong}
+                      disabled={!has(game.team.player, '91.8')}
+                      onChange={(e) =>
+                        choose({ ...options, strong: e.target.checked })
+                      }
+                    />
+                    粗暴搜刮
+                    {!has(game.team.player, '91.8') ? ' · 需要身材魁梧' : ''}
+                  </label>
+                )}
+                {siteSkills(loc.type).map((k) => {
+                  const active = options.skills ?? []
+                  const allowed = skillAvailable(game, 'player', loc.type, k)
+                  return (
+                    <label key={k} className="toggle">
+                      <input
+                        type="checkbox"
+                        checked={active.includes(k)}
+                        disabled={!allowed}
+                        onChange={(e) =>
+                          choose({
+                            ...options,
+                            skills: e.target.checked
+                              ? [...active, k]
+                              : active.filter((x) => x !== k),
+                          })
+                        }
+                      />
+                      {sites[loc.type].skills[k]!.label} ·{' '}
+                      {allowed
+                        ? ''
+                        : has(game.team.player, k)
+                          ? '已调查 · '
+                          : '需要'}
+                      {abilities[k].name}
+                    </label>
+                  )
+                })}
+                {sites[loc.type].light && (
+                  <label>
+                    手持光源
+                    <select
+                      value={options.light?.at ?? ''}
+                      onChange={(e) => {
+                        const lamp = lamps.find(
+                          (t) => String(t.at) === e.target.value,
+                        )
+                        choose({
+                          ...options,
+                          light: lamp
+                            ? { at: lamp.at, life: lamp.durability ?? 1 }
+                            : undefined,
+                        })
+                      }}
+                    >
+                      <option value="">
+                        不使用{!lamps.length ? ' · 背包缺少可用打火机' : ''}
                       </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {options.light && (
-                <p>
-                  打火机耐久消耗 {percent(lightWear(loc.type))}
-                  ，借光更容易惊动附近生物。
-                </p>
-              )}
-            </div>
-          )}
+                      {lamps.map((t) => (
+                        <option key={t.at} value={t.at}>
+                          打火机 #{t.at + 1} · {durabilityLabel(t.durability)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {options.light && (
+                  <p>
+                    打火机耐久消耗 {percent(lightWear(loc.type))}
+                    ，借光更容易惊动附近生物。
+                  </p>
+                )}
+              </div>
+            )}
           <p>
             先判定意外，再判定掉落。碎玻璃、跌落和坍塌等意外可能造成多处割伤或挫伤。可在背包中检查伤势。
           </p>
@@ -226,7 +261,8 @@ export function SearchPanel({
             }
           >
             <span>
-              {groundName(g.item)} ×{g.count}
+              {describe(game.team.player, g.item, groundName(g.item))} ×
+              {g.count}
               {angleLabel(g.angle)}
               {!isGarment(g.item) && pocketLabel(g.pocket)}
               {durable(g.item) && (
