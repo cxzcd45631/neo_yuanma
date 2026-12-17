@@ -2,10 +2,11 @@ import { expect, test } from 'vitest'
 import { expedition, saveSchema, type Game } from './state'
 import { act } from './game'
 const load = (g: Game) => saveSchema.parse(JSON.parse(JSON.stringify(g)))
-function start(kind = 2) {
+function start(kind = 2, count = 1) {
   const s = expedition(110, 'michigan')
   const p = s.population!
-  p.list.push({ id: p.next++, cell: s.player, kind, born: 1 })
+  for (let i = 0; i < count; i++)
+    p.list.push({ id: p.next++, cell: s.player, kind, born: 1 })
   return act(s, { type: 'engage', id: 1 })
 }
 test('contact locks exploration, survives reload and rejects dangling combatants', () => {
@@ -29,6 +30,7 @@ test('contact locks exploration, survives reload and rejects dangling combatants
 })
 import { receive, layout } from './inventory'
 import { options } from './battle'
+import { species } from './population'
 test('range and stale rounds guard all costs, repeated actions agree after reload', () => {
   const s = start(),
     a = { type: 'combat', target: 1, round: 1, move: 'punch' } as const
@@ -77,4 +79,53 @@ test('combat time rolls into world time exactly once at 100 rounds', () => {
   )
   expect(n.turn).toBe(2)
   expect(n.population!.rounds).toBe(0)
+})
+
+test('multiple enemies retain independent ranges and target switches do not spend a round', () => {
+  const s = start(2, 2)
+  expect(s.battle?.participants).toEqual([1, 2])
+  const first = s.battle!.range
+  const second = s.battle!.ranges!['2']
+  const change = { type: 'target', id: 2, round: 1 } as const
+  const n = load(act(s, change))
+  expect(n.battle).toMatchObject({ target: 2, range: second, round: 1 })
+  expect(n.battle!.ranges!['1']).toBe(first)
+  expect(act(n, change)).toBe(n)
+  expect(act(n, { ...change, round: 2 })).toBe(n)
+  const back = load(act(n, { type: 'target', id: 1, round: 1 }))
+  expect(back.battle).toMatchObject({ target: 1, range: first, round: 1 })
+  back.population!.list = back.population!.list.filter((c) => c.id === 1)
+  expect(saveSchema.safeParse(back).success).toBe(false)
+})
+
+test('other hostiles approach on their own range without moving the current target', () => {
+  const s = start(2, 2)
+  s.population!.list[0].nap = 1
+  s.population!.relations = { [species[2].faction]: -100 }
+  s.battle!.ranges!['2'] = 8
+  const n = load(act(s, { type: 'combat', move: 'dodge', target: 1, round: 1 }))
+  expect(n.battle!.ranges!['2']).toBe(6)
+  expect(n.battle!.log[0]).toContain('另一名')
+  expect(n.battle!.target).toBe(1)
+})
+
+test('defeating one of several enemies drops its cargo once and continues with the next', () => {
+  const s = start(2, 2)
+  s.ground = []
+  for (const c of s.population!.list) {
+    c.trauma = 0.999
+    c.nap = 1
+    c.cargo = [c.id === 1 ? 'parts' : 'kit']
+  }
+  s.battle!.range = 1
+  s.battle!.ranges!['2'] = 1
+  const n = load(act(s, { type: 'combat', move: 'punch', target: 1, round: 1 }))
+  expect(n.battle).toMatchObject({ target: 2, range: 1, round: 2 })
+  expect(n.population!.list.map((c) => c.id)).toEqual([2])
+  expect(n.ground.map((g) => g.item)).toEqual(['parts'])
+  const done = load(act(n, { type: 'combat', move: 'punch', target: 2, round: 2 }))
+  expect(done.battle).toBeUndefined()
+  expect(done.population!.list).toHaveLength(0)
+  expect(done.ground.map((g) => g.item)).toEqual(['parts', 'kit'])
+  expect(act(done, { type: 'combat', move: 'punch', target: 2, round: 2 })).toBe(done)
 })

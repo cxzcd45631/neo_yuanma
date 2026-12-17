@@ -1,5 +1,5 @@
 import { MenuButton } from './GameMenu'
-import { options } from './battle'
+import { combatants, options } from './battle'
 import { useRef, useEffect } from 'react'
 import type { Game } from './state'
 import type { Action } from './game'
@@ -21,7 +21,8 @@ export function BattlePanel({
   }, [])
   const b = s.battle!,
     c = opponent(s)!,
-    kind = species[c.kind]
+    kind = species[c.kind],
+    enemies = combatants(s)
   return (
     <dialog
       className="encounter"
@@ -43,6 +44,25 @@ export function BattlePanel({
         </span>
       </div>
       <p>每轮 36 秒 · 武器标注有效距离。拉开距离更容易撤离。</p>
+      {enemies.length > 1 && (
+        <div className="options" aria-label="选择目标">
+          {enemies.map((enemy) => (
+            <button
+              key={enemy.id}
+              disabled={enemy.id === b.target}
+              onClick={() =>
+                send({ type: 'target', id: enemy.id, round: b.round })
+              }
+            >
+              {enemy.id === b.target ? '当前：' : '目标：'}
+              {species[enemy.kind].name} · 距离{' '}
+              {enemy.id === b.target
+                ? b.range
+                : b.ranges?.[String(enemy.id)]}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="options">
         {options(s).map((o) => (
           <button

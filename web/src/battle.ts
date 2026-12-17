@@ -20,6 +20,7 @@ import { terrainAt } from './world'
 export type BattleAction =
   | { type: 'engage'; id: number }
   | { type: 'harvest'; id: number }
+  | { type: 'target'; id: number; round: number }
   | { type: 'combat'; target: number; round: number; move: string }
 export function contact(s: Game, id?: number) {
   const p = s.population
@@ -39,12 +40,52 @@ export function contact(s: Game, id?: number) {
   )
   if (!c) return false
   const t = terrainAt(s.player, s.mapSeed)
+  const others = p.list.filter(
+    (o) =>
+      o.id !== c.id &&
+      o.cell === s.player &&
+      o.kind !== 8,
+  )
+  const participants = [c.id, ...others.map((o) => o.id)]
+  const ranges = Object.fromEntries(
+    participants.map((id) => [
+      String(id),
+      Math.floor(t.minRange + random(p) * (t.maxRange - t.minRange)),
+    ]),
+  )
   s.battle = {
     target: c.id,
-    range: Math.floor(t.minRange + random(p) * (t.maxRange - t.minRange)),
+    range: ranges[String(c.id)],
     round: 1,
     log: ['你在' + t.name + '遇到了' + species[c.kind].public + '。'],
+    ...(participants.length > 1 ? { participants, ranges } : {}),
   }
+  return true
+}
+
+export function combatants(s: Game) {
+  const ids = s.battle?.participants ?? [s.battle?.target]
+  return (s.population?.list ?? []).filter(
+    (c) => c.cell === s.player && ids.includes(c.id),
+  )
+}
+
+export function switchTarget(
+  s: Game,
+  a: Extract<BattleAction, { type: 'target' }>,
+) {
+  const b = s.battle
+  if (
+    !b ||
+    b.round !== a.round ||
+    a.id === b.target ||
+    !b.participants?.includes(a.id) ||
+    !combatants(s).some((c) => c.id === a.id)
+  )
+    return false
+  b.ranges![String(b.target)] = b.range
+  b.target = a.id
+  b.range = b.ranges![String(a.id)]
   return true
 }
 const attacks: Record<
@@ -123,12 +164,21 @@ export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
     kind = species[c.kind],
     move = moves[option.id],
     roll = () => random(p)
+  const participantIds = b.participants ?? [c.id]
+  const rangeOf = (id: number) =>
+    id === c.id ? b.range : (b.ranges?.[String(id)] ?? b.range)
+  const setRange = (id: number, range: number) => {
+    const value = Math.max(0, range)
+    if (b.participants) b.ranges![String(id)] = value
+    if (b.target === id) b.range = value
+  }
   const light = t.light[clock(s.turn).period] - 0.5
   const foe = attacks[kind.attack]
   const hostile = standing(p, c.kind) < 0 && c.kind !== 8 && !c.nap
   const notes = [move.name]
   let defense = skill(s, 'defense'),
-    exit = ''
+    exit = '',
+    down = false
   const chance =
     Math.max(0, b.range - t.minRange) / Math.max(1, t.maxRange - t.minRange) +
     0.1 * (movement.base + (m.debt?.moves ?? 0) - kind.moves)
@@ -195,7 +245,8 @@ export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
       } else notes.push('未命中')
       delete c.nap
       if ((c.trauma ?? 0) >= 1) {
-        exit = kind.name + '倒下了。'
+        down = true
+        notes.push(kind.name + '倒下了，遗留物在脚下')
         for (const item of c.cargo ?? []) put(s, c.cell, item)
         ;(p.dead ??= []).push({
           cell: c.cell,
@@ -203,20 +254,28 @@ export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
           kind: c.kind,
           id: c.id,
         })
-        exit += '遗留物在脚下。'
         p.list = p.list.filter((o) => o.id !== c.id)
+        const remaining = participantIds.filter((id) => id !== c.id)
+        if (b.participants && remaining.length) {
+          b.participants = remaining
+          delete b.ranges![String(c.id)]
+          b.target = remaining[0]
+          b.range = b.ranges![String(remaining[0])]
+          notes.push('目标转为' + species[opponent(s)!.kind].name)
+        } else exit = kind.name + '倒下了。遗留物在脚下。'
       }
     }
   }
   b.range = Math.max(0, b.range)
+  if (!down && b.participants) b.ranges![String(c.id)] = b.range
   exert(m.rest!, move.fatigue * (1 + modifier(m, 'fatigue')))
   if (sleeping(m.rest)) {
     s.ap = 0
     exit = '你因疲劳昏厥。'
   }
-  if (!exit) {
+  if (!exit && !down) {
     if (c.kind === 8) {
-      b.range += 2
+      setRange(c.id, b.range + 2)
       notes.push('鹿正在逃离')
     } else if (!c.nap && standing(p, c.kind) < 0) {
       if (b.range > foe.range) {
@@ -236,7 +295,43 @@ export function combat(s: Game, a: Extract<BattleAction, { type: 'combat' }>) {
         if (!m.health) exit = '你倒下了。'
       } else notes.push('对方未能击中你')
     }
-    if (b.range > t.maxRange + 4) exit = '双方拉开了距离。'
+  }
+  if (!exit)
+    for (const id of participantIds) {
+      if (id === c.id) continue
+      const other = p.list.find((o) => o.id === id && o.cell === s.player)
+      if (!other || other.nap || standing(p, other.kind) >= 0) continue
+      const otherKind = species[other.kind]
+      const otherFoe = attacks[otherKind.attack]
+      const range = rangeOf(id)
+      if (range > otherFoe.range) {
+        setRange(id, range - Math.min(2, range))
+        notes.push('另一名' + otherKind.name + '逼近')
+      } else if (
+        roll() <=
+        Math.max(0.05, 1 - defense + (light + handEffect(m, 'light')) * 0.25)
+      ) {
+        const wound = damage(roll, otherFoe, 0.5)
+        notes.push(
+          '另一名' + otherKind.name + '用' + otherFoe.name + '击中你，' +
+            inflict(m, [wound], roll).split('。')[0],
+        )
+        if (!m.health) {
+          exit = '你倒下了。'
+          break
+        }
+      } else notes.push('另一名' + otherKind.name + '未能击中你')
+    }
+  if (!exit && b.range > t.maxRange + 4) {
+    const escaped = b.target
+    const remaining = (b.participants ?? []).filter((id) => id !== escaped)
+    if (remaining.length) {
+      notes.push(species[opponent(s)!.kind].name + '离开了战斗')
+      b.participants = remaining
+      delete b.ranges![String(escaped)]
+      b.target = remaining[0]
+      b.range = b.ranges![String(remaining[0])]
+    } else exit = '双方拉开了距离。'
   }
   b.log.unshift('第 ' + b.round + ' 轮 · ' + notes.join('，'))
   b.log.length = Math.min(10, b.log.length)

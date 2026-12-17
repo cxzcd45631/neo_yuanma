@@ -6,6 +6,8 @@ export const battleSchema = z.object({
   range: z.number().int().nonnegative().max(200),
   round: z.number().int().positive(),
   log: z.array(z.string()).max(10),
+  participants: z.array(z.number().int().positive()).min(1).max(20).optional(),
+  ranges: z.record(z.string(), z.number().int().nonnegative().max(200)).optional(),
 })
 export function opponent(s: Game) {
   return s.population?.list.find(
@@ -13,10 +15,21 @@ export function opponent(s: Game) {
   )
 }
 export function validBattle(s: Game) {
+  if (!s.battle) return true
+  if (
+    !opponent(s) ||
+    s.returnVisit === 'pending' ||
+    sleeping(s.team.player.rest)
+  )
+    return false
+  const ids = s.battle.participants
+  if (!ids) return true
   return (
-    !s.battle ||
-    (!!opponent(s) &&
-      s.returnVisit !== 'pending' &&
-      !sleeping(s.team.player.rest))
+    new Set(ids).size === ids.length &&
+    ids.includes(s.battle.target) &&
+    ids.every((id) =>
+      s.population?.list.some((c) => c.id === id && c.cell === s.player),
+    ) &&
+    ids.every((id) => s.battle!.ranges?.[String(id)] !== undefined)
   )
 }
