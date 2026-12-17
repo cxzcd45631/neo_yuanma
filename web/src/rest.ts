@@ -2,7 +2,7 @@ import { bodyStats, type Body } from './body'
 import { extraNeed } from './illness'
 import { thermal } from './weather'
 import { z } from 'zod'
-import { sleepRules as rules } from './content.json'
+import { field, sleepRules as rules } from './content.json'
 import type { Need } from './metabolism'
 
 // hours is null while awake. Keep the exact fractional debt between hours,
@@ -13,7 +13,8 @@ export const restSchema = z
       .number()
       .finite()
       .nonnegative()
-      .max(rules.blackout + 11),
+      // A final sprint onto two-cost terrain can add six extra fatigue.
+      .max(rules.blackout + 11 + 2 * field.fieldwork.fatigue),
     // Shivering can extend sleep beyond the seven-hour baseline.
     hours: z.number().int().nonnegative().nullable(),
     returning: z.literal(true).optional(),

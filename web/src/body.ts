@@ -96,6 +96,10 @@ export function bodyStats(m: Body) {
     pain += 0.33 * Math.min(1, w.cut + w.blunt + w.infection)
     for (const id of complications(w)) active.add(id)
   }
+  // The two leg conditions combine for movement. Keep their sprint
+  // limitation when the combined condition replaces the separate ones.
+  const reserve = [...active].reduce((n, id) => n + signs[id].reserve, 0)
+  const scent = [...active].reduce((n, id) => n + signs[id].scent, 0)
   if (active.has(190) && active.has(191)) {
     active.delete(190)
     active.delete(191)
@@ -125,6 +129,9 @@ export function bodyStats(m: Body) {
     water,
     food: blood.food + modifier(m, 'food'),
     restore,
+    reserve,
+    scent,
+    canCover: !(active.has(186) && active.has(187)),
     shock: level.id === 180 || active.has(193),
     min: blood.min + immune.min,
     max: immune.max,

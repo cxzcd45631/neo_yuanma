@@ -1,5 +1,8 @@
 import { available } from './scavenge'
-import { useEffect, useRef, useState } from 'react'
+import { readTrail } from './fieldwork'
+import { AtlasControls } from './Atlas'
+import type { Action } from './game'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import {
   Application,
   Assets,
@@ -22,14 +25,19 @@ import { clock } from './clock'
 import tent from '../../img/IcoCamp.png'
 import walker from '../../img/CreBandit02.png'
 import friend from '../../companion_100x77.png'
-import { allTiles, baseFor, regionAt, canStep } from './world'
+import { allTiles, baseFor, viewport, bounds, canStep } from './world'
 import { type Game, teamSight } from './state'
 import { plan } from './partner'
 import { Crosshair, Minus, Plus } from 'lucide-react'
 const outline = [-50, 0, -30, -20, 30, -20, 50, 0, 30, 20, -30, 20]
 const gold = 0xffbe57,
   teal = 0x60f5d9
-type Props = { game: Game; select: (id: number) => void; selected: number }
+type Props = {
+  send: (a: Action) => void
+  game: Game
+  select: (id: number) => void
+  selected: number
+}
 // MapUtils.Init assigns the same atlas to morning/noon and afternoon/dusk.
 const sheets = [
   [dawn, fogDawn],
@@ -50,7 +58,12 @@ type Stage = {
   ally: Texture
   camp: Texture
 }
-function draw(stage: Stage, props: Props) {
+function draw(
+  stage: Stage,
+  props: Props,
+  ordered: typeof allTiles,
+  path: number[],
+) {
   const { app, landscapes, player, ally } = stage
   const { game: g, selected } = props
   const root = app.stage
@@ -59,9 +72,7 @@ function draw(stage: Stage, props: Props) {
   const lit = teamSight(g)
   const { atlas, blank, frames } =
     landscapes[sheetByPeriod[clock(g.turn).period]]
-  const ordered = regionAt(g.player)
-    .slice()
-    .sort((a, b) => a.y - b.y)
+  const onScreen = new Set(ordered.map((t) => t.id))
   // FlxHexmap.drawMap uses the second row of each pair for explored fog.
   function frame(terrain: number, remembered: boolean) {
     const index = terrain - 1
@@ -123,20 +134,21 @@ function draw(stage: Stage, props: Props) {
     let a = allTiles[from]
     for (const id of path) {
       const b = allTiles[id]
-      for (let i = 1; i < 9; i++)
-        grid
-          .circle(
-            a.x + ((b.x - a.x) * i) / 9,
-            a.y + ((b.y - a.y) * i) / 9,
-            1.35,
-          )
-          .fill(color)
+      if (onScreen.has(a.id) || onScreen.has(id))
+        for (let i = 1; i < 9; i++)
+          grid
+            .circle(
+              a.x + ((b.x - a.x) * i) / 9,
+              a.y + ((b.y - a.y) * i) / 9,
+              1.35,
+            )
+            .fill(color)
       a = b
     }
   }
-  const ai = plan(g)
-  line(g.ally, ai.path, teal)
-  if (canStep(g.player, selected, g.ap)) line(g.player, [selected], gold)
+  line(g.ally, path, teal)
+  if (seen.has(selected) && canStep(g.player, selected, g.ap))
+    line(g.player, [selected], gold)
   function tag(label: string, x: number, y: number, color: number) {
     const group = new Container()
     const text = new Text({
@@ -163,6 +175,11 @@ function draw(stage: Stage, props: Props) {
     root.addChild(group)
   }
   for (const t of ordered) {
+    if (g.camps?.cells[t.id]?.marked && seen.has(t.id)) {
+      const icon = new Sprite(stage.camp)
+      icon.position.set(t.x + 17, t.y - 9)
+      root.addChild(icon)
+    }
     if (!lit.has(t.id) || !t.passable) continue
     const marker = new Graphics()
     marker.position.set(t.x - 26, t.y + 7)
@@ -174,7 +191,7 @@ function draw(stage: Stage, props: Props) {
         .poly([-4, 1, 0, -4, 4, 1, 3, 1, 3, 4, -3, 4, -3, 1])
         .fill(gold)
     } else if (g.survey) {
-      if (available(g, t.id).length)
+      if (available(g, t.id, 'player').length)
         marker
           .poly([0, -8, 8, 0, 0, 8, -8, 0])
           .fill(0x162022)
@@ -217,10 +234,12 @@ function draw(stage: Stage, props: Props) {
         .rect(19, -3, 2, 4)
         .fill(teal)
     }
-    if (g.camps?.cells[t.id]?.marked) {
-      const icon = new Sprite(stage.camp)
-      icon.position.set(t.x + 17, t.y - 9)
-      root.addChild(icon)
+
+    if (readTrail(g, t.id)) {
+      marker
+        .ellipse(19, -14, 1.7, 3.2)
+        .ellipse(24, -18, 1.7, 3.2)
+        .fill(0xffdfab)
     }
     root.addChild(marker)
   }
@@ -250,7 +269,12 @@ export function HexMap(props: Props) {
   const [stage, setStage] = useState<Stage>()
   const [error, setError] = useState(false)
   const [zoom, setZoom] = useState(1)
+  const path = useMemo(() => plan(props.game).path, [props.game])
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  function changeZoom(next: number) {
+    setPan({ x: (pan.x * next) / zoom, y: (pan.y * next) / zoom })
+    setZoom(next)
+  }
   const gesture = useRef<{
     x: number
     y: number
@@ -309,10 +333,14 @@ export function HexMap(props: Props) {
   useEffect(() => {
     setPan({ x: 0, y: 0 })
   }, [props.game.player])
-  useEffect(() => {
-    if (!stage) return
-    draw(stage, props)
-  }, [stage, props.game, props.selected])
+  const last = useRef<{
+    game: Game
+    selected: number
+    left: number
+    right: number
+    top: number
+    bottom: number
+  } | null>(null)
   useEffect(() => {
     if (!stage) return
     const { app } = stage
@@ -330,6 +358,45 @@ export function HexMap(props: Props) {
         app.screen.width / 2 - center.x * size + pan.x,
         app.screen.height * 0.54 - center.y * size + pan.y,
       )
+      // Buffer the visible rectangle. Panning within it only translates
+      // the Pixi stage, even on a fully explored board.
+      const x = -app.stage.x / size,
+        y = -app.stage.y / size
+      const right = x + app.screen.width / size,
+        bottom = y + app.screen.height / size
+      const old = last.current
+      if (
+        !old ||
+        old.game !== props.game ||
+        old.selected !== props.selected ||
+        x < old.left + 60 ||
+        y < old.top + 80 ||
+        right > old.right - 60 ||
+        bottom > old.bottom - 80
+      ) {
+        const area = {
+          game: props.game,
+          selected: props.selected,
+          left: x - 360,
+          top: y - 200,
+          right: right + 360,
+          bottom: bottom + 200,
+        }
+        draw(
+          stage!,
+          props,
+          viewport(
+            center.id,
+            area.left,
+            area.top,
+            area.right,
+            area.bottom,
+            props.game.mapSeed,
+          ),
+          path,
+        )
+        last.current = area
+      }
       app.render()
     }
     const observer = new ResizeObserver(render)
@@ -354,14 +421,14 @@ export function HexMap(props: Props) {
           if (Math.hypot(x, y) > 5) {
             const c = allTiles[props.game.player],
               scale = stage.app.stage.scale.x,
-              area = regionAt(c.id)
+              area = bounds(c.id)
             setPan({
               x: Math.max(
-                (c.x - Math.max(...area.map((t) => t.x))) * scale,
+                (c.x - area.x) * scale,
                 Math.min(c.x * scale, start.dx + x),
               ),
               y: Math.max(
-                (c.y - Math.max(...area.map((t) => t.y))) * scale,
+                (c.y - area.y) * scale,
                 Math.min(c.y * scale, start.dy + y),
               ),
             })
@@ -382,7 +449,14 @@ export function HexMap(props: Props) {
             x: e.clientX - bounds.left,
             y: e.clientY - bounds.top,
           })
-          const t = regionAt(props.game.player).find(
+          const t = viewport(
+            props.game.player,
+            pt.x - 50,
+            pt.y - 20,
+            pt.x + 50,
+            pt.y + 20,
+            props.game.mapSeed,
+          ).find(
             (t) =>
               Math.abs(pt.y - t.y) <= 20 &&
               Math.abs(pt.x - t.x) + Math.abs(pt.y - t.y) <= 50,
@@ -398,16 +472,28 @@ export function HexMap(props: Props) {
           </div>
         )}
       </div>
+      {props.game.survey && (
+        <AtlasControls
+          {...props}
+          center={(id) => {
+            const from = allTiles[props.game.player],
+              to = allTiles[id]
+            const scale = stage?.app.stage.scale.x ?? 1
+            setPan({ x: (from.x - to.x) * scale, y: (from.y - to.y) * scale })
+            props.select(id)
+          }}
+        />
+      )}
       <div className="zoom">
         <button
           aria-label="放大"
-          onClick={() => setZoom(Math.min(1.6, zoom + 0.2))}
+          onClick={() => changeZoom(Math.min(1.6, zoom + 0.2))}
         >
           <Plus />
         </button>
         <button
           aria-label="缩小"
-          onClick={() => setZoom(Math.max(0.6, zoom - 0.2))}
+          onClick={() => changeZoom(Math.max(0.6, zoom - 0.2))}
         >
           <Minus />
         </button>

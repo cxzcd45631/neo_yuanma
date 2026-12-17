@@ -17,6 +17,35 @@ function rows(table, primary = 'id') {
   )
 }
 const hex = rows('hextypes')
+// MapUtils.RandomizeTerrain replaces only atlas index 3. Keep one-based
+// data ids here and the original row-major order for deterministic replay.
+const source = rows('maps')[2]
+const michigan = source.strDef
+  .trim()
+  .split(/\r?\n/)
+  .map((row) => row.split(',').map((v) => Number(v) + 1))
+const weights = [
+  [4, 58],
+  [5, 17],
+  [6, 15],
+  [8, 1],
+  [10, 1],
+  [11, 2],
+  [12, 1],
+  [16, 2],
+  [26, 1],
+  [27, 1],
+  [28, 1],
+]
+const pool = weights.flatMap(([id, n]) => Array(n).fill(id))
+if (
+  michigan.length !== 212 ||
+  michigan.some((row) => row.length !== 60 || row.some((id) => !hex[id])) ||
+  pool.length !== 100 ||
+  pool.some((id) => !hex[id].bPassable) ||
+  michigan[192][57] !== 17
+)
+  throw new Error('Invalid Michigan terrain data')
 const item = rows('itemtypes')
 const camps = rows('camptypes')
 const terrains = Object.fromEntries(
@@ -223,7 +252,18 @@ function scavenging() {
     )
     visiting.delete(id)
   }
-  for (const id of [4, 5, 6, 9, 12, 28, 8, 37]) {
+  for (const id of new Set([
+    4,
+    5,
+    6,
+    9,
+    12,
+    28,
+    8,
+    37,
+    ...michigan.flat(),
+    ...pool,
+  ])) {
     const t = terrains[id]
     for (const table of [
       t.groundTable,
@@ -239,11 +279,28 @@ function scavenging() {
   visit(contents)
   const bottleContents = item[bottle.id].nTreasureID
   visit(bottleContents)
+  // Creature.AddItemGround receives the table and three generation flags
+  // from the resource item's use condition, without consuming the resource.
+  const resources = {}
+  for (const key of ['25.0', '25.1', '25.2', '25.3']) {
+    const item = byDefinition.get(key)
+    const id = Number(item.aUseConditions.split('=')[1])
+    const effect = /^AddItemGround=(\d+),0,0,0;/.exec(conditions[id].aEffects)
+    if (!effect || item.fDegradePerUse)
+      throw new Error('Unexpected resource ' + key)
+    const table = Number(effect[1])
+    visit(table)
+    resources[key] = { table, label: id === 576 ? '收集树枝' : '收集水' }
+  }
   const responses = encounters[42].aResponses.split(',')
   for (const key of Object.keys(labels).filter((k) => k.startsWith('103.'))) {
     const response = responses.find((s) => s.startsWith(key + 'x1='))
     const id = Number(response.split('=')[1].split('x')[0])
-    const r = encounters[id]
+    // Response 1327 requires a tool before the actual search (60).
+    const locked = id === 1327
+    if (locked && !encounters[id].aResponses.includes('41.0x1=60x1x1x0x0'))
+      throw new Error('Unexpected lockpicking response')
+    const r = encounters[locked ? 60 : id]
     const loot = r.nType === 1 ? Number(String(r.vLoot).split(',')[0]) : null
     if (loot !== null) visit(loot)
     // Encounter.HandleScavengeResponse adds these adjustments AFTER lighting.
@@ -277,10 +334,12 @@ function scavenging() {
       }
     }
     sites[key] = {
+      locked,
       strong: bonus('91.8', 47) ?? bonus('91.8', 109),
       skills: Object.fromEntries(
         [
           ['91.2', 46],
+          ['91.11', 62],
           ['91.12', 59],
           ['91.15', 2202],
           ['91.1', 1535],
@@ -393,7 +452,7 @@ function scavenging() {
     '101.15',
   ])
     labels[key] = byDefinition.get(key).strDesc
-  for (const ref of ['15.0', ...heldItems])
+  for (const ref of ['15.0', '41.0', ...heldItems])
     labels[ref] = byDefinition.get(ref).strDesc
   const cargo = {}
   const basic = new Set(Object.values(items).map((item) => item.definition))
@@ -458,6 +517,7 @@ function scavenging() {
   }
   return {
     groups,
+    resources,
     labels,
     sites,
     cargo,
@@ -500,6 +560,7 @@ const loadRules = {
   levels: [102, 54, 55, 56].map((id, i) => ({
     id,
     name: conditions[id].strName,
+    reserve: modifier(id, 'm_fMoveReserve'),
     fraction: [0, 0.25, 0.5, 1][i],
     fatigue: 1 + modifier(id, 'm_fFatigueModifier'),
     moves: modifier(id, 'fMovesPerTurnModifier'),
@@ -612,7 +673,7 @@ const sleepRules = {
 // PlayerCondition.Update reuses the last probability for remaining successors.
 const illnessIDs = [
   429, 40, 41, 42, 48, 49, 65, 66, 77, 78, 79, 607, 608, 171, 172, 198, 199,
-  200, 202, 203,
+  200, 202, 203, 621,
 ]
 const illness = Object.fromEntries(
   illnessIDs.map((id) => {
@@ -643,6 +704,8 @@ const illness = Object.fromEntries(
         water: modifier(id, 'fWaterConsumptionRate'),
         moves: modifier(id, 'fMovesPerTurnModifier'),
         pain: modifier(id, 'm_fPainLeft'),
+        sleep: modifier(id, 'fSleepQuality'),
+        scent: modifier(id, 'm_fScent'),
         immune: modifier(id, 'm_fImmuneLeft'),
         recovery: modifier(id, 'm_fImmuneRestoreRate'),
         next,
@@ -805,6 +868,8 @@ function workshop() {
   // Do not silently change existing default picks by expanding a global list.
   const extraInputs = {
     10: ['13.0'],
+    21: ['86.0'],
+    23: ['91.13'],
     24: ['87.0'],
     26: ['17.0', '14.1'],
     18: ['86.2', '29.0'],
@@ -839,36 +904,36 @@ function workshop() {
   )
     throw new Error('Invalid light tool')
   const plans = Object.fromEntries(
-    [35, 1, 2, 4, 6, 8, 26, 9, 16, 18, 19, 21, 22, 24, 56, 57, 63, 64, 101].map(
-      (id) => {
-        const r = recipes[id]
-        const output = fixed(r.nTreasureID)
-        if (
-          (r.strDestroyed && ![21, 22].includes(id)) ||
-          output.length !== (id === 9 ? 2 : 1) ||
-          output.some((t) => t.count !== (id === 56 ? 2 : id === 57 ? 3 : 1))
-        )
-          throw new Error('Unsupported recipe ' + id)
-        return [
+    [
+      35, 1, 2, 4, 6, 8, 26, 9, 16, 18, 19, 21, 22, 24, 56, 57, 63, 64, 101, 15,
+    ].map((id) => {
+      const r = recipes[id]
+      const output = fixed(r.nTreasureID)
+      if (
+        (r.strDestroyed && ![21, 22].includes(id)) ||
+        output.length !== (id === 9 ? 2 : 1) ||
+        output.some((t) => t.count !== (id === 56 ? 2 : id === 57 ? 3 : 1))
+      )
+        throw new Error('Unsupported recipe ' + id)
+      return [
+        id,
+        {
+          name: r.strName,
           id,
-          {
-            name: r.strName,
-            id,
-            quantity: output[0].count,
-            hours: r.fHours,
-            reverse: r.nReverse,
-            identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
-            degradeOutput: !!r.bDegradeOutput,
-            output: output[0].ref,
-            extras: output.slice(1).map((t) => t.ref),
-            inputs: [
-              ...inputs(r.strConsumed, false),
-              ...inputs(r.strTools, true),
-            ],
-          },
-        ]
-      },
-    ),
+          quantity: output[0].count,
+          hours: r.fHours,
+          reverse: r.nReverse,
+          identify: !!r.bIdentify && !!tables[r.nTreasureID].bIdentify,
+          degradeOutput: !!r.bDegradeOutput,
+          output: output[0].ref,
+          extras: output.slice(1).map((t) => t.ref),
+          inputs: [
+            ...inputs(r.strConsumed, false),
+            ...inputs(r.strTools, true),
+          ],
+        },
+      ]
+    }),
   )
   const components = fixed(defs[plans[35].output].nComponentID)
   if (
@@ -898,7 +963,7 @@ function workshop() {
     }
   }
   const tools = Object.fromEntries(
-    ['39.0', '32.0', '32.1', '13.0', '86.6'].map((key) => {
+    ['39.0', '32.0', '32.1', '13.0', '86.6', '41.0'].map((key) => {
       const w = wear(key)
       if (
         !scavengingData.cargo[key] ||
@@ -994,6 +1059,7 @@ function workshop() {
     }),
   )
   for (const [id, key] of Object.entries({
+    15: '41.0',
     16: '101.20',
     18: '15.0',
     19: '18.0',
@@ -1031,16 +1097,10 @@ function fieldData() {
     events = rows('encounters')
   const trigger = triggers[7]
   const [x, y, radius] = trigger.aArea.split(',').map(Number)
-  const source = rows('maps')[2]
-  const lines = source.strDef
-    .trim()
-    .split(/\r?\n/)
-    .map((row) => row.split(',').map(Number))
+  const lines = michigan
   const left = x - 4,
     top = y - 4
-  const grid = lines
-    .slice(top, top + 9)
-    .map((row) => row.slice(left, left + 9).map((n) => n + 1))
+  const grid = lines.slice(top, top + 9).map((row) => row.slice(left, left + 9))
   if (
     source.strName !== 'MapMiniMichigan.png' ||
     grid[4][4] !== 9 ||
@@ -1083,6 +1143,9 @@ function fieldData() {
           pairs.find((p) => p.includes(ref))?.find((k) => k !== ref) ?? null,
         capacity: stat('m_fEncumberanceLimit'),
         vision: stat('VisionRange'),
+        reserve: stat('m_fMoveReserve'),
+        tracking: stat('m_fTrackingThreshold'),
+        scent: stat('m_fScent'),
         fatigue: stat('m_fFatigueModifier'),
         quality: stat('fSleepQuality'),
         food: stat('fFoodConsumptionRate'),
@@ -1185,7 +1248,7 @@ function fieldData() {
     throw new Error('Unsupported body slots or supplies')
   const accidents = Object.fromEntries(
     Object.values(events)
-      .filter((e) => [39, 43, 103, 104, 105].includes(e.id))
+      .filter((e) => [39, 43, 44, 103, 104, 105].includes(e.id))
       .map((e) => [
         e.strName,
         String(e.aConditions)
@@ -1196,7 +1259,7 @@ function fieldData() {
           })),
       ]),
   )
-  if (Object.keys(accidents).length !== 5)
+  if (Object.keys(accidents).length !== 6)
     throw new Error('Missing injury event')
   if (
     conditions[193].fDuration > 1 ||
@@ -1224,6 +1287,8 @@ function fieldData() {
           moves: modifier(id, 'fMovesPerTurnModifier'),
           fatal: !!conditions[id].bFatal,
           pain: modifier(id, 'm_fPainLeft'),
+          reserve: modifier(id, 'm_fMoveReserve'),
+          scent: modifier(id, 'm_fScent'),
           water: modifier(id, 'fWaterConsumptionRate'),
           restore: modifier(id, 'm_fBloodRestoreRate'),
         },
@@ -1253,6 +1318,19 @@ function fieldData() {
     skill,
     wound,
     region: { left, top, grid, x, y },
+    michigan: { width: 60, height: 212, base: michigan.flat().join(','), pool },
+    fieldwork: {
+      run: modifier(123, 'm_fMoveCost'),
+      fatigue: modifier(123, 'm_fFatigueModifier'),
+      scent: modifier(123, 'm_fScent'),
+      tracking: modifier(123, 'm_fTrackingThreshold'),
+      sneak: modifier(120, 'm_fMoveCost'),
+      visibility: [120, 121].map((i) => modifier(i, 'm_fVisibility')),
+      torch: modifier(110, 'm_fScent'),
+      bleed: modifier(106, 'm_fScent'),
+      mold: events[1724].strName,
+      moldCondition: Number(events[1724].aConditions),
+    },
     story: {
       branches,
       title: events[237].strName,

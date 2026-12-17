@@ -43,6 +43,18 @@ export function illnessMoves(state?: Illness) {
     0
   )
 }
+export function illnessScent(state?: Illness) {
+  return (
+    state?.effects.reduce((n, t) => n + conditions[t.id].scent * t.count, 0) ??
+    0
+  )
+}
+export function illnessSleep(state?: Illness) {
+  return (
+    state?.effects.reduce((n, t) => n + conditions[t.id].sleep * t.count, 0) ??
+    0
+  )
+}
 export function painRelief(state?: Illness) {
   return (
     state?.effects.reduce((v, t) => v + conditions[t.id].pain * t.count, 0) ?? 0

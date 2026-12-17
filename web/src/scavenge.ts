@@ -1,3 +1,4 @@
+import { exposeTo } from './illness'
 import { handItem } from './grid'
 import {
   has,
@@ -24,9 +25,14 @@ import { isGarment, conditionFields, type Garment } from './clothing'
 import { random } from './random'
 import { z } from 'zod'
 import { accident } from './care'
-import { crafting, clothes, scavengingData as data } from './content.json'
+import {
+  field,
+  crafting,
+  clothes,
+  scavengingData as data,
+} from './content.json'
 import { clock } from './clock'
-import { minLight, allTiles } from './world'
+import { minLight, allTiles, gate, dist, terrainAt } from './world'
 import type { Game, Actor } from './state'
 import {
   receive,
@@ -101,6 +107,7 @@ export const sites: Record<
   {
     name: string
     image: string
+    locked: boolean
     loot: number | null
     chance: number
     accident: number
@@ -131,6 +138,7 @@ const location = z.object({
 export type Location = z.infer<typeof location>
 const area = z.object({
   updated: positive,
+  pending: z.literal(true).optional(),
   locations: z.array(location).max(5),
   // Keep unsupported finds on the ground by definition.
   loose: z.record(
@@ -156,14 +164,17 @@ export function validSurvey(s: Game) {
   if (!s.survey) return true
   const { cells, nextId } = s.survey
   const ids = new Set<number>()
+  const seen = new Set(s.seen)
   return (
     !s.searched.length &&
     s.seen.every((id) => !allTiles[id]?.passable || cells[id]) &&
     Object.entries(cells).every(
       ([id, cell]) =>
-        s.seen.includes(Number(id)) &&
+        seen.has(Number(id)) &&
         allTiles[Number(id)]?.passable &&
         cell.updated <= s.turn &&
+        (!cell.pending ||
+          (s.region === 'michigan' && !cell.locations.length)) &&
         cell.locations.every((loc) => {
           if (ids.has(loc.id) || loc.id >= nextId) return false
           ids.add(loc.id)
@@ -367,13 +378,20 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
 }
 
 // MapUtils.GetVisibleHexes -> FlxHexTile.UpdateScavengeItems.
-// The demo grid has no DMC, so use the outside-radius coefficient (1).
+// DMC uses a twenty-hex radius. The shanty towns (atlas index
+// 13) are exempt. Ground generation precedes the location rolls.
+export function siteRate(id: number) {
+  const t = allTiles[id]
+  return t.region === 'michigan' && t.terrain !== 14
+    ? Math.min(1, dist(id, gate) / 20) ** 2
+    : 1
+}
 export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
   const survey = s.survey
   if (!survey) return
   const draw = roll ?? (() => random(survey))
   for (const id of visible) {
-    const t = allTiles[id]
+    const t = terrainAt(id, s.mapSeed)
     if (!t.passable) continue
     let cell = survey.cells[id]
     function add(table: number) {
@@ -385,14 +403,46 @@ export function observe(s: Game, visible: Iterable<number>, roll?: Roll) {
     if (!cell) {
       cell = survey.cells[id] = { updated: s.turn, locations: [], loose: {} }
       deposit(s, id, cell, t.groundTable, draw)
+      cell.pending = true
+    }
+    if (
+      cell.locations.length >= 5 ||
+      (!cell.pending && cell.updated === s.turn)
+    )
+      continue
+    const rate = siteRate(id)
+    if (rate < 1 && draw() > rate) continue
+    if (cell.pending) {
+      delete cell.pending
+      cell.updated = s.turn
       add(t.initialTable)
-    } else if (cell.updated < s.turn && cell.locations.length < 5) {
+    } else {
       const hours = Math.min(300, s.turn - cell.updated)
       for (let i = 0; i < hours && cell.locations.length < 5; i++)
-        add(t.hourlyTable)
+        if (rate === 1 || draw() <= rate) add(t.hourlyTable)
       cell.updated = s.turn
     }
   }
+}
+export const resources: Record<string, { table: number; label: string }> =
+  data.resources
+export function gatherResource(s: Game, cell: number, ref: string) {
+  const survey = s.survey
+  const area = survey?.cells[cell]
+  if (
+    !survey ||
+    !area ||
+    s.player !== cell ||
+    !area.loose[ref] ||
+    !Object.hasOwn(resources, ref)
+  )
+    return
+  const found = deposit(s, cell, area, resources[ref].table, () =>
+    random(survey),
+  )
+  return Object.entries(found)
+    .map(([key, n]) => (key === '98.2' ? '未鉴定水' : labels[key]) + ' ×' + n)
+    .join('、')
 }
 export function investigate(s: Game, key: Discovery) {
   if (
@@ -414,8 +464,14 @@ export function investigate(s: Game, key: Discovery) {
 }
 export type SearchOptions = {
   skills?: Skill[]
+  unlock?: { at: number; life: number }
   strong?: boolean
   light?: { at: number; life: number }
+}
+export function lockpicks(s: Game, actor: Actor) {
+  return (layout(s.team[actor]) ?? []).filter(
+    (t) => t.item === '41.0' && (t.durability ?? 1) > 0,
+  )
 }
 export function lights(s: Game, actor: Actor) {
   return (layout(s.team[actor]) ?? []).filter(
@@ -456,6 +512,15 @@ export function searchAllowed(
 ) {
   const site = sites[type]
   if (!site || site.loot === null) return false
+  const key = options.unlock
+  if (
+    site.locked !== !!key ||
+    (key &&
+      !lockpicks(s, actor).some(
+        (t) => t.at === key.at && (t.durability ?? 1) === key.life,
+      ))
+  )
+    return false
   const selected = options.skills ?? []
   if (
     !Array.isArray(selected) ||
@@ -479,9 +544,13 @@ export function chances(
   id: number,
   turn: number,
   options: SearchOptions = {},
+  seed?: number,
 ) {
   const site = sites[type]
-  const light = Math.min(1, allTiles[id].light[clock(turn).period] / minLight)
+  const light = Math.min(
+    1,
+    terrainAt(id, seed).light[clock(turn).period] / minLight,
+  )
   const mods = bonuses(type, options)
   function adjust(key: 'loot' | 'accident' | 'alert', base: number) {
     return Math.min(
@@ -498,10 +567,13 @@ export function chances(
     alert: adjust('alert', site.alert * (2 - light)),
   }
 }
-export function available(s: Game, id: number) {
+export function available(s: Game, id: number, actor: Actor = 'ally') {
   return (
     s.survey?.cells[id]?.locations.filter(
-      (loc) => sites[loc.type].loot !== null,
+      (loc) =>
+        sites[loc.type].loot !== null &&
+        (!sites[loc.type].locked ||
+          (actor === 'player' && lockpicks(s, actor).length > 0)),
     ) ?? []
   )
 }
@@ -535,7 +607,16 @@ export function resolveSite(
     } else source.durability = life
   }
   const draw = roll ?? (() => random(survey))
-  const odds = chances(loc.type, id, s.turn, options)
+  if (options.unlock) {
+    const { at, life } = options.unlock
+    const pick = lockpicks(s, actor).find((t) => t.at === at)!
+    const left = Number((life - crafting.tools['41.0'].use).toFixed(9))
+    if (left <= 0) {
+      takeOne(s.team[actor], '41.0', at)
+      tool += '撬锁器已损坏。'
+    } else pick.durability = left
+  }
+  const odds = chances(loc.type, id, s.turn, options, s.mapSeed)
   cell.locations.splice(cell.locations.indexOf(loc), 1)
   let result = '没有发现物品。'
   const mods = bonuses(loc.type, options)
@@ -543,7 +624,10 @@ export function resolveSite(
   if (risks.length && draw() < odds.accident) {
     const index = Math.floor(draw() * risks.length)
     result = '遭遇意外：' + risks[index] + '。'
-    result += accident(s.team[actor], risks[index], draw)
+    if (risks[index] === field.fieldwork.mold) {
+      exposeTo(s.team[actor], [field.fieldwork.moldCondition])
+      result += '鼻敏感，持续一小时。'
+    } else result += accident(s.team[actor], risks[index], draw)
     const m = s.team[actor]
     if (m.rest && bodyStats(m).shock) {
       fallAsleep(m.rest)

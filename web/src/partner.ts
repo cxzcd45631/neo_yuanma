@@ -35,6 +35,7 @@ import {
   neighbors,
   routes,
   allTiles,
+  terrainAt,
   visible,
 } from './world'
 import { fallAsleep, sleeping } from './rest'
@@ -169,17 +170,19 @@ function refusal(s: Game, id: GroundKey) {
 }
 export function plan(s: Game) {
   const home = baseFor(s.player)
-  const route = routes(s.ally, s.seen)
+  const route = routes(s.ally, s.seen, s.mapSeed)
   const sight = visible(
     s.ally,
     s.turn,
     modifier(s.team.ally, 'vision') + handEffect(s.team.ally, 'vision'),
+    s.mapSeed,
   )
   const ap = turnBudget(
     s.ally,
     s.turn,
     s.team.ally.debt?.moves,
     handEffect(s.team.ally, 'light'),
+    s.mapSeed,
   )
   const target = (
     id: number,
@@ -219,7 +222,7 @@ export function plan(s: Game) {
     return approach(line, canHeal ? 'player' : null)
   }
   if (s.target !== null) {
-    const t = allTiles[s.target]
+    const t = terrainAt(s.target, s.mapSeed)
     if (s.survey) {
       // An order can use a remembered route, never remote loot information.
       if (sight.includes(t.id)) {
@@ -341,13 +344,18 @@ export function plan(s: Game) {
         ? takeTask(item)
         : '查看搜刮点'
       : '找' + names[allTiles[id].loot] + '，你可以先去别处'
-    return target(id, '我去' + allTiles[id].name + task + '。', true)
+    return target(
+      id,
+      '我去' + terrainAt(id, s.mapSeed).name + task + '。',
+      true,
+    )
   }
+  const known = new Set(s.seen)
   const edge = s.seen
     .filter(
       (id) =>
         Number.isFinite(route.cost[id]) &&
-        neighbors[id].some((n) => !s.seen.includes(n)),
+        neighbors[id].some((n) => !known.has(n)),
     )
     .sort((a, b) => route.cost[a] - route.cost[b])[0]
   return edge === undefined
@@ -482,7 +490,7 @@ export function companionTurn(state: Game) {
   if (s.ally === decision.id && decision.gather && remaining >= 1) {
     if (!search(s, 'ally')) record(s, '小尾的背包装不下，物资留在原处。')
   } else if (before !== s.ally)
-    record(s, '小尾移动到了' + allTiles[s.ally].name + '。')
+    record(s, '小尾移动到了' + terrainAt(s.ally, s.mapSeed).name + '。')
   else record(s, s.mode === 'stay' ? '小尾在原地留守。' : '小尾在附近警戒。')
   if (s.target === s.ally && s.searched.includes(s.ally)) {
     s.target = null

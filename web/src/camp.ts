@@ -1,3 +1,4 @@
+import { stride } from './fieldwork'
 import { modifier } from './skills'
 import { bodyStats } from './body'
 import {
@@ -13,6 +14,7 @@ import {
   type Angle,
 } from './grid'
 import { clothingStats, conditionFields, durabilitySchema } from './clothing'
+import { illnessSleep } from './illness'
 import { random } from './random'
 import { thermal } from './weather'
 import { z } from 'zod'
@@ -31,7 +33,7 @@ import {
 } from './inventory'
 import { generate, put, bottleKey } from './scavenge'
 import type { Game, Actor } from './state'
-import { allTiles } from './world'
+import { allTiles, terrainAt } from './world'
 import { sleeping, restLevel } from './rest'
 
 type Gear = keyof typeof campGear
@@ -80,13 +82,14 @@ export const campsSchema = z.object({
 export function validCamps(s: Game) {
   if (!s.camps) return true
   if (!s.survey) return false
+  const seen = new Set(s.seen)
   return Object.entries(s.camps.cells).every(([key, local]) => {
     const id = Number(key),
-      tile = allTiles[id]
+      tile = terrainAt(id, s.mapSeed)
     if (
       !tile?.passable ||
-      !s.seen.includes(id) ||
-      local.sites.length > tile.campLimit ||
+      !seen.has(id) ||
+      local.sites.length > (tile.campLimit || 5) ||
       !local.sites[local.player] ||
       !local.sites[local.ally]
     )
@@ -152,7 +155,7 @@ export function visitCamp(s: Game, id: number) {
   })
   if (camps.cells[id]) return
   const roll = () => random(camps)
-  const finds = generate(allTiles[id].campTable, roll)
+  const finds = generate(terrainAt(id, s.mapSeed).campTable, roll)
   const sites: Camp[] = []
   if (!Object.keys(finds).length) Object.assign(finds, generate(517, roll))
 
@@ -204,7 +207,7 @@ export function advanceFires(s: Game) {
     }
     if (Number(id) === s.player || Number(id) === s.ally) {
       s.log.unshift(
-        allTiles[Number(id)].name +
+        terrainAt(Number(id), s.mapSeed).name +
           '的营火' +
           (local.fire ? '减弱了。' : '熄灭了。'),
       )
@@ -217,6 +220,7 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   const body = bodyStats(s.team[a])
   const baseQuality =
     modifier(s.team[a], 'quality') +
+    illnessSleep(s.team[a].illness) +
     rest.quality +
     thermal(s.team[a].core).quality +
     body.level.quality
@@ -246,7 +250,10 @@ export function campStats(s: Game, a: Actor, site = currentCamp(s, a)) {
   let alert = def.alert * awareness,
     heal = def.heal * recovery,
     exposure = def.wet * wet,
-    seen = def.visibility * visibility + handEffect(s.team[a], 'visibility'),
+    seen =
+      def.visibility * visibility +
+      stride(s, a).visibility +
+      handEffect(s.team[a], 'visibility'),
     bonus = 0
   // Ground slot 200 and active camp 208 affect the owner. Condition 107
   // is non-stackable even with two different sleeping bag definitions.

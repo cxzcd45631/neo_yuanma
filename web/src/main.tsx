@@ -1,3 +1,4 @@
+import { stride } from './fieldwork'
 import { handEffect } from './grid'
 import { fatalInjury } from './body'
 import { useEffect, useState } from 'react'
@@ -51,6 +52,7 @@ import { movement } from './content.json'
 import { clock } from './clock'
 import {
   allTiles,
+  terrainAt,
   names,
   type Region,
   turnBudget,
@@ -135,7 +137,7 @@ function App() {
               ? '因脱水倒下了'
               : '因饥饿倒下了'
             : '的生命值降至零'
-  const tile = allTiles[selected],
+  const tile = terrainAt(selected, game.mapSeed),
     known = game.seen.includes(selected),
     here = selected === game.player
   const time = clock(game.turn)
@@ -149,6 +151,7 @@ function App() {
           game.turn,
           game.team.player.debt?.moves,
           handEffect(game.team.player, 'light'),
+          game.mapSeed,
         )
   const stepCost = remainingAP(
     game.ap,
@@ -157,6 +160,8 @@ function App() {
       game.turn,
       game.ap,
       handEffect(game.team.player, 'light'),
+      game.mapSeed,
+      stride(game).cost,
     ),
   )
   const mode = game.mode
@@ -167,6 +172,7 @@ function App() {
   const [tip, setTip] = useState('')
   function send(action: Action) {
     const next = act(game, action)
+    if (action.type === 'move' && next === game) setTip('这块区域不能通行。')
     setGame(next)
     if (
       status(next) !== 'active' ||
@@ -228,7 +234,9 @@ function App() {
     !canReceive(game.team.player, tile.loot)
   const canAct = here
     ? field || (!searched && !full && game.ap > 0)
-    : canStep(game.player, selected, game.ap)
+    : known
+      ? canStep(game.player, selected, game.ap)
+      : dist(game.player, selected) === 1 && game.ap > 0
   const actionLabel = field
     ? '搜刮'
     : here && searched
@@ -241,7 +249,7 @@ function App() {
             ? '搜索'
             : dist(game.player, selected) > 1
               ? '仅限邻格'
-              : !tile.passable
+              : known && !tile.passable
                 ? '无法通行'
                 : '移动'
   return (
@@ -296,6 +304,7 @@ function App() {
               game={game}
               selected={selected}
               select={setSelected}
+              send={send}
             />
             {game.weather?.precip && (
               <Precipitation frozen={game.weather.temp <= 32} />
@@ -304,7 +313,7 @@ function App() {
               <Radio size={23} />
               <div>
                 <small>
-                  {game.region === 'cryo'
+                  {game.region === 'cryo' || game.region === 'michigan'
                     ? '密歇根 · ' +
                       allTiles[game.player].col +
                       ' / ' +
@@ -337,6 +346,7 @@ function App() {
                         game.player,
                         game.turn,
                         handEffect(game.team.player, 'light'),
+                        game.mapSeed,
                       )
                     ? '视野不佳'
                     : '行动点'}
@@ -410,7 +420,7 @@ function App() {
                     ? !tile.passable
                       ? '无法通行'
                       : game.survey
-                        ? available(game, selected).length +
+                        ? available(game, selected, 'player').length +
                           ' 处可搜' +
                           (ground ? ' · 有物品' : '')
                         : ground
@@ -431,7 +441,7 @@ function App() {
                   className="assign"
                   disabled={
                     !Number.isFinite(
-                      routes(game.ally, game.seen).cost[selected],
+                      routes(game.ally, game.seen, game.mapSeed).cost[selected],
                     )
                   }
                   onClick={() => {
@@ -487,7 +497,7 @@ function App() {
                 </h2>
                 <span>
                   <MapPin />
-                  {allTiles[game.ally].name} · 相距{' '}
+                  {terrainAt(game.ally, game.mapSeed).name} · 相距{' '}
                   {dist(game.ally, game.player)} 格
                 </span>
               </div>

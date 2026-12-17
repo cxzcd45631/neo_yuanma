@@ -20,7 +20,7 @@
 | --- | --- |
 | XML 和资源 | [import-data.mjs](import-data.mjs) 从上级目录读取 UTF-8 XML。部分文件声明为 `utf8`，解析报错时可先按 UTF-8 读成文本。执行 `npm run prepare-data` 重新生成 `src/content.json`，不要手改生成文件。新增图片核对文件名大小写及 [Vite 资源路径](vite.config.ts)。 |
 | 操作与结算 | [game.ts](src/game.ts) 的 `act` 接收玩家操作，非法操作返回原状态。[rules.ts](src/rules.ts) 和 [survival.ts](src/survival.ts) 处理共用规则。地点搜刮模式依次执行同伴行动、判胜、推进时钟和天气、生存结算、判负、恢复行动点、刷新探索。旧版固定掉落在生存结算后推进时钟。胜负确定后提前返回。移植时对照原作调用顺序，避免玩家和同伴各推进一次全局时间。 |
-| 时间与地图 | [clock.ts](src/clock.ts) 从第 1 回合起按 UTC 推算游戏时间。[world.ts](src/world.ts) 使用交错列六边形。剩 1 点可走入消耗 2 点的邻格，低光限制与扣费顺序见 [PlayState](../src/PlayState.as#L1817)。保留地图边缘的遮挡方向，区分历史探索 `seen`、个人视野 `visible` 与界面共享视野 `teamSight`。 |
+| 时间与地图 | [clock.ts](src/clock.ts) 从第 1 回合起按 UTC 推算游戏时间。[world.ts](src/world.ts) 中全图使用原作交错行和网页编号偏移 250，演示与局部地图保留交错列。用 `terrainAt(id, s.mapSeed)` 读取本局地形，`allTiles` 仅提供固定坐标和模板。剩 1 点可走入消耗 2 点的邻格，低光限制与扣费顺序见 [PlayState](../src/PlayState.as#L1817)。保留地图边缘的遮挡方向，区分历史探索 `seen`、个人视野 `visible` 与界面共享视野 `teamSight`。 |
 | 同伴 | [partner.ts](src/partner.ts) 的 `plan` 会被界面和地图多次调用，保持其无副作用。已探索地形可用于寻路，自主选择物资只用小尾当前视野。由 `companionTurn` 执行并逐步检查位置、消耗和库存。 |
 | 营地 | [camp.ts](src/camp.ts) 按地格保存营地与装备。两人分别记忆所选位置。生成时使用独立的随机序列，在移动、开局和旧档迁移时初始化。渲染及计划预告只能读取，不能重抽。 |
 | 天气与体温 | [weather.ts](src/weather.ts) 只在新局、缺天气的旧档和每次时钟推进时生成天气。天气与营地、搜刮的随机序列分开。按各自营地、睡眠和体温状态结算，使用华氏度，界面取整不回写存档。|

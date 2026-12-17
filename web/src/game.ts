@@ -1,3 +1,4 @@
+import { type FieldAction, fieldAction, fieldHour } from './fieldwork'
 import { useHand, type HandAction } from './hand'
 import { handEffect } from './grid'
 import { type Discovery, investigations } from './skills'
@@ -23,6 +24,7 @@ import {
   resolveSite,
   investigate,
   drawWater,
+  gatherResource,
   pickup,
   put,
   groundName,
@@ -59,15 +61,16 @@ import {
 } from './survival'
 import { clock } from './clock'
 import {
-  cryoHome,
+  baseFor,
+  terrainAt,
   remainingAP,
   canStep,
   turnBudget,
   routes,
-  allTiles,
 } from './world'
 import { companionTurn } from './partner'
 export type Action =
+  | FieldAction
   | CraftAction
   | PocketAction
   | DressAction
@@ -76,6 +79,7 @@ export type Action =
   | { type: 'visit'; choice: 'lab' | 'leave' | Discovery }
   | CareAction
   | HandAction
+  | { type: 'gatherResource'; cell: number; ref: string }
   | { type: 'scavenge'; site: number; options?: SearchOptions }
   | { type: 'mode'; mode: Mode }
   | { type: 'transfer'; from: Actor; item: ItemKey; at?: number }
@@ -105,9 +109,9 @@ export type Action =
 // Use the observable departure (212) and first return (237) on this map.
 function triggerReturn(s: Game) {
   if (
-    s.region === 'cryo' &&
+    (s.region === 'cryo' || s.region === 'michigan') &&
     s.returnVisit === 'away' &&
-    s.player === cryoHome &&
+    s.player === baseFor(s.player) &&
     !sleeping(s.team.player.rest) &&
     status(s) === 'active'
   )
@@ -134,8 +138,21 @@ export function act(state: Game, action: Action): Game {
     return state
   const s = structuredClone(state)
   switch (action.type) {
+    case 'run':
+    case 'hide':
+    case 'cover':
+    case 'scout': {
+      const message = fieldAction(s, action)
+      if (!message) return state
+      record(s, message)
+      break
+    }
     case 'visit': {
-      if (s.region !== 'cryo' || s.player !== cryoHome) return state
+      if (
+        (s.region !== 'cryo' && s.region !== 'michigan') ||
+        s.player !== baseFor(s.player)
+      )
+        return state
       if (action.choice === 'lab') {
         if (!discoverLab(s)) return state
         s.returnVisit = 'lab'
@@ -202,6 +219,12 @@ export function act(state: Game, action: Action): Game {
       if (!result) return state
       s.ap = remainingAP(s.ap, cost)
       record(s, '你' + result)
+      break
+    }
+    case 'gatherResource': {
+      const list = gatherResource(s, action.cell, action.ref)
+      if (!list) return state
+      record(s, '你收集了' + list + '，已留在脚下。')
       break
     }
     case 'drawWater':
@@ -322,18 +345,23 @@ export function act(state: Game, action: Action): Game {
       s.target = null
       break
     case 'assign': {
-      if (!Number.isFinite(routes(s.ally, s.seen).cost[action.id])) return state
+      if (!Number.isFinite(routes(s.ally, s.seen, s.mapSeed).cost[action.id]))
+        return state
       s.support = false
       s.target = action.id
-      record(s, '你指派小尾前往' + allTiles[action.id].name + '。')
+      record(s, '你指派小尾前往' + terrainAt(action.id, s.mapSeed).name + '。')
       break
     }
     case 'move': {
       if (!canStep(s.player, action.id, s.ap)) return state
       s.ap = travel(s, 'player', [action.id], s.ap)
-      if (s.region === 'cryo' && !s.returnVisit && s.player !== cryoHome)
+      if (
+        (s.region === 'cryo' || s.region === 'michigan') &&
+        !s.returnVisit &&
+        s.player !== baseFor(s.player)
+      )
         s.returnVisit = 'away'
-      record(s, '你抵达了' + allTiles[s.player].name + '。')
+      record(s, '你抵达了' + terrainAt(s.player, s.mapSeed).name + '。')
       triggerReturn(s)
       break
     }
@@ -364,6 +392,7 @@ export function act(state: Game, action: Action): Game {
             s.turn,
             moves,
             handEffect(s.team.player, 'light'),
+            s.mapSeed,
           )
           refreshExploration(s)
           triggerReturn(s)
@@ -375,6 +404,7 @@ export function act(state: Game, action: Action): Game {
       const result = companionTurn(s)
       if (status(result) === 'won') return result
       if (result.survey) {
+        fieldHour(result)
         result.turn++
         result.weather = weatherAt(result.turn, result.weather!)
       }
@@ -390,6 +420,7 @@ export function act(state: Game, action: Action): Game {
             result.turn,
             result.team.player.debt?.moves,
             handEffect(result.team.player, 'light'),
+            result.mapSeed,
           )
       refreshExploration(result)
       triggerReturn(result)

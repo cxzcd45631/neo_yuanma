@@ -5,6 +5,8 @@ import { freshLabel } from './freshness'
 import { useState, useEffect, useRef } from 'react'
 import { Search, X } from 'lucide-react'
 import {
+  lockpicks,
+  searchAllowed,
   lights,
   siteSkills,
   skillAvailable,
@@ -12,6 +14,7 @@ import {
   type SearchOptions,
   chances,
   sites,
+  resources,
   labels,
   cost,
   pickupIssue,
@@ -19,7 +22,7 @@ import {
 } from './scavenge'
 import type { Game } from './state'
 import type { Action } from './game'
-import { allTiles, dark } from './world'
+import { terrainAt, dark } from './world'
 import { durabilityLabel, isGarment } from './clothing'
 import { WearButtons, pocketLabel } from './Clothes'
 import './search.css'
@@ -43,6 +46,7 @@ export function SearchPanel({
   const cell = game.survey!.cells[game.player]
   const [choice, setChoice] = useState<number | null>(null)
   const [options, choose] = useState<SearchOptions>({})
+  const picks = lockpicks(game, 'player')
   const lamps = lights(game, 'player')
   const [acted, setActed] = useState(false)
   const loc = cell.locations.find((l) => l.id === choice)
@@ -65,11 +69,11 @@ export function SearchPanel({
       </button>
       <h2>
         <Search />
-        {allTiles[game.player].name} · 搜刮
+        {terrainAt(game.player, game.mapSeed).name} · 搜刮
       </h2>
       <p>
         剩余 {game.ap} AP　·　
-        {dark(game.player, game.turn)
+        {dark(game.player, game.turn, 0, game.mapSeed)
           ? '光线不足，收益降低、风险升高'
           : '光线充足'}
         　·　
@@ -79,7 +83,9 @@ export function SearchPanel({
             : '粗暴'
           : options.light
             ? '借光'
-            : '徒手'}
+            : options.unlock
+              ? '开锁'
+              : '徒手'}
         {options.skills?.map((k) => ' · ' + abilities[k].name)}
       </p>
       {acted && (
@@ -100,6 +106,7 @@ export function SearchPanel({
             game.player,
             game.turn,
             id === choice ? options : {},
+            game.mapSeed,
           )
         return (
           <button
@@ -115,8 +122,8 @@ export function SearchPanel({
             <img alt="" src={pictures['../../img/' + site.image]} />
             <span>
               <strong>{site.name}</strong>
-              {site.loot === null ? (
-                <small>上锁 · 暂未接入解锁事件</small>
+              {site.locked && (id !== choice || !options.unlock) ? (
+                <small>上锁 · 需要背包里的撬锁器</small>
               ) : (
                 <small>
                   掉落判定 {percent(odds.loot)}　意外 {percent(odds.accident)}
@@ -134,6 +141,37 @@ export function SearchPanel({
               sites[loc.type].light ||
               siteSkills(loc.type).length > 0) && (
               <div className="search-kit">
+                {sites[loc.type].locked && (
+                  <label>
+                    开锁工具
+                    <select
+                      value={options.unlock?.at ?? ''}
+                      onChange={(e) => {
+                        const t = picks.find(
+                          (t) => String(t.at) === e.target.value,
+                        )
+                        choose({
+                          ...options,
+                          unlock: t
+                            ? { at: t.at, life: t.durability ?? 1 }
+                            : undefined,
+                        })
+                      }}
+                    >
+                      <option value="">
+                        {picks.length
+                          ? '选择撬锁器'
+                          : '缺少撬锁器 · 可在背包制作'}
+                      </option>
+                      {picks.map((t) => (
+                        <option key={t.at} value={t.at}>
+                          撬锁器 #{t.at + 1} · {durabilityLabel(t.durability)}
+                        </option>
+                      ))}
+                    </select>
+                    每次磨损 10%，有触发诡雷的风险。
+                  </label>
+                )}
                 {sites[loc.type].strong && (
                   <label className="toggle">
                     <input
@@ -219,7 +257,11 @@ export function SearchPanel({
             <button onClick={close}>取消</button>
             <button
               className="primary"
-              disabled={!loc || game.ap < cost}
+              disabled={
+                !loc ||
+                game.ap < cost ||
+                !searchAllowed(game, 'player', loc.type, options)
+              }
               onClick={() => {
                 if (!loc) return
                 send({ type: 'scavenge', site: loc.id, options })
@@ -308,11 +350,21 @@ export function SearchPanel({
       })}
       {loose.length > 0 && (
         <details open>
-          <summary>暂不能装入背包 · {loose.length} 种</summary>
+          <summary>区域资源和其他地面物品 · {loose.length} 种</summary>
           {loose.map(([ref, n]) => (
             <div key={ref} className="find">
               <span>{labels[ref]}</span>
               <b>×{n}</b>
+              {resources[ref] && (
+                <button
+                  onClick={() => {
+                    send({ type: 'gatherResource', cell: game.player, ref })
+                    setActed(true)
+                  }}
+                >
+                  {resources[ref].label}
+                </button>
+              )}
             </div>
           ))}
         </details>

@@ -38,6 +38,7 @@ function dismantle(id: 18 | 19) {
   }
 }
 export const recipes = {
+  picks: { plan: plans[15], label: '制撬锁器', yield: '撬锁器 ×1' },
   splint: { plan: plans[26], label: '制夹板', yield: '自制夹板 ×1' },
   rope: { plan: plans[35], label: '接绳', yield: '少量长绳 ×1' },
   undo: {
@@ -115,6 +116,14 @@ type Source = {
 // objects in different slots remain separate even if their labels round alike.
 function sources(s: Game, actor: Actor, recipe: Recipe) {
   const out: Source[] = []
+  if (has(s.team[actor], '91.13'))
+    out.push({
+      from: 'skill',
+      key: 'skill:91.13',
+      ref: '91.13',
+      count: 1,
+      label: '精通锁理',
+    })
   if (has(s.team[actor], '91.11'))
     out.push({
       from: 'skill',
@@ -488,6 +497,7 @@ function apply(s: Game, a: CraftAction, actor: Actor, budget: number): Outcome {
     case 'lightFine':
     case 'tent':
     case 'torch':
+    case 'picks':
     case 'sack':
     case 'wash':
     case 'smoke':

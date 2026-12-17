@@ -344,8 +344,79 @@ def play(page, url, touch, portrait):
     press(page.locator(".camp-storage").get_by_role("button",name="取回",exact=True))
     wait("s.team.player.bag.water===2 && s.team.player.layout.some(t=>t.item==='boiled'&&t.count===2)")
     press("关闭营地")
+    camp = saved()
+
+    press("重新开始")
+    page.locator(".field-panel select").select_option("michigan")
+    press(skill("91.5"))
+    press("新局 · 地点搜刮")
+    press("确认开始 · 放弃剩余点数")
+    wait("s.region==='michigan' && s.mapSeed===110 && s.player===10110")
+    ready()
+    start = saved()
+    press("打开探索地图")
+    atlas = page.locator("dialog.atlas")
+    expect(atlas).to_contain_text("原图编号 9860")
+    expect(atlas).not_to_contain_text("城市大门")
+    assert atlas.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    press("查看周边")
+    press(atlas.locator(".place").filter(has_text="小尾"))
+    press("定位到此处")
+    assert saved() == start
+    press("回到角色")
+    press("野外行动")
+    press("侦察选中格 · 1 AP")
+    wait("s.ap===4 && s.log[0].includes('侦察')")
+    press("野外行动")
+    press("开始奔跑")
+    press("关闭地图面板")
+    canvas = page.locator(".canvas canvas")
+    expect(canvas).to_be_visible()
+    box = canvas.bounding_box()
+    scale = min(2.2, max(1.22, box["width"] / 580))
+    # One hex due north on the full map is two XML rows.
+    spot = {"x": box["width"]/2, "y": box["height"]*.54 - 40*scale}
+    (canvas.tap if touch else canvas.click)(position=spot)
+    press(page.locator(".actions button").filter(has_text="移动"))
+    wait("s.player===9990 && s.ap===3.5 && !s.running && s.trails[s.player]")
+    checkpoint()
+    press("野外行动")
+    press("掩盖痕迹 · 1 AP")
+    wait("s.ap===2.5 && s.trails[s.player].strength<1")
+    press("野外行动")
+    press("开始隐匿 · 1 AP")
+    press("关闭地图面板")
+    press("结束回合")
+    wait("s.turn===2 && s.hidden && s.reserve===1")
+    checkpoint()
+    atlas_state = saved()
+    # Exercise a locked location and a persistent local resource together.
+    fixture = saved()
+    area = fixture["survey"]["cells"][str(fixture["player"])]
+    area["loose"] = {"25.3": 1}
+    site = fixture["survey"]["nextId"]
+    fixture["survey"]["nextId"] += 1
+    area["locations"] = [dict(id=site, type="103.10")]
+    player = fixture["team"]["player"]
+    player["bag"] = dict(water=0, parts=0, food=0, kit=0)
+    player["layout"] = [dict(at=0, item="41.0", count=1)]
+    page.evaluate("s=>localStorage.setItem('neo.radio.v2',JSON.stringify(s))", fixture)
+    page.reload()
+    ready()
+    press("搜刮")
+    press("收集树枝")
+    wait("s.ground.some(g=>g.cell===s.player && g.item==='13.0' && g.count>=10)")
+    press(page.locator(".site").filter(has_text="锁住的仓库"))
+    confirm = button("确认搜刮 · 1 AP")
+    expect(confirm).to_be_disabled()
+    page.get_by_label("开锁工具", exact=False).select_option("0")
+    expect(confirm).to_be_enabled()
+    press(confirm)
+    wait("s.team.player.layout[0].durability===0.9 && !s.survey.cells[s.player].locations.length")
+    press("关闭搜刮")
+    checkpoint()
     assert not errors, errors
-    return route, meal, after, saved()
+    return route, meal, after, camp, atlas_state, saved()
 
 
 def main():

@@ -6,6 +6,7 @@ import type { Game } from './state'
 import './workshop.css'
 
 const hints: Record<Recipe, string> = {
+  picks: '用精通锁理技能和八个小型机械零件制作撬锁器。零件也用于电台任务。',
   boil2: '需要营火和金属炖汤锅。可选同一整瓶的两份水，整批只使用一次锅。',
   boil3: '需要营火和金属炖汤锅。优先装回原瓶，散水需另备容器。整批确认或取消。',
   smoke: '用陷阱技能、营火、树枝和灰烬延缓肉条变质。',

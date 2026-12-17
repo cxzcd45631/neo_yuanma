@@ -32,6 +32,8 @@ import { z } from 'zod'
 import {
   baseFor,
   cryoHome,
+  michiganHome,
+  indexAt,
   type Region,
   dist,
   goal,
@@ -130,7 +132,20 @@ const current = shared.extend({
     .refine((ids) => new Set(ids).size === ids.length)
     .optional(),
   version: z.literal(2),
-  region: z.enum(['demo', 'cryo']).optional(),
+  region: z.enum(['demo', 'cryo', 'michigan']).optional(),
+  mapSeed: count.max(0xffffffff).optional(),
+  running: z.literal(true).optional(),
+  hidden: z.literal(true).optional(),
+  reserve: z.number().min(0).max(3).optional(),
+  trails: z
+    .record(
+      z.string().regex(/^(0|[1-9]\d*)$/),
+      z.object({
+        actor: z.enum(actors),
+        strength: z.number().positive().finite(),
+      }),
+    )
+    .optional(),
   discoveries: z
     .array(z.enum(discoveries))
     .min(1)
@@ -206,27 +221,25 @@ function validVisit(s: Game) {
     })
   )
     return false
-  if (s.region !== 'cryo') return !s.returnVisit
+  if (s.region !== 'cryo' && s.region !== 'michigan') return !s.returnVisit
+  const base = s.region === 'cryo' ? cryoHome : michiganHome
   if (
     Object.entries(s.camps?.cells ?? {}).some(
       ([id, cell]) =>
-        Number(id) !== cryoHome && cell.sites.some((site) => site.type === '8'),
+        Number(id) !== base && cell.sites.some((site) => site.type === '8'),
     )
   )
     return false
-  if (!s.survey || !s.camps?.cells[cryoHome] || !s.seen.includes(cryoHome))
-    return false
-  const labs = s.camps.cells[cryoHome].sites.filter(
-    (t) => t.type === '8',
-  ).length
+  if (!s.survey || !s.camps?.cells[base] || !s.seen.includes(base)) return false
+  const labs = s.camps.cells[base].sites.filter((t) => t.type === '8').length
   if (labs !== Number(s.returnVisit === 'lab')) return false
   if (s.returnVisit === 'pending')
     return (
-      s.player === cryoHome &&
-      s.camps.cells[cryoHome].sites.length < allTiles[cryoHome].campLimit &&
+      s.player === base &&
+      s.camps.cells[base].sites.length < allTiles[base].campLimit &&
       !sleeping(s.team.player.rest)
     )
-  return !!s.returnVisit || s.player === cryoHome
+  return !!s.returnVisit || s.player === base
 }
 export const saveSchema = z
   .union([current, legacy.transform(upgrade)])
@@ -253,6 +266,14 @@ export const saveSchema = z
               ),
           )) &&
       (!s.learned || !!s.survey) &&
+      (s.region === 'michigan') === (s.mapSeed !== undefined) &&
+      (!!s.survey ||
+        (!s.trails && !s.hidden && !s.running && s.reserve === undefined)) &&
+      (!s.running || s.reserve !== 0) &&
+      (s.reserve ?? 0) <= 1 + modifier(s.team.player, 'reserve') &&
+      Object.keys(s.trails ?? {}).every(
+        (k) => s.seen.includes(+k) && allTiles[+k]?.passable,
+      ) &&
       (!s.weather || !!s.survey) &&
       actors.every((a) => {
         const { core, health, rest } = s.team[a]
@@ -327,7 +348,9 @@ export const saveSchema = z
     return s
   })
 export function teamSight(
-  s: Pick<Game, 'player' | 'ally' | 'turn'> & { team?: Game['team'] },
+  s: Pick<Game, 'player' | 'ally' | 'turn' | 'mapSeed'> & {
+    team?: Game['team']
+  },
 ) {
   return new Set(
     actors.flatMap((a) =>
@@ -337,6 +360,7 @@ export function teamSight(
             s[a],
             s.turn,
             modifier(s.team?.[a], 'vision') + handEffect(s.team?.[a], 'vision'),
+            s.mapSeed,
           ),
     ),
   )
@@ -412,9 +436,17 @@ export function expedition(
 ): Game {
   const s = initial()
   s.region = region
-  if (region === 'cryo') {
-    s.player = cryoHome
-    s.ally = cryoHome + 1
+  if (region !== 'demo') {
+    if (region === 'michigan') s.mapSeed = seed >>> 0
+    s.player = region === 'michigan' ? michiganHome : cryoHome
+    s.ally =
+      region === 'michigan'
+        ? indexAt(
+            'michigan',
+            allTiles[michiganHome].col,
+            allTiles[michiganHome].row - 1,
+          )!
+        : cryoHome + 1
     s.log.unshift('密歇根 · 冷冻机构。离开后再回来，可以调查走廊。')
   }
   for (const a of actors) {
