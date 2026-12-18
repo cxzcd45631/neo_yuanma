@@ -1,5 +1,11 @@
 import { hostile, encounter as startFight, moves, weapon, resolve } from './combat';
 import {
+    sites,
+    searchStats,
+    terrainCode,
+    slotsByItem,
+    equip,
+    removeGear,
     advance,
     type Activity,
     campOptions,
@@ -121,7 +127,15 @@ function resume() {
     const data = read(saveKey);
     if (!data) return notify('尚无存档，请先开始新的故事。');
     if (
-        !['battle', 'new2', 'cryo', ...Object.values(panels)].includes(data.scene) ||
+        ![
+            'forest',
+            'forestPrep',
+            'forestResult',
+            'battle',
+            'new2',
+            'cryo',
+            ...Object.values(panels),
+        ].includes(data.scene) ||
         !Array.isArray(data.skills) ||
         !data.skills.every((id: string) => roster.has(id)) ||
         !Array.isArray(data.visited) ||
@@ -537,9 +551,128 @@ function survival() {
     }
 }
 function scavenge() {
-    const error = search(game.world);
-    if (error) return notify(error);
-    go('bag');
+    const s = game.world;
+    if (!sites(s).length) return notify('这里已经搜过了。');
+    if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
+    s.site = '';
+    s.tools = [];
+    go('forest');
+}
+async function searchPanel() {
+    const s = game.world;
+    survival();
+    const pick = scene === 'forest',
+        result = scene === 'forestResult';
+    const stats = searchStats(s);
+    const site = sites(s).find((a) => a.key === s.site);
+    const confirm = () => {
+        if (result) return go('map2');
+        if (!site) return notify('请选择搜寻地点。');
+        if (pick) return go('forestPrep');
+        const error = search(s);
+        if (error) return notify(error);
+        go('forestResult');
+    };
+    for (const e of frame.elements) {
+        if (e.image?.startsWith('x2_btn_confirm')) action(e, '确认', confirm);
+        if (e.image?.startsWith('x2_btn_inv_menu_items')) action(e, '查看物品', () => go('bag'));
+        if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
+        if (e.text && e.x === 977)
+            e.text.value = '目前所选的应对行动:\n' + (site ? '搜寻' + site.name : '请选择地点');
+        if (e.text && e.x === 593 && !result) {
+            e.text.value = pick
+                ? '环视四周，有几个地方值得搜寻。选择一处地点，或者停止搜寻。'
+                : (stats.description ?? '搜寻' + site?.name + '。可选择工具，或直接确认。');
+        }
+        if (e.text && e.x === 593 && !pick) e.height = 290;
+        if (e.height === 8 && e.screen[5] === 334)
+            e.width = Math.max(
+                1,
+                Math.round(0.59 * (e.x === 98 ? stats.loot : e.x === 289 ? stats.safe : stats.quiet)),
+            );
+        if (!e.image && !e.text && e.x === 296 && e.y >= 140 && e.y < 160) {
+            e.image = 'x2_ItmScavenge' + s.site + '.png';
+            const img = await load(e.image);
+            e.width = img.width;
+            e.height = img.height;
+            e.screen[4] = 326 - img.width / 2;
+            e.screen[5] = 182 - img.height / 2;
+        }
+        if (pick && e.width === 200 && e.height === 152) e.tile = terrainCode(s);
+    }
+    label(
+        result
+            ? s.message
+            : pick
+              ? '选择搜寻地点，确认后准备工具。'
+              : '撬棍提高收获但会制造噪声，望远镜提高安全性。',
+        68,
+        656,
+        860,
+        80,
+    ).camera = 1;
+    if (result) {
+        let x = 67,
+            y = 362,
+            row = 0;
+        for (const [id, n] of s.found) {
+            const k = kinds[id];
+            if (x + k.w * 20 > 965) {
+                x = 67;
+                y += row;
+                row = 0;
+            }
+            const icon = add(k.image, x, y, k.w * 20, k.h * 20);
+            icon.solid = true;
+            action(icon, k.name + ' × ' + n, () => go('bag'));
+            if (n > 1) label(String(n), x, y, 40, 24).text!.size = 18;
+            x += k.w * 20;
+            row = Math.max(row, k.h * 20);
+        }
+        return;
+    }
+    let left = 67,
+        top = 362,
+        rowHeight = 0,
+        right = 529;
+    async function option(image: string, name: string, selected: boolean, run: () => void) {
+        const img = await load(image);
+        if (!selected && left + img.width > 507) {
+            left = 67;
+            top += rowHeight;
+            rowHeight = 0;
+        }
+        if (!selected) rowHeight = Math.max(rowHeight, img.height);
+        const e = add(image, selected ? right : left, selected ? 362 : top, img.width, img.height);
+        e.solid = true;
+        action(e, name, run, (x, y) => {
+            if (y >= 362 && y < 602 && (selected ? x >= 67 && x < 507 : x >= 529 && x < 969)) run();
+        });
+        if (selected) right += img.width;
+        else left += img.width;
+    }
+    await option('x2_ItmEncExit.png', '停止搜寻', false, () => go('map2'));
+    if (pick) {
+        for (const a of sites(s))
+            await option('x2_ItmScavenge' + a.key + '.png', a.name, s.site === a.key, () => {
+                s.site = s.site === a.key ? '' : a.key;
+                changed();
+            });
+    } else {
+        const tools = new Set([
+            ...Object.values(s.gear),
+            ...s.pack.map((a) => a.id),
+            ...ground(s).map((a) => a.id),
+        ]);
+        for (const id of tools) {
+            if (!id.startsWith('23.') && !id.startsWith('100.')) continue;
+            await option(kinds[id].image, kinds[id].name, s.tools.includes(id), () => {
+                s.tools = s.tools.filter((t) => t.split('.')[0] !== id.split('.')[0] || t === id);
+                toggle(s.tools, id);
+                changed();
+            });
+        }
+    }
 }
 function landscape(mini: boolean) {
     const s = game.world;
@@ -604,10 +737,31 @@ function landscape(mini: boolean) {
 }
 function inventory() {
     const s = game.world;
+    if (s.gear['肩背']) add('x2_ItmCrowbarSlingWorn.png', 418, 30, 484, 600);
+    if (s.gear['颈部'] === '100.2') add('x2_ItmBinocularsStrapWorn.png', 620, 95, 80, 166);
+    if (s.gear['颈部'] === '100.4') add('x2_ItmRifleScopeStrapWorn.png', 600, 110, 120, 98);
+    const held = s.gear['手持'];
+    if (held === '23.0') add('x2_ItmCrowbarHeld.png', 386, 242, 340, 300);
+    else if (held) {
+        const k = kinds[held];
+        add(k.image, 546 - k.w * 10, 350 - k.h * 10, k.w * 20, k.h * 20);
+    }
     add('x2_ItmBackpack.png', 790, 59, 120, 140);
     add(null, 925, 39, 200, 200);
     label('背包 ' + weight(s).toFixed(2) + ' kg', 925, 243, 400, 40);
-    label('点击收放物品\n拖动调整位置\nShift + 点击\n食用或包扎', 1135, 112, 218, 190);
+    label('点击收放物品\n拖动调整位置\nShift + 点击\n使用或装备', 1135, 112, 218, 190);
+    for (const [i, slot] of ['手持', '肩背', '颈部'].entries()) {
+        const id = s.gear[slot],
+            y = 302 + i * 92;
+        label(slot, 930, y, 90, 34);
+        if (!id) continue;
+        const k = kinds[id],
+            icon = add(k.image, 1010, y, Math.min(230, k.w * 20), Math.min(78, k.h * 20));
+        icon.scaleImage = icon.solid = true;
+        action(icon, k.name + ' · 点击卸到地上，Shift 点击放回背包', (shift) =>
+            removeGear(s, slot, shift) ? changed() : notify('空间不足。'),
+        );
+    }
     for (const pack of [false, true]) {
         const list = pack ? s.pack : ground(s);
         const sort = frame.elements.find((e) => e.order === (pack ? 67 : 92))!;
@@ -627,6 +781,8 @@ function inventory() {
                 e,
                 k.name + ' × ' + a.n + ' · ' + (k.weight * a.n).toFixed(2) + ' kg',
                 (shift) => {
+                    if (shift && slotsByItem[a.id])
+                        return equip(s, a) ? changed() : notify('无法换装，空间不足。');
                     if (shift && pack) {
                         if (a.id === '4.2') {
                             if (!game.visited.includes(12) || s.bandaged)
@@ -644,6 +800,8 @@ function inventory() {
                     changed();
                 },
                 (px, py) => {
+                    if (slotsByItem[a.id] && px >= 480 && px < 925 && py < 620)
+                        return equip(s, a) ? changed() : notify('无法换装，空间不足。');
                     const dest = px >= 925 && px < 1125 && py >= 39 && py < 239;
                     if (!dest && !(px >= 65 && px < 465 && py >= 39 && py < 619)) return;
                     const col = Math.floor((px - (dest ? 925 : 65)) / 20),
@@ -854,6 +1012,7 @@ async function world() {
         if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
     if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
     if (scene === 'bag') inventory();
+    for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + weapon(s);
     if (scene === 'body' && s.bandaged)
         label(s.recovery >= 6 ? '胸部伤口已愈合' : '胸部已包扎', 905, 80, 330, 46, 0x8cec75);
     if (scene === 'body' && hurt) {
@@ -913,6 +1072,7 @@ async function refresh() {
         if (scene === 'new2') skillGrid();
         else if (scene === 'cryo') await encounter();
         else if (scene === 'battle') battle();
+        else if (scene.startsWith('forest')) await searchPanel();
         else if (Object.values(panels).includes(scene)) await world();
         frame.elements.forEach((e, i) => {
             if (!frame.maps?.length) e.order = i;

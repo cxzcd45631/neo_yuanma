@@ -86,7 +86,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['selected']==['90.1']
     for event in (12,2117,2115,1):
         story(event)
-    click(30,400,'bag')
+    click(30,400,'forest')
+    click(145,380,'forest')
+    click(1150,435,'forestPrep')
+    click(1150,435,'forestResult')
+    click(1150,495,'bag')
     assert saved()['world']['ap']==4
     click(74,49,'bag',drag=(935,49))
     assert saved()['world']['pack'][0]['n']==5
@@ -174,6 +178,32 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
         move(90,'map2' if i==2 else 'battle')
     assert saved()['world']['defeated']==['19,165']
     assert any(a['id']=='16.1' for a in saved()['world']['ground']['19,165'])
+    page.reload()
+    ready('menu2')
+
+
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:{x:19,y:163,pack:[{id:'100.0',n:1,x:0,y:0},{id:'86.2',n:1,x:4,y:0},{id:'21.0',n:1,x:7,y:0}]}}))""")
+    click(740,51,'map2')
+    click(30,400,'forest')
+    click(145,380,'forest')
+    click(1150,435,'forestPrep')
+    click(145,380,'forestPrep')
+    click(1150,435,'forestResult')
+    click(1150,495,'bag')
+    click(1075,49,'bag',drag=(630,360))
+    assert saved()['world']['gear']['手持']=='21.0'
+    click(30,590,'craft')
+    click(140,16,'craft')
+    click(110,252,'craft')
+    click(1230,282,'craft')
+    click(30,630,'bag')
+    a=next(a for a in saved()['world']['ground']['19,163'] if a['id']=='100.2')
+    page.keyboard.down('Shift')
+    click(75+20*a['x'],49+20*a['y'],'bag')
+    page.keyboard.up('Shift')
+    assert saved()['world']['gear']['颈部']=='100.2'
+    click(1020,493,'bag')
+    assert '颈部' not in saved()['world']['gear']
     assert not errors,errors
     browser.close()
     server.shutdown()

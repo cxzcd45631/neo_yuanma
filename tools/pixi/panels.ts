@@ -6,7 +6,7 @@ const panels:Record<string,string> = {
     '60x40':'x2_ItmScavengeGrass01.png'
 };
 const grids=new Set(['200x200','480x240','440x240','400x580','660x220','120x520','680x520']);
-export async function panel(ctx:CanvasRenderingContext2D, scene:string, x:number, load:Load) {
+export async function panel(ctx:CanvasRenderingContext2D, scene:string, x:number, load:Load,terrain?:number) {
     const {width:w,height:h}=ctx.canvas;
     const key=w+'x'+h;
     ctx.imageSmoothingEnabled=false;
@@ -24,8 +24,8 @@ export async function panel(ctx:CanvasRenderingContext2D, scene:string, x:number
         ctx.drawImage(await load(image+'.png'),0,0,w,h);
     } else if (key==='200x152') {
         // Encounter illustrations are enlarged tiles from the terrain atlas.
-        const tile=scene.startsWith('forest')?4:scene==='urban'?11:3;
-        ctx.drawImage(await load('HexSheetSummerMorning.png'),tile%13*100,Math.floor(tile/13)*76,100,76,0,0,w,h);
+        const tile=terrain??(scene.startsWith('forest')?4:scene==='urban'?11:3);
+        ctx.drawImage(await load('HexSheetSummerMorning.png'),tile%13*100,Math.floor(tile/13)*(terrain===undefined?76:152),100,76,0,0,w,h);
     } else if (key==='200x154') {
         const names=x<100?['Person.png','CreItmHospitalGown.png']:['CreUnknown.png'];
         for (const name of names) ctx.drawImage(await load(name),0,0,w,h);

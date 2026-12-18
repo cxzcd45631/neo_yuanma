@@ -4,6 +4,7 @@ type Kind = { name: string; image: string; w: number; h: number; max: number; we
 export const kinds: Record<string, Kind> = {};
 let map: number[][], terrain: Row[];
 let camps: Row[] = [];
+const places = new Map<string, Row>();
 export async function initWorld(
     types: Row[],
     maps: Row[],
@@ -12,6 +13,7 @@ export async function initWorld(
     ingredients: Row[],
     loot: Row[],
     campTypes: Row[],
+    story: Row[],
 ) {
     map = maps
         .find((r) => r.id === '2')!
@@ -20,6 +22,8 @@ export async function initWorld(
         .map((line) => line.split(',').map(Number));
     terrain = [];
     camps = campTypes;
+    for (const row of story)
+        if (['50', '53', '55', '58'].includes(row.id)) places.set(row.strImg.slice(11, -4), row);
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
         [
@@ -38,6 +42,12 @@ export async function initWorld(
             '16.1',
             '21.0',
             '29.0',
+            '23.0',
+            '23.1',
+            '100.0',
+            '100.1',
+            '100.2',
+            '100.4',
             '22.0',
         ].map(async (id) => {
             const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
@@ -66,13 +76,14 @@ function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row
     const props = new Map(
         types.map((r) => [r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties ?? '').split(','))]),
     );
-    for (const id of ['35', '19', '26', '20', '46', '51']) {
+    for (const id of ['35', '19', '26', '20', '46', '51', '36', '37', '39']) {
         const r = recipes.find((row) => row.nID === id)!;
         const output = loot.find((row) => row.id === r.nTreasureID)!.aTreasures.split('x')[0];
         const parts = r.strConsumed.split('+').map((rule) => {
             const [count, group] = rule.split('x');
             const spec = ingredients.find((row) => row.nID === group)!;
             const ids = Object.keys(kinds)
+                .filter((key) => key !== output)
                 .sort()
                 .filter((key) => {
                     const p = props.get(key)!;
@@ -129,6 +140,11 @@ export function freshWorld() {
         water: 80,
         bandaged: false,
         fight: null as import('./combat').Fight | null,
+        gear: {} as Record<string, string>,
+        site: '',
+        alerted: [] as string[],
+        tools: [] as string[],
+        found: [] as [string, number][],
         defeated: [] as string[],
         health: 100,
         energy: 90,
@@ -214,14 +230,78 @@ export function nearby(s: World, mini: boolean) {
                 code = map[y][x],
                 type = terrain[code];
             const distance = Math.max(Math.abs(dx) / 80, (Math.abs(dx) / 80 + Math.abs(dy) / 20) / 2);
-            const visible = distance <= 2;
+            const visible = distance <= (s.gear['颈部'] ? 3 : 2);
             if (visible && !seen.has(key)) s.seen.push(key);
             if (visible || seen.has(key)) result.push({ x, y, dx, dy, distance, visible, code, type });
         }
     }
     return result;
 }
+export const slotsByItem: Record<string, string> = {
+    '21.0': '手持',
+    '29.0': '手持',
+    '23.0': '手持',
+    '23.1': '肩背',
+    '100.2': '颈部',
+    '100.4': '颈部',
+};
+export function equip(s: World, a: Stack) {
+    const slot = slotsByItem[a.id];
+    if (!slot) return false;
+    const from = s.pack.includes(a) ? s.pack : ground(s);
+    if (!from.includes(a)) return false;
+    const next = structuredClone(from.filter((b) => b !== a));
+    const old = s.gear[slot];
+    if (old && !insert(next, old, 1, from === s.pack)) return false;
+    from.splice(0, from.length, ...next);
+    s.gear[slot] = a.id;
+    return true;
+}
+export function removeGear(s: World, slot: string, toPack: boolean) {
+    const id = s.gear[slot];
+    if (!id || !insert(toPack ? s.pack : ground(s), id, 1, toPack)) return false;
+    delete s.gear[slot];
+    return true;
+}
+export function terrainCode(s: World) {
+    return map[s.y][s.x];
+}
+export function sites(s: World) {
+    const code = terrainCode(s);
+    const candidates: Record<string, string> = {
+        Cryo01: '冷冻机构',
+        Forest01: '树林',
+        Grass01: '草地',
+        Office01: '废弃办公室',
+        Garage01: '车库',
+        Apt02: '公寓',
+    };
+    const keys =
+        code === 8
+            ? ['Cryo01']
+            : [4, 10, 26, 30].includes(code)
+              ? ['Forest01']
+              : [7, 9, 11, 15].includes(code)
+                ? ['Garage01', 'Apt02', 'Office01']
+                : ['Grass01'];
+    return keys
+        .filter((k) => !s.searched.includes(location(s)) && !s.searched.includes(location(s) + '/' + k))
+        .map((key) => ({ key, name: candidates[key] }));
+}
+export function searchStats(s: World) {
+    const pry = s.tools.some((id) => id.startsWith('23.'));
+    const optics = s.tools.some((id) => id.startsWith('100.'));
+    const row = places.get(s.site);
+    const percent = (value: number) => Math.min(100, Math.max(0, Math.round(value * 100)));
+    return {
+        description: row?.strDesc,
+        loot: percent(Number(row?.fLootChance ?? 0.25) + (pry ? 0.2 : 0) + (optics ? 0.1 : 0)),
+        safe: percent(1 - Number(row?.fAccidentChance ?? 0) + (optics ? 0.2 : 0) - (pry ? 0.1 : 0)),
+        quiet: percent(1 - Number(row?.fCreatureChance ?? 0) - (pry ? 0.1 : 0)),
+    };
+}
 export function search(s: World) {
+    if (!sites(s).some((a) => a.key === s.site)) return '请选择地点。';
     if (s.searched.includes(location(s))) return '这里已经搜过了。';
     if (s.ap <= 0) return '行动点不足，按空格结束回合。';
     const code = map[s.y][s.x];
@@ -252,12 +332,36 @@ export function search(s: World) {
                       ['86.8', 3],
                       ['101.12', 1],
                   ];
+    if (s.site === 'Cryo01' || s.site === 'Garage01') drops.push(['23.0', 1]);
+    if (s.site === 'Forest01' || s.site === 'Office01') drops.push(['100.0', 1]);
+    if (s.site === 'Apt02' || s.site === 'Grass01') drops.push(['100.1', 1]);
+    const stats = searchStats(s);
+    if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
+    if (stats.loot >= 50) drops.push(['98.11', 1]);
     const next = structuredClone(ground(s));
     for (const [id, n] of drops) if (!insert(next, id, n, false)) return '地面空间不足。';
     s.ground[location(s)] = next;
-    s.searched.push(location(s));
+    s.searched.push(location(s) + '/' + s.site);
+    s.found = drops;
     s.ap = Math.max(0, s.ap - 1);
-    s.message = '搜寻完成，点击地上的物品装入背包。';
+    s.message = '搜寻完成，按 Q 查看地面物品。';
+    if (Math.random() * 100 >= stats.safe) {
+        s.energy = Math.max(0, s.energy - 10);
+        s.message += ' 搜寻遇险，精神 -10。';
+    }
+    if (Math.random() * 100 >= stats.quiet) {
+        const target = nearby(s, false).find(
+            (t) =>
+                t.distance === 1 &&
+                t.type.bPassable === '1' &&
+                !(t.x === 20 && t.y === 164) &&
+                !s.defeated.includes(t.x + ',' + t.y),
+        );
+        if (target) {
+            s.alerted.push(target.x + ',' + target.y);
+            s.message += ' 附近出现狗人。';
+        }
+    }
 }
 
 export function campOptions(s: World) {

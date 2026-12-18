@@ -12,7 +12,7 @@ export type Fight = {
 };
 export function hostile(s: World, x: number, y: number) {
     return (
-        ((x === 19 && y === 165) || (x * 17 + y * 13) % 23 === 0) &&
+        (s.alerted.includes(x + ',' + y) || (x === 19 && y === 165) || (x * 17 + y * 13) % 23 === 0) &&
         !s.defeated.includes(x + ',' + y) &&
         !(x === 20 && y === 164)
     );
@@ -34,11 +34,11 @@ export function weapon(s: World) {
     if (
         s.fight?.visible &&
         s.fight.range > 1 &&
-        s.pack.some((a) => a.id === '29.0') &&
+        s.gear['手持'] === '29.0' &&
         s.pack.some((a) => a.id === '86.8')
     )
         return '弹弓';
-    return s.pack.some((a) => a.id === '21.0') ? '玻璃小刀' : '拳头';
+    return s.gear['手持'] === '21.0' ? '玻璃小刀' : s.gear['手持'] === '23.0' ? '撬棍' : '拳头';
 }
 export function moves(f: Fight, s: World) {
     if (!f.visible) return ['37', '32', '34', 'wait'];
@@ -75,7 +75,7 @@ export function resolve(s: World, skills: string[]) {
             if (--ammo.n === 0) s.pack.splice(s.pack.indexOf(ammo), 1);
         }
         const hit =
-            (equipped === '玻璃小刀' ? 24 : equipped === '弹弓' ? 20 : 15) +
+            (equipped === '撬棍' ? 26 : equipped === '玻璃小刀' ? 24 : equipped === '弹弓' ? 20 : 15) +
             (skills.includes(move === '41' ? '91.16' : '91.3') ? 6 : 0) +
             (skills.includes('91.8') ? 4 : 0) +
             (f.opening ? 15 : 0);

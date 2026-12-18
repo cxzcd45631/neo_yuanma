@@ -13,6 +13,7 @@ export type Draw = Rect & {
     order: number;
     text?: Label;
     background?: string;
+    tile?: number;
     frame: number;
     x: number;
     y: number;
@@ -166,7 +167,7 @@ export async function draw(scene: string, frame: Frame, mode = 'live', sprites?:
                 }
                 if (await paintText(ctx, e.text)) stats.overflow.push(e.order);
                 stats.text++;
-            } else if (await panel(ctx, scene, e.x, load)) stats.generated++;
+            } else if (await panel(ctx, scene, e.x, load, e.tile)) stats.generated++;
             else {
                 stats.skipped++;
                 return null;
