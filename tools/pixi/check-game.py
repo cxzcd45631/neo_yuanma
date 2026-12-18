@@ -309,6 +309,52 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
         click(30,300,'camp')
     w=saved()['world']
     assert not w['wounds'] and w['analgesic']==1 and w['antibiotic']==9
+    # Cook one serving per click, including materials split across two inventories.
+    page.reload()
+    ready('menu2')
+    w=dict(food=30,water=30,pack=[dict(id='55.2',n=1,x=0,y=0)],
+        ground={'20,164':[dict(id='98.2',n=2,x=0,y=0),dict(id='101.6',n=1,x=5,y=0)]})
+    def camp_save(w):
+        page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
+            scene:'camp',skills:[],event:2115,visited:[2],selected:[],world:w}))""",w)
+        click(740,51,'camp')
+    camp_save(w)
+    click(750,254)
+    assert '生火' in page.inner_text('output')
+    click(980,254,'camp')
+    w=saved()['world']
+    assert not w['pack'] and w['ap']==4.75
+    w['fires']={'20,164':3}
+    page.reload()
+    ready('menu2')
+    camp_save(w)
+    click(560,254,'camp')
+    click(750,254,'camp')
+    w=saved()['world']
+    assert w['ap']==3.25
+    floor=w['ground']['20,164']
+    assert sorted(a['id'] for a in floor)==['101.13','98.1','98.11']
+    def eat_floor(a):
+        page.keyboard.down('Shift')
+        click(75+20*a['x'],49+20*a['y'],'camp')
+        page.keyboard.up('Shift')
+    for a in floor:
+        eat_floor(a)
+    w=saved()['world']
+    assert w['food']==65 and w['water']==70 and not w['enteritis']
+    w['ground']['20,164']=[dict(id='101.6',condition=.05,n=1,x=0,y=0)]
+    page.reload()
+    ready('menu2')
+    camp_save(w)
+    click(30,300,'camp')
+    a=saved()['world']['ground']['20,164'][0]
+    assert a['id']=='101.8'
+    eat_floor(a)
+    w=saved()['world']
+    assert w['poison']==24 and w['enteritis']==48
+    click(30,300,'camp')
+    w=saved()['world']
+    assert w['poison']==21 and w['enteritis']==46 and w['health']<100
     assert not errors,errors
     browser.close()
     server.shutdown()

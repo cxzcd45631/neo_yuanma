@@ -1,8 +1,10 @@
+import { decay, illness, foodNames } from './provisions';
 import { medicalState, recover, pain } from './medicine';
 import { exposure, sky } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
 type Kind = {
+    decay: number;
     use: number;
     hour: number;
     capacity?: [number, number];
@@ -43,7 +45,7 @@ export async function initWorld(
             '86.8',
             '13.2',
             '101.12',
-            '98.11',
+            '98.11', '98.1', '98.2', '55.2', '101.6', '101.8', '101.13',
             '4.2',
             '4.0',
             '13.0',
@@ -75,7 +77,8 @@ export async function initWorld(
             const img = await load(image);
             kinds[id] = {
                 image,
-                name: r.strDesc,
+                name: foodNames[id] ?? r.strDesc,
+                decay: id.startsWith('101.') ? Number(r.fDegradePerHour) : 0,
                 w: Math.ceil(img.width / 20),
                 h: Math.ceil(img.height / 20),
                 max: Math.max(1, +r.nStackLimit),
@@ -164,6 +167,7 @@ export function freshWorld() {
         seen: [] as string[],
         searched: [] as string[],
         message: '',
+        enteritis: 0, poison: 0,
         food: 80,
         water: 80,
         ...medicalState(),
@@ -283,13 +287,6 @@ export function sortGrid(list: Stack[], pack: Grid) {
         if (!insert(next, a.id, a.n, pack, undefined, undefined, a)) return false;
     }
     list.splice(0, list.length, ...next);
-    return true;
-}
-export function consume(s: World, a: Stack) {
-    const stat = a.id === '98.11' ? 'water' : a.id === '101.12' ? 'food' : null;
-    if (!stat) return false;
-    s[stat] = Math.min(100, s[stat] + 20);
-    if (!--a.n) s.pack.splice(s.pack.indexOf(a), 1);
     return true;
 }
 export function nearby(s: World, mini: boolean) {
@@ -438,6 +435,8 @@ export function search(s: World) {
     if (s.site === 'Forest01' || s.site === 'Apt02') drops.push(['78.7', 1]);
     if (s.site === 'Office01' || s.site === 'Garage01') drops.push(['78.2', 1]);
     if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.3', 2], ['55.4', 1]);
+    if (s.site === 'Forest01' || s.site === 'Grass01') drops.push(['98.2', 2]);
+    if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.2', 2]);
     const stats = searchStats(s);
     if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
     if (stats.loot >= 50) drops.push(['98.11', 1]);
@@ -498,6 +497,13 @@ export function advance(s: World, activity: Activity) {
             s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
         ),
     );
+    let spoiled = decay(s.pack, kinds);
+    for (const [tile, list] of Object.entries(s.ground)) {
+        const count = decay(list, kinds);
+        if (tile === location(s)) spoiled += count;
+    }
+    if (spoiled) effects.push('食物变质 ×' + spoiled);
+    illness(s, resting || sleeping, effects);
     const impaired = pain(s) >= 40 || s.blood < 60;
     recover(s, resting || sleeping, effects);
     if (!s.food) {

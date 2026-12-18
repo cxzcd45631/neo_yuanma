@@ -1,3 +1,4 @@
+import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat } from './medicine';
 import { sky, thermalState } from './climate';
 import { hostile, encounter as startFight, moves, weapon, resolve } from './combat';
@@ -30,7 +31,6 @@ import {
     burden,
     mass,
     insert,
-    consume,
 } from './exploration';
 import type { Sprite } from 'pixi.js';
 import { app, draw, load, type Frame, type Draw } from './engine';
@@ -581,14 +581,26 @@ function survival() {
         });
         y += 85;
     }
-    label(
-        (y === 110 ? '此处没有其他营地。' : '点击右侧营地切换位置。') + '每次睡眠或休息推进一小时。',
-        514,
-        138,
-        620,
-        72,
-    );
-    label('睡眠恢复精神，休息帮助伤口愈合。\n先止血，保持饮食和水分充足。', 514, 234, 620, 96);
+    const canPrepare = cooking.some(recipe => quantity(s, recipe.ids[0]));
+    for (const [i, recipe] of cooking.entries()) {
+        if (!canPrepare) break;
+        const ready = (!recipe.fire || fire) && s.ap >= recipe.cost && recipe.ids.every(id => quantity(s, id));
+        const row = label(recipe.name + ' ' + recipe.cost, 514 + i * 217, 238, 205, 42,
+            ready ? 0xafff91 : 0xcccccc);
+        row.text!.size = 26;
+        row.background = '#333333';
+        row.solid = true;
+        const needs = recipe.ids.map(id => kinds[id].name).join(' + ') + (recipe.fire ? ' + 营火' : '');
+        action(row, needs + ' → ' + kinds[recipe.output].name, () => {
+            if (recipe.fire && !fire) return notify('请先在这里生火。');
+            const parts = recipe.ids.map(id => ({ count: 1, ids: [id] }));
+            const error = craft(s, { ...recipe, parts }, recipe.ids);
+            if (error) return notify(error);
+            changed();
+        });
+    }
+    if (canPrepare || ground(s).some(a => a.id.startsWith('101.') || a.id.startsWith('98.')))
+        label('Shift 点击地面食物或水可直接食用。', 514, 290, 695, 40).text!.size = 24;
     for (const [i, mode] of (['sleep', 'rest'] as const).entries()) {
         const x = 520 + 290 * i;
         const e = add('btn_main_' + mode + '.png', x, 348, 126, 40);
@@ -599,7 +611,10 @@ function survival() {
         const k = kinds[a.id];
         const e = add(k.image, 65 + a.x * 20, 39 + a.y * 20, k.w * 20, k.h * 20);
         e.solid = true;
-        action(e, k.name + ' × ' + a.n, () => go('bag'));
+        e.scaleImage = true;
+        if (a.n > 1) label(String(a.n), e.x, e.y, 40, 24).text!.size = 18;
+        action(e, k.name + ' × ' + a.n + freshness(a), shift =>
+            shift ? eat(a, ground(s)) : go('bag'));
     }
 }
 function scavenge() {
@@ -796,6 +811,18 @@ function landscape(mini: boolean) {
     frame.elements.push(...ui);
     frame.elements.forEach((e, i) => (e.order = i));
 }
+function freshness(a: Stack) {
+    if (!kinds[a.id].decay) return a.condition ? ' · 耐久 ' + Math.ceil(a.condition * 100) + '%' : '';
+    return ' · 剩余 ' + Math.ceil((a.condition ?? 1) / kinds[a.id].decay - 1e-8) + ' 小时';
+}
+
+function eat(a: Stack, list: Stack[]) {
+    const s = game.world;
+    if (!consume(s, a, list)) return notify(a.id === '55.2' ? '在营地用净水片处理生水。' : '无法食用。');
+    s.message = '已使用' + kinds[a.id].name + (s.poison ? ' · 食物中毒' : s.enteritis ? ' · 肠胃炎' : '');
+    changed();
+}
+
 let openBag: Stack | undefined;
 function inventory() {
     const s = game.world;
@@ -882,7 +909,7 @@ function inventory() {
                     ' · ' +
                     mass(a).toFixed(2) +
                     ' kg' +
-                    (a.condition ? ' · 耐久 ' + Math.ceil(a.condition * 100) + '%' : ''),
+                    freshness(a),
                 (shift) => {
                     if (shift && pack && a.id === '5.3') {
                         openBag = a;
@@ -900,9 +927,7 @@ function inventory() {
                         return equip(s, a) ? changed() : notify('无法换装，空间不足。');
                     if (shift && pack) {
                         if (remedies[a.id]) return useMedicine(list, a);
-                        if (!consume(s, a)) return notify('无法食用。');
-                        s.message = '已使用' + k.name;
-                        return changed();
+                        return eat(a, list);
                     }
                     if (!pack && !s.gear['背包']) return notify('请先装备背包。');
                     if (!moveStack(a, list, pack ? ground(s) : carried, pack ? false : size))
@@ -1159,6 +1184,8 @@ function medicalPanel() {
         line(w.site + (w.dressed ? ' 已包扎 ' + w.healing + '/6' : ' 出血'), w.dressed ? 0x98cf84 : 0xff764c);
         if (w.infection >= 6) line(w.site + '感染', 0xffad45);
     }
+    if (s.enteritis) line('肠胃炎 ' + s.enteritis + 'h', 0xffad45);
+    if (s.poison) line('食物中毒 ' + s.poison + 'h', 0xff764c);
     if (s.antibiotic) line('增强免疫力 ' + s.antibiotic + 'h', 0x98cf84);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
     if (pain(s) >= 40 || s.blood < 60) line('行动受限', 0xff764c);

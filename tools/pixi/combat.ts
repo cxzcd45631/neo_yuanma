@@ -93,7 +93,8 @@ export function resolve(s: World, skills: string[]) {
         s.fight = null;
         insert(ground(s), '16.1', 1, false);
         const loot = insert(ground(s), '4.2', 1, false);
-        s.message = '狗人倒下了。' + (loot ? '地上有干净的布，按 Q 拾取。' : '地面已满。');
+        const meat = insert(ground(s), '101.6', 1, false);
+        s.message = '狗人倒下了。' + (meat ? '获得生肉。' : '') + (loot ? '地上有干净的布，按 Q 拾取。' : '地面已满。');
         return;
     }
     if (f.range > 1) {
