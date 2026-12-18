@@ -41,3 +41,9 @@ RUFFLE_DIR="$deps/node_modules/@ruffle-rs/ruffle" bash tools/layout/serve.sh
 samples/scenes.json 对应同目录中的 PNG 和 JSON。报告标明哪些画面使用了测试快捷键。最初版本六组对照样本保留用于回归检查。
 
 从仓库根目录运行 `python3 tools/layout/samples/verify.py` 核对选定静态图片和地图定位。运行 `python3 tools/layout/samples/report.py > tools/layout/samples/layout.html` 重新生成报告。
+
+## 中文字体修复复测
+
+`samples-fixed/` 保存修复后的 37 组 PNG 和 JSON，文件名对应 `samples/` 的 31 个场景和 6 组早期样本。下载后用浏览器打开 `samples-fixed/compare.html` 可左右切换、并排或纵向对照。静态报告内嵌了两版截图。原始样本和校验脚本保持不变。
+
+复测使用 Ruffle 0.8.0、1360 × 768 和独立新档。除上述快捷键外，临时采集版还用 F9 定位可搜索的平原，用 F4 定位有五处搜索点的城市。仓库调试版仍使用原快捷键。各场景来自多次采集，城市列表与办公楼选择并非同一地点，树林结果为找到物资。餐厅确认按钮处于高亮状态，像素校验使用了对应的 x2_btn_confirm_on.png。
