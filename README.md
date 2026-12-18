@@ -29,7 +29,9 @@ build.bat src\NEOScavenger.as   （指定入口，调试用）
 依赖：`..\_build\flexsdk`（Apache Flex 4.16.1）+ JDK 17（`..\_build\jre`，缺失时回退到 `E:\zz_Neo_Scavenger\tools\jre`）。
 产物 `NEOScavenger.swf` 必须和 `data\`、`img\`、两个 `.php` 放在同一目录，否则会黑屏或卡在加载页。
 
-编译时那一串 `error: Array out of bounds - Index ...` 是字体 `unicodeRange` 超出 TTF 字形表的告警，**不影响产物**，可以无视。
+编译后在工程根目录运行 `python tools/check_fonts.py`，检查 SWF 中的 PixelMid 和 PixelSuperTiny 是否包含技能选择页所需的中文字形。也可传入调试版 SWF 的路径。
+
+若构建日志出现字体相关的 `Array out of bounds`，即使生成了 SWF 也可能丢字。仓库中的两份 TTF 已按源码的 `unicodeRange` 和原有字形顺序重建了 cmap，并用 OS/2 表的排版升部和降部设置 hhea 和 Windows 字体度量，额外行距设为零，以免标题压住技能按钮。重新导出字体后请再次检查。旧版 Flex 4.6 自带的 Batik 还可能将超过 32767 的字形计数或索引读成负数，需使用支持大字体的工具链。
 
 ## 三个必须知道的坑（都已在工程里修好）
 
