@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { rows } from "./xml.mjs";
 import { decode, matchEdges } from "./response-audit.mjs";
 import { compare } from "./compare.mjs";
-import { hasProof } from "./opening-proof.mjs";
+import { hasProof, canonicalBytes, fingerprintFiles } from "./opening-proof.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const inventory = JSON.parse(
   readFileSync(new URL("./source-inventory.json", import.meta.url)),
@@ -307,6 +307,25 @@ test("account for every ordered edge, including duplicate, self, exit and unreso
         find("encounter", e.id.split(":")[0]).data.status === "met",
     ),
   );
+});
+
+test("opening proof normalizes webmanifest text and tracks font conversion inputs", () => {
+  assert.deepEqual(
+    canonicalBytes("public/manifest.webmanifest", Buffer.from('{\r\n  "name": "x"\r\n}')),
+    Buffer.from('{\n  "name": "x"\n}'),
+  );
+  const binary = Buffer.from([0, 13, 10, 255]);
+  assert.equal(canonicalBytes("src/generated/pixelmid.ttf", binary), binary);
+  const files = fingerprintFiles();
+  for (const file of [
+    "public/manifest.webmanifest",
+    "../assets/fonts/169_Preloader_PixelTiny_pixeltiny.ttf",
+    "../assets/fonts/179_Preloader_PixelMid_pixelmid.ttf",
+    "src/generated/pixelmid.ttf",
+    "prepare-fonts.mjs",
+    "font-compat.mjs",
+  ])
+    assert.ok(files.includes(file), file);
 });
 
 test("only successful fresh-start replay paths receive UI credit", () => {
