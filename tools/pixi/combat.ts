@@ -1,3 +1,4 @@
+import { injure } from './medicine';
 import { useGear, wear, ground, insert, location, type World } from './exploration';
 export type Fight = {
     origin: [number, number];
@@ -109,6 +110,10 @@ export function resolve(s: World, skills: string[]) {
                   11 - (s.gear['护甲'] ? 5 : 0) - (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0),
               );
         s.health = Math.max(0, s.health - loss);
+        if (loss >= 5) {
+            injure(s, '上臂');
+            log.push('上臂抓伤出血');
+        }
         if (loss && s.gear['护甲']) {
             const broken = wear(s, '护甲', 0.05);
             if (broken) log.push(broken);

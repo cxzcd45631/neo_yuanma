@@ -106,7 +106,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.keyboard.down('Shift')
     click(935+20*cloth['x'],49+20*cloth['y'],'bag')
     page.keyboard.up('Shift')
-    assert saved()['world']['bandaged']
+    assert saved()['world']['wounds'][0]['dressed']
     click(30,590,'craft')
     for x,name in [(195,'病服'),(255,'护身符'),(295,'医院腕带')]:
         page.mouse.move(x,49)
@@ -277,6 +277,38 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,260,'map2')
     w=saved()['world']
     assert w['turn']==17 and w['core']<96.1 and not w['fires']
+    # Migrate a bleeding pre-medical save, then treat infection on the body panel.
+    page.reload()
+    ready('menu2')
+    w=dict(bleeding=1,bandaged=False,core=98.6,front=84,cloud=0,forecast=12)
+    page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'body',skills:[],event:2115,visited:[2,12],selected:[],world:w}))""",w)
+    click(740,51,'body')
+    click(30,430,'map2')
+    for _ in range(3):
+        click(30,260,'map2')
+    w=saved()['world']
+    assert w['blood']<100 and w['wounds'][0]['infection']>=6
+    w['pack']=[dict(id=id,n=1,x=i*4,y=0) for i,id in enumerate(['4.2','55.3','55.4'])]
+    page.reload()
+    ready('menu2')
+    page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'body',skills:[],event:2115,visited:[2,12],selected:[],world:w}))""",w)
+    click(740,51,'body')
+    click(1180,190,'body')
+    assert saved()['world']['wounds'][0]['dressed']
+    click(1180,159,'body')
+    click(1180,190,'body')
+    w=saved()['world']
+    assert not w['pack'] and w['antibiotic']==12 and w['analgesic']==4
+    page.reload()
+    ready('menu2')
+    click(740,51,'body')
+    click(30,700,'camp')
+    for _ in range(3):
+        click(30,300,'camp')
+    w=saved()['world']
+    assert not w['wounds'] and w['analgesic']==1 and w['antibiotic']==9
     assert not errors,errors
     browser.close()
     server.shutdown()

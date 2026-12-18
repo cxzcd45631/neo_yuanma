@@ -1,3 +1,4 @@
+import { medicalState, recover, pain } from './medicine';
 import { exposure, sky } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
@@ -66,6 +67,8 @@ export async function initWorld(
             '78.2',
             '5.3',
             '5.5',
+            '55.3',
+            '55.4',
         ].map(async (id) => {
             const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
             const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
@@ -163,7 +166,7 @@ export function freshWorld() {
         message: '',
         food: 80,
         water: 80,
-        bandaged: false,
+        ...medicalState(),
         fight: null as import('./combat').Fight | null,
         condition: {} as Record<string, number>,
         gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
@@ -174,8 +177,6 @@ export function freshWorld() {
         defeated: [] as string[],
         health: 100,
         energy: 90,
-        bleeding: 0,
-        recovery: 0,
         shelters: {} as Record<string, number>,
     };
 }
@@ -436,6 +437,7 @@ export function search(s: World) {
     if (s.site === 'Cryo01') drops.push(['5.3', 2], ['78.1', 1]);
     if (s.site === 'Forest01' || s.site === 'Apt02') drops.push(['78.7', 1]);
     if (s.site === 'Office01' || s.site === 'Garage01') drops.push(['78.2', 1]);
+    if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.3', 2], ['55.4', 1]);
     const stats = searchStats(s);
     if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
     if (stats.loot >= 50) drops.push(['98.11', 1]);
@@ -479,7 +481,7 @@ export function shelter(s: World) {
     return options.find((c) => +c.id === s.shelters[location(s)]) ?? options[0];
 }
 export type Activity = 'wait' | 'rest' | 'sleep';
-export function advance(s: World, cut: boolean, activity: Activity) {
+export function advance(s: World, activity: Activity) {
     const camp = shelter(s);
     const sleeping = activity === 'sleep',
         resting = activity === 'rest';
@@ -496,14 +498,8 @@ export function advance(s: World, cut: boolean, activity: Activity) {
             s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
         ),
     );
-    if (cut && !s.bandaged) {
-        s.bleeding++;
-        s.health -= Math.min(10, 2 + s.bleeding);
-        effects.push('胸部出血，需包扎');
-    } else if (cut && s.recovery < 6) {
-        s.recovery += resting ? 2 : 1;
-        if (s.recovery >= 6) effects.push('伤口愈合');
-    }
+    const impaired = pain(s) >= 40 || s.blood < 60;
+    recover(s, resting || sleeping, effects);
     if (!s.food) {
         s.health -= 5;
         effects.push('饥饿');
@@ -522,7 +518,7 @@ export function advance(s: World, cut: boolean, activity: Activity) {
     }
     s.health = Math.min(100, Math.max(0, s.health));
     const load = burden(s);
-    s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
+    s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
     for (const [slot, id] of Object.entries(s.gear)) {
         if (slot === '背包') continue;
         const broken = wear(s, slot, kinds[id].hour);

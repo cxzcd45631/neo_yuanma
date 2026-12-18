@@ -1,3 +1,4 @@
+import { injure, pain, remedies, treat } from './medicine';
 import { sky, thermalState } from './climate';
 import { hostile, encounter as startFight, moves, weapon, resolve } from './combat';
 import {
@@ -152,7 +153,15 @@ function resume() {
         return notify('存档格式无效。');
     if (data.world && !data.world.condition)
         data.world.gear = { ...freshWorld().gear, ...data.world.gear };
-    data.world = { ...freshWorld(), ...data.world };
+    const legacy = data.world;
+    data.world = { ...freshWorld(), ...legacy };
+    if (!legacy?.wounds && data.visited.includes(12) && !(legacy?.recovery >= 6)) {
+        injure(data.world, '胸部');
+        const chest = data.world.wounds[0];
+        chest.dressed = !!legacy?.bandaged;
+        chest.healing = legacy?.recovery ?? 0;
+        chest.age = legacy?.bleeding ?? 0;
+    }
     if (!data.world.health) return notify('本次冒险已结束，请开始新故事。');
     game = data;
     warned = false;
@@ -407,6 +416,7 @@ function confirmChoice() {
     } else if (scene === 'cryo') {
         const path = match(available(), game.selected);
         if (!path) return notify('请选择有效的行动或技能组合。');
+        if (game.event === 12) injure(game.world, '胸部');
         game.visited.push(game.event);
         game.selected = [];
         if (path.target === 1) go('map2');
@@ -482,7 +492,7 @@ async function encounter() {
 function endTurn(activity: Activity = 'wait') {
     const s = game.world;
     if (activity !== 'wait' && scene !== 'camp') return go('camp');
-    advance(s, game.visited.includes(12), activity);
+    advance(s, activity);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
@@ -515,7 +525,7 @@ function survival() {
         130: [s.energy, '精神', '疲劳'],
         190: [Math.max(0, 100 - Math.abs(98.6 - s.core) * 5), status, status],
         220: [Math.min(100, Math.max(0, (air - 20) * 1.25)), '温度:', '温度:'],
-        250: [s.health, '健康', '虚弱'],
+        250: [Math.min(s.health, s.blood, 100 - pain(s)), s.blood < 60 ? '失血' : pain(s) ? '疼痛' : '健康', '虚弱'],
     };
     for (const e of frame.elements) {
         if (e.screen[4] !== 0) continue;
@@ -889,14 +899,7 @@ function inventory() {
                     if (shift && slotsByItem[a.id])
                         return equip(s, a) ? changed() : notify('无法换装，空间不足。');
                     if (shift && pack) {
-                        if (a.id === '4.2') {
-                            if (!game.visited.includes(12) || s.bandaged)
-                                return notify('没有需要包扎的伤口。');
-                            s.bandaged = true;
-                            if (!--a.n) s.pack.splice(s.pack.indexOf(a), 1);
-                            s.message = '已用干净的布包扎胸部伤口，出血停止。';
-                            return changed();
-                        }
+                        if (remedies[a.id]) return useMedicine(list, a);
                         if (!consume(s, a)) return notify('无法食用。');
                         s.message = '已使用' + k.name;
                         return changed();
@@ -1124,22 +1127,68 @@ function battle() {
     label('第 ' + f.round + ' 轮   ' + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
     label('选择行动后确认，或按 Enter。', 68, 722, 850, 38).camera = 1;
 }
+function useMedicine(list: Stack[], item: Stack) {
+    const error = treat(game.world, item.id);
+    if (error) return notify(error);
+    if (!--item.n) list.splice(list.indexOf(item), 1);
+    changed();
+}
+
+function medicalPanel() {
+    const s = game.world;
+    const bars: Record<number, number> = { 82: s.blood, 87: s.immunity, 92: 100 - pain(s) };
+    for (const e of frame.elements) {
+        if (e.order in bars) {
+            e.width = Math.max(1, Math.round(0.59 * bars[e.order]));
+            if (!bars[e.order]) e.alpha = 0;
+        }
+    }
+    let y = 80;
+    function line(value: string, color = 0xeeeeee) {
+        const row = label(value, 1136, y, 222, 32, color);
+        row.text!.size = 25;
+        y += 32;
+        return row;
+    }
+    for (const w of s.wounds) {
+        const prefix = w.site === '胸部' ? 'LCC' : 'UAC';
+        const layers = ['CutMild'];
+        if (!w.dressed) layers.push('BloodMild');
+        if (w.infection >= 6) layers.push('Infect');
+        for (const layer of layers) add('x2_Wound' + prefix + layer + '.png', 418, 48, 484, 564);
+        line(w.site + (w.dressed ? ' 已包扎 ' + w.healing + '/6' : ' 出血'), w.dressed ? 0x98cf84 : 0xff764c);
+        if (w.infection >= 6) line(w.site + '感染', 0xffad45);
+    }
+    if (s.antibiotic) line('增强免疫力 ' + s.antibiotic + 'h', 0x98cf84);
+    if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
+    if (pain(s) >= 40 || s.blood < 60) line('行动受限', 0xff764c);
+    for (const [id, name] of Object.entries(remedies)) {
+        const list = s.pack.some(a => a.id === id) ? s.pack : ground(s);
+        const item = list.find(a => a.id === id);
+        if (!item) continue;
+        const row = line(name + ' ×' + quantity(s, id), 0xffcc77);
+        row.solid = true;
+        row.background = '#333333';
+        action(row, '点击使用' + name, () => useMedicine(list, item));
+    }
+    for (const item of ground(s)) {
+        const k = kinds[item.id];
+        const e = add(k.image, 65 + item.x * 20, 39 + item.y * 20, k.w * 20, k.h * 20);
+        e.scaleImage = e.solid = true;
+        action(e, k.name + ' ×' + item.n, () =>
+            remedies[item.id] ? useMedicine(ground(s), item) : go('bag'));
+    }
+}
 async function world() {
     const s = game.world;
     survival();
-    const hurt = game.visited.includes(12) && !s.bandaged;
+    const hurt = s.wounds.some(w => !w.dressed);
     for (const e of frame.elements)
         if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
     if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
     if (scene === 'bag') inventory();
     for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + weapon(s);
-    if (scene === 'body' && s.bandaged)
-        label(s.recovery >= 6 ? '胸部伤口已愈合' : '胸部已包扎', 905, 80, 330, 46, 0x8cec75);
-    if (scene === 'body' && hurt) {
-        label('胸部出血，背包中按住 Shift 点击干净的布包扎。', 905, 80, 330, 150, 0xff8466);
-        add('x2_WoundLCCCutMild.png', 418, 48, 484, 564);
-        add('x2_WoundLCCBloodMild.png', 418, 48, 484, 564);
-    }
+    if (scene === 'body') medicalPanel();
     if (scene === 'traits') skillGrid();
     if (scene === 'craft') await crafting();
     label(
