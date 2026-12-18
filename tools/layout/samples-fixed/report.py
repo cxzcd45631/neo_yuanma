@@ -8,8 +8,8 @@ samples = {}
 for name, label in json.loads((root / 'scenes.json').read_text()).items():
     data = json.loads((root / (name + ".json")).read_text())
     data["note"] = "正常操作"
-    if name == "chosen":
-        data["note"] = "移动动画中，截图与坐标采样相差数帧"
+    if name in ("search", "chosen", "lootprep", "loot"):
+        data["note"] = "临时调试版定位可搜索的平原"
     if name == "battle":
         data["note"] = "调试移动至 NPC 所在地块后触发战斗"
     if name in ("restaurant", "diner"):

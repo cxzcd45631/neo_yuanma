@@ -1,1 +1,12 @@
-<!doctype html><meta charset="utf-8"><title>PixiJS · NEO</title><style>body{margin:0;background:black}canvas{display:block}</style><body><script src="bundle.js"></script>
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEO · PixiJS 界面回放</title>
+<style>
+body{margin:0;background:#101412;color:#dae2dc;font:15px system-ui}
+canvas{display:block;max-width:100%;height:auto;margin:auto}
+nav{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px;box-sizing:border-box;flex-wrap:wrap}
+button,select{background:#252c29;color:inherit;font:inherit;border:1px solid #515d55;padding:6px 12px;border-radius:4px}
+button{cursor:pointer}button:hover{border-color:#b3d389}b{color:#b3d389;margin-right:auto}nav[hidden]{display:none}
+</style>
+<body><nav hidden><b>NEO / 界面回放</b><button id="prev">上一页</button><select aria-label="场景"></select><button id="next">下一页</button><span role="status"></span></nav>
+<script src="bundle.js"></script>

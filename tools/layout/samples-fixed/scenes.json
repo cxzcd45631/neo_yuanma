@@ -29,5 +29,11 @@
   "forest": "树林搜索",
   "forestPick": "选中树林",
   "forestPrep": "树林准备",
-  "forestResult": "树林意外"
+  "forestResult": "树林搜索结果",
+  "settings": "设置（复测）",
+  "skills": "技能选择（复测）",
+  "picked": "选中医务技能",
+  "intro": "开场（复测）",
+  "world": "世界地图（城市）",
+  "inventory": "物品（复测）"
 }

@@ -1,4 +1,24 @@
-# PixiJS 同帧还原实验
+# PixiJS 中文界面回放
+
+在仓库根目录执行以下命令。需要 Node.js、npm 和 Python 3。
+
+```sh
+npm --prefix tools/pixi ci
+npm --prefix tools/pixi run build
+python3 -m http.server 8777 --bind 127.0.0.1
+```
+
+浏览器访问 `http://127.0.0.1:8777/tools/pixi/`，默认进入技能选择。用下拉框、上一页/下一页按钮或方向键切换 37 组场景。用 `?scene=cryo` 直接进入开场，`?scene=craft&bare` 隐藏导航并进入制作。场景编号见 `../layout/samples-fixed/scenes.json`。画布为 1360 × 768，窄屏按比例缩放。
+
+回放只读取 JSON、img 中的原始资源和 assets/fonts 中的 TTF。text.ts 按需加载 PixelMid、PixelTiny 和 PixelSuperTiny，按采样的字号、对齐和颜色绘制文本纹理。当前可见文本使用前两种字体。panels.ts 重建网格、面板和遭遇插图。render.ts 按相机裁剪和绘制顺序合成精灵，地图从图集裁出地块。
+
+这是静态场景回放。原始 JSON 缺少部分位图、逐字符颜色、状态条配色和地图标记。回放对这些内容采用近似值或省略，跳过未导出的命中掩码和占位精灵。制作页四件物品在采样时重合，按素材栏起点和物品宽度重新排列。浏览器栅格化、换行、阴影和动画时机也会产生像素差异。页面切换不推进游戏进度。
+
+## 验证 37 组场景
+
+构建后运行 `python3 tools/pixi/check-scenes.py`。依赖 Python Playwright、Pillow、NumPy 和 /usr/bin/chromium。脚本自行启动临时 HTTP 服务，禁止浏览器读取样本 PNG，核对可见文本、字体及地图地块，输出 `rendered/<场景>.png` 和 `rendered/results.json`。within3Percent 表示所有 RGB 通道与参考图相差不超过 3 的像素百分比，meanError 是各像素最大通道绝对误差的均值。skipped 记录跳过的占位或未导出层，overflow 列出估算行数超过采样高度的文本序号。
+
+# 历史实验：两帧冻结图层对比
 
 打开 comparison.html，切换主菜单和制作窗口，拖动滑块比较 Ruffle 与 PixiJS。差异图中黑色代表完全相同，最大单通道绝对差放大 6 倍后显示为灰度。实测数值在 samples/results.json。
 

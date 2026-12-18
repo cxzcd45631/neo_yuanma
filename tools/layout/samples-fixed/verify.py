@@ -68,7 +68,7 @@ def screen_check(name, images):
 
 screen_check("map2", ["x2_btn_font_up.png", "x2_btn_up_off.png"])
 screen_check("battle", ["x2_ItmEnc" + action + ".png" for action in ("FleeBlind","TakeCover","Spy","Time")])
-screen_check("restaurant", ["x2_btn_confirm.png"])
+screen_check("restaurant", ["x2_btn_confirm_on.png"])
 screen_check("craft", ["x2_btn_craft_next.png", "x2_btn_craft_recipes.png"])
 screen_check("camp", ["btn_inv_menu_camp_on.png"])
 screen_check("pause", ["x2_btn_esc_resume.png"])

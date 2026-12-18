@@ -34,16 +34,10 @@ RUFFLE_DIR="$deps/node_modules/@ruffle-rs/ruffle" bash tools/layout/serve.sh
 - F7 直接触发僵僵食堂事件 143，之后由游戏处理剧情选择。
 - F4 和 F9 分别查找城市废墟和树林，调用原有搜索点生成函数，移到有可用搜索点的地块。随后点击左侧搜索。无匹配地块时不移动。
 
-## 离线查看
+## 字体修复后的样本
 
-在服务的 /layout.html 打开报告，也可直接打开 samples/layout.html。点击表格行高亮，点击画面按矩形筛选。蓝色为地块，绿色为绘制帧，橙色虚线为按钮。过滤框支持文件名、正文和地形。采样时刻与浏览器截图可能相差数帧，移动中的物品、背景和天气尤其明显。
+`samples-fixed/scenes.json` 索引 37 组 PNG 和 JSON。在仓库根目录运行 `python3 tools/layout/samples-fixed/verify.py` 核对静态图片和地图定位。用 `python3 tools/layout/samples-fixed/report.py > tools/layout/samples-fixed/layout.html` 生成离线报告后可直接打开。采集服务也会在启动时生成报告，在 /layout.html 查看。报告可按名称筛选，点击表格行高亮绘制范围。PixiJS 回放见 ../pixi/README.md。
 
-samples/scenes.json 对应同目录中的 PNG 和 JSON。报告标明哪些画面使用了测试快捷键。最初版本六组对照样本保留用于回归检查。
+历史对照页 `samples-fixed/compare.html` 自带修复前后截图，不依赖已删除的旧样本目录。
 
-从仓库根目录运行 `python3 tools/layout/samples/verify.py` 核对选定静态图片和地图定位。运行 `python3 tools/layout/samples/report.py > tools/layout/samples/layout.html` 重新生成报告。
-
-## 中文字体修复复测
-
-`samples-fixed/` 保存修复后的 37 组 PNG 和 JSON，文件名对应 `samples/` 的 31 个场景和 6 组早期样本。下载后用浏览器打开 `samples-fixed/compare.html` 可左右切换、并排或纵向对照。静态报告内嵌了两版截图。原始样本和校验脚本保持不变。
-
-复测使用 Ruffle 0.8.0、1360 × 768 和独立新档。除上述快捷键外，临时采集版还用 F9 定位可搜索的平原，用 F4 定位有五处搜索点的城市。仓库调试版仍使用原快捷键。各场景来自多次采集，城市列表与办公楼选择并非同一地点，树林结果为找到物资。餐厅确认按钮处于高亮状态，像素校验使用了对应的 x2_btn_confirm_on.png。
+测试用独立新档。临时采集版还用 F9 定位平原、F4 定位有五处搜索点的城市。仓库调试版仍使用原快捷键。城市列表与办公楼选择来自不同地点，树林结果为找到物资。餐厅确认按钮处于高亮状态。
