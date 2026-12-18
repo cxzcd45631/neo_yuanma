@@ -1,6 +1,7 @@
 import { GameMenu, MenuButton, MenuContext } from './GameMenu'
 import { currentRaw, decode, optionsKey, persist, preferences } from './storage'
 import { mix, cue } from './sound'
+import { actionFeedback } from './feedback'
 import { beginStory } from './story'
 import { StoryPanel, StoryReport, storyDeath } from './StoryPanel'
 import { CityPanel } from './CityPanel'
@@ -8,7 +9,7 @@ import { BattlePanel } from './BattlePanel'
 import { stride } from './fieldwork'
 import { handEffect } from './grid'
 import { fatalInjury } from './body'
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState, useRef, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   RadioTower,
@@ -237,10 +238,21 @@ function App() {
   const task = parts(game) >= goal
 
   const [tip, setTip] = useState('')
+  const [feedback, setFeedback] = useState<{ id: number; text: string }>()
+  const feedbackId = useRef(0)
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(undefined), 1400)
+    return () => clearTimeout(timer)
+  }, [feedback])
   function send(action: Action) {
     const next = act(game, action)
     if (action.type === 'move' && next === game) setTip('这块区域不能通行。')
-    if (next !== game) cue(options, action)
+    if (next !== game) {
+      cue(options, action, game, next)
+      const text = actionFeedback(action)
+      if (text) setFeedback({ id: ++feedbackId.current, text })
+    }
     setGame(next)
     if (
       status(next) !== 'active' ||
@@ -914,6 +926,9 @@ function App() {
           </div>
         )
       )}
+      <div className="action-feedback" aria-live="polite">
+        {feedback && <span key={feedback.id}>{feedback.text}</span>}
+      </div>
     </main>
   )
   return (

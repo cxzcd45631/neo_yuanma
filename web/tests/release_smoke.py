@@ -1,6 +1,7 @@
 """Run after building both versions. Uses isolated local HTTP origins and fresh profiles."""
 
 import json
+import base64
 import shutil
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -22,15 +23,18 @@ def play(page, url, touch, portrait):
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.on("response", lambda r: errors.append(r.url) if r.status >= 400 else None)
-    page.on("requestfailed", lambda req: errors.append(req.url))
+    page.on("requestfailed", lambda req: errors.append(req.url)
+            if not (req.url.endswith(".mp3") and "ERR_ABORTED" in (req.failure or "")) else None)
     page.set_default_timeout(10000)
     # The only seed used by newExpedition. All subsequent rolls use the game code.
     page.add_init_script("""{
         window.playing = new Set()
+        window.audioCreated = []
         const NativeAudio = Audio
         window.Audio = class extends NativeAudio {
             constructor(...args) {
                 super(...args)
+                window.audioCreated.push(this)
                 this.addEventListener("playing", () => window.playing.add(this))
                 this.addEventListener("play", () => this.playEvents = (this.playEvents || 0) + 1)
             }
@@ -58,6 +62,15 @@ def play(page, url, touch, portrait):
             element.tap()
         else:
             element.click()
+
+    def expect_cue(cue, filename):
+        source = ROOT.parent / "assets" / "sounds" / filename
+        marker = base64.b64encode(source.read_bytes()).decode()[:96]
+        page.wait_for_function(
+            "([cue, marker]) => window.audioCreated.some(a => "
+            "(a.src.includes(cue) || a.src.includes(marker)) && (a.playEvents || 0) > 0 && !a.error)",
+            arg=[cue, marker],
+        )
 
     def ready():
         page.locator("canvas").first.wait_for()
@@ -267,6 +280,7 @@ def play(page, url, touch, portrait):
     press(page.locator(".gear-panel button").filter(has_text="拉起超市购物车"))
     press("装入AA电池 · 2 格")
     press("开机")
+    expect(page.locator(".action-feedback")).to_contain_text("装备已更新")
     press("打开货舱")
     press(page.locator(".organizer button[aria-label]").nth(1))
     press("放入超市购物车 ×1")
@@ -279,6 +293,8 @@ def play(page, url, touch, portrait):
     checkpoint()
     press("游戏菜单")
     expect(menu.get_by_label("静音")).to_be_checked()
+    press(menu.get_by_label("静音"))
+    expect(menu.get_by_label("静音")).not_to_be_checked()
     press("恢复上次备份")
     press("确认载入")
     ready()
@@ -411,6 +427,8 @@ def play(page, url, touch, portrait):
     expect(button("确认煮水")).to_be_disabled()
     press("生营火")
     press("确认生营火")
+    expect(page.locator(".action-feedback")).to_contain_text("制作完成")
+    expect_cue("cueSmallFire1Trim1", "105_NEOScavengerSounds_cueSmallFire1Trim1_NEOScavengerSounds_cueSmallFire1Trim1.mp3")
     wait("s.camps.cells[s.player].fire?.life===1")
     press(page.locator(".pack-grid button[aria-label^='金属炖汤锅']"))
     press("递给小尾 1 件")
@@ -437,6 +455,8 @@ def play(page, url, touch, portrait):
     press("管理背包")
     press(page.locator(".pack-grid button[aria-label^='水(煮沸)']"))
     press("喝水 · 1 份")
+    expect(page.locator(".action-feedback")).to_contain_text("补给已使用")
+    expect_cue("cueWaterdrop1", "98_NEOScavengerSounds_cueWaterdrop1_NEOScavengerSounds_cueWaterdrop1.mp3")
     wait("s.team.player.bag.water===0")
     press("关闭背包")
     select_neighbor(1)
@@ -752,6 +772,7 @@ def play(page, url, touch, portrait):
     wait("s.story.ending===2198 && !s.story.node")
     ready()
     expect(page.locator(".story-report")).to_contain_text("道德")
+    page.evaluate("window.playing.forEach(a => a.pause())")
     checkpoint()
     assert not errors, errors
     return equipment, route, meal, after, camp, atlas_state, tools, story, city, saved()

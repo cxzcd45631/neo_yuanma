@@ -855,3 +855,40 @@ li.ai {
     max-width: 69px;
   }
 }
+.action-feedback {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 30;
+  pointer-events: none;
+}
+.action-feedback span,
+.battle-feedback {
+  display: inline-flex;
+  padding: 8px 12px;
+  border: 1px solid var(--mint);
+  border-radius: 6px;
+  background: #102b28ee;
+  color: #effff9;
+  box-shadow: 0 4px 20px #0008;
+  animation: feedback-in 1400ms ease-out both;
+}
+.battle-feedback {
+  margin: 8px 0;
+  gap: 12px;
+}
+.battle-feedback.injured {
+  border-color: #ff8b78;
+  background: #351b19ee;
+}
+@keyframes feedback-in {
+  0% { opacity: 0; transform: translateY(8px); }
+  12%, 75% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .action-feedback span,
+  .battle-feedback {
+    animation: none;
+  }
+}

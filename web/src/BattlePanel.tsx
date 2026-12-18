@@ -5,6 +5,7 @@ import { useRef, useEffect } from 'react'
 import type { Game } from './state'
 import type { Action } from './game'
 import { opponent } from './battleState'
+import { battleImpact } from './feedback'
 import { species } from './population'
 import './encounter.css'
 export function BattlePanel({
@@ -24,6 +25,14 @@ export function BattlePanel({
     c = opponent(s)!,
     kind = species[c.kind],
     enemies = combatants(s)
+  const previous = useRef(s)
+  const impact =
+    previous.current.battle?.round !== b.round
+      ? battleImpact(previous.current, s)
+      : { enemy: 0, player: 0 }
+  useEffect(() => {
+    previous.current = s
+  }, [s])
   return (
     <dialog
       className="encounter"
@@ -44,6 +53,20 @@ export function BattlePanel({
           你的伤处 {s.team.player.wounds?.length ?? 0}
         </span>
       </div>
+      {(impact.enemy > 0 || impact.player > 0) && (
+        <div
+          key={b.round}
+          className={`battle-feedback ${impact.player > 0 ? 'injured' : 'hit'}`}
+          aria-live="polite"
+        >
+          {impact.enemy > 0 && (
+            <span>命中 · 对方创伤 +{Math.round(impact.enemy * 100)}%</span>
+          )}
+          {impact.player > 0 && (
+            <span>受伤 · 损伤 +{Math.round(impact.player * 100)}%</span>
+          )}
+        </div>
+      )}
       <p>每轮 36 秒 · 武器标注有效距离。拉开距离更容易撤离。</p>
       {enemies.length > 1 && (
         <div className="options" aria-label="选择目标">

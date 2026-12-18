@@ -63,6 +63,7 @@ def run(page, url):
     fire = encounter.get_by_role("button", name=re.compile(r"^\.45 手枪 空尖弹 · 30 格"))
     expect(fire).to_be_disabled()
     load.click()
+    expect(page.locator(".action-feedback")).to_contain_text("弹匣已更新")
     page.wait_for_function("() => {const s=JSON.parse(localStorage.getItem('neo.radio.v2'));return s.team.player.hands[0].pocket?.[0]?.count===1}")
     load.click()
     page.wait_for_function("() => {const s=JSON.parse(localStorage.getItem('neo.radio.v2'));return s.team.player.hands[0].pocket?.[0]?.count===2}")
@@ -70,10 +71,19 @@ def run(page, url):
     press("全部退弹")
     page.wait_for_function("() => {const s=JSON.parse(localStorage.getItem('neo.radio.v2'));return !s.team.player.hands[0].pocket && s.team.player.layout.reduce((n,t)=>n+(t.item==='10.10'?t.count:0),0)===8}")
     load.click()
+    expect(page.locator(".action-feedback")).to_contain_text("弹匣已更新")
     page.wait_for_function("() => {const s=JSON.parse(localStorage.getItem('neo.radio.v2'));return s.team.player.hands[0].pocket?.[0]?.count===1}")
     fire.click()
     page.wait_for_function("() => {const s=JSON.parse(localStorage.getItem('neo.radio.v2'));return s.battle?.round===2 && !s.team.player.hands[0].pocket}")
     before = saved()
+    enemy_hit = before["population"]["list"][0].get("trauma", 0) > 0
+    player_hit = bool(before["team"]["player"].get("wounds"))
+    if enemy_hit:
+        expect(page.locator(".battle-feedback")).to_contain_text("命中")
+    if player_hit:
+        expect(page.locator(".battle-feedback")).to_contain_text("受伤")
+    if not enemy_hit and not player_hit:
+        expect(page.locator(".battle-feedback")).to_have_count(0)
     assert sum(t["count"] for t in before["team"]["player"]["layout"] if t["item"] == "10.10") == 7
     page.reload()
     expect(page.locator("dialog.encounter[open]")).to_be_visible()

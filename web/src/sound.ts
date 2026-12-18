@@ -7,6 +7,15 @@ import putdown from '../../assets/sounds/69_NEOScavengerSounds_cuePutdown_NEOSca
 import metal from '../../assets/sounds/128_NEOScavengerSounds_cueMetalClangHit2_NEOScavengerSounds_cueMetalClangHit2.mp3'
 import electric from '../../assets/sounds/137_NEOScavengerSounds_cueElectricityPickupShort_NEOScavengerSounds_cueElectricityPickupShort.mp3'
 import wheel from '../../assets/sounds/110_NEOScavengerSounds_cueTrolleyWheel1_NEOScavengerSounds_cueTrolleyWheel1.mp3'
+import eating from '../../assets/sounds/31_NEOScavengerSounds_cueSequenceSaltineCrackersEatingTrim01_NEOScavengerSounds_cueSequenceSaltineCrackersEatingTrim01.mp3'
+import pills from '../../assets/sounds/63_NEOScavengerSounds_cuePillsPillbox_NEOScavengerSounds_cuePillsPillbox.mp3'
+import fire from '../../assets/sounds/105_NEOScavengerSounds_cueSmallFire1Trim1_NEOScavengerSounds_cueSmallFire1Trim1.mp3'
+import water from '../../assets/sounds/98_NEOScavengerSounds_cueWaterdrop1_NEOScavengerSounds_cueWaterdrop1.mp3'
+import ammo from '../../assets/sounds/91_NEOScavengerSounds_cueAmmoPickups3_NEOScavengerSounds_cueAmmoPickups3.mp3'
+import thread from '../../assets/sounds/48_NEOScavengerSounds_cueThreadShort_NEOScavengerSounds_cueThreadShort.mp3'
+import { battleImpact } from './feedback'
+import { isWater } from './grid'
+import type { Game } from './state'
 import type { Action } from './game'
 import type { Options } from './storage'
 
@@ -47,23 +56,59 @@ export function mix(name: Track, options: Options, gesture = false) {
   song.volume = options.music
   if (song.paused && !song.ended) play(song)
 }
-export function cue(options: Options, a?: Action) {
+export function cue(
+  options: Options,
+  a?: Action,
+  before?: Game,
+  after?: Game,
+) {
   if (options.mute || !options.effects || document.hidden) return
-  const src = !a
-    ? pickup
-    : a.type === 'move'
-      ? step
-      : a.type === 'drop'
-        ? putdown
-        : a.type === 'combat'
-          ? metal
-          : a.type === 'gear'
-            ? ['park', 'hitch'].includes(a.op)
-              ? wheel
-              : electric
-            : ['pickup', 'hand', 'transfer', 'trade'].includes(a.type)
-              ? pickup
-              : undefined
+  let src: string | undefined
+  if (!a) src = pickup
+  else
+    switch (a.type) {
+      case 'move':
+        src = step
+        break
+      case 'drop':
+        src = putdown
+        break
+      case 'combat': {
+        const impact = battleImpact(before, after)
+        if (!before || !after || impact.enemy > 0 || impact.player > 0) src = metal
+        break
+      }
+      case 'gear':
+        src = ['park', 'hitch'].includes(a.op) ? wheel : electric
+        break
+      case 'care':
+      case 'aid':
+        src = pills
+        break
+      case 'craft':
+        src = ['fire', 'spark', 'smudge'].includes(a.recipe)
+          ? fire
+          : ['boil', 'boil2', 'boil3'].includes(a.recipe)
+            ? water
+            : thread
+        break
+      case 'reload':
+      case 'unload':
+        src = ammo
+        break
+      case 'use':
+        src = isWater(a.item) ? water : eating
+        break
+      case 'drawWater':
+        src = water
+        break
+      case 'pickup':
+      case 'hand':
+      case 'transfer':
+      case 'trade':
+        src = pickup
+        break
+    }
   if (!src) return
   const clip = sounds.get(src) ?? new Audio(src)
   sounds.set(src, clip)

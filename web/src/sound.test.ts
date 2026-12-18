@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { initial, type Game } from './state'
 
 const clips: FakeAudio[] = []
 class FakeAudio {
@@ -101,4 +102,35 @@ test('hidden pages reject new effects and returning resumes only the selected mu
   expect(song.play).toHaveBeenCalledTimes(2)
   expect(effect.play).toHaveBeenCalledOnce()
   expect(effect.paused).toBe(true)
+})
+
+test('source cues cover provisions, medicine, crafting and ammunition without playing a miss as a hit', async () => {
+  const { cue } = await import('./sound')
+  const cases = [
+    [{ type: 'use', item: 'water' }, 'cueWaterdrop1'],
+    [{ type: 'use', item: 'food' }, 'cueSequenceSaltineCrackersEatingTrim01'],
+    [{ type: 'care' }, 'cuePillsPillbox'],
+    [{ type: 'craft', recipe: 'fire' }, 'cueSmallFire1Trim1'],
+    [{ type: 'craft', recipe: 'boil' }, 'cueWaterdrop1'],
+    [{ type: 'craft', recipe: 'rope' }, 'cueThreadShort'],
+    [{ type: 'reload' }, 'cueAmmoPickups3'],
+  ] as const
+  for (const [action, source] of cases) {
+    cue(options, action as never)
+    const matching = clips.filter((clip) => clip.src.includes(source))
+    expect(matching.length, source).toBeGreaterThan(0)
+    expect(matching.at(-1)!.play).toHaveBeenCalled()
+  }
+
+  const before = initial() as Game
+  before.battle = { target: 7, range: 1, round: 1, log: [] }
+  before.population = { list: [{ id: 7, cell: before.player, trauma: 0.1 }] } as Game['population']
+  const after = structuredClone(before)
+  let count = clips.length
+  cue(options, { type: 'combat' } as never, before, after)
+  expect(clips.length).toBe(count)
+  after.population!.list[0].trauma = 0.3
+  cue(options, { type: 'combat' } as never, before, after)
+  expect(clips.length).toBe(count + 1)
+  expect(clips.at(-1)!.src).toContain('cueMetalClangHit2')
 })
