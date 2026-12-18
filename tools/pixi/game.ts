@@ -149,7 +149,11 @@ function audio() {
     else music.pause();
 }
 function go(id: string) {
-    if (id === 'craft') chosen = [];
+    if (id === 'craft') {
+        chosen = [];
+        recipeIndex = -1;
+        recipeTab = false;
+    }
     scene = id;
     if (!['menu2', 'pause', 'options'].includes(id)) {
         game.scene = id;
@@ -564,9 +568,10 @@ function inventory() {
         }
     }
 }
-let recipeIndex = 0;
+let recipeIndex = -1,
+    recipeTab = false;
 let chosen: string[] = [];
-function crafting() {
+async function crafting() {
     const s = game.world;
     const recipe = book[recipeIndex];
     function select(index: number) {
@@ -581,41 +586,93 @@ function crafting() {
         action(e, k.name, run);
     }
     for (const e of frame.elements) {
-        if (e.order === 78 && e.text) e.text.value = '所需材料（点击图标切换同类材料）';
-        if (e.order === 79 && e.text) e.text.value = '制作结果';
+        if (recipe && e.order === 78 && e.text) e.text.value = '所需材料（点击图标切换同类材料）';
+        if (recipe && e.order === 79 && e.text) e.text.value = '制作结果';
         if (e.order === 82) action(e, '下一配方', () => select((recipeIndex + 1) % book.length));
-        if (e.order === 83) action(e, '全部配方', () => select(0));
-        if (e.order === 84)
-            action(e, '选择可制作的配方', () => {
-                const index = book.findIndex((r) =>
-                    r.parts.every((p) => p.ids.some((id) => quantity(s, id) >= p.count)),
-                );
-                if (index < 0) return notify('地面和背包中没有足够材料。');
-                select(index);
+        if (e.order === 83 || e.order === 84) {
+            const recipes = e.order === 83;
+            e.image =
+                'x2_btn_craft_' +
+                (recipes ? 'recipes' : 'avail') +
+                (recipes === recipeTab ? '_on' : '') +
+                '.png';
+            action(e, recipes ? '合成表' : '素材栏', () => {
+                recipeTab = recipes;
+                refresh();
             });
+        }
     }
-    book.forEach((r, i) => {
-        const y = 54 + i * 160;
-        icon(r.output, 90, y, () => select(i));
-        label(
-            (i === recipeIndex ? '▶ ' : '') + r.name,
-            224,
-            y,
-            240,
-            40,
-            i === recipeIndex ? 0x8cec75 : 0xffffff,
-        );
-        label('附近 ' + quantity(s, r.output), 224, y + 42, 230, 40);
-    });
-    label('点击左侧图标选择配方', 83, 552, 390, 55);
+    if (recipeTab) {
+        book.forEach((r, i) => {
+            const y = 54 + i * 160;
+            icon(r.output, 90, y, () => select(i));
+            label(r.name, 224, y, 240, 40, i === recipeIndex ? 0x8cec75 : 0xffffff);
+            label('附近 ' + quantity(s, r.output), 224, y + 42, 230, 40);
+        });
+        label('点击左侧图标选择配方', 83, 552, 390, 55);
+    } else {
+        const materials = game.skills
+            .filter((id) => id.startsWith('91.'))
+            .map((id) => {
+                const { name, image } = items.get(id)!;
+                return { name, image, id };
+            });
+        for (const [image, name] of [
+            ['HospitalGown', '病号服'],
+            ['Talisman', '护身符'],
+            ['HospitalWristStrap', '医院腕带'],
+        ]) {
+            materials.push({ name, image: 'x2_Itm' + image + 'Stored.png', id: '' });
+        }
+        for (const id of new Set([...s.pack, ...ground(s)].map((a) => a.id))) {
+            materials.push({
+                id,
+                image: kinds[id].image,
+                name: kinds[id].name + ' × ' + quantity(s, id),
+            });
+        }
+        // Fill the first free rectangle, including gaps below short items.
+        const occupied = new Set<number>();
+        for (const { image, id, name } of materials) {
+            const { width, height } = await load(image);
+            const w = Math.ceil(width / 20),
+                h = Math.ceil(height / 20);
+            for (let cell = 0; cell < 580; cell++) {
+                const col = cell % 20,
+                    row = Math.floor(cell / 20);
+                if (col + w > 20 || row + h > 29) continue;
+                const area = Array.from(
+                    { length: w * h },
+                    (_, i) => cell + (i % w) + 20 * Math.floor(i / w),
+                );
+                if (area.some((c) => occupied.has(c))) continue;
+                area.forEach((c) => occupied.add(c));
+                const e = add(image, 73 + 20 * col, 39 + 20 * row, width, height);
+                e.solid = true;
+                action(e, name, () => {
+                    const fits = (r: typeof recipe) => r.parts.some((p) => p.ids.includes(id));
+                    const index = recipe && fits(recipe) ? recipeIndex : book.findIndex(fits);
+                    if (index < 0) return notify('当前配方暂不使用该素材。');
+                    if (index !== recipeIndex) chosen = [];
+                    recipeIndex = index;
+                    chosen[book[index].parts.findIndex((p) => p.ids.includes(id))] = id;
+                    refresh();
+                });
+                break;
+            }
+        }
+    }
+    if (!recipe) return;
+    let left = 656;
     recipe.parts.forEach((part, i) => {
         const x = 680 + i * 320;
         const id = (chosen[i] ??= part.ids.find((key) => quantity(s, key) >= part.count) ?? part.ids[0]);
         const n = quantity(s, id);
-        icon(id, x, 42, () => {
+        icon(id, left, 25, () => {
             chosen[i] = part.ids[(part.ids.indexOf(id) + 1) % part.ids.length];
             refresh();
         });
+        left += kinds[id].w * 20;
         label(kinds[id].name, x, 166, 305, 36);
         label(
             '可用 ' + n + ' / 需要 ' + part.count,
@@ -650,7 +707,7 @@ async function world() {
         add('x2_WoundLCCBloodMild.png', 418, 48, 484, 564);
     }
     if (scene === 'traits') skillGrid();
-    if (scene === 'craft') crafting();
+    if (scene === 'craft') await crafting();
     label(
         s.message || (hurt ? '你破窗逃出，胸部被划伤。' : '你已离开冷冻机构。'),
         68,

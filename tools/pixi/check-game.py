@@ -104,6 +104,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.keyboard.up('Shift')
     assert saved()['world']['bandaged']
     click(30,590,'craft')
+    for x,name in [(195,'病号服'),(255,'护身符'),(295,'医院腕带')]:
+        page.mouse.move(x,49)
+        assert name in page.inner_text('aside')
+    click(140,16,'craft')
+    click(96,68,'craft')
     click(1230,282,'craft')
     assert saved()['world']['ap']==3.99
     assert any(a['id']=='86.2' for a in saved()['world']['ground']['20,164'])
