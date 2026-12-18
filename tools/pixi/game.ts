@@ -590,7 +590,7 @@ function crafting() {
                 const index = book.findIndex((r) =>
                     r.parts.every((p) => p.ids.some((id) => quantity(s, id) >= p.count)),
                 );
-                if (index < 0) return notify('背包中没有足够材料。');
+                if (index < 0) return notify('地面和背包中没有足够材料。');
                 select(index);
             });
     }
@@ -605,7 +605,7 @@ function crafting() {
             40,
             i === recipeIndex ? 0x8cec75 : 0xffffff,
         );
-        label('持有 ' + quantity(s, r.output), 224, y + 42, 230, 40);
+        label('附近 ' + quantity(s, r.output), 224, y + 42, 230, 40);
     });
     label('点击左侧图标选择配方', 83, 552, 390, 55);
     recipe.parts.forEach((part, i) => {
@@ -618,7 +618,7 @@ function crafting() {
         });
         label(kinds[id].name, x, 166, 305, 36);
         label(
-            '背包 ' + n + ' / 需要 ' + part.count,
+            '可用 ' + n + ' / 需要 ' + part.count,
             x,
             203,
             305,

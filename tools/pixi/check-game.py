@@ -98,7 +98,6 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
         click(75+20*a['x'],49+20*a['y'],'bag')
     take('86.1')
     take('4.2')
-    take('13.0')
     cloth=next(a for a in saved()['world']['pack'] if a['id']=='4.2')
     page.keyboard.down('Shift')
     click(935+20*cloth['x'],49+20*cloth['y'],'bag')
@@ -107,12 +106,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,590,'craft')
     click(1230,282,'craft')
     assert saved()['world']['ap']==3.99
-    assert any(a['id']=='86.2' for a in saved()['world']['pack'])
+    assert any(a['id']=='86.2' for a in saved()['world']['ground']['20,164'])
     click(1230,282)
     assert '材料不足' in page.inner_text('output')
     click(98,222,'craft')
     click(1230,282,'craft')
-    assert any(a['id']=='18.0' for a in saved()['world']['pack'])
+    assert any(a['id']=='18.0' for a in saved()['world']['ground']['20,164'])
     click(30,430,'map2')
     click(840,280,'map2')
     assert saved()['world']['y']==163

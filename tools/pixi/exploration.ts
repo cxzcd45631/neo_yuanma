@@ -81,11 +81,13 @@ function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row
     }
 }
 export function quantity(s: World, id: string) {
-    return s.pack.reduce((n, a) => (a.id === id ? n + a.n : n), 0);
+    return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
 }
 export function craft(s: World, r: Recipe, ids: string[]) {
     if (s.ap < r.cost) return '行动点不足。';
-    const next = structuredClone(s.pack);
+    const floor = structuredClone(ground(s));
+    const pack = structuredClone(s.pack);
+    const next = [...floor, ...pack];
     for (const [i, part] of r.parts.entries()) {
         const id = ids[i];
         if (!part.ids.includes(id)) return '材料不符合配方。';
@@ -98,11 +100,12 @@ export function craft(s: World, r: Recipe, ids: string[]) {
         }
         if (need) return '材料不足：' + kinds[id].name;
     }
-    const pack = next.filter((a) => a.n);
-    if (!insert(pack, r.output, 1, true)) return '背包空间不足，请先整理。';
-    s.pack = pack;
+    const output = floor.filter((a) => a.n);
+    if (!insert(output, r.output, 1, false)) return '地面空间不足，请先整理。';
+    s.ground[location(s)] = output;
+    s.pack = pack.filter((a) => a.n);
     s.ap = Math.round((s.ap - r.cost) * 100) / 100;
-    s.message = '制作完成：' + r.name + '，已放入背包。';
+    s.message = '制作完成：' + r.name + '，已放在地上，按 Q 拾取。';
 }
 export function freshWorld() {
     return {
