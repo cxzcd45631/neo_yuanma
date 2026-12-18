@@ -238,6 +238,15 @@ def play(page, url, touch, portrait):
     picker.set_input_files(dict(name="broken.json", mimeType="application/json", buffer=b"{"))
     expect(menu.locator("p[role=status]")).to_contain_text("原存档已保留")
     assert saved() == previous
+    backup_before = page.evaluate("localStorage.getItem('neo.radio.previous')")
+    for key in ("mods", "mod", "modList", "objSG"):
+        fixture = dict(previous)
+        fixture[key] = None
+        picker.set_input_files(dict(name=f"{key}-null.json", mimeType="application/json",
+                                    buffer=json.dumps(fixture).encode()))
+        expect(menu.locator("p[role=status]")).to_contain_text("原存档已保留")
+        assert saved() == previous
+        assert page.evaluate("localStorage.getItem('neo.radio.previous')") == backup_before
     with page.expect_download() as exported:
         press("导出存档")
     assert json.loads(exported.value.path().read_text()) == previous

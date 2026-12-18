@@ -44,7 +44,13 @@ export function currentRaw(store: Store) {
 }
 export function decode(raw: string) {
   const data = JSON.parse(raw)
-  if (data?.mods || data?.mod || data?.objSG || data?.modList)
+  if (
+    data !== null &&
+    typeof data === 'object' &&
+    ['mods', 'mod', 'modList', 'objSG'].some((key) =>
+      Object.prototype.hasOwnProperty.call(data, key),
+    )
+  )
     throw Error('不支持 Flash 或模组存档')
   const game = saveSchema.parse(data)
   if (!game.survey) refreshExploration(game)

@@ -45,6 +45,21 @@ test('invalid web archives, Flash objects and mod metadata do not overwrite prog
     expect(() => decode(file)).toThrow()
   expect(currentRaw(db)).toBe(raw)
 })
+test('top-level Flash and mod keys reject falsy values without changing current or backup bytes', () => {
+  const db = memory()
+  persist(db, initial())
+  const current = db.getItem(saveKey)
+  const backup = '{"keep":"exact backup"}'
+  db.setItem(backupKey, backup)
+  for (const key of ['mods', 'mod', 'modList', 'objSG'])
+    for (const value of [false, 0, '', null])
+      expect(() => decode(JSON.stringify({ ...initial(), [key]: value }))).toThrow(
+        /不支持 Flash 或模组存档/,
+      )
+  expect(currentRaw(db)).toBe(current)
+  expect(db.getItem(backupKey)).toBe(backup)
+})
+
 test('a full browser store cannot destroy the original during recovery', () => {
   const db = memory()
   db.setItem(saveKey, 'broken')
