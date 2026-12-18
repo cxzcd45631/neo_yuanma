@@ -3,7 +3,14 @@ type Row = Record<string, string>;
 type Kind = { name: string; image: string; w: number; h: number; max: number; weight: number };
 export const kinds: Record<string, Kind> = {};
 let map: number[][], terrain: Row[];
-export async function initWorld(types: Row[], maps: Row[], hex: Row[]) {
+export async function initWorld(
+    types: Row[],
+    maps: Row[],
+    hex: Row[],
+    recipes: Row[],
+    ingredients: Row[],
+    loot: Row[],
+) {
     map = maps
         .find((r) => r.id === '2')!
         .strDef.trim()
@@ -12,7 +19,20 @@ export async function initWorld(types: Row[], maps: Row[], hex: Row[]) {
     terrain = [];
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
-        ['86.6', '86.8', '13.2', '101.12', '98.11', '4.2'].map(async (id) => {
+        [
+            '86.6',
+            '86.8',
+            '13.2',
+            '101.12',
+            '98.11',
+            '4.2',
+            '4.0',
+            '13.0',
+            '86.1',
+            '86.2',
+            '18.0',
+            '22.0',
+        ].map(async (id) => {
             const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
             const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
             const img = await load(image);
@@ -26,8 +46,64 @@ export async function initWorld(types: Row[], maps: Row[], hex: Row[]) {
             };
         }),
     );
+    readRecipes(types, recipes, ingredients, loot);
 }
+
 type Stack = { id: string; n: number; x: number; y: number };
+type Part = { count: number; ids: string[] };
+type Recipe = { name: string; output: string; cost: number; parts: Part[] };
+export const book: Recipe[] = [];
+
+// Only single-output, tool-free recipes whose ingredients use simple conjunctions.
+function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row[]) {
+    const props = new Map(
+        types.map((r) => [r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties ?? '').split(','))]),
+    );
+    for (const id of ['35', '19', '26']) {
+        const r = recipes.find((row) => row.nID === id)!;
+        const output = loot.find((row) => row.id === r.nTreasureID)!.aTreasures.split('x')[0];
+        const parts = r.strConsumed.split('+').map((rule) => {
+            const [count, group] = rule.split('x');
+            const spec = ingredients.find((row) => row.nID === group)!;
+            const ids = Object.keys(kinds)
+                .sort()
+                .filter((key) => {
+                    const p = props.get(key)!;
+                    return (
+                        spec.strRequiredProps.split('&').every((v) => p.has(v)) &&
+                        !spec.strForbidProps.split('&').some((v) => v && p.has(v))
+                    );
+                });
+            if (!ids.length) throw Error('缺少材料 ' + spec.strName);
+            return { count: +count, ids };
+        });
+        book.push({ name: r.strName, output, cost: +r.fHours, parts });
+    }
+}
+export function quantity(s: World, id: string) {
+    return s.pack.reduce((n, a) => (a.id === id ? n + a.n : n), 0);
+}
+export function craft(s: World, r: Recipe, ids: string[]) {
+    if (s.ap < r.cost) return '行动点不足。';
+    const next = structuredClone(s.pack);
+    for (const [i, part] of r.parts.entries()) {
+        const id = ids[i];
+        if (!part.ids.includes(id)) return '材料不符合配方。';
+        let need = part.count;
+        for (const a of next) {
+            if (a.id !== id) continue;
+            const used = Math.min(need, a.n);
+            a.n -= used;
+            need -= used;
+        }
+        if (need) return '材料不足：' + kinds[id].name;
+    }
+    const pack = next.filter((a) => a.n);
+    if (!insert(pack, r.output, 1, true)) return '背包空间不足，请先整理。';
+    s.pack = pack;
+    s.ap = Math.round((s.ap - r.cost) * 100) / 100;
+    s.message = '制作完成：' + r.name + '，已放入背包。';
+}
 export function freshWorld() {
     return {
         x: 20,
@@ -41,6 +117,7 @@ export function freshWorld() {
         message: '',
         food: 80,
         water: 80,
+        bandaged: false,
     };
 }
 export type World = ReturnType<typeof freshWorld>;
@@ -122,8 +199,7 @@ export function nearby(s: World, mini: boolean) {
             const distance = Math.max(Math.abs(dx) / 80, (Math.abs(dx) / 80 + Math.abs(dy) / 20) / 2);
             const visible = distance <= 2;
             if (visible && !seen.has(key)) s.seen.push(key);
-            if (visible || seen.has(key))
-                result.push({ x, y, dx, dy, distance, visible, code, type });
+            if (visible || seen.has(key)) result.push({ x, y, dx, dy, distance, visible, code, type });
         }
     }
     return result;
@@ -138,15 +214,21 @@ export function search(s: World) {
                   ['86.6', 5],
                   ['98.11', 2],
                   ['4.2', 2],
+                  ['86.1', 3],
+                  ['13.0', 1],
               ]
             : [4, 10, 26, 30].includes(code)
               ? [
                     ['13.2', 3],
+                    ['13.0', 2],
+                    ['4.0', 1],
                     ['101.12', 2],
                 ]
               : [7, 9, 11, 15].includes(code)
                 ? [
                       ['4.2', 2],
+                      ['86.1', 3],
+                      ['13.0', 1],
                       ['86.6', 3],
                   ]
                 : [
@@ -157,6 +239,6 @@ export function search(s: World) {
     for (const [id, n] of drops) if (!insert(next, id, n, false)) return '地面空间不足。';
     s.ground[location(s)] = next;
     s.searched.push(location(s));
-    s.ap--;
+    s.ap = Math.max(0, s.ap - 1);
     s.message = '搜寻完成，点击地上的物品装入背包。';
 }

@@ -1,4 +1,7 @@
 import {
+    book,
+    craft,
+    quantity,
     freshWorld,
     nearby,
     search,
@@ -146,6 +149,7 @@ function audio() {
     else music.pause();
 }
 function go(id: string) {
+    if (id === 'craft') chosen = [];
     scene = id;
     if (!['menu2', 'pause', 'options'].includes(id)) {
         game.scene = id;
@@ -298,9 +302,7 @@ function controls() {
                 modal('NEO Scavenger · Blue Bottle Games\n汉化整合版 v1.15 · PixiJS 界面移植'),
             );
         else if (k === 'bugs' || k === 'esc_zomboid')
-            action(e, '版本信息', () =>
-                modal('本版本支持开场剧情与地图探索，尚未接入完整生存模拟。'),
-            );
+            action(e, '版本信息', () => modal('本版本支持开场剧情与地图探索，尚未接入完整生存模拟。'));
         else if (scene === 'options' || k === 'mute') option(k, e);
         else if (k === 'main_wait') action(e, '结束回合（空格）', endTurn);
         else if (panels[k]) action(e, e.button.tip || k, () => openPanel(panels[k]));
@@ -514,7 +516,7 @@ function inventory() {
     add('x2_ItmBackpack.png', 790, 59, 120, 140);
     add(null, 925, 39, 200, 200);
     label('背包 ' + weight(s).toFixed(2) + ' kg', 925, 243, 400, 40);
-    label('点击收放物品\n拖动调整位置\nShift + 点击\n食用或饮水', 1135, 112, 218, 190);
+    label('点击收放物品\n拖动调整位置\nShift + 点击\n食用或包扎', 1135, 112, 218, 190);
     for (const pack of [false, true]) {
         const list = pack ? s.pack : ground(s);
         const sort = frame.elements.find((e) => e.order === (pack ? 67 : 92))!;
@@ -535,6 +537,14 @@ function inventory() {
                 k.name + ' × ' + a.n + ' · ' + (k.weight * a.n).toFixed(2) + ' kg',
                 (shift) => {
                     if (shift && pack) {
+                        if (a.id === '4.2') {
+                            if (!game.visited.includes(12) || s.bandaged)
+                                return notify('没有需要包扎的伤口。');
+                            s.bandaged = true;
+                            if (!--a.n) s.pack.splice(s.pack.indexOf(a), 1);
+                            s.message = '已用干净的布包扎胸部伤口，出血停止。';
+                            return changed();
+                        }
                         if (!consume(s, a)) return notify('无法食用。');
                         s.message = '已使用' + k.name;
                         return changed();
@@ -554,40 +564,93 @@ function inventory() {
         }
     }
 }
+let recipeIndex = 0;
+let chosen: string[] = [];
+function crafting() {
+    const s = game.world;
+    const recipe = book[recipeIndex];
+    function select(index: number) {
+        recipeIndex = index;
+        chosen = [];
+        refresh();
+    }
+    function icon(id: string, x: number, y: number, run: () => void) {
+        const k = kinds[id];
+        const e = add(k.image, x, y, k.w * 20, k.h * 20);
+        e.solid = true;
+        action(e, k.name, run);
+    }
+    for (const e of frame.elements) {
+        if (e.order === 78 && e.text) e.text.value = '所需材料（点击图标切换同类材料）';
+        if (e.order === 79 && e.text) e.text.value = '制作结果';
+        if (e.order === 82) action(e, '下一配方', () => select((recipeIndex + 1) % book.length));
+        if (e.order === 83) action(e, '全部配方', () => select(0));
+        if (e.order === 84)
+            action(e, '选择可制作的配方', () => {
+                const index = book.findIndex((r) =>
+                    r.parts.every((p) => p.ids.some((id) => quantity(s, id) >= p.count)),
+                );
+                if (index < 0) return notify('背包中没有足够材料。');
+                select(index);
+            });
+    }
+    book.forEach((r, i) => {
+        const y = 54 + i * 160;
+        icon(r.output, 90, y, () => select(i));
+        label(
+            (i === recipeIndex ? '▶ ' : '') + r.name,
+            224,
+            y,
+            240,
+            40,
+            i === recipeIndex ? 0x8cec75 : 0xffffff,
+        );
+        label('持有 ' + quantity(s, r.output), 224, y + 42, 230, 40);
+    });
+    label('点击左侧图标选择配方', 83, 552, 390, 55);
+    recipe.parts.forEach((part, i) => {
+        const x = 680 + i * 320;
+        const id = (chosen[i] ??= part.ids.find((key) => quantity(s, key) >= part.count) ?? part.ids[0]);
+        const n = quantity(s, id);
+        icon(id, x, 42, () => {
+            chosen[i] = part.ids[(part.ids.indexOf(id) + 1) % part.ids.length];
+            refresh();
+        });
+        label(kinds[id].name, x, 166, 305, 36);
+        label(
+            '背包 ' + n + ' / 需要 ' + part.count,
+            x,
+            203,
+            305,
+            36,
+            n >= part.count ? 0x8cec75 : 0xff8466,
+        );
+    });
+    label(recipe.name + '   消耗 ' + recipe.cost + ' 行动点', 670, 266, 500, 50);
+    const make = () => {
+        const error = craft(s, recipe, chosen);
+        if (error) return notify(error);
+        changed();
+    };
+    action(add('x2_btn_confirm.png', 1170, 258, 126, 52), '确认制作', make);
+    icon(recipe.output, 680, 424, make);
+    label(kinds[recipe.output].name + ' × 1', 825, 426, 475, 75);
+}
 async function world() {
     const s = game.world;
-    const hurt = game.visited.includes(12);
+    const hurt = game.visited.includes(12) && !s.bandaged;
     for (const e of frame.elements)
         if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
     if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
     if (scene === 'bag') inventory();
+    if (scene === 'body' && s.bandaged) label('胸部已包扎', 905, 80, 330, 46, 0x8cec75);
     if (scene === 'body' && hurt) {
+        label('胸部出血，背包中按住 Shift 点击干净的布包扎。', 905, 80, 330, 150, 0xff8466);
         add('x2_WoundLCCCutMild.png', 418, 48, 484, 564);
         add('x2_WoundLCCBloodMild.png', 418, 48, 484, 564);
     }
     if (scene === 'traits') skillGrid();
-    if (scene === 'craft') {
-        let x = 73,
-            y = 39;
-        const materials = game.skills
-            .filter((id) => id.startsWith('91.'))
-            .map((id) => items.get(id)!.image);
-        for (const name of [
-            ...materials,
-            ...s.pack.map((a) => kinds[a.id].image),
-            'x2_ItmHospitalGownStored.png',
-            'x2_ItmTalismanStored.png',
-            'x2_ItmHospitalWristStrapStored.png',
-        ]) {
-            const img = await load(name);
-            if (x + img.width > 473) {
-                x = 73;
-                y += 40;
-            }
-            add(name, x, y, img.width, img.height);
-            x += img.width;
-        }
-    }
+    if (scene === 'craft') crafting();
     label(
         s.message || (hurt ? '你破窗逃出，胸部被划伤。' : '你已离开冷冻机构。'),
         68,

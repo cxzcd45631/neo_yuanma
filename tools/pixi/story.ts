@@ -30,10 +30,19 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex] = await Promise.all(
-        ['gamevars', 'itemtypes', 'encounters', 'treasuretable', 'maps', 'hextypes'].map(table),
+    const [vars, types, story, loot, maps, hex, recipes, ingredients] = await Promise.all(
+        [
+            'gamevars',
+            'itemtypes',
+            'encounters',
+            'treasuretable',
+            'maps',
+            'hextypes',
+            'recipes',
+            'ingredients',
+        ].map(table),
     );
-    await initWorld(types, maps, hex);
+    await initWorld(types, maps, hex, recipes, ingredients, loot);
     budget = Number(vars.find((r) => r.strName === 'nSkillPoints')?.strValue);
     if (!budget) throw Error('缺少天赋点数');
     for (const row of types) {
