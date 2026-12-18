@@ -2,6 +2,7 @@ import { injure } from './medicine';
 import { useGear, wear, ground, insert, location, type World } from './exploration';
 export type Fight = {
     origin: [number, number];
+    home?: string;
     hp: number;
     range: number;
     round: number;
@@ -11,13 +12,6 @@ export type Fight = {
     choice: string;
     last: string;
 };
-export function hostile(s: World, x: number, y: number) {
-    return (
-        (s.alerted.includes(x + ',' + y) || (x === 19 && y === 165) || (x * 17 + y * 13) % 23 === 0) &&
-        !s.defeated.includes(x + ',' + y) &&
-        !(x === 20 && y === 164)
-    );
-}
 export function encounter(origin: [number, number]): Fight {
     return {
         origin,
@@ -54,15 +48,21 @@ export function moves(f: Fight, s: World) {
 }
 export function resolve(s: World, skills: string[]) {
     const f = s.fight!;
+    const dog = s.dogs.find(d => d.home === f.home);
     const move = f.choice;
     if (!moves(f, s).includes(move)) return;
     const log: string[] = [];
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
     if (move === '37' || move === '31') {
+        if (dog) {
+            dog.hp = f.hp;
+            dog.target = { x: f.origin[0], y: f.origin[1] };
+            dog.memory = 3;
+        }
         [s.x, s.y] = f.origin;
         s.fight = null;
-        s.message = '你逃回了上一格。';
+        s.message = '你脱离了战斗，狗人可能继续追击。';
         return;
     }
     if (move === '32') f.cover = true;
@@ -89,7 +89,9 @@ export function resolve(s: World, skills: string[]) {
         f.opening = false;
     }
     if (f.hp <= 0) {
-        s.defeated.push(location(s));
+        const home = f.home ?? location(s);
+        s.defeated.push(home);
+        s.dogs = s.dogs.filter(d => d.home !== home);
         s.fight = null;
         insert(ground(s), '16.1', 1, false);
         const loot = insert(ground(s), '4.2', 1, false);

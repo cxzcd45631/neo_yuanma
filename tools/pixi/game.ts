@@ -1,7 +1,8 @@
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat } from './medicine';
 import { sky, thermalState } from './climate';
-import { hostile, encounter as startFight, moves, weapon, resolve } from './combat';
+import { fieldAction, leaveTrail, populate, patrol, escapeTile, key } from './tracking';
+import { encounter as startFight, moves, weapon, resolve } from './combat';
 import {
     tendFire,
     sites,
@@ -21,6 +22,7 @@ import {
     quantity,
     freshWorld,
     nearby,
+    passable,
     search,
     kinds,
     weight,
@@ -348,6 +350,17 @@ function controls() {
         else if (k === 'bugs' || k === 'esc_zomboid')
             action(e, '版本信息', () => modal('本版本支持开场剧情与地图探索，尚未接入完整生存模拟。'));
         else if (scene === 'options' || k === 'mute') option(k, e);
+        else if (scene === 'map2' && ['main_hide','main_hidetracks','main_run','main_spy'].includes(k)) {
+            const s = game.world;
+            const active = { main_hide: s.hiding, main_run: s.running,
+                main_hidetracks: s.masked, main_spy: s.scouted }[k];
+            if (active) e.image = e.image.replace('.png', '_on.png');
+            action(e, e.button.tip || k, () => {
+                const error = fieldAction(s, k, game.skills);
+                if (error) return notify(error);
+                changed();
+            });
+        }
         else if (k === 'main_wait') action(e, '结束回合（空格）', () => endTurn());
         else if (k === 'main_rest') action(e, '营地休息', () => endTurn('rest'));
         else if (panels[k]) action(e, e.button.tip || k, () => openPanel(panels[k]));
@@ -492,12 +505,23 @@ async function encounter() {
 function endTurn(activity: Activity = 'wait') {
     const s = game.world;
     if (activity !== 'wait' && scene !== 'camp') return go('camp');
+    if (s.fight) return;
     advance(s, activity);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
         modal('你在第 ' + s.turn + ' 回合死亡。\n' + s.message);
         return;
+    }
+    populate(s, passable);
+    const dog = patrol(s, passable, sky(s).phase === 'Night', game.skills);
+    if (dog) {
+        const retreat = escapeTile(s, dog, passable) ?? s;
+        s.fight = { ...startFight([retreat.x, retreat.y]), home: dog.home, hp: dog.hp,
+            range: 1, visible: true, last: '伏击' };
+        s.hiding = s.running = s.masked = false;
+        s.message = '狗人追上了你，近距离伏击！';
+        return go('battle');
     }
     changed();
 }
@@ -756,7 +780,9 @@ function landscape(mini: boolean) {
             cells,
         },
     ];
-    for (const t of nearby(s, mini)) {
+    populate(s, passable);
+    const tracker = game.skills.includes('91.5');
+    for (const t of nearby(s, mini, game.skills)) {
         const { dx, dy, code, type, distance } = t;
         cells.push({
             name: type.strName,
@@ -767,30 +793,56 @@ function landscape(mini: boolean) {
             x: dx,
             y: dy,
         });
-        const danger = hostile(s, t.x, t.y);
+        const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
+        const spotted = dog && t.visible && (s.scouted || distance <= 1 || game.skills.includes('91.4'));
+        const trail = s.tracks[key(t)];
+        let hint = '';
+        if (!mini && trail && t.visible && (s.scouted || tracker || trail.age <= 1)) {
+            const dir = 2 * (trail.to.x - t.x) + (trail.to.y & 1) - (t.y & 1);
+            const arrow = trail.to.y < t.y ? ['↖','↑','↗'] : ['↙','↓','↘'];
+            hint = '狗人足迹 ' + arrow[dir+1] + ' · ' + trail.age + ' 小时前';
+            const mark = add('IcoTracks0' + Math.min(5, trail.age + 1) + '.png', 721 + dx, 288 + dy, 20, 20);
+            if (distance > 1) action(mark, hint, () => notify(hint));
+        }
+        const cost = Math.max(0.5, Number(type.nTerrainCost) + (s.hiding ? 1 : s.running ? -0.5 : 0));
         if (!mini && t.visible && s.fires[t.x + ',' + t.y])
             add('ItmCampfireOn.png', 755 + dx, 272 + dy, 38, 38).scaleImage = true;
-        if (!mini && danger && t.visible) add('CreDogman.png', 710 + dx, 253 + dy, 100, 77);
+        if (!mini && spotted) {
+            const icon = add('CreDogman.png', 710 + dx, 253 + dy, 100, 77);
+            if (s.scouted || s.hiding) add('CurSpy.png', 767 + dx, 273 + dy, 22, 22).scaleImage = true;
+            if (distance > 1) action(icon, '狗人 · 健康 ' + dog.hp, () => notify('狗人距离 ' + distance + ' 格'));
+        }
         if (mini || distance > 1) continue;
         const e = add('HexHilight.png', 710 + dx, 254 + dy, 100, 76);
         e.alpha = 0.001;
         action(
             e,
-            distance === 0
+            (hint ? hint + '\n' : '') + (distance === 0
                 ? type.strName + ' · 查看地面'
-                : (danger ? '狗人出没 · ' : '') + type.strName + ' · ' + type.nTerrainCost + ' 行动点',
+                : (spotted ? '狗人出没 · ' : '') + type.strName + ' · ' + cost + ' 行动点'),
             () => {
                 if (!distance) return go('bag');
                 if (type.bPassable !== '1') return notify('无法通行。');
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
                 if (burden(s) === 3) return notify('负重过高不能移动。');
                 s.energy = Math.max(0, s.energy - Math.ceil((Number(type.nTerrainCost) * burden(s)) / 2));
-                if (danger) s.fight = startFight([s.x, s.y]);
+                if (dog) {
+                    const ambush = s.hiding && (s.scouted || game.skills.includes('91.2'));
+                    s.fight = { ...startFight([s.x,s.y]), home: dog.home, hp: dog.hp,
+                        visible: s.scouted || ambush, opening: ambush, range: ambush ? 1 : 3 };
+                }
+                leaveTrail(s, t, game.skills);
+                if (s.running) {
+                    s.energy = Math.max(0, s.energy - 5);
+                    if (s.energy < 10) s.running = false;
+                }
                 s.x = t.x;
                 s.y = t.y;
-                s.ap = Math.max(0, s.ap - Number(type.nTerrainCost));
-                if (danger) {
-                    s.message = '附近有动静，侦查或逃跑。';
+                s.ap = Math.max(0, s.ap - cost);
+                if (s.fight) {
+                    s.hiding = s.running = false;
+                    s.message = s.fight.opening ? '伏击成功，首次攻击增强。' :
+                        s.fight.visible ? '发现狗人。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
                 s.message = '到达' + type.strName + (ground(s).length ? '，地上有物品。' : '。');
@@ -806,6 +858,10 @@ function landscape(mini: boolean) {
     ]) {
         const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
         e.scaleImage = mini;
+    }
+    if (!mini && (s.hiding || s.running)) {
+        const mode = label(s.hiding ? '隐匿' : '奔跑', 736, 219, 86, 28, 0xb3d29c);
+        mode.text!.size = 22;
     }
     if (!mini) action(add('btn_main_scavenge.png', 0, 390, 63, 20), '搜寻（E，消耗 1 行动点）', scavenge);
     frame.elements.push(...ui);

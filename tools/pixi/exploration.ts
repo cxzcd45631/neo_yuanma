@@ -1,3 +1,4 @@
+import { trackingState } from './tracking';
 import { decay, illness, foodNames } from './provisions';
 import { medicalState, recover, pain } from './medicine';
 import { exposure, sky } from './climate';
@@ -171,6 +172,7 @@ export function freshWorld() {
         food: 80,
         water: 80,
         ...medicalState(),
+        ...trackingState(),
         fight: null as import('./combat').Fight | null,
         condition: {} as Record<string, number>,
         gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
@@ -289,8 +291,12 @@ export function sortGrid(list: Stack[], pack: Grid) {
     list.splice(0, list.length, ...next);
     return true;
 }
-export function nearby(s: World, mini: boolean) {
-    const sight = (sky(s).phase !== 'Day' && !s.fires[location(s)] ? 1 : 2) + (s.gear['颈部'] ? 1 : 0);
+export function passable(x: number, y: number) {
+    return terrain[map[y]?.[x]]?.bPassable === '1';
+}
+export function nearby(s: World, mini: boolean, skills: string[] = []) {
+    const dark = sky(s).phase !== 'Day' && !s.fires[location(s)] && !skills.includes('91.10');
+    const sight = (dark ? 1 : 2) + Number(!!s.gear['颈部']) + Number(s.scouted);
     const seen = new Set(s.seen);
     const result = [];
     for (let y = 0; y < map.length; y++) {

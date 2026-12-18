@@ -355,6 +355,40 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,300,'camp')
     w=saved()['world']
     assert w['poison']==21 and w['enteritis']==46 and w['health']<100
+    # Use the map buttons and persist a scouted ambush across a reload.
+    def load_map(w):
+        page.reload()
+        ready('menu2')
+        page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
+            scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:w}))""",w)
+        click(740,51,'map2')
+    load_map({})
+    click(30,340,'map2')
+    assert saved()['world']['hiding'] and saved()['world']['ap']==4
+    click(30,380,'map2')
+    assert saved()['world']['scouted'] and saved()['world']['ap']==3
+    page.reload()
+    ready('menu2')
+    click(740,51,'map2')
+    click(680,320,'battle')
+    f=saved()['world']['fight']
+    assert f['opening'] and f['visible'] and f['range']==1
+    click(90,390,'battle')
+    click(1150,435,'battle')
+    hp=saved()['world']['fight']['hp']
+    click(390,390,'battle')
+    click(1150,435,'map2')
+    assert next(d for d in saved()['world']['dogs'] if d['home']=='19,165')['hp']==hp<60
+    load_map({})
+    click(30,360,'map2')
+    click(30,320,'map2')
+    click(840,280,'map2')
+    w=saved()['world']
+    assert w['running'] and not w['masked'] and not w['scents'] and w['energy']==85
+    w.update(turn=5,dogs=[dict(x=20,y=164,home='19,165',memory=0,hp=45)])
+    load_map(w)
+    click(30,260,'battle')
+    assert saved()['world']['fight']['hp']==45 and saved()['world']['fight']['range']==1
     assert not errors,errors
     browser.close()
     server.shutdown()
