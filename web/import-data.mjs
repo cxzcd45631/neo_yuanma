@@ -170,6 +170,7 @@ const portableContainers = new Set([
   "5.2",
   "5.5",
   "5.6",
+  "11.2",
   "11.5",
   "11.6",
   "11.7",
@@ -737,6 +738,25 @@ function scavenging() {
       groundOnly: true,
     };
   }
+  // Liquids use ItemType format 1 and cannot be carried loose in the backpack.
+  // Keep the original liquid definition so a filled whiskey bottle can retain
+  // its servings in a pocket without turning them into generic water.
+  {
+    const definition = "98.8",
+      r = byDefinition.get(definition),
+      png = readFileSync("../img/" + r.vImageList.split(",")[0]);
+    groundItems[definition] = {
+      name: r.strDesc,
+      weight: r.fWeight,
+      definition,
+      properties: String(r.vProperties ?? "").split(",").map(Number),
+      limit: r.nStackLimit,
+      ignoreSubgroup: false,
+      outer: { width: 1, height: 1, format: r.nFormatID },
+      image: "data:image/png;base64," + png.toString("base64"),
+      groundOnly: true,
+    };
+  }
   for (const [key, def] of Object.entries(clothes)) {
     if (
       !cargo[key] ||
@@ -774,12 +794,44 @@ function scavenging() {
       .map(Number);
   }
   const soupCans = nestedTables("32.1", "101.0", 1);
+  const fixedGroup = (entries, ref) =>
+    entries.find(
+      (group) =>
+        group.length === 1 &&
+        group[0].ref === ref &&
+        group[0].chance === 1 &&
+        group[0].min === group[0].max,
+    );
+  const soupPacks = {},
+    whiskeyPacks = {};
+  for (const [id, entries] of Object.entries(groups)) {
+    if (!tables[id].bNested) continue;
+    if (fixedGroup(entries, "32.1") && fixedGroup(entries, "101.0"))
+      soupPacks[id] = { shell: "32.1", contents: "101.0" };
+    const outer = fixedGroup(entries, "11.2"),
+      inner = entries.find(
+        (group) =>
+          group !== outer &&
+          group.length === 1 &&
+          group[0].ref === "98.8" &&
+          group[0].chance > 0 &&
+          group[0].min >= 0 &&
+          group[0].max >= group[0].min,
+      );
+    if (outer && inner)
+      whiskeyPacks[id] = {
+        bottle: "11.2",
+        dose: "98.8",
+        capacity: byDefinition.get("98.8").nStackLimit,
+      };
+  }
   const medicinePacks = {};
   for (const [id, entries] of Object.entries(groups)) {
     if (!tables[id].bNested) continue;
     for (const [bottle, dose] of [
       ["11.5", "55.4"],
       ["11.6", "55.1"],
+      ["11.7", "55.3"],
     ]) {
       const outer = fixedPart(entries, bottle, 1);
       const inner = entries.find(
@@ -813,6 +865,8 @@ function scavenging() {
     groundItems,
     containerLoot,
     medicinePacks,
+    whiskeyPacks,
+    soupPacks,
     possessions,
     contents,
     bottleContents,

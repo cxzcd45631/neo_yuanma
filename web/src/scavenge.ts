@@ -417,6 +417,13 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
   const finds = generate(table, roll, {}, (item, durability) =>
     put(s, id, item, 1, durability, initialPocket(item)),
   );
+  const soup = data.soupPacks[String(table) as keyof typeof data.soupPacks];
+  if (soup && !data.soupCans.includes(table)) {
+    const filled = Math.min(finds[soup.shell] ?? 0, finds[soup.contents] ?? 0);
+    const empty = (finds[soup.shell] ?? 0) - filled;
+    if (empty > 0) finds[soup.shell] = empty;
+    else delete finds[soup.shell];
+  }
   const pack = data.medicinePacks[String(table) as keyof typeof data.medicinePacks];
   if (pack) {
     const bottles = finds[pack.bottle] ?? 0;
@@ -453,8 +460,32 @@ function deposit(s: Game, id: number, cell: Area, table: number, roll: Roll) {
     if (remaining) finds[pack.dose] = remaining;
     else delete finds[pack.dose];
   }
+  const whiskey = data.whiskeyPacks[String(table) as keyof typeof data.whiskeyPacks];
+  if (whiskey) {
+    const bottles = finds[whiskey.bottle] ?? 0;
+    let remaining = finds[whiskey.dose] ?? 0;
+    const dose = whiskey.dose as ItemKey;
+    const grid = pocketOf(whiskey.bottle);
+    if (!grid) throw new Error("Missing whiskey bottle pocket " + whiskey.bottle);
+    for (let i = 0; i < bottles; i++) {
+      const pocket: Stack[] = [];
+      let left = Math.min(remaining, whiskey.capacity);
+      const wanted = left;
+      while (left > 0) {
+        const at = slot(pocket, dose, grid);
+        if (at < 0) break;
+        const count = Math.min(left, items[dose].limit);
+        pocket.push({ item: dose, at, count });
+        left -= count;
+      }
+      remaining -= wanted - left;
+      put(s, id, whiskey.bottle as ItemKey, 1, undefined, pocket.length ? pocket : undefined);
+    }
+    if (remaining) finds[whiskey.dose] = remaining;
+    else delete finds[whiskey.dose];
+  }
   for (const [ref, n] of Object.entries(finds)) {
-    if (pack && ref === pack.bottle) continue;
+    if ((pack && ref === pack.bottle) || (whiskey && ref === whiskey.bottle)) continue;
     const item = portable.get(ref);
     if (item && socket(item) && !data.suppressed.includes(table)) {
       for (let i = 0; i < n; i++) {
