@@ -1,0 +1,46 @@
+{
+  "menu": {
+    "png": {
+      "png": 24,
+      "raster": 0,
+      "missing": 2,
+      "maxChannelError": 147,
+      "total": 1044480,
+      "mismatched": 20872,
+      "exactPercent": 98.00169,
+      "within3Percent": 99.71019
+    },
+    "layers": {
+      "png": 24,
+      "raster": 2,
+      "missing": 0,
+      "maxChannelError": 2,
+      "total": 1044480,
+      "mismatched": 17845,
+      "exactPercent": 98.29149,
+      "within3Percent": 100.0
+    }
+  },
+  "craft": {
+    "png": {
+      "png": 47,
+      "raster": 0,
+      "missing": 42,
+      "maxChannelError": 255,
+      "total": 1044480,
+      "mismatched": 793526,
+      "exactPercent": 24.02669,
+      "within3Percent": 24.03014
+    },
+    "layers": {
+      "png": 47,
+      "raster": 42,
+      "missing": 0,
+      "maxChannelError": 2,
+      "total": 1044480,
+      "mismatched": 4896,
+      "exactPercent": 99.53125,
+      "within3Percent": 100.0
+    }
+  }
+}

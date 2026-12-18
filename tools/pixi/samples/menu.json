@@ -1,0 +1,822 @@
+{
+  "elements": [
+    {
+      "image": "titleScrollBg.png",
+      "alpha": 1,
+      "x": 0,
+      "matrix": null,
+      "y": 0,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 0,
+      "width": 1360,
+      "frame": 0,
+      "height": 768,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "image": "titleScrollMtns.png",
+      "alpha": 1,
+      "x": 12,
+      "matrix": null,
+      "y": 330,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 1,
+      "width": 1360,
+      "frame": 0,
+      "height": 82,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        12,
+        330
+      ]
+    },
+    {
+      "image": "titleScrollMtns.png",
+      "alpha": 1,
+      "x": -1347,
+      "matrix": null,
+      "y": 330,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 2,
+      "width": 1360,
+      "frame": 0,
+      "height": 82,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        -1347,
+        330
+      ]
+    },
+    {
+      "image": "titleScrollIslands.png",
+      "alpha": 1,
+      "x": 21,
+      "matrix": null,
+      "y": 412,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 3,
+      "width": 1360,
+      "frame": 0,
+      "height": 148,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        21,
+        412
+      ]
+    },
+    {
+      "image": "titleScrollIslands.png",
+      "alpha": 1,
+      "x": -1338,
+      "matrix": null,
+      "y": 412,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 4,
+      "width": 1360,
+      "frame": 0,
+      "height": 148,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        -1338,
+        412
+      ]
+    },
+    {
+      "image": "titleScrollMid.png",
+      "alpha": 1,
+      "x": 30,
+      "matrix": null,
+      "y": 470,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 5,
+      "width": 1360,
+      "frame": 0,
+      "height": 407,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        30,
+        470
+      ]
+    },
+    {
+      "image": "titleScrollMid.png",
+      "alpha": 1,
+      "x": -1329,
+      "matrix": null,
+      "y": 470,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 6,
+      "width": 1360,
+      "frame": 0,
+      "height": 407,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        -1329,
+        470
+      ]
+    },
+    {
+      "image": "titleScrollTrees.png",
+      "alpha": 1,
+      "x": 42,
+      "matrix": null,
+      "y": 232,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 7,
+      "width": 1360,
+      "frame": 0,
+      "height": 400,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        42,
+        232
+      ]
+    },
+    {
+      "image": "titleScrollTrees.png",
+      "alpha": 1,
+      "x": -1317,
+      "matrix": null,
+      "y": 232,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 8,
+      "width": 1360,
+      "frame": 0,
+      "height": 400,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        -1317,
+        232
+      ]
+    },
+    {
+      "image": "titleScrollGrass.png",
+      "alpha": 1,
+      "x": 61,
+      "matrix": null,
+      "y": 335,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 9,
+      "width": 1360,
+      "frame": 0,
+      "height": 476,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        61,
+        335
+      ]
+    },
+    {
+      "image": "titleScrollGrass.png",
+      "alpha": 1,
+      "x": -1299,
+      "matrix": null,
+      "y": 335,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 10,
+      "width": 1360,
+      "frame": 0,
+      "height": 476,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        -1299,
+        335
+      ]
+    },
+    {
+      "image": "x2_btn_play_off.png",
+      "alpha": 1,
+      "x": 627,
+      "matrix": null,
+      "y": 146,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 11,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 80,
+        "width": 252,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          627.0000001,
+          146.0000001
+        ]
+      },
+      "width": 252,
+      "frame": 0,
+      "height": 80,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        627,
+        146
+      ]
+    },
+    {
+      "image": "x2_btn_load_off.png",
+      "alpha": 1,
+      "x": 627,
+      "matrix": null,
+      "y": 16,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 12,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 80,
+        "width": 252,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          627.0000001,
+          16.0000001
+        ]
+      },
+      "width": 252,
+      "frame": 0,
+      "height": 80,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        627,
+        16
+      ]
+    },
+    {
+      "image": "x2_btn_esc_exit.png",
+      "alpha": 1,
+      "x": 627,
+      "matrix": null,
+      "y": 250,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 13,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 80,
+        "width": 252,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          627.0000001,
+          250.0000001
+        ]
+      },
+      "width": 252,
+      "frame": 0,
+      "height": 80,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        627,
+        250
+      ]
+    },
+    {
+      "image": "x2_nsLogo.png",
+      "alpha": 1,
+      "x": 18,
+      "matrix": null,
+      "y": 16,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 14,
+      "width": 570,
+      "frame": 0,
+      "height": 320,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        18,
+        16
+      ]
+    },
+    {
+      "image": null,
+      "text": {
+        "size": 32,
+        "value": "v1.15 1/6/2017",
+        "font": "pixelmid",
+        "align": "right",
+        "color": 11846087
+      },
+      "argb": "78daeddc5baadb301000d02cbd7bba0b687fda6df5920f83117acc480a578673c010b02c29c21e4f243baf1700000000000000000000000000000000000000000000000000fcbc5f5fbfffbeb7c8feebf368dbd16ea4fc4afb3beb9e29bb7b3ce134ef73f7ffd79f7fef2db2fffa3cda56db6d95bf5f6bf73aca2d1bb756ea9e2dbb733ce134e57511d97fbf6e66efb7a3766bcab2f73acab6b33166a5eed9b2577ba371145f78aad13db2b67fc7f93e9bebdce3452f8664aecbd5ba7b655b63f7a91c0f4e32ba47d6f6ef38dfb3f7e65ab9d1b1d1798b5a3da36323e3d1cb55b2dfdbfc0b4f363adf77c79768bb6fb5fc62573f5a75478ee98dc7bdde99d8586b074e90590b8a9eefd9f997685f2339c8e8b7c7fd3b65fab01a5baee37a7337adef18891b72174e94891533c744d63a66e75533fbef6dcdf4219b1bb4e68dcb7a46f127d2b6dc85537d3abe44d63a66d7846ad7582b4e94b124b37e94cd5d7a75b6e2cb8ef196bb709a4fc7979eec7d37929f8c8e9d593f9a79ee26fa3b6d35bec85d38d94fc6975d6523f9c56c9f33b94b24171aad5567c75beec2c966eeeb27c597e8f53fd3e7ddb1a51cefe83a57644dfb05076a5d17993984d63574d5b392578ccaae3c13b3abeecc33c0a339e54c3fe42e3c416f1e207a0db4f6ef7a6eb6d66e26bfc8f66357ddadb2997ca4975bc95d7882fbf5145d8bb98eebe5379f7cef6765de75d48f99b81779c76a663c7a3147eec25364e710cacfb5fd65bd2bef2dd7e2d6ecf36ebd7e64ebcebed39c1d8f95df6e7092e8fbcce5ff918cead8f13f25a3763375f4fa31fb3f339977c467ffff65b68f0000000000000000000000000000000000000000000040cc3780cd92e4",
+      "alpha": 1,
+      "x": 308,
+      "matrix": null,
+      "y": 339,
+      "camera": 0,
+      "type": "org.flixel::FlxText",
+      "order": 15,
+      "width": 280,
+      "frame": 0,
+      "height": 61,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        308,
+        339
+      ]
+    },
+    {
+      "image": null,
+      "text": {
+        "size": 32,
+        "value": "Copyright 2014  Blue Bottle Games. All Rights Reserved.",
+        "font": "pixelmid",
+        "align": "left",
+        "color": 11846087
+      },
+      "argb": "78daeddc518ea4361000d0397aeeb407487e926b65bf566a213055e532d0ddef4923253b0cedb2cbc680dd3f3f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000dfe1af5f7fffbbf7f38d75f0c43aaf1cbb3ad6a332ed9dfbce7cca94f393f2eedbfb74b48f64facbca3a7d52fb3cbdcfbc7bfe91abc7ff7ffdf3dfdecf37d5ef9f989f56e7d563239fdd515f91b25d59b733e5fc94bcfbf63efd1aff5ebcaf751ea9ff2b72e8ce3e7247bc9fee49edf9aeb6fdf8f5e75d73b13a6fbd2a9f32755e3df6288ec831d9fadabbbfda96ed09f3934839ef2cdf1df9f589fec4f91af336deeafc2492434f1f7f3ea1cfbc03f393de3cdcfeaeeb3efb5df2e2aa5833751eb907dc1e7b14c7de3df5aa7a3e8ae3e70699723ead7cabf3ebd3eccd47f6fead3a3f5999eb4f9c9f44e2e5f9edf9a975f88eefd0aebc7fa97cd6d9df44c6babde720dbfb9ba3e3bbdfefccc4f1841c9f2ddbec7a9f55f39399f2bea3a367257bbfeb9c9f6c7ffff4f1e7097de61ba8237578775dac7c367f74fed7b176eff7db7f5bf5be25728ff5a4f73b9172769f3f72ccd5f3934f559d2f773f3f5955feaebfe9ea33ae1bf7b48d3a1ccbeed798dddb71b4d63e73bea332bcfef7e89debd1f98efea6d21691794464feb2bd975bb55ef5ec1df5d1e765da3b93731de5ace4f8280722c71ccd4167e39dedd37bfd6daf7dbaf79d55fbd215f393eafa933bc79f4abd56d69f74b7f5cc75e6e89851593a6379adc31fcab27518dd17b0f72ea1bab7e3683d46f47ca3328cd66f44ca7cf4936d87e83c22f21c24b27ee5cefd3bd967c7b37b51b27b11b2393eca81cc31ddf1cef6e9bdfeb1774d9cadc7b363bbc6b28ef94936d7ef1e7faaf5baaacf44cb347b9da95e5fba62f18ca947a60e33fb02b66d35b3b7e3a80f47ce1729f3deb53c7a8fd4f1fc6434c61fcd4f46ed178969fbef33b993ddbf937d971fcda38e7266f74b753f3fe98c772fcff6ca57e91f47e3f1ccbeb3aee72747e7e99c9f8ccaf894f167a65e33f176b7f5ec7566e6fad2bdb7d2fc644ea60ebbf69d64d7bb9f9d3732f6cc9623bad6232bf33d0d7b6588ce4fba9ff764ebabb3bdcfdaa4a39c99cfeb5c7fb232ded1b39b6cff88ce4167c78a4a3e669f5955e727ddf9db3dfeccd46b25deaeb69e3d5ff7f5a573aca096871dc7cee6c4ccb147f7a3abca51a9bf510e47f676449f5deeadf558f9fc245bb7d5f1e2ec9ef8eabccde440657ed21defd973846cdd8cfe3f13c7d17d68351f573e3fa9f6d93b726fa65e2bf176b575b51d23d783cefe57692f6a7dbae3d83be7275797a3527fa3b1233a4e44d691745cb357e643f57d5ef5f9cf3bce4f9e186f657e32b34e223b4759958fdb633abf9b7675ee55ebb5126f575b579f8345c6d051fd747fb6f9c9bc487ecfcc43af3ef6aa7244ebef6cccc8bc073e1b0b33657ab7f9c9d1fd4ce65dfa9d39d0f5fce4ce78f7ae33676ba0337154d6da5c918f47b147d68c3d21f73ad63045e2ed6aebccf9a2f19fbd075af1d9e627f356af29b97aadca689c9c3df7687ca8aee38b1e7bf40cf3a9f393ee3541336b13ae5a7f527da7be2adea7ad13cba8bcbfbf727eb22d63649ed659bf99dcabd46b25deaeb6ae3ee7c9c63d1b4b65aca09e1b9d7b1bb6f7fd5deba0679fc5ce9c3bd26767bf5b60662dfba89c9158b246718cd64e66da64746ce55d7a678e677260744c77bcabf62064fa47268ed1bbfeed7e95999cee9e9fecc5f9a4f12752af1df1ae68ebe8f932e3d876ef50a62f57f72dbde6c1ecfaef6fd5b577bdfafd27a3f3ce3e3fe93c77a4cf66ca37f3be36fbcea772cc99b3f2777c27c459fcdde5acd47734078e8ee98eb7ab4fcff68f681c95fca9e4f48af9c936ce278d3fd91caec6dbddd695f355fa45a62f67eabe7add62dc6e33df9777f61d005ddfc317998746e7edd97367ca5ea9ebca7d47b69c9963aa39332a7fa44d66e39f29e7cce755cebb22deae3ebd2d5ba57f74e576474e57e39a39f79de34f479fb9a3adbbf3221bdb1d7d876b75ce1757ce3dcd6b81bb187fe07a4f999f9ccd5b8d0fc02ac61f789eae7e37bb0eda1a6be02ec61f789eeaf78244f74c64ce99dd8f01d0c1f803cf53999fccac371fa9ecc700e860fc816759bddfa05a9e15e7061831fe0000000000000000000000000000000000000000000000000000000000000000c073fc06a695d93b",
+      "alpha": 1,
+      "x": 404,
+      "matrix": null,
+      "y": 696,
+      "camera": 0,
+      "type": "org.flixel::FlxText",
+      "order": 16,
+      "width": 552,
+      "frame": 0,
+      "height": 61,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        404,
+        696
+      ]
+    },
+    {
+      "image": null,
+      "text": {
+        "size": 32,
+        "value": "测试保存游戏:成功!",
+        "font": "pixelmid",
+        "align": "left",
+        "color": 11846087
+      },
+      "alpha": 0,
+      "x": 635,
+      "matrix": null,
+      "y": 113,
+      "camera": 0,
+      "type": "org.flixel::FlxText",
+      "order": 17,
+      "width": 300,
+      "frame": 0,
+      "height": 61,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        635,
+        113
+      ]
+    },
+    {
+      "image": "x2_btn_esc_bugs_bg.png",
+      "alpha": 1,
+      "x": 278,
+      "matrix": null,
+      "y": 732,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 18,
+      "width": 710,
+      "frame": 0,
+      "height": 36,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        278,
+        732
+      ]
+    },
+    {
+      "image": "x2_btn_credits_off.png",
+      "alpha": 1,
+      "x": 627,
+      "matrix": null,
+      "y": 462,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 19,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 52,
+        "width": 126,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          627.0000001,
+          462.0000001
+        ]
+      },
+      "width": 126,
+      "frame": 0,
+      "height": 52,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        627,
+        462
+      ]
+    },
+    {
+      "image": "x2_btn_options_off.png",
+      "alpha": 1,
+      "x": 627,
+      "matrix": null,
+      "y": 358,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 20,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 52,
+        "width": 126,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          627.0000001,
+          358.0000001
+        ]
+      },
+      "width": 126,
+      "frame": 0,
+      "height": 52,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        627,
+        358
+      ]
+    },
+    {
+      "image": "x2_btn_instr_off.png",
+      "alpha": 1,
+      "x": 627,
+      "matrix": null,
+      "y": 410,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 21,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 52,
+        "width": 126,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          627.0000001,
+          410.0000001
+        ]
+      },
+      "width": 126,
+      "frame": 0,
+      "height": 52,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        627,
+        410
+      ]
+    },
+    {
+      "image": "x2_btn_mute_off.png",
+      "alpha": 1,
+      "x": 1180,
+      "matrix": null,
+      "y": 16,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 22,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 52,
+        "width": 168,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          1180.0000001,
+          16.0000001
+        ]
+      },
+      "width": 168,
+      "frame": 0,
+      "height": 52,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        1180,
+        16
+      ]
+    },
+    {
+      "image": "x2_btn_bugs_off.png",
+      "alpha": 1,
+      "x": 0,
+      "matrix": null,
+      "y": 732,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 23,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 36,
+        "width": 280,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          -1e-07,
+          732.0000001
+        ]
+      },
+      "width": 280,
+      "frame": 0,
+      "height": 36,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        732
+      ]
+    },
+    {
+      "image": "x2_btn_esc_zomboid_off.png",
+      "alpha": 1,
+      "x": 746,
+      "matrix": null,
+      "y": 732,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 24,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": false,
+        "active": true,
+        "on": false,
+        "status": 0,
+        "tip": null,
+        "height": 36,
+        "width": 614,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          746.0000001,
+          732.0000001
+        ]
+      },
+      "width": 614,
+      "frame": 0,
+      "height": 36,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        746,
+        732
+      ]
+    },
+    {
+      "image": "x2_bbgLink.png",
+      "alpha": 1,
+      "x": 970,
+      "matrix": null,
+      "y": 561,
+      "camera": 0,
+      "type": "ImgButton",
+      "order": 25,
+      "button": {
+        "threshold": null,
+        "alive": true,
+        "hover": true,
+        "active": true,
+        "on": false,
+        "status": 1,
+        "tip": null,
+        "height": 156,
+        "width": 378,
+        "mask": false,
+        "screen": [
+          1,
+          0,
+          0,
+          1,
+          970.0000001,
+          561.0000001
+        ]
+      },
+      "width": 378,
+      "frame": 1,
+      "height": 156,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        970,
+        561
+      ]
+    },
+    {
+      "image": "x2_Sparkle.png",
+      "alpha": 1,
+      "x": 1248.0000001,
+      "matrix": [
+        0,
+        0,
+        0,
+        0,
+        1248.0000001,
+        649.0000001
+      ],
+      "y": 649.0000001,
+      "camera": 0,
+      "type": "org.flixel::FlxSprite",
+      "order": 26,
+      "width": 92,
+      "frame": 0,
+      "height": 92,
+      "screen": [
+        0,
+        0,
+        0,
+        0,
+        1248.0000001,
+        649.0000001
+      ]
+    }
+  ],
+  "frozen": true,
+  "cameras": [
+    {
+      "visible": true,
+      "height": 768,
+      "width": 1360,
+      "screen": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "time": 28913,
+  "scene": "MenuState",
+  "maps": [],
+  "height": 768,
+  "width": 1360
+}

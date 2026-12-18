@@ -6,6 +6,7 @@
 <div id="game"></div>
 <button id="save" disabled>下载当前采样 JSON</button> <span id="info">等待绘制…</span>
 <script>
+window.holdLayout = () => !!window.freezeFrame;
 const player = window.RufflePlayer.newest().createPlayer();
 document.querySelector('#game').append(player);
 const button = document.querySelector('#save');
@@ -23,6 +24,7 @@ button.onclick = () => {
 };
 player.ruffle().load({url:'NEOScavenger_Debug.swf',allowScriptAccess:true,autoplay:'on',unmuteOverlay:'hidden'});
 </script>
+<label><input type="checkbox" onchange="window.freezeFrame=this.checked">冻结并采集独立图层</label>
 <label><input type="checkbox" id="bounds">显示边框</label>
 <canvas id="boxes" width="1360" height="768" style="position:absolute;left:0;top:0;pointer-events:none"></canvas>
 <label><input type="checkbox" id="hits">按钮范围</label>

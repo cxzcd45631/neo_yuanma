@@ -5,6 +5,7 @@ package org.flixel
     import flash.geom.Point;
     import flash.geom.Rectangle;
     import flash.utils.Dictionary;
+    import flash.utils.ByteArray;
     import flash.utils.getQualifiedClassName;
     import flash.utils.getTimer;
 
@@ -16,10 +17,36 @@ package org.flixel
         private static var maps:Array;
         private static var nextTime:int = 0;
 
+        private static var snapshot:Boolean;
+        public static var frozen:Boolean;
+
+        public static function hold():Boolean
+        {
+            if (frozen) frozen = ExternalInterface.call("holdLayout") === true;
+            return frozen;
+        }
+
+        // Compressed ARGB of one sprite, before camera composition.
+        private static function encode(sprite:FlxSprite):String
+        {
+            var bytes:ByteArray = sprite.framePixels.getPixels(sprite.framePixels.rect);
+            bytes.compress();
+            bytes.position = 0;
+            var hex:String = "0123456789abcdef";
+            var result:Array = [];
+            while (bytes.bytesAvailable)
+            {
+                var b:int = bytes.readUnsignedByte();
+                result.push(hex.charAt(b >> 4) + hex.charAt(b & 15));
+            }
+            return result.join("");
+        }
+
         public static function begin():void
         {
             if (getTimer() >= nextTime && ExternalInterface.available)
             {
+                snapshot = ExternalInterface.call("holdLayout") === true;
                 rows = [];
                 maps = [];
             }
@@ -67,6 +94,9 @@ package org.flixel
                     width:mask?row.width:b.width,height:mask?row.height:b.height,
                     tip:"m_strPopUpText" in obj ? obj.m_strPopUpText : null};
             }
+            if (snapshot && camera.visible && s.alpha > 0 &&
+                (!image || s.pixels.width != row.width || s.pixels.height != row.height || s.alpha != 1))
+                row.argb = encode(s);
             rows.push(row);
         }
 
@@ -106,6 +136,11 @@ package org.flixel
                 cams.push({screen:values(transform(c)),width:c.width,height:c.height,visible:c.visible});
             var data:Object = {scene:getQualifiedClassName(state),width:FlxG.width,height:FlxG.height,
                                cameras:cams,maps:maps,elements:rows,time:getTimer()};
+            if (snapshot)
+            {
+                frozen = true;
+                data.frozen = true;
+            }
             rows = null;
             nextTime = getTimer() + 500;
             ExternalInterface.call("receiveLayout",JSON.stringify(data));

@@ -1,0 +1,13 @@
+{
+  "name": "neo-layout-experiment",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild render.ts --bundle --outfile=bundle.js --minify"
+  },
+  "dependencies": {
+    "esbuild": "0.25.5",
+    "pixi.js": "8.10.2",
+    "typescript": "5.8.3"
+  }
+}

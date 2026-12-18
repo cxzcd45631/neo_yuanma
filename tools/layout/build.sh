@@ -27,6 +27,7 @@ sed -i '/this._state.draw();/i\         LayoutProbe.begin();
  /this._state.draw();/a\         LayoutProbe.finish(this._state);' "$flx/FlxGame.as"
 sed -i '/buffer.copyPixels(this.framePixels/a\                  LayoutProbe.record(this,_loc1_,int(this._flashPoint.x),int(this._flashPoint.y));
  /buffer.draw(this.framePixels/a\                  LayoutProbe.record(this,_loc1_,this._matrix.tx,this._matrix.ty,this._matrix);' "$flx/FlxSprite.as"
+sed -i '/this._total = _loc2_;/a\         if (LayoutProbe.hold()) return;' "$flx/FlxGame.as"
 java -Xmx3g -Duser.language=en -jar "$sdk/lib/mxmlc.jar" \
  -load-config="$sdk/frameworks/flex-config.xml" -compiler.source-path="$work/src" \
  -compiler.external-library-path="$sdk/frameworks/libs/air/airglobal.swc" \
