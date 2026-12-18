@@ -5,7 +5,7 @@ const panels:Record<string,string> = {
     '60x80':'x2_ItmScavengeForest01.png','60x60':'x2_ItmScavengeOffice02.png',
     '60x40':'x2_ItmScavengeGrass01.png'
 };
-const grids=new Set(['200x200','480x240','440x240','400x580','660x220','120x520','680x520']);
+const grids=new Set(['80x120','200x200','480x240','440x240','400x580','660x220','120x520','680x520']);
 export async function panel(ctx:CanvasRenderingContext2D, scene:string, x:number, load:Load,terrain?:number) {
     const {width:w,height:h}=ctx.canvas;
     const key=w+'x'+h;

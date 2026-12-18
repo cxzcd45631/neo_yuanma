@@ -22,7 +22,11 @@ import {
     weight,
     ground,
     sortGrid,
-    transfer,
+    type Stack,
+    moveStack,
+    burden,
+    mass,
+    insert,
     consume,
 } from './exploration';
 import type { Sprite } from 'pixi.js';
@@ -144,6 +148,8 @@ function resume() {
         !encounters.has(data.event)
     )
         return notify('存档格式无效。');
+    if (data.world && !data.world.condition)
+        data.world.gear = { ...freshWorld().gear, ...data.world.gear };
     data.world = { ...freshWorld(), ...data.world };
     if (!data.world.health) return notify('本次冒险已结束，请开始新故事。');
     game = data;
@@ -171,6 +177,7 @@ function audio() {
     else music.pause();
 }
 function go(id: string) {
+    openBag = undefined;
     if (id === 'craft') {
         chosen = [];
         recipeIndex = -1;
@@ -484,9 +491,11 @@ function endTurn(activity: Activity = 'wait') {
 }
 function survival() {
     const s = game.world;
+    const loadName = ['轻便', '略重', '沉重', '过重'][burden(s)];
     const bars: Record<number, [number, string, string]> = {
         70: [s.food, '饱腹', '饥饿'],
         100: [s.water, '润泽', '口渴'],
+        160: [Math.max(0, 100 - weight(s)), loadName, loadName],
         130: [s.energy, '精神', '疲劳'],
         250: [s.health, '健康', '虚弱'],
     };
@@ -714,6 +723,8 @@ function landscape(mini: boolean) {
                 if (!distance) return go('bag');
                 if (type.bPassable !== '1') return notify('无法通行。');
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
+                if (burden(s) === 3) return notify('负重过高不能移动。');
+                s.energy = Math.max(0, s.energy - Math.ceil((Number(type.nTerrainCost) * burden(s)) / 2));
                 if (danger) s.fight = startFight([s.x, s.y]);
                 s.x = t.x;
                 s.y = t.y;
@@ -727,7 +738,12 @@ function landscape(mini: boolean) {
             },
         );
     }
-    for (const image of ['Person.png', 'CreItmHospitalGown.png']) {
+    for (const image of [
+        'Person.png',
+        ...[s.gear['上衣'], s.gear['外套'], s.gear['护甲']]
+            .filter(Boolean)
+            .map((id) => kinds[id].image.replace('x2_', 'Cre').replace('Stored', '')),
+    ]) {
         const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
         e.scaleImage = mini;
     }
@@ -735,8 +751,27 @@ function landscape(mini: boolean) {
     frame.elements.push(...ui);
     frame.elements.forEach((e, i) => (e.order = i));
 }
+let openBag: Stack | undefined;
 function inventory() {
     const s = game.world;
+    if (!openBag || !s.pack.includes(openBag)) openBag = undefined;
+    const pocket = openBag;
+    const carried = pocket ? (pocket.inside ??= []) : s.pack;
+    const size = kinds[pocket ? '5.3' : '5.5'].capacity!;
+    function unload(slot: string, toPack: boolean) {
+        if (!removeGear(s, slot, toPack)) return notify('空间不足，请先整理。');
+        openBag = undefined;
+        changed();
+    }
+    for (const e of frame.elements) if (e.image === 'x2_ItmHospitalGown.png') e.alpha = 0;
+    for (const slot of ['上衣', '外套', '护甲']) {
+        const id = s.gear[slot];
+        if (!id) continue;
+        const name = kinds[id].image.replace('Stored', '');
+        const tall = id === '78.4' || id === '78.2';
+        const e = add(name, 418, tall ? 30 : 48, 484, tall ? 600 : 564);
+        action(e, kinds[id].name + ' · 点击卸下', (shift) => unload(slot, shift));
+    }
     if (s.gear['肩背']) add('x2_ItmCrowbarSlingWorn.png', 418, 30, 484, 600);
     if (s.gear['颈部'] === '100.2') add('x2_ItmBinocularsStrapWorn.png', 620, 95, 80, 166);
     if (s.gear['颈部'] === '100.4') add('x2_ItmRifleScopeStrapWorn.png', 600, 110, 120, 98);
@@ -746,26 +781,43 @@ function inventory() {
         const k = kinds[held];
         add(k.image, 546 - k.w * 10, 350 - k.h * 10, k.w * 20, k.h * 20);
     }
-    add('x2_ItmBackpack.png', 790, 59, 120, 140);
-    add(null, 925, 39, 200, 200);
-    label('背包 ' + weight(s).toFixed(2) + ' kg', 925, 243, 400, 40);
-    label('点击收放物品\n拖动调整位置\nShift + 点击\n使用或装备', 1135, 112, 218, 190);
-    for (const [i, slot] of ['手持', '肩背', '颈部'].entries()) {
+    if (s.gear['背包']) {
+        const bag = add('x2_ItmBackpack.png', 790, 59, 120, 140);
+        action(bag, '点击卸下背包并保留内容', () => unload('背包', false));
+        add(null, 925, 39, size[0] * 20, size[1] * 20);
+    }
+    const load = weight(s);
+    label('负重 ' + load.toFixed(2) + ' / 100 kg', 925, 243, 415, 40, load >= 25 ? 0xffab52 : 0xffffff);
+    label('Shift + 点击\n装备或打开袋子', 1135, 112, 218, 92);
+    if (pocket) {
+        const back = label(' 返回背包', 1010, 46, 120, 34);
+        back.text!.size = 26;
+        back.background = '#354339';
+        back.solid = true;
+        action(back, '返回背包', () => {
+            openBag = undefined;
+            refresh();
+        });
+    }
+    for (const [i, slot] of ['手持', '肩背', '颈部', '上衣', '外套', '护甲'].entries()) {
         const id = s.gear[slot],
-            y = 302 + i * 92;
-        label(slot, 930, y, 90, 34);
+            y = 302 + (i % 3) * 92,
+            x = i < 3 ? 930 : 1155;
+        label(slot, x, y, 90, 34);
         if (!id) continue;
         const k = kinds[id],
-            icon = add(k.image, 1010, y, Math.min(230, k.w * 20), Math.min(78, k.h * 20));
+            icon = add(k.image, x + 74, y, Math.min(i < 3 ? 140 : 96, k.w * 20), Math.min(70, k.h * 20));
         icon.scaleImage = icon.solid = true;
-        action(icon, k.name + ' · 点击卸到地上，Shift 点击放回背包', (shift) =>
-            removeGear(s, slot, shift) ? changed() : notify('空间不足。'),
-        );
+        const percent = Math.ceil((s.condition[slot] ?? 1) * 100);
+        label(percent + '%', x, y + 32, 75, 25, percent <= 25 ? 0xff7540 : 0xc5d5c9).text!.size = 23;
+        action(icon, k.name + ' · 点击卸到地上，Shift 点击放回背包', (shift) => unload(slot, shift));
     }
     for (const pack of [false, true]) {
-        const list = pack ? s.pack : ground(s);
+        const list = pack ? carried : ground(s);
         const sort = frame.elements.find((e) => e.order === (pack ? 67 : 92))!;
-        action(sort, '整理物品', () => (sortGrid(list, pack) ? changed() : notify('空间不足。')));
+        action(sort, '整理物品', () =>
+            sortGrid(list, pack ? size : false) ? changed() : notify('空间不足。'),
+        );
         for (const a of list) {
             const k = kinds[a.id],
                 x = (pack ? 925 : 65) + 20 * a.x,
@@ -779,8 +831,26 @@ function inventory() {
             }
             action(
                 e,
-                k.name + ' × ' + a.n + ' · ' + (k.weight * a.n).toFixed(2) + ' kg',
+                k.name +
+                    ' × ' +
+                    a.n +
+                    ' · ' +
+                    mass(a).toFixed(2) +
+                    ' kg' +
+                    (a.condition ? ' · 耐久 ' + Math.ceil(a.condition * 100) + '%' : ''),
                 (shift) => {
+                    if (shift && pack && a.id === '5.3') {
+                        openBag = a;
+                        refresh();
+                        return;
+                    }
+                    if (shift && pack && pocket) {
+                        if (!insert(s.pack, a.id, a.n, true, undefined, undefined, a))
+                            return notify('背包空间不足。');
+                        list.splice(list.indexOf(a), 1);
+                        changed();
+                        return;
+                    }
                     if (shift && slotsByItem[a.id])
                         return equip(s, a) ? changed() : notify('无法换装，空间不足。');
                     if (shift && pack) {
@@ -796,7 +866,9 @@ function inventory() {
                         s.message = '已使用' + k.name;
                         return changed();
                     }
-                    if (!transfer(s, a, !pack)) return notify('空间不足。');
+                    if (!pack && !s.gear['背包']) return notify('请先装备背包。');
+                    if (!moveStack(a, list, pack ? ground(s) : carried, pack ? false : size))
+                        return notify('空间不足。');
                     changed();
                 },
                 (px, py) => {
@@ -806,7 +878,19 @@ function inventory() {
                     if (!dest && !(px >= 65 && px < 465 && py >= 39 && py < 619)) return;
                     const col = Math.floor((px - (dest ? 925 : 65)) / 20),
                         row = Math.floor((py - 39) / 20);
-                    if (!transfer(s, a, dest, col, row)) return notify('位置被占用或空间不足。');
+                    if (dest && !s.gear['背包']) return notify('请先装备背包。');
+                    const target =
+                        dest && !pocket
+                            ? carried.find((b) => b.id === '5.3' && b !== a && b.x === col && b.y === row)
+                            : undefined;
+                    if (target) {
+                        if (!moveStack(a, list, (target.inside ??= []), kinds[target.id].capacity!))
+                            return notify('袋子空间不足。');
+                        changed();
+                        return;
+                    }
+                    if (!moveStack(a, list, dest ? carried : ground(s), dest ? size : false, col, row))
+                        return notify('位置被占用或空间不足。');
                     changed();
                 },
             );
@@ -865,8 +949,9 @@ async function crafting() {
                 const { name, image } = items.get(id)!;
                 return { name, image, id };
             });
+        for (const id of [s.gear['上衣'], s.gear['外套'], s.gear['护甲']].filter(Boolean))
+            materials.push({ id, image: kinds[id].image, name: kinds[id].name });
         for (const [image, name] of [
-            ['HospitalGown', '病号服'],
             ['Talisman', '护身符'],
             ['HospitalWristStrap', '医院腕带'],
         ]) {

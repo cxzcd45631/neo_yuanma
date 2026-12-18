@@ -1,6 +1,16 @@
 import { load } from './engine';
 type Row = Record<string, string>;
-type Kind = { name: string; image: string; w: number; h: number; max: number; weight: number };
+type Kind = {
+    use: number;
+    hour: number;
+    capacity?: [number, number];
+    name: string;
+    image: string;
+    w: number;
+    h: number;
+    max: number;
+    weight: number;
+};
 export const kinds: Record<string, Kind> = {};
 let map: number[][], terrain: Row[];
 let camps: Row[] = [];
@@ -49,6 +59,12 @@ export async function initWorld(
             '100.2',
             '100.4',
             '22.0',
+            '78.4',
+            '78.1',
+            '78.7',
+            '78.2',
+            '5.3',
+            '5.5',
         ].map(async (id) => {
             const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
             const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
@@ -60,13 +76,18 @@ export async function initWorld(
                 h: Math.ceil(img.height / 20),
                 max: Math.max(1, +r.nStackLimit),
                 weight: +r.fWeight,
+                use: +r.fDegradePerUse,
+                hour: +r.fEquipDegradePerHour,
+                capacity: r.aCapacities
+                    ? (r.aCapacities.split('x').map(Number) as [number, number])
+                    : undefined,
             };
         }),
     );
     readRecipes(types, recipes, ingredients, loot);
 }
 
-type Stack = { id: string; n: number; x: number; y: number };
+export type Stack = { condition?: number; inside?: Stack[]; id: string; n: number; x: number; y: number };
 type Part = { count: number; ids: string[] };
 type Recipe = { name: string; output: string; cost: number; parts: Part[] };
 export const book: Recipe[] = [];
@@ -83,6 +104,7 @@ function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row
             const [count, group] = rule.split('x');
             const spec = ingredients.find((row) => row.nID === group)!;
             const ids = Object.keys(kinds)
+                .filter((id) => !id.startsWith('5.') && !id.startsWith('78.'))
                 .filter((key) => key !== output)
                 .sort()
                 .filter((key) => {
@@ -140,7 +162,8 @@ export function freshWorld() {
         water: 80,
         bandaged: false,
         fight: null as import('./combat').Fight | null,
-        gear: {} as Record<string, string>,
+        condition: {} as Record<string, number>,
+        gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
         site: '',
         alerted: [] as string[],
         tools: [] as string[],
@@ -158,15 +181,57 @@ export const location = (s: World) => s.x + ',' + s.y;
 export function ground(s: World) {
     return (s.ground[location(s)] ??= []);
 }
-export function weight(s: World) {
-    return s.pack.reduce((sum, a) => sum + kinds[a.id].weight * a.n, 0);
+export function mass(a: Stack): number {
+    return kinds[a.id].weight * a.n + (a.inside ?? []).reduce((v, b) => v + mass(b), 0);
 }
-export function insert(list: Stack[], id: string, n: number, pack: boolean, x?: number, y?: number) {
+export function weight(s: World) {
+    return (
+        Object.values(s.gear).reduce((v, id) => v + kinds[id].weight, 0) +
+        s.pack.reduce((v, a) => v + mass(a), 0)
+    );
+}
+export function burden(s: World) {
+    const n = weight(s);
+    return n >= 100 ? 3 : n >= 50 ? 2 : n >= 25 ? 1 : 0;
+}
+export function wear(s: World, slot: string, loss: number) {
+    const id = s.gear[slot];
+    if (!id || !loss) return '';
+    const left = (s.condition[slot] ?? 1) - loss;
+    if (left > 1e-8) {
+        s.condition[slot] = left;
+        return '';
+    }
+    delete s.gear[slot];
+    delete s.condition[slot];
+    return kinds[id].name + '已损坏。';
+}
+export function useGear(s: World, slot: string) {
+    const id = s.gear[slot];
+    return id ? wear(s, slot, kinds[id].use) : '';
+}
+export type Grid = boolean | [number, number];
+export function insert(
+    list: Stack[],
+    id: string,
+    n: number,
+    pack: Grid,
+    x?: number,
+    y?: number,
+    meta: Pick<Stack, 'condition' | 'inside'> = {},
+) {
     const { w, h, max } = kinds[id],
-        cols = pack ? 10 : 20,
-        rows = pack ? 10 : 29;
+        cols = Array.isArray(pack) ? pack[0] : pack ? 10 : 20,
+        rows = Array.isArray(pack) ? pack[1] : pack ? 10 : 29;
     for (const a of list) {
-        if (a.id !== id || (x !== undefined && (a.x !== x || a.y !== y))) continue;
+        if (
+            a.inside ||
+            meta.inside ||
+            (a.condition ?? 1) !== (meta.condition ?? 1) ||
+            a.id !== id ||
+            (x !== undefined && (a.x !== x || a.y !== y))
+        )
+            continue;
         const count = Math.min(max - a.n, n);
         a.n += count;
         n -= count;
@@ -188,25 +253,30 @@ export function insert(list: Stack[], id: string, n: number, pack: boolean, x?: 
         )
             continue;
         const count = Math.min(max, n);
-        list.push({ id, n: count, x: left, y: top });
+        list.push({ id, n: count, x: left, y: top, condition: meta.condition, inside: meta.inside });
         n -= count;
         if (!n) return true;
     }
     return false;
 }
-export function transfer(s: World, a: Stack, pack: boolean, x?: number, y?: number) {
-    const from = s.pack.includes(a) ? s.pack : ground(s),
-        to = pack ? s.pack : ground(s);
+export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number) {
+    if (
+        (Array.isArray(grid) && grid[0] === 4 && a.id === '5.3') ||
+        !from.includes(a) ||
+        a.inside === to ||
+        (a.id === '5.5' && grid)
+    )
+        return false;
     const next = structuredClone(to.filter((b) => b !== a));
-    if (!insert(next, a.id, a.n, pack, x, y)) return false;
+    if (!insert(next, a.id, a.n, grid, x, y, a)) return false;
     from.splice(from.indexOf(a), 1);
     to.splice(0, to.length, ...next);
     return true;
 }
-export function sortGrid(list: Stack[], pack: boolean) {
+export function sortGrid(list: Stack[], pack: Grid) {
     const next: Stack[] = [];
     for (const a of [...list].sort((a, b) => kinds[b.id].h - kinds[a.id].h)) {
-        if (!insert(next, a.id, a.n, pack)) return false;
+        if (!insert(next, a.id, a.n, pack, undefined, undefined, a)) return false;
     }
     list.splice(0, list.length, ...next);
     return true;
@@ -238,6 +308,12 @@ export function nearby(s: World, mini: boolean) {
     return result;
 }
 export const slotsByItem: Record<string, string> = {
+    '78.4': '上衣',
+    '78.1': '上衣',
+    '78.7': '外套',
+    '78.2': '护甲',
+    '5.5': '背包',
+    '16.1': '手持',
     '21.0': '手持',
     '29.0': '手持',
     '23.0': '手持',
@@ -247,20 +323,38 @@ export const slotsByItem: Record<string, string> = {
 };
 export function equip(s: World, a: Stack) {
     const slot = slotsByItem[a.id];
-    if (!slot) return false;
     const from = s.pack.includes(a) ? s.pack : ground(s);
-    if (!from.includes(a)) return false;
-    const next = structuredClone(from.filter((b) => b !== a));
+    if (!slot || !from.includes(a)) return false;
+    if (slot === '背包' && (s.gear[slot] || from === s.pack)) return false;
+    const next = structuredClone(from);
+    const index = from.indexOf(a);
+    if (--next[index].n === 0) next.splice(index, 1);
     const old = s.gear[slot];
-    if (old && !insert(next, old, 1, from === s.pack)) return false;
+    if (
+        old &&
+        !insert(next, old, 1, from === s.pack, undefined, undefined, { condition: s.condition[slot] })
+    )
+        return false;
     from.splice(0, from.length, ...next);
     s.gear[slot] = a.id;
+    s.condition[slot] = a.condition ?? 1;
+    if (slot === '背包') s.pack = a.inside ?? [];
     return true;
 }
 export function removeGear(s: World, slot: string, toPack: boolean) {
     const id = s.gear[slot];
-    if (!id || !insert(toPack ? s.pack : ground(s), id, 1, toPack)) return false;
+    if (!id || (toPack && (!s.gear['背包'] || slot === '背包'))) return false;
+    const contents = slot === '背包' ? s.pack : undefined;
+    if (
+        !insert(toPack ? s.pack : ground(s), id, 1, toPack, undefined, undefined, {
+            condition: s.condition[slot],
+            inside: contents,
+        })
+    )
+        return false;
+    if (contents) s.pack = [];
     delete s.gear[slot];
+    delete s.condition[slot];
     return true;
 }
 export function terrainCode(s: World) {
@@ -335,6 +429,9 @@ export function search(s: World) {
     if (s.site === 'Cryo01' || s.site === 'Garage01') drops.push(['23.0', 1]);
     if (s.site === 'Forest01' || s.site === 'Office01') drops.push(['100.0', 1]);
     if (s.site === 'Apt02' || s.site === 'Grass01') drops.push(['100.1', 1]);
+    if (s.site === 'Cryo01') drops.push(['5.3', 2], ['78.1', 1]);
+    if (s.site === 'Forest01' || s.site === 'Apt02') drops.push(['78.7', 1]);
+    if (s.site === 'Office01' || s.site === 'Garage01') drops.push(['78.2', 1]);
     const stats = searchStats(s);
     if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
     if (stats.loot >= 50) drops.push(['98.11', 1]);
@@ -419,7 +516,13 @@ export function advance(s: World, cut: boolean, activity: Activity) {
             s.health += (resting ? 6 : 3) + Math.round(Number(camp.m_fHealPerHourMod) * 100);
     }
     s.health = Math.min(100, Math.max(0, s.health));
-    s.ap = s.health === 0 ? 0 : s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4;
+    const load = burden(s);
+    s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - [0, 1, 3, 4][load]) : 0;
+    for (const [slot, id] of Object.entries(s.gear)) {
+        if (slot === '背包') continue;
+        const broken = wear(s, slot, kinds[id].hour);
+        if (broken) effects.push(broken);
+    }
     if (s.health !== before) effects.push('健康 ' + (s.health > before ? '+' : '') + (s.health - before));
     s.message = [sleeping ? '睡眠一小时' : resting ? '休息一小时' : '新回合开始', ...effects].join(' · ');
 }

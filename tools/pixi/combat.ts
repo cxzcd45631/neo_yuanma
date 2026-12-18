@@ -1,4 +1,4 @@
-import { ground, insert, location, type World } from './exploration';
+import { useGear, wear, ground, insert, location, type World } from './exploration';
 export type Fight = {
     origin: [number, number];
     hp: number;
@@ -80,6 +80,10 @@ export function resolve(s: World, skills: string[]) {
             (skills.includes('91.8') ? 4 : 0) +
             (f.opening ? 15 : 0);
         f.hp -= hit;
+        if (equipped !== '拳头') {
+            const broken = useGear(s, '手持');
+            if (broken) log.push(broken);
+        }
         log.push('击中狗人，造成 ' + hit + ' 点伤害');
         f.opening = false;
     }
@@ -98,8 +102,17 @@ export function resolve(s: World, skills: string[]) {
     } else {
         f.visible = true;
         f.last = '攻击';
-        const loss = guard ? 0 : Math.max(1, 11 - (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0));
+        const loss = guard
+            ? 0
+            : Math.max(
+                  1,
+                  11 - (s.gear['护甲'] ? 5 : 0) - (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0),
+              );
         s.health = Math.max(0, s.health - loss);
+        if (loss && s.gear['护甲']) {
+            const broken = wear(s, '护甲', 0.05);
+            if (broken) log.push(broken);
+        }
         log.push(guard ? '挡住攻击，下次反击增强' : '狗人扑击，健康 -' + loss);
         f.opening = guard;
         f.cover = false;

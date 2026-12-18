@@ -108,7 +108,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.keyboard.up('Shift')
     assert saved()['world']['bandaged']
     click(30,590,'craft')
-    for x,name in [(195,'病号服'),(255,'护身符'),(295,'医院腕带')]:
+    for x,name in [(195,'病服'),(255,'护身符'),(295,'医院腕带')]:
         page.mouse.move(x,49)
         assert name in page.inner_text('aside')
     click(140,16,'craft')
@@ -204,6 +204,48 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['world']['gear']['颈部']=='100.2'
     click(1020,493,'bag')
     assert '颈部' not in saved()['world']['gear']
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'bag',skills:[],event:2115,visited:[2],selected:[],world:{pack:[{id:'5.3',x:0,y:0,n:1},{id:'86.8',n:4,x:2,y:0}],ground:{'20,164':[{id:'78.7',x:0,y:0,n:1},{id:'78.2',x:5,y:0,n:1},{id:'21.0',x:12,y:0,n:2}]}}}))""")
+    click(740,51,'bag')
+    def shiftclick(x,y):
+        page.keyboard.down('Shift')
+        click(x,y,'bag')
+        page.keyboard.up('Shift')
+    click(975,49,'bag',drag=(935,49))
+    shiftclick(935,49)
+    assert saved()['world']['pack'][0]['inside'][0]['n']==4
+    click(1060,60,'bag')
+    shiftclick(75,49)
+    shiftclick(175,49)
+    shiftclick(315,49)
+    w=saved()['world']
+    assert w['gear']['护甲']=='78.2' and w['gear']['外套']=='78.7'
+    assert w['ground']['20,164'][0]['n']==1
+    click(850,120,'bag')
+    assert not saved()['world']['pack']
+    page.reload()
+    ready('menu2')
+    click(740,51,'bag')
+    a=next(a for a in saved()['world']['ground']['20,164'] if a['id']=='5.5')
+    shiftclick(75+a['x']*20,49+a['y']*20)
+    assert saved()['world']['pack'][0]['inside'][0]['n']==4
+    click(30,430,'map2')
+    click(680,320,'battle')
+    move(210)
+    move(90)
+    move(90)
+    w=saved()['world']
+    assert abs(w['condition']['手持']-.8)<1e-6 and w['condition']['护甲']<1
+    page.reload()
+    ready('menu2')
+    w['fight']=None
+    w['gear']['手持']='16.1'
+    w['x'],w['y']=20,164
+    page.evaluate('''w=>localStorage.setItem('neo.story.v1',JSON.stringify({scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:w}))''',w)
+    click(740,51,'map2')
+    click(840,280)
+    assert '负重过高' in page.inner_text('output')
     assert not errors,errors
     browser.close()
     server.shutdown()
