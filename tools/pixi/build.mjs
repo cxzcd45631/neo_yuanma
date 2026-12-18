@@ -7,7 +7,7 @@ await build({ ...options, entryPoints: ['render.ts'], outfile: 'bundle.js' });
 // Compile the stable parts of the captured layouts. Save files never contain
 // a captured frame, and the playable page never requests a sample at runtime.
 const layouts = {};
-for (const scene of 'menu2 options pause new2 cryo map2 bag body craft camp vehicle traits minimap'.split(
+for (const scene of 'menu2 options pause new2 cryo map2 bag body craft camp vehicle traits minimap battle'.split(
     ' ',
 )) {
     const { elements, cameras, maps, width, height } = JSON.parse(
@@ -22,6 +22,7 @@ for (const scene of 'menu2 options pause new2 cryo map2 bag body craft camp vehi
                 scene === 'cryo' &&
                 (e.width === 520 || (e.text && e.x >= 593) || e.image?.startsWith('x2_Itm'))
             ) &&
+            !(scene === 'battle' && [8, 70, 71, 72, 73].includes(e.order)) &&
             !(scene === 'traits' && e.image?.startsWith('x2_Itm')) &&
             !(scene === 'craft' && e.image?.startsWith('x2_Itm')) &&
             !e.text?.value.startsWith('Hex Movement'),

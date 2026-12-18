@@ -34,6 +34,10 @@ export async function initWorld(
             '86.1',
             '86.2',
             '18.0',
+            '18.1',
+            '16.1',
+            '21.0',
+            '29.0',
             '22.0',
         ].map(async (id) => {
             const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
@@ -62,7 +66,7 @@ function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row
     const props = new Map(
         types.map((r) => [r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties ?? '').split(','))]),
     );
-    for (const id of ['35', '19', '26']) {
+    for (const id of ['35', '19', '26', '20', '46', '51']) {
         const r = recipes.find((row) => row.nID === id)!;
         const output = loot.find((row) => row.id === r.nTreasureID)!.aTreasures.split('x')[0];
         const parts = r.strConsumed.split('+').map((rule) => {
@@ -124,6 +128,8 @@ export function freshWorld() {
         food: 80,
         water: 80,
         bandaged: false,
+        fight: null as import('./combat').Fight | null,
+        defeated: [] as string[],
         health: 100,
         energy: 90,
         bleeding: 0,
@@ -139,7 +145,7 @@ export function ground(s: World) {
 export function weight(s: World) {
     return s.pack.reduce((sum, a) => sum + kinds[a.id].weight * a.n, 0);
 }
-function insert(list: Stack[], id: string, n: number, pack: boolean, x?: number, y?: number) {
+export function insert(list: Stack[], id: string, n: number, pack: boolean, x?: number, y?: number) {
     const { w, h, max } = kinds[id],
         cols = pack ? 10 : 20,
         rows = pack ? 10 : 29;
@@ -312,4 +318,24 @@ export function advance(s: World, cut: boolean, activity: Activity) {
     s.ap = s.health === 0 ? 0 : s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4;
     if (s.health !== before) effects.push('健康 ' + (s.health > before ? '+' : '') + (s.health - before));
     s.message = [sleeping ? '睡眠一小时' : resting ? '休息一小时' : '新回合开始', ...effects].join(' · ');
+}
+
+// A stack may satisfy more than one ingredient group. Reserve each unit only once.
+export function planRecipe(s: World, r: Recipe) {
+    const available = new Map(Object.keys(kinds).map((id) => [id, quantity(s, id)]));
+    const plan: string[] = [];
+    function assign(i: number): boolean {
+        if (i === r.parts.length) return true;
+        const part = r.parts[i];
+        for (const id of part.ids) {
+            const count = available.get(id)!;
+            if (count < part.count) continue;
+            available.set(id, count - part.count);
+            plan[i] = id;
+            if (assign(i + 1)) return true;
+            available.set(id, count);
+        }
+        return false;
+    }
+    return assign(0) ? plan : null;
 }

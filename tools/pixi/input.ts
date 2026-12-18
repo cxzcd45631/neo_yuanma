@@ -37,7 +37,7 @@ export async function bind(actions: Actions, sprites: Map<Draw, Sprite>) {
         list.map(async ([e, action]) => {
             const sprite = sprites.get(e)!;
             const normal = sprite.texture;
-            const name = e.image!;
+            const name = e.image ?? 'blank.png';
             const stem = name.replace(/(_off|_on)?\.png$/, '');
             const variant = (suffix: string) =>
                 buttons.has(stem + suffix) ? texture(stem + suffix) : normal;

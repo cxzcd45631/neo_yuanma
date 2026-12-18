@@ -1,0 +1,111 @@
+import { ground, insert, location, type World } from './exploration';
+export type Fight = {
+    origin: [number, number];
+    hp: number;
+    range: number;
+    round: number;
+    visible: boolean;
+    cover: boolean;
+    opening: boolean;
+    choice: string;
+    last: string;
+};
+export function hostile(s: World, x: number, y: number) {
+    return (
+        ((x === 19 && y === 165) || (x * 17 + y * 13) % 23 === 0) &&
+        !s.defeated.includes(x + ',' + y) &&
+        !(x === 20 && y === 164)
+    );
+}
+export function encounter(origin: [number, number]): Fight {
+    return {
+        origin,
+        hp: 60,
+        range: 3,
+        round: 1,
+        visible: false,
+        cover: false,
+        opening: false,
+        choice: '',
+        last: '',
+    };
+}
+export function weapon(s: World) {
+    if (
+        s.fight?.visible &&
+        s.fight.range > 1 &&
+        s.pack.some((a) => a.id === '29.0') &&
+        s.pack.some((a) => a.id === '86.8')
+    )
+        return '弹弓';
+    return s.pack.some((a) => a.id === '21.0') ? '玻璃小刀' : '拳头';
+}
+export function moves(f: Fight, s: World) {
+    if (!f.visible) return ['37', '32', '34', 'wait'];
+    return [
+        ...(weapon(s) === '弹弓' ? ['41'] : []),
+        ...(f.range <= 1 ? ['33', '44', '43'] : ['28', '30']),
+        '29',
+        '32',
+        '31',
+        'wait',
+    ];
+}
+export function resolve(s: World, skills: string[]) {
+    const f = s.fight!;
+    const move = f.choice;
+    if (!moves(f, s).includes(move)) return;
+    const log: string[] = [];
+    const attack = move === '33' || move === '41';
+    const guard = move === '44' || move === '43';
+    if (move === '37' || move === '31') {
+        [s.x, s.y] = f.origin;
+        s.fight = null;
+        s.message = '你逃回了上一格。';
+        return;
+    }
+    if (move === '32') f.cover = true;
+    if (move === '34' || f.round >= 2) f.visible = true;
+    if (move === '29') f.range++;
+    if (move === '28' || move === '30') f.range = Math.max(1, f.range - (move === '30' ? 2 : 1));
+    if (attack) {
+        const equipped = weapon(s);
+        if (move === '41') {
+            const ammo = s.pack.find((a) => a.id === '86.8')!;
+            if (--ammo.n === 0) s.pack.splice(s.pack.indexOf(ammo), 1);
+        }
+        const hit =
+            (equipped === '玻璃小刀' ? 24 : equipped === '弹弓' ? 20 : 15) +
+            (skills.includes(move === '41' ? '91.16' : '91.3') ? 6 : 0) +
+            (skills.includes('91.8') ? 4 : 0) +
+            (f.opening ? 15 : 0);
+        f.hp -= hit;
+        log.push('击中狗人，造成 ' + hit + ' 点伤害');
+        f.opening = false;
+    }
+    if (f.hp <= 0) {
+        s.defeated.push(location(s));
+        s.fight = null;
+        insert(ground(s), '16.1', 1, false);
+        const loot = insert(ground(s), '4.2', 1, false);
+        s.message = '狗人倒下了。' + (loot ? '地上有干净的布，按 Q 拾取。' : '地面已满。');
+        return;
+    }
+    if (f.range > 1) {
+        f.range--;
+        f.last = '前进';
+        log.push('狗人逼近');
+    } else {
+        f.visible = true;
+        f.last = '攻击';
+        const loss = guard ? 0 : Math.max(1, 11 - (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0));
+        s.health = Math.max(0, s.health - loss);
+        log.push(guard ? '挡住攻击，下次反击增强' : '狗人扑击，健康 -' + loss);
+        f.opening = guard;
+        f.cover = false;
+    }
+    s.energy = Math.max(0, s.energy - (move === '30' ? 5 : 1));
+    s.message = log.join(' · ');
+    f.choice = '';
+    f.round++;
+}

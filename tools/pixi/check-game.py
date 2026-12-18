@@ -108,13 +108,13 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
         page.mouse.move(x,49)
         assert name in page.inner_text('aside')
     click(140,16,'craft')
-    click(96,68,'craft')
+    click(96,52,'craft')
     click(1230,282,'craft')
     assert saved()['world']['ap']==3.99
     assert any(a['id']=='86.2' for a in saved()['world']['ground']['20,164'])
     click(1230,282)
     assert '材料不足' in page.inner_text('output')
-    click(98,222,'craft')
+    click(98,82,'craft')
     click(1230,282,'craft')
     assert any(a['id']=='18.0' for a in saved()['world']['ground']['20,164'])
     click(30,430,'map2')
@@ -156,6 +156,24 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(100,425,'cryo')
     story(20)
     story(16)
+    page.reload()
+    ready('menu2')
+    page.evaluate("localStorage.setItem('neo.story.v1',JSON.stringify({scene:'map2',skills:[],event:2115,visited:[2,12,2117],selected:[]}))")
+    click(740,51,'map2')
+    click(680,320,'battle')
+    def move(x,scene='battle'):
+        click(x,390,'battle')
+        click(1150,435,scene)
+    move(90,'map2')
+    click(680,320,'battle')
+    move(210)
+    move(90)
+    assert saved()['world']['fight']['range']==1
+    move(150)
+    for i in range(3):
+        move(90,'map2' if i==2 else 'battle')
+    assert saved()['world']['defeated']==['19,165']
+    assert any(a['id']=='16.1' for a in saved()['world']['ground']['19,165'])
     assert not errors,errors
     browser.close()
     server.shutdown()

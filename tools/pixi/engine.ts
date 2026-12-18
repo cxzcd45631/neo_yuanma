@@ -12,6 +12,7 @@ export type Draw = Rect & {
     alpha: number;
     order: number;
     text?: Label;
+    background?: string;
     frame: number;
     x: number;
     y: number;
@@ -159,6 +160,10 @@ export async function draw(scene: string, frame: Frame, mode = 'live', sprites?:
             canvas.height = e.height;
             const ctx = canvas.getContext('2d')!;
             if (e.text) {
+                if (e.background) {
+                    ctx.fillStyle = e.background;
+                    ctx.fillRect(0, 0, e.width, e.height);
+                }
                 if (await paintText(ctx, e.text)) stats.overflow.push(e.order);
                 stats.text++;
             } else if (await panel(ctx, scene, e.x, load)) stats.generated++;

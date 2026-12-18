@@ -1,3 +1,4 @@
+import { hostile, encounter as startFight, moves, weapon, resolve } from './combat';
 import {
     advance,
     type Activity,
@@ -5,6 +6,7 @@ import {
     shelter,
     location as tileKey,
     book,
+    planRecipe,
     craft,
     quantity,
     freshWorld,
@@ -119,7 +121,7 @@ function resume() {
     const data = read(saveKey);
     if (!data) return notify('尚无存档，请先开始新的故事。');
     if (
-        !['new2', 'cryo', ...Object.values(panels)].includes(data.scene) ||
+        !['battle', 'new2', 'cryo', ...Object.values(panels)].includes(data.scene) ||
         !Array.isArray(data.skills) ||
         !data.skills.every((id: string) => roster.has(id)) ||
         !Array.isArray(data.visited) ||
@@ -176,7 +178,7 @@ function leave() {
     if (scene === 'options') return go(returnTo);
     if (scene === 'pause') return go(game.scene);
     if (scene === 'menu2') return;
-    if (!['new2', 'cryo', 'map2'].includes(scene)) go('map2');
+    if (!['battle', 'new2', 'cryo', 'map2'].includes(scene)) go('map2');
     else go('pause');
 }
 function openPanel(id: string) {
@@ -565,6 +567,8 @@ function landscape(mini: boolean) {
             x: dx,
             y: dy,
         });
+        const danger = hostile(s, t.x, t.y);
+        if (!mini && danger && t.visible) add('CreDogman.png', 710 + dx, 253 + dy, 100, 77);
         if (mini || distance > 1) continue;
         const e = add('HexHilight.png', 710 + dx, 254 + dy, 100, 76);
         e.alpha = 0.001;
@@ -572,14 +576,19 @@ function landscape(mini: boolean) {
             e,
             distance === 0
                 ? type.strName + ' · 查看地面'
-                : type.strName + ' · ' + type.nTerrainCost + ' 行动点',
+                : (danger ? '狗人出没 · ' : '') + type.strName + ' · ' + type.nTerrainCost + ' 行动点',
             () => {
                 if (!distance) return go('bag');
                 if (type.bPassable !== '1') return notify('无法通行。');
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
+                if (danger) s.fight = startFight([s.x, s.y]);
                 s.x = t.x;
                 s.y = t.y;
                 s.ap = Math.max(0, s.ap - Number(type.nTerrainCost));
+                if (danger) {
+                    s.message = '附近有动静，侦查或逃跑。';
+                    return go('battle');
+                }
                 s.message = '到达' + type.strName + (ground(s).length ? '，地上有物品。' : '。');
                 changed();
             },
@@ -654,7 +663,7 @@ async function crafting() {
     const recipe = book[recipeIndex];
     function select(index: number) {
         recipeIndex = index;
-        chosen = [];
+        chosen = planRecipe(s, book[index]) ?? [];
         refresh();
     }
     function icon(id: string, x: number, y: number, run: () => void) {
@@ -682,12 +691,15 @@ async function crafting() {
     }
     if (recipeTab) {
         book.forEach((r, i) => {
-            const y = 54 + i * 160;
-            icon(r.output, 90, y, () => select(i));
-            label(r.name, 224, y, 240, 40, i === recipeIndex ? 0x8cec75 : 0xffffff);
-            label('附近 ' + quantity(s, r.output), 224, y + 42, 230, 40);
+            const ready = planRecipe(s, r);
+            const row = label(' ' + r.name, 73, 39 + i * 29, 400, 28, ready ? 0xafff91 : 0xeeeeee);
+            row.background = i === recipeIndex ? '#526453' : '#333333';
+            row.solid = true;
+            const needs = r.parts
+                .map((p) => p.ids.map((id) => kinds[id].name).join(' / ') + ' × ' + p.count)
+                .join('\n');
+            action(row, needs + '\n消耗 ' + r.cost + ' 行动点', () => select(i));
         });
-        label('点击左侧图标选择配方', 83, 552, 390, 55);
     } else {
         const materials = game.skills
             .filter((id) => id.startsWith('91.'))
@@ -742,21 +754,24 @@ async function crafting() {
     }
     if (!recipe) return;
     let left = 656;
+    const reserved = new Map<string, number>();
     recipe.parts.forEach((part, i) => {
-        const x = 680 + i * 320;
+        const x = 660 + i * 218;
         const id = (chosen[i] ??= part.ids.find((key) => quantity(s, key) >= part.count) ?? part.ids[0]);
-        const n = quantity(s, id);
+        const used = reserved.get(id) ?? 0;
+        const n = Math.max(0, quantity(s, id) - used);
+        reserved.set(id, used + part.count);
         icon(id, left, 25, () => {
             chosen[i] = part.ids[(part.ids.indexOf(id) + 1) % part.ids.length];
             refresh();
         });
         left += kinds[id].w * 20;
-        label(kinds[id].name, x, 166, 305, 36);
+        label(kinds[id].name, x, 166, 215, 36);
         label(
             '可用 ' + n + ' / 需要 ' + part.count,
             x,
             203,
-            305,
+            215,
             36,
             n >= part.count ? 0x8cec75 : 0xff8466,
         );
@@ -770,6 +785,66 @@ async function crafting() {
     action(add('x2_btn_confirm.png', 1170, 258, 126, 52), '确认制作', make);
     icon(recipe.output, 680, 424, make);
     label(kinds[recipe.output].name + ' × 1', 825, 426, 475, 75);
+}
+function fightTurn() {
+    const s = game.world;
+    if (!s.fight?.choice) return notify('请先选择行动。');
+    resolve(s, game.skills);
+    if (!s.health) {
+        if (settings.autosave) save();
+        go('menu2');
+        modal('你在与狗人的战斗中死亡。');
+        return;
+    }
+    if (!s.fight) return go('map2');
+    changed();
+}
+function battle() {
+    const s = game.world,
+        f = s.fight!;
+    survival();
+    const options = moves(f, s);
+    const info = (id: string) =>
+        id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
+    const title = f.choice ? info(f.choice).name : '战斗';
+    const fields: Record<number, string> = {
+        6: '行动点: ' + s.ap.toFixed(2) + '/4',
+        62: '= ' + weapon(s),
+        74: '目前所选的应对行动:\n' + title,
+        85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + weapon(s),
+        86: '状态: 健康 ' + s.health + '\n' + (f.opening ? '反击机会' : '精神 ' + s.energy),
+        90: f.visible ? '狗人' : '?',
+        92: f.visible ? f.last + '\n\n\n无\n是\n利爪' : '\n\n\n?\n否\n?',
+        93: f.visible ? '状态: 健康 ' + f.hp : '状态: ?',
+        98: (f.visible ? f.range : '?') + '\n\n低\n艰难',
+    };
+    for (const e of frame.elements) {
+        if (e.text && fields[e.order] !== undefined) e.text.value = fields[e.order];
+        if (e.order === 89 && f.visible) {
+            e.image = 'CreDogman.png';
+            e.scaleImage = true;
+        }
+        if (e.order === 77) action(e, '确认行动', fightTurn);
+    }
+    let x = 67;
+    for (const id of options) {
+        const selected = f.choice === id;
+        const item = info(id);
+        const image = id === '37' ? 'x2_ItmEncFleeBlind.png' : item.image;
+        const e = add(image, selected ? 529 : x, 362, 60, 60);
+        e.solid = e.scaleImage = true;
+        const choose = () => {
+            f.choice = selected ? '' : id;
+            changed();
+        };
+        action(e, item.name, choose, (dx, dy) => {
+            if (dy >= 362 && dy < 602 && (selected ? dx >= 67 && dx < 507 : dx >= 529 && dx < 969))
+                choose();
+        });
+        if (!selected) x += 60;
+    }
+    label('第 ' + f.round + ' 轮   ' + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
+    label('选择行动后确认，或按 Enter。', 68, 722, 850, 38).camera = 1;
 }
 async function world() {
     const s = game.world;
@@ -837,6 +912,7 @@ async function refresh() {
         controls();
         if (scene === 'new2') skillGrid();
         else if (scene === 'cryo') await encounter();
+        else if (scene === 'battle') battle();
         else if (Object.values(panels).includes(scene)) await world();
         frame.elements.forEach((e, i) => {
             if (!frame.maps?.length) e.order = i;
@@ -895,6 +971,7 @@ async function start() {
     window.addEventListener('keydown', (e) => {
         if (busy || dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.key === 'Escape') leave();
+        else if (scene === 'battle' && e.key === 'Enter') fightTurn();
         else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) confirmChoice();
         else if (Object.values(panels).includes(scene)) {
             if (scene === 'map2' && e.key.toLowerCase() === 'e') return scavenge();
