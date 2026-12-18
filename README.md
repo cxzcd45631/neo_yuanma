@@ -3,12 +3,6 @@
 这是从 `..\NEOScavenger.exe` / 原版 SWF 里**反编译并修到能编译、能运行**的 AS3 工程。
 本目录自成一体：改源码 → 跑 `build.bat` → 得到 `NEOScavenger.swf` → 双击就能玩。
 
-## TypeScript 网页版
-
-**每阶段交付前必须[运行原版 SWF 对照](docs/swf-comparison.md)。** 在两端操作本阶段功能并截图，记录可复现的差异，修复后复测。无法实测的部分标明原因，不能用源码推导代替实测结果。
-
-网页版在 [web/](web/) 中独立开发，可直接在浏览器运行。接手开发请先读 [Web 移植注意事项与 AI 交接](web/AGENTS.md)，再看 [移植进度与下一阶段计划](docs/web-progress.md)、[第 14 至 85 阶段路线图与接手任务](docs/web-roadmap.md) 和 [运行、测试与构建说明](web/README.md#开发和构建)。下文介绍原版 AS3 工程。
-
 ## 目录结构
 
 | 路径 | 内容 | 说明 |

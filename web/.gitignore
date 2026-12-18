@@ -1,6 +1,0 @@
-node_modules/
-dist/
-src/content.json
-src/generated/
-standalone/
-.wsl-tools/
