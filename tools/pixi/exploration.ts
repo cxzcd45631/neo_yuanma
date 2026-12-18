@@ -1,7 +1,7 @@
-import { trackingState } from './tracking';
-import { decay, illness, foodNames } from './provisions';
+import { fieldOfView, trackingState } from './tracking';
+import { decay, illness, foodNames, cooking } from './provisions';
 import { medicalState, recover, pain } from './medicine';
-import { exposure, sky } from './climate';
+import { exposure, sky, weatherTick } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
 type Kind = {
@@ -44,9 +44,9 @@ export async function initWorld(
         [
             '86.6',
             '86.8',
-            '13.2',
+            '13.2', '13.1',
             '101.12',
-            '98.11', '98.1', '98.2', '55.2', '101.6', '101.8', '101.13',
+            '98.11', '98.1', '98.2', '98.10', '55.2', '101.6', '101.8', '101.13',
             '4.2',
             '4.0',
             '13.0',
@@ -71,7 +71,7 @@ export async function initWorld(
             '5.3',
             '5.5',
             '55.3',
-            '55.4',
+            '55.4', '32.0', '39.0', '101.9', '101.10', '101.11', '78.0',
         ].map(async (id) => {
             const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
             const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
@@ -160,15 +160,16 @@ export function freshWorld() {
         x: 20,
         y: 164,
         turn: 1,
-        core: 98.6, front: 70, cloud: 1, forecast: 4,
+        core: 98.6, front: 58, cloud: 1, precipChance: 35, cloudChance: 35,
         fires: {} as Record<string, number>,
-        ap: 5,
+        ap: 5, movesPerTurn: 4,
         pack: [] as Stack[],
         ground: {} as Record<string, Stack[]>,
         seen: [] as string[],
         searched: [] as string[],
         message: '',
-        enteritis: 0, poison: 0,
+        enteritis: 0, poison: 0, enteritisLate: 0, poisonLate: 0, cholera: 0,
+        dirtyWater: false, toxicWater: false, diarrhea: 0, exposures: 0,
         food: 80,
         water: 80,
         ...medicalState(),
@@ -291,12 +292,15 @@ export function sortGrid(list: Stack[], pack: Grid) {
     list.splice(0, list.length, ...next);
     return true;
 }
+export function tileLight(s: World) {
+    return Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
+}
 export function passable(x: number, y: number) {
     return terrain[map[y]?.[x]]?.bPassable === '1';
 }
 export function nearby(s: World, mini: boolean, skills: string[] = []) {
-    const dark = sky(s).phase !== 'Day' && !s.fires[location(s)] && !skills.includes('91.10');
-    const sight = (dark ? 1 : 2) + Number(!!s.gear['颈部']) + Number(s.scouted);
+    const sight = fieldOfView(s, sky(s).period, 2 + Number(!!s.gear['颈部']),
+        skills.includes('91.10') ? 0.1 : 0.5, p => terrain[map[p.y]?.[p.x]]);
     const seen = new Set(s.seen);
     const result = [];
     for (let y = 0; y < map.length; y++) {
@@ -308,9 +312,9 @@ export function nearby(s: World, mini: boolean, skills: string[] = []) {
                 code = map[y][x],
                 type = terrain[code];
             const distance = Math.max(Math.abs(dx) / 80, (Math.abs(dx) / 80 + Math.abs(dy) / 20) / 2);
-            const visible = distance <= sight;
+            const visible = sight.has(key);
             if (visible && !seen.has(key)) s.seen.push(key);
-            if (visible || seen.has(key)) result.push({ x, y, dx, dy, distance, visible, code, type });
+            if (visible || seen.has(key) || distance === 1) result.push({ x, y, dx, dy, distance, visible, code, type });
         }
     }
     return result;
@@ -319,6 +323,7 @@ export const slotsByItem: Record<string, string> = {
     '78.4': '上衣',
     '78.1': '上衣',
     '78.7': '外套',
+    '78.0': '外套',
     '78.2': '护甲',
     '5.5': '背包',
     '16.1': '手持',
@@ -402,7 +407,16 @@ export function searchStats(s: World) {
         quiet: percent(1 - Number(row?.fCreatureChance ?? 0) - (pry ? 0.1 : 0)),
     };
 }
-export function search(s: World) {
+// Supported entries of treasuretable.xml 153, 45 and the botany bonus (52).
+export function forestResources(botany: boolean, roll = Math.random): [string, number][] {
+    const drops: [string, number][] = [['13.2', 10], ['13.0', 10], ['13.1', 1]];
+    if (roll() < 0.3) drops.push(['98.1', 1 + Math.floor(roll()*2)]);
+    if (roll() < 0.1) drops.push(['98.2', 1 + Math.floor(roll()*2)]);
+    if (botany && roll() < 0.6) drops.push(['101.12', 4 + Math.floor(roll()*7)]);
+    return drops;
+}
+
+export function search(s: World, skills: string[] = []) {
     if (!sites(s).some((a) => a.key === s.site)) return '请选择地点。';
     if (s.searched.includes(location(s))) return '这里已经搜过了。';
     if (s.ap <= 0) return '行动点不足，按空格结束回合。';
@@ -411,18 +425,13 @@ export function search(s: World) {
         code === 8
             ? [
                   ['86.6', 5],
-                  ['98.11', 2],
+                  ['98.1', 2],
                   ['4.2', 2],
                   ['86.1', 3],
                   ['13.0', 1],
               ]
             : [4, 10, 26, 30].includes(code)
-              ? [
-                    ['13.2', 3],
-                    ['13.0', 2],
-                    ['4.0', 1],
-                    ['101.12', 2],
-                ]
+              ? forestResources(skills.includes('91.12'))
               : [7, 9, 11, 15].includes(code)
                 ? [
                       ['4.2', 2],
@@ -441,11 +450,12 @@ export function search(s: World) {
     if (s.site === 'Forest01' || s.site === 'Apt02') drops.push(['78.7', 1]);
     if (s.site === 'Office01' || s.site === 'Garage01') drops.push(['78.2', 1]);
     if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.3', 2], ['55.4', 1]);
-    if (s.site === 'Forest01' || s.site === 'Grass01') drops.push(['98.2', 2]);
+    if (s.site === 'Grass01') drops.push(['98.2', 2]);
+    if (s.site === 'Cryo01' || s.site === 'Garage01') drops.push(['39.0', 1], ['32.0', 1]);
     if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.2', 2]);
     const stats = searchStats(s);
     if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
-    if (stats.loot >= 50) drops.push(['98.11', 1]);
+    if (s.site !== 'Forest01' && stats.loot >= 50) drops.push(['98.1', 1]);
     const next = structuredClone(ground(s));
     for (const [id, n] of drops) if (!insert(next, id, n, false)) return '地面空间不足。';
     s.ground[location(s)] = next;
@@ -491,10 +501,14 @@ export function advance(s: World, activity: Activity) {
     const sleeping = activity === 'sleep',
         resting = activity === 'rest';
     const before = s.health;
+    s.reserve = Math.min(1, s.reserve + Math.max(0, s.ap));
     s.turn++;
-    s.food = Math.max(0, s.food - 5);
-    s.water = Math.max(0, s.water - 8);
+    s.food = Math.max(0, s.food - 100 / 168);
+    s.water = Math.max(0, s.water - 100 / 72);
     const effects: string[] = [];
+    const previous = sky(s).weather;
+    weatherTick(s);
+    if (sky(s).weather !== previous) effects.push('转' + sky(s).weather);
     exposure(s, Number(camp.WetTempAdjustMod), location(s), effects);
     s.energy = Math.max(
         0,
@@ -509,9 +523,9 @@ export function advance(s: World, activity: Activity) {
         if (tile === location(s)) spoiled += count;
     }
     if (spoiled) effects.push('食物变质 ×' + spoiled);
-    illness(s, resting || sleeping, effects);
+    illness(s, effects);
     const impaired = pain(s) >= 40 || s.blood < 60;
-    recover(s, resting || sleeping, effects);
+    recover(s, 0.1 + Number(camp.m_fHealPerHourMod), effects);
     if (!s.food) {
         s.health -= 5;
         effects.push('饥饿');
@@ -531,6 +545,7 @@ export function advance(s: World, activity: Activity) {
     s.health = Math.min(100, Math.max(0, s.health));
     const load = burden(s);
     s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
+    s.movesPerTurn = s.ap;
     for (const [slot, id] of Object.entries(s.gear)) {
         if (slot === '背包') continue;
         const broken = wear(s, slot, kinds[id].hour);
@@ -560,20 +575,42 @@ export function planRecipe(s: World, r: Recipe) {
     return assign(0) ? plan : null;
 }
 
-// Use loose materials on this tile first, then the backpack.
-export function tendFire(s: World) {
+// Recipes 1, 2, 33. A small fire burns out within one hourly turn.
+export function tendFire(s: World, small = false) {
     const key = location(s);
     const fuel = s.fires[key] ?? 0;
-    if (fuel >= 6) return '营火已有足够的燃料。';
-    const cost = fuel ? 0.25 : 1;
+    if (fuel >= 0.1) return '中型营火无法继续添柴。';
+    if (!fuel && !quantity(s, '39.0')) return '需要火源，可在冷冻机构或车库寻找打火机。';
+    const cost = fuel ? 0.15 : small ? 0.1 : 0.25;
     if (s.ap < cost) return '行动点不足。';
-    const needs = fuel ? ['13.0'] : ['13.2', '13.0'];
+    const needs = fuel ? ['13.0'] : small ? ['13.2'] : ['13.2', '13.0'];
     if (needs.some(id => !quantity(s, id))) return '材料不足，可去树林搜寻。';
     const stacks = [...ground(s), ...s.pack];
     for (const id of needs) stacks.find(a => a.id === id && a.n > 0)!.n--;
     s.ground[key] = ground(s).filter(a => a.n);
     s.pack = s.pack.filter(a => a.n);
-    s.ap -= cost;
-    s.fires[key] = fuel ? Math.min(6, fuel + 2) : 3;
-    s.message = fuel ? '向营火添了柴。' : '你用树皮和树枝生起了营火。';
+    s.ap = Math.round((s.ap - cost) * 100) / 100;
+    s.fires[key] = !fuel && small ? 1 / 12 : 2.5;
+    s.message = fuel ? '营火已添柴。' : '你生起了营火。';
+}
+
+export function cook(s: World, recipe: typeof cooking[number]) {
+    if (recipe.tool && !s.fires[location(s)]) return '请先在这里生火。';
+    if (recipe.tool && !quantity(s, recipe.tool)) return '缺少工具：' + kinds[recipe.tool].name;
+    const parts = recipe.ids.map(id => ({ count: 1, ids: [id] }));
+    return craft(s, { ...recipe, parts }, recipe.ids);
+}
+
+export function butcher(s: World, trapping: boolean) {
+    if (s.ap < 1) return '行动点不足。';
+    if (!quantity(s, '21.0') && s.gear['手持'] !== '21.0') return '需要玻璃小刀。';
+    const floor = structuredClone(ground(s));
+    const index = floor.findIndex(a => a.id === '16.1');
+    if (index < 0) return '请把狗人尸体放在地上。';
+    floor.splice(index, 1);
+    if (!insert(floor, '101.9', 8, false) || !insert(floor, '101.6', 7, false) ||
+        (trapping && !insert(floor, '78.0', 1, false))) return '地面空间不足。';
+    s.ground[location(s)] = floor;
+    s.ap--;
+    s.message = '分割完成，获得 8 份肉条、7 份肉块' + (trapping ? '和狗人毛皮大衣。' : '。');
 }

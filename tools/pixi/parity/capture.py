@@ -1,0 +1,60 @@
+"""Run the event build against the repository data via tools/layout/serve.sh."""
+import json
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+def click(x, y):
+    page.mouse.move(x,y)
+    wait(300)
+    page.mouse.down()
+    wait(250)
+    page.mouse.up()
+    wait(450)
+    page.mouse.move(1320,700)
+
+def image(name):
+    page.wait_for_function("n=>window.layout?.elements.some(e=>e.image===n)", arg=name, timeout=180000)
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    page=browser.new_page(viewport={'width':1360,'height':820})
+    page.route("**/NEOScavenger_Debug.swf",lambda r:r.fulfill(path=os.environ['PROBE_OUT']))
+    page.add_init_script("""window.events={};window.probeReady=()=>!!window.startProbe;
+        window.recordEvent=(k,v)=>{events[k]=JSON.parse(v);console.log(k,v)}""")
+    page.on('console',lambda m:print(m.text[:300],flush=True) if m.type in ('log','error') else None)
+    page.goto('http://127.0.0.1:'+os.getenv('PORT','8765'))
+    wait=page.wait_for_timeout
+    image('x2_btn_play_off.png')
+    click(1000,320)
+    wait(3600)
+    click(718,180)
+    image('x2_ItmSkillMed.png')
+    wait(1800)
+    click(243,53)
+    for _ in range(2):
+        wait(1600)
+        click(700,277)
+    image('x2_ItmEncWindow.png')
+    wait(1500)
+    click(92,410)
+    for _ in range(10):
+        wait(1800)
+        if page.evaluate("window.layout.maps.length"): break
+        y=page.evaluate("window.layout.elements.find(e=>e.image?.includes('btn_confirm'))?.screen[5]")
+        click(1150,(y or 411)+25)
+    page.wait_for_function('window.layout.maps.length')
+    wait(1000)
+    def ap():
+        return page.evaluate("layout.elements.find(e=>e.text?.value.startsWith('行动点:')).text.value")
+    before = ap()
+    click(30,380)
+    aiming = ap()
+    click(760,293)
+    wait(800)
+    page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
+    page.evaluate('window.startProbe=true')
+    page.wait_for_function('window.events.done',timeout=30000)
+    data=page.evaluate('window.events')
+    Path(__file__).with_name('reference.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
+    browser.close()

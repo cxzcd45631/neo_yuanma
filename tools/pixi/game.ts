@@ -1,13 +1,13 @@
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat } from './medicine';
 import { sky, thermalState } from './climate';
-import { fieldAction, leaveTrail, populate, patrol, escapeTile, key } from './tracking';
+import { visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
 import { encounter as startFight, moves, weapon, resolve } from './combat';
 import {
-    tendFire,
+    tendFire, cook, butcher,
     sites,
     searchStats,
-    terrainCode,
+    terrainCode, tileLight,
     slotsByItem,
     equip,
     removeGear,
@@ -161,8 +161,24 @@ function resume() {
         injure(data.world, '胸部');
         const chest = data.world.wounds[0];
         chest.dressed = !!legacy?.bandaged;
-        chest.healing = legacy?.recovery ?? 0;
-        chest.age = legacy?.bleeding ?? 0;
+        chest.cut *= 1 - (legacy?.recovery ?? 0) / 6;
+    }
+    for (const w of data.world.wounds) {
+        if (w.cut !== undefined) continue;
+        w.cut = Math.max(0.01, 0.1 * (1 - w.healing / 6));
+        w.bleed = w.cut;
+        w.infection = Math.min(1, w.infection / 12);
+    }
+    if (legacy && legacy.precipChance === undefined) {
+        // Earlier saves used 98.11 for safe water. Preserve their intended contents.
+        function migrate(items: Stack[]) {
+            for (const item of items) {
+                if (item.id === '98.11') item.id = '98.1';
+                if (item.inside) migrate(item.inside);
+            }
+        }
+        migrate(data.world.pack);
+        for (const floor of Object.values(data.world.ground)) migrate(floor as Stack[]);
     }
     if (!data.world.health) return notify('本次冒险已结束，请开始新故事。');
     game = data;
@@ -353,7 +369,7 @@ function controls() {
         else if (scene === 'map2' && ['main_hide','main_hidetracks','main_run','main_spy'].includes(k)) {
             const s = game.world;
             const active = { main_hide: s.hiding, main_run: s.running,
-                main_hidetracks: s.masked, main_spy: s.scouted }[k];
+                main_hidetracks: false, main_spy: s.aiming }[k];
             if (active) e.image = e.image.replace('.png', '_on.png');
             action(e, e.button.tip || k, () => {
                 const error = fieldAction(s, k, game.skills);
@@ -519,7 +535,7 @@ function endTurn(activity: Activity = 'wait') {
         const retreat = escapeTile(s, dog, passable) ?? s;
         s.fight = { ...startFight([retreat.x, retreat.y]), home: dog.home, hp: dog.hp,
             range: 1, visible: true, last: '伏击' };
-        s.hiding = s.running = s.masked = false;
+        s.hiding = s.running = false;
         s.message = '狗人追上了你，近距离伏击！';
         return go('battle');
     }
@@ -568,20 +584,32 @@ function survival() {
     }
     if (scene !== 'camp') return;
     const current = shelter(s);
-    const tend = () => {
-        const error = tendFire(s);
+    const tend = (small: boolean) => {
+        const error = tendFire(s, small);
         if (error) return notify(error);
         changed();
     };
     const icon = add(fire ? 'x2_ItmCampfireOn.png' : 'x2_ItmCampfireOff.png', 515, 427, 96, 96);
     icon.solid = icon.scaleImage = true;
-    const prompt = fire ? '添柴  0.25 行动点 · 剩余 ' + fire + ' 小时' : '生火  1 行动点';
+    const prompt = fire ? (fire < 0.1 ? '添柴 0.15 行动点' : '营火 · 剩余 ' + fire + ' 小时')
+        : '生火 0.25 · Shift 点燃小火 0.1';
     const button = label(prompt, 628, 432, 555, 42, 0xffcc77);
     button.solid = true;
     button.background = '#333333';
     action(icon, prompt, tend);
     action(button, prompt, tend);
-    label((fire ? '' : '树皮和细枝 ×1 + ') + '中型树枝 ×1', 628, 482, 560, 45);
+    label(fire ? (fire < 0.1 ? '加入中型树枝可升为营火' : '可以煮水和烤肉') :
+        '打火机 + 树皮细枝，营火另需中型树枝', 628, 482, 560, 45).text!.size = 25;
+    if (ground(s).some(a => a.id === '16.1')) {
+        const row = label('分割狗人尸体 · 1 行动点', 514, 110, 480, 39, 0xffcc77);
+        row.solid = true;
+        row.background = '#333333';
+        action(row, '需要玻璃小刀，陷阱技能可额外获得毛皮大衣', () => {
+            const error = butcher(s, game.skills.includes('91.11'));
+            if (error) return notify(error);
+            changed();
+        });
+    }
     label(detail + '  遮雨 ' + Math.round(-Number(current.WetTempAdjustMod) / 15 * 100) + '%', 514, 548, 760, 50);
     for (const e of frame.elements) {
         if (e.order === 74 && e.image) {
@@ -608,17 +636,16 @@ function survival() {
     const canPrepare = cooking.some(recipe => quantity(s, recipe.ids[0]));
     for (const [i, recipe] of cooking.entries()) {
         if (!canPrepare) break;
-        const ready = (!recipe.fire || fire) && s.ap >= recipe.cost && recipe.ids.every(id => quantity(s, id));
-        const row = label(recipe.name + ' ' + recipe.cost, 514 + i * 217, 238, 205, 42,
+        if (i >= 3 && !quantity(s, recipe.ids[0])) continue;
+        const ready = (!recipe.tool || (fire && quantity(s, recipe.tool))) && s.ap >= recipe.cost && recipe.ids.every(id => quantity(s, id));
+        const row = label(recipe.name + ' ' + recipe.cost, 514 + (i % 3) * 217, i >= 3 ? 180 : 238, 205, 42,
             ready ? 0xafff91 : 0xcccccc);
         row.text!.size = 26;
         row.background = '#333333';
         row.solid = true;
-        const needs = recipe.ids.map(id => kinds[id].name).join(' + ') + (recipe.fire ? ' + 营火' : '');
+        const needs = recipe.ids.map(id => kinds[id].name).join(' + ') + (recipe.tool ? ' + 营火 + ' + kinds[recipe.tool].name : '');
         action(row, needs + ' → ' + kinds[recipe.output].name, () => {
-            if (recipe.fire && !fire) return notify('请先在这里生火。');
-            const parts = recipe.ids.map(id => ({ count: 1, ids: [id] }));
-            const error = craft(s, { ...recipe, parts }, recipe.ids);
+            const error = cook(s, recipe);
             if (error) return notify(error);
             changed();
         });
@@ -660,7 +687,7 @@ async function searchPanel() {
         if (result) return go('map2');
         if (!site) return notify('请选择搜寻地点。');
         if (pick) return go('forestPrep');
-        const error = search(s);
+        const error = search(s,game.skills);
         if (error) return notify(error);
         go('forestResult');
     };
@@ -784,7 +811,8 @@ function landscape(mini: boolean) {
     const tracker = game.skills.includes('91.5');
     for (const t of nearby(s, mini, game.skills)) {
         const { dx, dy, code, type, distance } = t;
-        cells.push({
+        const known = t.visible || s.seen.includes(key(t));
+        if (known) cells.push({
             name: type.strName,
             srcX: (code % 13) * 100,
             srcY: Math.floor(code / 13) * 152 + (t.visible ? 0 : 76),
@@ -794,54 +822,54 @@ function landscape(mini: boolean) {
             y: dy,
         });
         const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
-        const spotted = dog && t.visible && (s.scouted || distance <= 1 || game.skills.includes('91.4'));
+        const scouted = s.inspected === key(t);
+        const spotted = dog && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'));
         const trail = s.tracks[key(t)];
         let hint = '';
-        if (!mini && trail && t.visible && (s.scouted || tracker || trail.age <= 1)) {
+        if (!mini && trail && t.visible && (scouted || tracker || trail.age <= 1)) {
             const dir = 2 * (trail.to.x - t.x) + (trail.to.y & 1) - (t.y & 1);
             const arrow = trail.to.y < t.y ? ['↖','↑','↗'] : ['↙','↓','↘'];
             hint = '狗人足迹 ' + arrow[dir+1] + ' · ' + trail.age + ' 小时前';
             const mark = add('IcoTracks0' + Math.min(5, trail.age + 1) + '.png', 721 + dx, 288 + dy, 20, 20);
             if (distance > 1) action(mark, hint, () => notify(hint));
         }
-        const cost = Math.max(0.5, Number(type.nTerrainCost) + (s.hiding ? 1 : s.running ? -0.5 : 0));
+        const cost = movementCost(Number(type.nTerrainCost), s.hiding, s.running);
         if (!mini && t.visible && s.fires[t.x + ',' + t.y])
             add('ItmCampfireOn.png', 755 + dx, 272 + dy, 38, 38).scaleImage = true;
         if (!mini && spotted) {
             const icon = add('CreDogman.png', 710 + dx, 253 + dy, 100, 77);
-            if (s.scouted || s.hiding) add('CurSpy.png', 767 + dx, 273 + dy, 22, 22).scaleImage = true;
+            if (scouted || s.hiding) add('CurSpy.png', 767 + dx, 273 + dy, 22, 22).scaleImage = true;
             if (distance > 1) action(icon, '狗人 · 健康 ' + dog.hp, () => notify('狗人距离 ' + distance + ' 格'));
         }
-        if (mini || distance > 1) continue;
+        if (mini || (distance > 1 && !(s.aiming && t.visible))) continue;
         const e = add('HexHilight.png', 710 + dx, 254 + dy, 100, 76);
         e.alpha = 0.001;
         action(
             e,
-            (hint ? hint + '\n' : '') + (distance === 0
+            !known ? '未知地形' : (hint ? hint + '\n' : '') + (distance === 0
                 ? type.strName + ' · 查看地面'
                 : (spotted ? '狗人出没 · ' : '') + type.strName + ' · ' + cost + ' 行动点'),
             () => {
+                if (s.aiming) {
+                    if (!t.visible) return notify('目标不在视野内。');
+                    const error = inspect(s, t, type.strName);
+                    return error ? notify(error) : changed();
+                }
                 if (!distance) return go('bag');
                 if (type.bPassable !== '1') return notify('无法通行。');
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
                 if (burden(s) === 3) return notify('负重过高不能移动。');
                 s.energy = Math.max(0, s.energy - Math.ceil((Number(type.nTerrainCost) * burden(s)) / 2));
                 if (dog) {
-                    const ambush = s.hiding && (s.scouted || game.skills.includes('91.2'));
+                    const ambush = s.hiding && !canDetect(visibility(s, game.skills), tileLight(s),
+                        s.fires[tileKey(s)] ? 0.8 : 0, 0.5, 0.75) && (scouted || game.skills.includes('91.2'));
                     s.fight = { ...startFight([s.x,s.y]), home: dog.home, hp: dog.hp,
-                        visible: s.scouted || ambush, opening: ambush, range: ambush ? 1 : 3 };
+                        visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3 };
                 }
-                leaveTrail(s, t, game.skills);
-                if (s.running) {
-                    s.energy = Math.max(0, s.energy - 5);
-                    if (s.energy < 10) s.running = false;
-                }
-                s.x = t.x;
-                s.y = t.y;
-                s.ap = Math.max(0, s.ap - cost);
+                takeStep(s, t, Number(type.nTerrainCost), game.skills);
                 if (s.fight) {
                     s.hiding = s.running = false;
-                    s.message = s.fight.opening ? '伏击成功，首次攻击增强。' :
+                    s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
                         s.fight.visible ? '发现狗人。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
@@ -859,6 +887,7 @@ function landscape(mini: boolean) {
         const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
         e.scaleImage = mini;
     }
+    if (!mini && s.aiming) add('CurSpy.png', 779, 298, 22, 22).scaleImage = true;
     if (!mini && (s.hiding || s.running)) {
         const mode = label(s.hiding ? '隐匿' : '奔跑', 736, 219, 86, 28, 0xb3d29c);
         mode.text!.size = 22;
@@ -1226,26 +1255,32 @@ function medicalPanel() {
     }
     let y = 80;
     function line(value: string, color = 0xeeeeee) {
-        const row = label(value, 1136, y, 222, 32, color);
+        const row = label(value, 1136, y, 222, 27, color);
         row.text!.size = 25;
-        y += 32;
+        y += 28;
         return row;
     }
     for (const w of s.wounds) {
         const prefix = w.site === '胸部' ? 'LCC' : 'UAC';
         const layers = ['CutMild'];
-        if (!w.dressed) layers.push('BloodMild');
-        if (w.infection >= 6) layers.push('Infect');
+        if (!w.dressed && w.bleed > 0) layers.push('BloodMild');
+        if (w.infection >= 0.1) layers.push('Infect');
         for (const layer of layers) add('x2_Wound' + prefix + layer + '.png', 418, 48, 484, 564);
-        line(w.site + (w.dressed ? ' 已包扎 ' + w.healing + '/6' : ' 出血'), w.dressed ? 0x98cf84 : 0xff764c);
-        if (w.infection >= 6) line(w.site + '感染', 0xffad45);
+        line(w.site + (w.dressed ? ' 已包扎' : w.bleed > 0 ? ' 出血' : ' 划伤') + ' ' + Math.ceil(w.cut*100) + '%', w.dressed ? 0x98cf84 : 0xff764c);
+        if (w.infection >= 0.1) line(w.site + '感染', 0xffad45);
     }
+    if (s.dirtyWater || s.toxicWater) line('饮水风险待观察', 0xffad45);
+    if (s.diarrhea) line('腹泻 ' + s.diarrhea + 'h', 0xffad45);
+    if (s.cholera) line('霍乱 ' + s.cholera + 'h', 0xffad45);
+    if (s.enteritisLate) line('肠胃炎Ⅱ ' + s.enteritisLate + 'h', 0xffad45);
+    if (s.poisonLate) line('中毒Ⅱ ' + s.poisonLate + 'h', 0xffad45);
     if (s.enteritis) line('肠胃炎 ' + s.enteritis + 'h', 0xffad45);
     if (s.poison) line('食物中毒 ' + s.poison + 'h', 0xff764c);
     if (s.antibiotic) line('增强免疫力 ' + s.antibiotic + 'h', 0x98cf84);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
     if (pain(s) >= 40 || s.blood < 60) line('行动受限', 0xff764c);
-    for (const [id, name] of Object.entries(remedies)) {
+    const treatment = s.wounds.length ? { ...remedies, '98.1': '清洗伤口' } : remedies;
+    for (const [id, name] of Object.entries(treatment)) {
         const list = s.pack.some(a => a.id === id) ? s.pack : ground(s);
         const item = list.find(a => a.id === id);
         if (!item) continue;
@@ -1259,13 +1294,13 @@ function medicalPanel() {
         const e = add(k.image, 65 + item.x * 20, 39 + item.y * 20, k.w * 20, k.h * 20);
         e.scaleImage = e.solid = true;
         action(e, k.name + ' ×' + item.n, () =>
-            remedies[item.id] ? useMedicine(ground(s), item) : go('bag'));
+            item.id in treatment ? useMedicine(ground(s), item) : go('bag'));
     }
 }
 async function world() {
     const s = game.world;
     survival();
-    const hurt = s.wounds.some(w => !w.dressed);
+    const hurt = s.wounds.some(w => !w.dressed && w.bleed > 0);
     for (const e of frame.elements)
         if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
     if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
@@ -1285,16 +1320,16 @@ async function world() {
     const { hour, air, weather } = sky(s);
     const warmth = label(hour + ':00  ' + weather + ' ' + Math.round((air - 32) / 1.8) +
         '℃   体温 ' + ((s.core - 32) / 1.8).toFixed(1) + '℃   ' + thermalState(s.core) +
-        (s.fires[tileKey(s)] ? '   营火 ' + s.fires[tileKey(s)] + ' 小时' : ''), 68, 627, 850, 30, 0xffcc77);
+        (s.fires[tileKey(s)] ? '   营火 ' + (s.fires[tileKey(s)] < 0.1 ? '5 分钟' : s.fires[tileKey(s)] + ' 小时') : ''), 68, 627, 850, 30, 0xffcc77);
     warmth.camera = 1;
     warmth.text!.size = 26;
     label(
         '第 ' +
             s.turn +
             ' 回合   饱腹 ' +
-            s.food +
+            Math.round(s.food) +
             '   水分 ' +
-            s.water +
+            Math.round(s.water) +
             '   精神 ' +
             s.energy +
             '   健康 ' +

@@ -11,7 +11,7 @@ export function trackingState() {
     return {
         dogs: [] as Dog[], spawned: [] as string[],
         tracks: {} as Record<string, Trail>, scents: {} as Record<string, Trail>,
-        hiding: false, running: false, scouted: false, masked: false,
+        hiding: false, running: false, reserve: 1, aiming: false, inspected: '',
     };
 }
 
@@ -48,18 +48,55 @@ export function populate(s: World, passable: Passable) {
     s.alerted = [];
 }
 
+export function arrivalScent(scent: number, ap: number, moves: number) {
+    return scent - ap / Math.max(1, moves);
+}
+
 export function leaveTrail(s: World, to: Point, skills: string[]) {
-    const strength = s.running ? 6 : s.hiding ? (skills.includes('91.2') ? 0.5 : 1) : 3;
-    if (!s.masked) s.scents[key(s)] = { age: 0, strength, to: point(to) };
-    s.masked = s.scouted = false;
+    // AlignCreatureToHex deposits scent on arrival, before paying terrain cost.
+    const scent = 4 + (s.running ? 3 : 0) - (skills.includes('91.5') ? 2 : 0)
+        + (s.wounds.some(w => !w.dressed && w.bleed > 0) ? 2 : 0);
+    const strength = arrivalScent(scent, s.ap, s.movesPerTurn ?? 4);
+    if (strength > (s.scents[key(to)]?.strength ?? 0))
+        s.scents[key(to)] = { age: 0, strength, to: point(to) };
+    s.aiming = false;
+    s.inspected = '';
+}
+
+export function visibility(s: World, skills: string[]) {
+    return 0.5 - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
+}
+
+export function canDetect(visible: number, light: number, source: number, minimum: number, threshold: number) {
+    return threshold < visible + light + source - minimum;
+}
+
+export function movementCost(cost: number, hiding: boolean, running: boolean) {
+    return cost * (1 + Number(hiding) - 0.5 * Number(running));
+}
+
+export function takeStep(s: World, to: Point, terrain: number, skills: string[]) {
+    leaveTrail(s, to, skills);
+    s.ap = Math.max(0, s.ap - movementCost(terrain, s.hiding, s.running));
+    if (s.running) {
+        s.energy = Math.max(0, s.energy - terrain * 4);
+        s.reserve = Math.max(0, s.reserve - 1);
+        if (!s.reserve) s.running = false;
+    }
+    s.x = to.x;
+    s.y = to.y;
 }
 
 export function fieldAction(s: World, command: string, skills: string[]) {
     if (command === 'main_run') {
-        if (!s.running && s.energy < 10) return '太疲劳，无法奔跑。';
+        if (!s.running && s.reserve <= 0) return '奔跑储备不足，留出行动点结束回合。';
         s.running = !s.running;
-        s.hiding = false;
         s.message = s.running ? '开始奔跑，脚印更明显。' : '停止奔跑。';
+        return;
+    }
+    if (command === 'main_spy') {
+        s.aiming = !s.aiming;
+        s.message = s.aiming ? '选择侦查目标，消耗 1 行动点。' : '已取消侦查。';
         return;
     }
     if (command === 'main_hide' && s.hiding) {
@@ -68,42 +105,45 @@ export function fieldAction(s: World, command: string, skills: string[]) {
         return;
     }
     if (s.ap < 1) return '行动点不足。';
-    if (command === 'main_spy' && s.scouted) return '这里已经侦查过了。';
-    if (command === 'main_hidetracks' && s.masked) return '此处痕迹已掩盖。';
     s.ap--;
     if (command === 'main_hide') {
-        s.running = false;
         s.hiding = true;
         s.message = '玩家开始隐匿。';
     } else if (command === 'main_hidetracks') {
         const trail = s.scents[key(s)];
         if (trail) trail.strength *= skills.includes('91.5') ? 0.1 : 0.5;
-        s.masked = true;
-        s.message = '已掩盖此处痕迹，离开时不留脚印。';
-    } else {
-        s.scouted = true;
-        s.message = '侦查中，悬停查看足迹。移动或结束回合后失效。';
+        s.message = '已减弱当前地块的痕迹。';
     }
+}
+
+export function inspect(s: World, tile: Point, name: string) {
+    if (s.ap < 1) return '行动点不足。';
+    s.ap--;
+    s.aiming = false;
+    s.inspected = key(tile);
+    const dog = s.dogs.find(d => key(d) === s.inspected);
+    s.message = '玩家侦测 ' + name + (dog ? ' · 狗人，健康 ' + dog.hp : '。');
 }
 
 export function patrol(s: World, passable: Passable, night: boolean, skills: string[]) {
     for (const trails of [s.scents, s.tracks]) {
         for (const [tile, t] of Object.entries(trails)) {
             t.age++;
-            t.strength -= s.cloud === 2 ? 2 : 0.5;
+            t.strength -= s.cloud === 2 ? 2 : 1;
             if (t.strength <= 0) delete trails[tile];
         }
     }
-    s.scouted = false;
+    s.inspected = '';
+    s.aiming = false;
     const radius = s.fires[key(s)] || s.running ? 4 : s.hiding ?
-        (skills.includes('91.2') || s.masked ? 0 : 1) : night || s.cloud === 2 ? 1 : 2;
+        (skills.includes('91.2') ? 0 : 1) : night || s.cloud === 2 ? 1 : 2;
     let attacker: Dog | undefined;
     const occupied = new Set(s.dogs.map(key));
     for (const dog of s.dogs) {
         const range = distance(s, dog);
         if (range > 7) continue;
         const next = neighbors(dog, passable).filter(p => !occupied.has(key(p)));
-        const trail = [dog, ...next].map(p => s.scents[key(p)]).filter(Boolean)
+        const trail = [dog, ...next].map(p => s.scents[key(p)]).filter(t => t && t.strength >= 1)
             .sort((a,b) => a.age - b.age || b.strength - a.strength)[0];
         if (range <= radius || trail) {
             dog.target = range <= radius ? point(s) : point(trail.to);
@@ -133,4 +173,43 @@ export function patrol(s: World, passable: Passable, night: boolean, skills: str
 export function escapeTile(s: World, dog: Dog, passable: Passable) {
     return neighbors(s, passable).filter(p => !s.dogs.some(d => key(d) === key(p)))
         .sort((a,b) => distance(b,dog) - distance(a,dog))[0];
+}
+
+// MapUtils.GetHexRing walks clockwise from north in doubled column coordinates.
+function ring(center: Point, radius: number) {
+    let col = 2 * center.x + (center.y & 1), y = center.y - 2 * radius;
+    const cells: Point[] = [];
+    for (const [dx,dy] of [[1,1],[0,2],[-1,1],[-1,-1],[0,-2],[1,-1]]) {
+        for (let step = 0; step < radius; step++) {
+            cells.push({ x: Math.floor(col / 2), y });
+            col += dx;
+            y += dy;
+        }
+    }
+    return cells;
+}
+
+type Terrain = Record<string,string>;
+export function fieldOfView(center: Point, period: number, vision: number, minimum: number,
+    terrain: (p: Point) => Terrain | undefined) {
+    const origin = terrain(center)!;
+    const light = (tile: Terrain) => Number(tile.vLightLevels.split(',')[period]);
+    const range = Math.floor(light(origin) * vision + Number(origin.nVizIncrease));
+    const visible = new Set([key(center)]);
+    // The first ring only requires light. Outer rings inherit terrain occlusion.
+    let previous: Point[] = [];
+    for (let r = 1; r <= Math.max(1,range); r++) {
+        const cells = ring(center,r);
+        for (let i = 0; i < cells.length; i++) {
+            const p = cells[i], tile = terrain(p);
+            if (!tile || light(tile) < minimum) continue;
+            if (r > 1) {
+                const parent = previous[i - Math.floor(i/r) - Number(i%r === r-1)];
+                if (!visible.has(key(parent)) || Number(terrain(parent)!.nVizLimiter)) continue;
+            }
+            visible.add(key(p));
+        }
+        previous = cells;
+    }
+    return visible;
 }

@@ -3,6 +3,7 @@ import { useGear, wear, ground, insert, location, type World } from './explorati
 export type Fight = {
     origin: [number, number];
     home?: string;
+    ambush?: boolean;
     hp: number;
     range: number;
     round: number;
@@ -79,7 +80,8 @@ export function resolve(s: World, skills: string[]) {
             (equipped === '撬棍' ? 26 : equipped === '玻璃小刀' ? 24 : equipped === '弹弓' ? 20 : 15) +
             (skills.includes(move === '41' ? '91.16' : '91.3') ? 6 : 0) +
             (skills.includes('91.8') ? 4 : 0) +
-            (f.opening ? 15 : 0);
+            (f.opening && !f.ambush ? 15 : 0);
+        f.ambush = false;
         f.hp -= hit;
         if (equipped !== '拳头') {
             const broken = useGear(s, '手持');
@@ -93,10 +95,8 @@ export function resolve(s: World, skills: string[]) {
         s.defeated.push(home);
         s.dogs = s.dogs.filter(d => d.home !== home);
         s.fight = null;
-        insert(ground(s), '16.1', 1, false);
-        const loot = insert(ground(s), '4.2', 1, false);
-        const meat = insert(ground(s), '101.6', 1, false);
-        s.message = '狗人倒下了。' + (meat ? '获得生肉。' : '') + (loot ? '地上有干净的布，按 Q 拾取。' : '地面已满。');
+        const loot = insert(ground(s), '16.1', 1, false);
+        s.message = '狗人倒下了。' + (loot ? '可以在营地用小刀分割尸体。' : '地面已满。');
         return;
     }
     if (f.range > 1) {

@@ -2,10 +2,32 @@ import type { World } from './exploration';
 
 export function sky(s: World) {
     const hour = (s.turn + 5) % 24;
-    const phase = hour < 5 || hour > 21 ? 'Night' : hour <= 8 ? 'Morning' : hour <= 16 ? 'Day' : 'Dusk';
-    const air = Math.round(s.front + 11 * Math.cos((hour - 15) * Math.PI / 12) - s.cloud * 4);
+    const period = hour < 5 || hour > 21 ? 5 : hour <= 8 ? 0 : hour <= 12 ? 1 :
+        hour <= 16 ? 2 : hour <= 18 ? 3 : 4;
+    const phase = ['Morning','Day','Day','Dusk','Dusk','Night'][period];
+    const air = s.front;
     const weather = ['晴', '阴', air <= 32 ? '雪' : '雨'][s.cloud];
-    return { hour, phase, air, weather };
+    return { hour, phase, period, air, weather };
+}
+
+// WeatherNode.UpdateWeather and gamevars.xml, starting on 2064-09-14.
+export function weatherTick(s: World, roll = Math.random) {
+    const { hour } = sky(s);
+    const month = new Date(Date.UTC(2064,8,14,5+s.turn)).getUTCMonth();
+    const summer = (1 - Math.cos(month * Math.PI / 6)) / 2;
+    const season = (jan: number, july: number) => jan + summer * (july - jan);
+    const low = season(8,58), high = season(25,80);
+    const temperature = low + (high-low) * (1-Math.cos(hour*Math.PI/12))/2
+        + (2*roll()-1) * season(42,25);
+    const precip = season(50,30) + (2*roll()-1)*35;
+    const cloud = season(80,20) + (2*roll()-1)*30;
+    let wet = roll()*100 < precip, overcast = roll()*100 < cloud;
+    s.front = s.front*0.85 + temperature*0.15;
+    s.precipChance = s.precipChance*0.85 + precip*0.15;
+    s.cloudChance = s.cloudChance*0.85 + cloud*0.15;
+    if (wet !== (s.cloud === 2)) wet = roll()*100 < s.precipChance;
+    if (overcast !== (s.cloud !== 0)) overcast = roll()*100 < s.cloudChance;
+    s.cloud = wet ? 2 : overcast ? 1 : 0;
 }
 
 export function thermalState(t: number) {
@@ -16,11 +38,11 @@ export function thermalState(t: number) {
 // conditions.xml 19, 524, 37, 528: reductions in safe limits (°F) and cooling rate.
 const layers: Record<string, number[]> = {
     '78.4': [3.5, 3, 0.5], '78.1': [7, 6, 1],
-    '78.7': [12, 9, 1.5], '78.2': [42, 15, 2.5],
+    '78.0': [42, 15, 2.5], '78.7': [12, 9, 1.5], '78.2': [42, 15, 2.5],
 };
 
 export function exposure(s: World, cover: number, key: string, effects: string[]) {
-    const { air, weather } = sky(s);
+    const { air } = sky(s);
     const wet = s.cloud === 2 ? Math.max(0, 15 + cover) : 0;
     let min = 82 + wet, max = 110 + wet, rate = 4;
     for (const id of Object.values(s.gear)) {
@@ -30,7 +52,7 @@ export function exposure(s: World, cover: number, key: string, effects: string[]
         max -= high;
         rate -= insulation;
     }
-    if (s.fires[key]) min -= 40;
+    if (s.fires[key]) min -= s.fires[key] < 0.1 ? 10 : 40;
     if (s.core < 96.1) min -= 5;
     // Creature.Exposure, one hour per turn.
     const limit = Math.min(min, s.core);
@@ -50,10 +72,4 @@ export function exposure(s: World, cover: number, key: string, effects: string[]
             if (tile === key) effects.push('营火熄灭');
         }
     }
-    if (--s.forecast <= 0) {
-        s.forecast = 3 + Math.floor(Math.random() * 5);
-        s.front = Math.max(32, Math.min(90, s.front + Math.round(Math.random() * 28 - 14)));
-        s.cloud = Math.floor(Math.random() * 3);
-    }
-    if (sky(s).weather !== weather) effects.push('转' + sky(s).weather);
 }

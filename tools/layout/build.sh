@@ -17,7 +17,16 @@ sed -i '/private var m_bMask:Boolean;/a\      public function get layoutMask():B
 sed -i '/this.drawHexmap(_loc2_,_loc1_);/i\               LayoutProbe.tiles[_loc2_] = [];
  /param1.pixels.copyPixels(_tiles,this.rectOffset/a\                     LayoutProbe.tile(param1,_loc14_,_loc10_,widthInTiles,_flashPoint,this.rectOffset);
  /_loc2_.draw(_loc1_,_flashPoint);/a\            LayoutProbe.blit(_loc2_,_loc1_,_flashPoint,_tiles);' "$flx/FlxHexmap.as"
-if [[ ${SCENARIOS:-0} == 1 ]]; then
+if [[ ${EVENTS:-0} == 1 ]]; then
+    : "${PROBE_OUT:?Set an absolute temporary output path}"
+    sed -i '/protected function Exposure/s/protected/public/' src/Creature.as
+    sed -i '/private function ApproachHex/s/private/public/' src/AICreature.as
+    sed -i '/private var aPrecips\|private var aOvercast:/s/private/public/' src/WeatherNode.as
+    sed -i "2a\   import flash.external.ExternalInterface;" src/PlayState.as
+    sed -i "/public static const GAMESTATE_LOADING:uint/r $root/tools/pixi/parity/events.as.inc" src/PlayState.as
+    sed -i '/override public function update() : void/{n;a\         eventScenario();
+    }' src/PlayState.as
+elif [[ ${SCENARIOS:-0} == 1 ]]; then
     sed -i "/public static const GAMESTATE_LOADING:uint/r $root/tools/layout/scenarios.as.inc" src/PlayState.as
     sed -i '/override public function update() : void/{n;a\         layoutScenario();
     }' src/PlayState.as
@@ -35,4 +44,4 @@ java -Xmx3g -Duser.language=en -jar "$sdk/lib/mxmlc.jar" \
  -default-size 1360 768 -default-frame-rate 30 -default-background-color=0x000000 \
  -target-player=11.1 -static-link-runtime-shared-libraries=true -use-network=true \
  -output="$work/debug.swf" "$work/src/Preloader.as"
-python3 "$root/tools/layout/fonts.py" "$root/NEOScavenger.swf" "$work/debug.swf" "$root/NEOScavenger_Debug.swf"
+python3 "$root/tools/layout/fonts.py" "$root/NEOScavenger.swf" "$work/debug.swf" "${PROBE_OUT:-$root/NEOScavenger_Debug.swf}"

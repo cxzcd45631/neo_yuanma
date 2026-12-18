@@ -126,9 +126,10 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['world']['y']==163
     click(30,260,'map2')
     assert saved()['world']['turn']==2
+    before=saved()['world']['energy']
     click(30,280,'camp')
     click(30,280,'camp')
-    assert saved()['world']['energy']==100
+    assert before < saved()['world']['energy'] <= 100
     click(30,300,'camp')
     assert saved()['world']['turn']==4
     click(30,430,'map2')
@@ -249,26 +250,28 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     # Old saves acquire the clock and thermal state. Light a fire using two inventories.
     page.reload()
     ready('menu2')
-    w=dict(ground={'20,164':[dict(id='13.2',n=1,x=0,y=0)]},
-           pack=[dict(id='13.0',n=2,x=0,y=0)])
+    w=dict(front=78,ground={'20,164':[dict(id='13.2',n=1,x=0,y=0)]},
+           pack=[dict(id='13.0',n=2,x=0,y=0),dict(id='39.0',n=1,x=0,y=8)])
     page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
         scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:w}))""",w)
     click(740,51,'map2')
     click(30,700,'camp')
+    page.keyboard.down('Shift')
     click(555,472,'camp')
+    page.keyboard.up('Shift')
     w=saved()['world']
-    assert w['fires']=={'20,164':3} and w['ap']==4 and w['pack'][0]['n']==1
+    assert w['fires']=={'20,164':1/12} and w['ap']==4.9 and w['pack'][0]['n']==2
     assert not w['ground']['20,164']
     click(699,450,'camp')
-    assert saved()['world']['fires']['20,164']==5
+    assert saved()['world']['fires']['20,164']==2.5
     click(30,430,'map2')
     page.reload()
     ready('menu2')
     click(740,51,'map2')
     click(30,260,'map2')
     w=saved()['world']
-    assert w['fires']['20,164']==4 and w['core']==98.6
-    w.update(turn=16,cloud=2,front=35,forecast=5,fires={'19,165':1})
+    assert w['fires']['20,164']==1.5 and w['core']==98.6
+    w.update(turn=16,cloud=2,front=25,fires={'19,165':1})
     page.reload()
     ready('menu2')
     page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
@@ -280,7 +283,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     # Migrate a bleeding pre-medical save, then treat infection on the body panel.
     page.reload()
     ready('menu2')
-    w=dict(bleeding=1,bandaged=False,core=98.6,front=84,cloud=0,forecast=12)
+    w=dict(bleeding=1,bandaged=False,core=98.6,front=84,cloud=0)
     page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
         scene:'body',skills:[],event:2115,visited:[2,12],selected:[],world:w}))""",w)
     click(740,51,'body')
@@ -288,17 +291,18 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     for _ in range(3):
         click(30,260,'map2')
     w=saved()['world']
-    assert w['blood']<100 and w['wounds'][0]['infection']>=6
+    assert w['blood']<100 and 0 < w['wounds'][0]['cut'] < 0.1
+    w['wounds'][0]['infection']=0.2
     w['pack']=[dict(id=id,n=1,x=i*4,y=0) for i,id in enumerate(['4.2','55.3','55.4'])]
     page.reload()
     ready('menu2')
     page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
         scene:'body',skills:[],event:2115,visited:[2,12],selected:[],world:w}))""",w)
     click(740,51,'body')
-    click(1180,190,'body')
+    click(1180,146,'body')
     assert saved()['world']['wounds'][0]['dressed']
-    click(1180,159,'body')
-    click(1180,190,'body')
+    click(1180,146,'body')
+    click(1180,174,'body')
     w=saved()['world']
     assert not w['pack'] and w['antibiotic']==12 and w['analgesic']==4
     page.reload()
@@ -308,11 +312,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     for _ in range(3):
         click(30,300,'camp')
     w=saved()['world']
-    assert not w['wounds'] and w['analgesic']==1 and w['antibiotic']==9
+    assert w['wounds'][0]['dressed'] and w['wounds'][0]['cut']<0.08 and w['analgesic']==1 and w['antibiotic']==9
     # Cook one serving per click, including materials split across two inventories.
     page.reload()
     ready('menu2')
-    w=dict(food=30,water=30,pack=[dict(id='55.2',n=1,x=0,y=0)],
+    w=dict(front=78,food=30,water=30,pack=[dict(id='55.2',n=1,x=0,y=0)],
         ground={'20,164':[dict(id='98.2',n=2,x=0,y=0),dict(id='101.6',n=1,x=5,y=0)]})
     def camp_save(w):
         page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
@@ -323,7 +327,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert '生火' in page.inner_text('output')
     click(980,254,'camp')
     w=saved()['world']
-    assert not w['pack'] and w['ap']==4.75
+    assert not w['pack'] and w['ap']==4.9
+    w['pack']=[dict(id='32.0',n=1,x=0,y=0),dict(id='13.0',n=1,x=0,y=6)]
     w['fires']={'20,164':3}
     page.reload()
     ready('menu2')
@@ -331,17 +336,17 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(560,254,'camp')
     click(750,254,'camp')
     w=saved()['world']
-    assert w['ap']==3.25
+    assert w['ap']==4.3 and len(w['pack'])==2
     floor=w['ground']['20,164']
-    assert sorted(a['id'] for a in floor)==['101.13','98.1','98.11']
+    assert {a['id']:a['n'] for a in floor}=={'101.13':1,'98.1':2}
     def eat_floor(a):
         page.keyboard.down('Shift')
         click(75+20*a['x'],49+20*a['y'],'camp')
         page.keyboard.up('Shift')
     for a in floor:
-        eat_floor(a)
+        for _ in range(a['n']): eat_floor(a)
     w=saved()['world']
-    assert w['food']==65 and w['water']==70 and not w['enteritis']
+    assert abs(w['food']-30-4800/168)<1e-6 and abs(w['water']-30-1400/72)<1e-6 and not w['enteritis']
     w['ground']['20,164']=[dict(id='101.6',condition=.05,n=1,x=0,y=0)]
     page.reload()
     ready('menu2')
@@ -354,7 +359,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert w['poison']==24 and w['enteritis']==48
     click(30,300,'camp')
     w=saved()['world']
-    assert w['poison']==21 and w['enteritis']==46 and w['health']<100
+    assert w['poison']==23 and w['enteritis']==47 and w['health']==100
     # Use the map buttons and persist a scouted ambush across a reload.
     def load_map(w):
         page.reload()
@@ -366,7 +371,9 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,340,'map2')
     assert saved()['world']['hiding'] and saved()['world']['ap']==4
     click(30,380,'map2')
-    assert saved()['world']['scouted'] and saved()['world']['ap']==3
+    assert saved()['world']['aiming'] and saved()['world']['ap']==4
+    click(680,320,'map2')
+    assert saved()['world']['inspected']=='19,165' and saved()['world']['ap']==3
     page.reload()
     ready('menu2')
     click(740,51,'map2')
@@ -384,7 +391,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,320,'map2')
     click(840,280,'map2')
     w=saved()['world']
-    assert w['running'] and not w['masked'] and not w['scents'] and w['energy']==85
+    assert not w['running'] and not w['reserve'] and w['scents']['20,163']['strength']==6 and w['energy']==90-8*(4-w['ap'])
     w.update(turn=5,dogs=[dict(x=20,y=164,home='19,165',memory=0,hp=45)])
     load_map(w)
     click(30,260,'battle')

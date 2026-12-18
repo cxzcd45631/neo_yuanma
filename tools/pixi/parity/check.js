@@ -1,0 +1,189 @@
+import {initData} from '../story';
+import {freshWorld, kinds, tendFire, ground, insert, cook, butcher, forestResources, search, sites, advance} from '../exploration';
+import {encounter, resolve} from '../combat';
+import {exposure, sky} from '../climate';
+import {injure, pain, treat, tickWound, recover} from '../medicine';
+import {cooking, consume, decay, illness} from '../provisions';
+import {patrol, takeStep, arrivalScent, fieldAction, inspect, movementCost, canDetect, visibility, fieldOfView, distance, key} from '../tracking';
+
+window.compare = async r => {
+    await initData();
+    const checks = [];
+    function check(name, actual, expected) {
+        const equal = (a,b) => typeof b === 'number' ? Math.abs(a-b)<1e-7 :
+            Array.isArray(b) ? Array.isArray(a) && a.length===b.length && b.every((v,i)=>equal(a[i],v)) : a===b;
+        checks.push({name,actual,expected,ok:expected!==undefined && equal(actual,expected)});
+    }
+    check('complete',r.done,true);
+    // A truncated capture must not silently reduce the number of comparisons.
+    for (const [group,count] of [['recipe',14],['decay',5],['move',1]]) {
+        if (Object.keys(r).filter(k=>k.startsWith(group+'/')).length<count)
+            throw Error('Missing reference events: '+group);
+    }
+    const tile = '20,164';
+    const world = () => ({...freshWorld(),front:45,cloud:0});
+    check('clock',r.clock.map((_,i)=>sky({...world(),turn:i+19}).period),r.clock);
+    for(const hour of [6,12,22]) {
+        const [vision,min,coords]=r['sight/'+hour];
+        const [x,y]=coords[0];
+        const field=fieldOfView({x,y},sky({...world(),turn:hour-5}).period,vision,min,p=>{
+            const row=r.terrainSample[key(p)];
+            return row && {nVizLimiter:row[0],nVizIncrease:row[1],vLightLevels:row[2]};
+        });
+        check('sight/'+hour,[...field].sort(),coords.map(c=>c.join(',')).sort());
+    }
+    for(const temp of [20,55]) {
+        const [air,precip,description]=r['weather/'+temp];
+        check('weather/'+temp,sky({...world(),front:air,cloud:precip?2:0}).weather,
+            /雪|雹/.test(description)?'雪':'雨');
+    }
+    for(const name of ['cold/0/false','cold/37/false','cold/25/false','cold/0/true','hot','rewarm']) {
+        const s=world();
+        if(name.includes('/37/')) s.gear['外套']='78.7';
+        if(name.includes('/25/')) s.fires[tile]=2.5;
+        if(name.endsWith('true')) s.cloud=2;
+        if(name==='hot') s.front=120;
+        if(name==='rewarm') Object.assign(s,{core:94,front:90});
+        exposure(s,0,tile,[]);
+        check(name,s.core,r[name][2]??r[name]);
+    }
+    for(const [name,expected] of Object.entries(r)) {
+        const [group,id,...ids]=name.split('/');
+        const s=world();
+        if(group==='decay') {
+            if(id==='97.0') {
+                s.fires[tile]=2.5;
+                exposure(s,0,tile,[]);
+                check(name,s.fires[tile]/2.5,expected);
+            } else {
+                const stack={id,n:1};
+                decay([stack],kinds);
+                check(name,stack.condition,expected);
+            }
+        }
+        if(group!=='recipe') continue;
+        for(const input of ids) {
+            if(input==='97.0') s.fires[tile]=2.5;
+            else if(input==='97.1') s.fires[tile]=1/12;
+            else if(input!=='91.11' && !insert(ground(s),input,1,false)) throw Error(input);
+        }
+        const before = JSON.stringify([s.ap,s.fires,ground(s)]);
+        const recipe=cooking.find(x=>x.ids[0]===ids[0] && x.tool===({4:'32.0',76:'32.0',63:'13.0',6:'13.0',3:''})[id]);
+        const fire=['1','2','33'].includes(id);
+        const error = fire ? tendFire(s,id==='2') : recipe ? cook(s,recipe) : butcher(s,ids.includes('91.11'));
+        if (error && JSON.stringify([s.ap,s.fires,ground(s)])!==before)
+            throw Error('Rejected recipe changed resources: '+name);
+        const outputs=error?[]:fire?[s.fires[tile]<0.1?'97.1':'97.0']:
+            ground(s).filter(a=>!ids.includes(a.id)).flatMap(a=>Array(a.n).fill(a.id));
+        check(name,[!error,5-s.ap,outputs.sort()],[!!expected[1].length,expected[1].length?expected[0]:0,expected[1].sort()]);
+    }
+    const s=world();
+    injure(s,'胸部');
+    const w=s.wounds[0];
+    check('window',[w.cut,w.bleed],[r.window[0],r.window[2]]);
+    Object.assign(w,{cut:0.2,bleed:0.2,infection:0.1});
+    const loss=tickWound(w,r.cut[4]);
+    check('cut',[w.cut,w.infection,loss],r.cut.slice(1,4));
+    treat(s,'4.2');
+    const stopped=tickWound(w,r.cut[4]);
+    check('dressing',[w.dressed,w.infection,stopped],r.dressing);
+    treat(s,'98.1');
+    check('wash',w.infection,r.wash);
+    w.cut=1;
+    const initial=pain(s);
+    treat(s,'55.3');
+    check('condition/171',[(initial-pain(s))/100,s.analgesic],[r['condition/171'][2]-0.4,r['condition/171'][4]]);
+    s.wounds=[];
+    s.enteritis=48;
+    s.immunity=50;
+    treat(s,'55.4');
+    check('antibiotic',!!s.enteritis,r.antibiotic);
+    check('condition/82',s.antibiotic,r['condition/82'][4]);
+    recover(s,0.1,[]);
+    check('immune gain',(s.immunity-50)/100-0.006,r['condition/82'][3]);
+    s.wounds=[w];
+    for(const id of ['98.2','98.1','101.6','101.13','101.8','101.12','55.3','55.4']) {
+        const a={id,n:1};
+        s.food=s.water=0;
+        if(id.startsWith('55.')) { const error=treat(s,id); if(error) throw Error(error); }
+        else consume(s,a,[a]);
+        check('use/'+id,[s.food*1.68,s.water*0.72,!!s.enteritis,s.dirtyWater],r['use/'+id]);
+    }
+    check('condition/48',s.enteritis,r['condition/48'][4]);
+    check('condition/77',s.poison,r['condition/77'][4]);
+    for(let i=0;i<24;i++) {
+        illness(s,[],()=>0.99);
+        recover(s,0.1,[]);
+        if (i===1) check('afterHour',[s.exposures,s.dirtyWater],r.afterHour);
+    }
+    check('poison24',[!!s.poison,!!s.poisonLate,!!s.diarrhea,pain(s)>=30],r.poison24);
+
+    const waiting=world();
+    advance(waiting,'wait');
+    check('base/hour',[(80-waiting.food)*r.base[0]/100,(80-waiting.water)*r.base[1]/100],r.base.slice(2,4));
+    const ids = drops => drops.map(([id])=>id).sort();
+    const resources = ids(forestResources(false,()=>0.99));
+    check('loot/153',resources,Object.keys(r['loot/153']).sort());
+    const normal = ids(forestResources(false,()=>0));
+    check('loot/45',normal.filter(id=>!resources.includes(id)),Object.keys(r['loot/45']).filter(id=>id.startsWith('98.')).sort());
+    check('loot/52',ids(forestResources(true,()=>0)).filter(id=>!normal.includes(id)),
+        Object.keys(r['loot/52']).filter(id=>id==='101.12'));
+    const forest=world();
+    forest.site='Forest01';
+    for (forest.y=160;forest.y<170;forest.y++) if(sites(forest).some(site=>site.key===forest.site)) break;
+    const searchError=search(forest,['91.12']);
+    if(searchError) throw Error(searchError);
+    check('forest ground',ground(forest).map(a=>a.id).filter(id=>resources.includes(id)).filter((id,i,a)=>a.indexOf(id)===i).sort(),resources);
+
+    const fight=world();
+    fight.fight={...encounter([20,164]),visible:true,range:1,opening:true,ambush:true,choice:'33',hp:1};
+    resolve(fight,[]);
+    check('ambush/hit',fight.fight===null,r.ambush[1]);
+    check('loot/396',ground(fight).map(a=>a.id),Object.keys(r['loot/396']));
+    const u=world();
+    fieldAction(u,'main_hide',[]);
+    check('hide',[u.ap-5,visibility(u,[])-0.5,movementCost(1,u.hiding,false)],r.hide);
+    fieldAction(u,'main_hide',[]);
+    fieldAction(u,'main_run',[]);
+    check('run',movementCost(1,false,u.running),r.run[0]);
+    const runner=world();
+    runner.ap=4;
+    fieldAction(runner,'main_run',[]);
+    const running=runner.running;
+    takeStep(runner,{x:19,y:165},r.step[1],[]);
+    check('step',[running,runner.ap,runner.reserve],[r.step[0],r.step[2],r.step[3]]);
+    check('run/scent',runner.scents[key(runner)].strength+4/runner.movesPerTurn,r.run[1]);
+    const [scent,moves,modifier]=r.movingFrom;
+    check('step/scent',arrivalScent(scent+r.run[1]-r.base[5],4,moves+modifier),r.step[4]);
+    u.scents[tile]={age:0,strength:8,to:{x:20,y:164}};
+    fieldAction(u,'main_hidetracks',[]);
+    check('mask',[u.scents[tile].strength,u.ap-5],r.mask);
+    const v=world(), ap=[v.ap];
+    fieldAction(v,'main_spy',[]);
+    ap.push(v.ap);
+    inspect(v,v,'平原');
+    check('spyClick',[...ap,v.ap],r.spyClick.map(str=>Number(str.split(':')[1].split('/')[0])));
+    v.scents[tile]={age:0,strength:8,to:{x:20,y:164}};
+    for (const [name,cloud] of [['scentRain',2],['scentDry',0]]) {
+        v.cloud=cloud;
+        patrol(v,()=>true,false,[]);
+        check(name,v.scents[tile].strength,r[name]);
+    }
+    check('distance',distance(v,{x:19,y:165}),r.distance);
+    check('ambush/unseen',canDetect(0.5,1,0,0.5,5.5),r.ambush[0]);
+    check('detected',canDetect(0.5,1,0,0.5,-4.5),r.detected);
+    const [x,y,tx,ty,ax,ay]=r.chase;
+    const dog={x,y,home:key({x,y}),memory:2,target:{x:tx,y:ty}};
+    const chase={...world(),x:tx,y:ty-2,dogs:[dog],hiding:true};
+    patrol(chase,()=>true,false,['91.2']);
+    check('chase',[dog.x,dog.y],[ax,ay]);
+    for(const k of Object.keys(r).filter(k=>k.startsWith('move/'))) {
+        const [x,y,nx,ny,,allowed]=r[k];
+        const d={x,y,home:key({x,y}),memory:0};
+        const state={...world(),x:x+2,y,dogs:[d]};
+        const visited=new Set();
+        patrol(state,(x,y)=>{visited.add(key({x,y})); return true},false,[]);
+        check(k,[distance({x,y},d),visited.has(key(d))],[distance({x,y},{x:nx,y:ny}),allowed]);
+    }
+    return checks;
+};

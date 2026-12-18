@@ -1,0 +1,47 @@
+# 原版事件对照
+
+`reference.json` 是用仓库 AS3 源码构建的测试 SWF 在 Ruffle 中的一次运行记录。构建脚本只在临时副本开放指定成员并注入 `events.as.inc`。开场破窗和走出冷冻机构后，脚本通过鼠标点击侦查按钮和目标，读取行动点。其余事件由探针设置输入、调用原版方法并记录结果。部分用药、饮食和移动事件共用同一个角色，不能当作独立新游戏。
+
+| 功能 | 样本键 | 具体比较 |
+| --- | --- | --- |
+| 昼夜和视野 | clock、sight | 24 个小时的时段和 6、12、22 时可见坐标集合，使用原版地形样本 |
+| 天气、体温、保暖 | weather、cold、hot、rewarm | 强制 20°F 和 55°F 降水，比较冷暖降水分类。45°F 下分别对照基础、外套、营火、淋雨，再检查高温和复温 |
+| 生火和添柴 | recipe/1、2、33，decay/97.0 | 无火源、两种火、给小火或中火添柴、燃烧一小时后的剩余比例 |
+| 伤病、止血和感染 | window、cut、dressing、wash | 破窗初伤，指定伤口过一回合后的伤势、感染和失血，包扎后的止血及清洗 |
+| 止痛和抗生素 | condition/171、82，antibiotic、use | 耐痛变化、药效时长、免疫恢复增量和肠胃炎状态 |
+| 进食、饮水、腐败和疾病 | base、use、decay、condition/48、77、poison24、afterHour | 消耗率、食物补给量、每小时损耗、连续进食后用药、中毒满 24 小时的后继状态 |
+| 净水、烤肉、分割 | recipe/3、4、76、6、63、60、61 | 对比配方校验的产物、数量和耗时，含缺锅、缺树枝以及有无陷阱技能 |
+| 搜寻和击杀 | loot/45、52、153、396 | 每表抽取 20 次，比较已支持的水、莓果、木材和尸体种类。另检查林地物资能放入地面 |
+| 隐匿、奔跑、掩盖和侦查 | hide、run、mask、step、spyClick | 可见度、移动倍率、储备、抵达气味、掩盖前后强度。侦查的行动点依次为 5、5、4 |
+| 追踪、巡逻、伏击 | scentRain、scentDry、move、chase、ambush、detected | 雨天和干燥时气味从 8 到 6 再到 5，AI 单步距离及通行、指定相邻目标的追击落点、两个侦测阈值及未被察觉时近战命中 |
+
+检查数含运行完成标记和辅助断言。随机样本不能证明概率分布。冷降水统一显示为雪，未区分冰雹和雨夹雪。地形样本没有验证整张地图。其他搜寻物、气候随机序列、完整疾病链、普通攻击命中率、敌人种类及长期巡逻决策仍有简化。原版 AI 样本取自地图上的活动生物，无法据此确认狗人专属策略。原版验证配方使用 Recipe.Validate，未重放每次背包拖放。
+
+## 重跑已有样本
+
+在 tools/pixi 下使用 Node 22.6+、Python Playwright 和 /usr/bin/chromium。
+
+```sh
+npm ci
+npm run build
+python parity/check.py
+node --experimental-strip-types check-climate.mjs
+node --experimental-strip-types check-tracking.mjs
+python check-game.py
+```
+
+## 重新采集
+
+在仓库根目录按 tools/layout 的构建环境准备 Java、Flex SDK 及 Ruffle 网页文件。本次使用 flex-sdk@4.6.0-0 和 @ruffle-rs/ruffle@0.8.0。先设置 FLEX_HOME 和 RUFFLE_DIR 为绝对路径。
+
+```sh
+EVENTS=1 PROBE_OUT=/tmp/events.swf bash tools/layout/build.sh
+bash tools/layout/serve.sh
+```
+
+另开终端，在仓库根目录执行以下命令。采集会替换样本，复核随机掉落、天气、伤口和 AI 记录的变化后再提交。
+
+```sh
+PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py
+python tools/pixi/parity/check.py
+```
