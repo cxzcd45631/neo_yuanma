@@ -1,3 +1,4 @@
+import { exposure, sky } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
 type Kind = {
@@ -152,6 +153,8 @@ export function freshWorld() {
         x: 20,
         y: 164,
         turn: 1,
+        core: 98.6, front: 70, cloud: 1, forecast: 4,
+        fires: {} as Record<string, number>,
         ap: 5,
         pack: [] as Stack[],
         ground: {} as Record<string, Stack[]>,
@@ -289,6 +292,7 @@ export function consume(s: World, a: Stack) {
     return true;
 }
 export function nearby(s: World, mini: boolean) {
+    const sight = (sky(s).phase !== 'Day' && !s.fires[location(s)] ? 1 : 2) + (s.gear['颈部'] ? 1 : 0);
     const seen = new Set(s.seen);
     const result = [];
     for (let y = 0; y < map.length; y++) {
@@ -300,7 +304,7 @@ export function nearby(s: World, mini: boolean) {
                 code = map[y][x],
                 type = terrain[code];
             const distance = Math.max(Math.abs(dx) / 80, (Math.abs(dx) / 80 + Math.abs(dy) / 20) / 2);
-            const visible = distance <= (s.gear['颈部'] ? 3 : 2);
+            const visible = distance <= sight;
             if (visible && !seen.has(key)) s.seen.push(key);
             if (visible || seen.has(key)) result.push({ x, y, dx, dy, distance, visible, code, type });
         }
@@ -483,6 +487,8 @@ export function advance(s: World, cut: boolean, activity: Activity) {
     s.turn++;
     s.food = Math.max(0, s.food - 5);
     s.water = Math.max(0, s.water - 8);
+    const effects: string[] = [];
+    exposure(s, Number(camp.WetTempAdjustMod), location(s), effects);
     s.energy = Math.max(
         0,
         Math.min(
@@ -490,7 +496,6 @@ export function advance(s: World, cut: boolean, activity: Activity) {
             s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
         ),
     );
-    const effects: string[] = [];
     if (cut && !s.bandaged) {
         s.bleeding++;
         s.health -= Math.min(10, 2 + s.bleeding);
@@ -517,7 +522,7 @@ export function advance(s: World, cut: boolean, activity: Activity) {
     }
     s.health = Math.min(100, Math.max(0, s.health));
     const load = burden(s);
-    s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - [0, 1, 3, 4][load]) : 0;
+    s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
     for (const [slot, id] of Object.entries(s.gear)) {
         if (slot === '背包') continue;
         const broken = wear(s, slot, kinds[id].hour);
@@ -545,4 +550,22 @@ export function planRecipe(s: World, r: Recipe) {
         return false;
     }
     return assign(0) ? plan : null;
+}
+
+// Use loose materials on this tile first, then the backpack.
+export function tendFire(s: World) {
+    const key = location(s);
+    const fuel = s.fires[key] ?? 0;
+    if (fuel >= 6) return '营火已有足够的燃料。';
+    const cost = fuel ? 0.25 : 1;
+    if (s.ap < cost) return '行动点不足。';
+    const needs = fuel ? ['13.0'] : ['13.2', '13.0'];
+    if (needs.some(id => !quantity(s, id))) return '材料不足，可去树林搜寻。';
+    const stacks = [...ground(s), ...s.pack];
+    for (const id of needs) stacks.find(a => a.id === id && a.n > 0)!.n--;
+    s.ground[key] = ground(s).filter(a => a.n);
+    s.pack = s.pack.filter(a => a.n);
+    s.ap -= cost;
+    s.fires[key] = fuel ? Math.min(6, fuel + 2) : 3;
+    s.message = fuel ? '向营火添了柴。' : '你用树皮和树枝生起了营火。';
 }

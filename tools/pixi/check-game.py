@@ -246,6 +246,37 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(740,51,'map2')
     click(840,280)
     assert '负重过高' in page.inner_text('output')
+    # Old saves acquire the clock and thermal state. Light a fire using two inventories.
+    page.reload()
+    ready('menu2')
+    w=dict(ground={'20,164':[dict(id='13.2',n=1,x=0,y=0)]},
+           pack=[dict(id='13.0',n=2,x=0,y=0)])
+    page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:w}))""",w)
+    click(740,51,'map2')
+    click(30,700,'camp')
+    click(555,472,'camp')
+    w=saved()['world']
+    assert w['fires']=={'20,164':3} and w['ap']==4 and w['pack'][0]['n']==1
+    assert not w['ground']['20,164']
+    click(699,450,'camp')
+    assert saved()['world']['fires']['20,164']==5
+    click(30,430,'map2')
+    page.reload()
+    ready('menu2')
+    click(740,51,'map2')
+    click(30,260,'map2')
+    w=saved()['world']
+    assert w['fires']['20,164']==4 and w['core']==98.6
+    w.update(turn=16,cloud=2,front=35,forecast=5,fires={'19,165':1})
+    page.reload()
+    ready('menu2')
+    page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:w}))""",w)
+    click(740,51,'map2')
+    click(30,260,'map2')
+    w=saved()['world']
+    assert w['turn']==17 and w['core']<96.1 and not w['fires']
     assert not errors,errors
     browser.close()
     server.shutdown()

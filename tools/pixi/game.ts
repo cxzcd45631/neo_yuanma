@@ -1,5 +1,7 @@
+import { sky, thermalState } from './climate';
 import { hostile, encounter as startFight, moves, weapon, resolve } from './combat';
 import {
+    tendFire,
     sites,
     searchStats,
     terrainCode,
@@ -491,12 +493,28 @@ function endTurn(activity: Activity = 'wait') {
 }
 function survival() {
     const s = game.world;
+    const { phase, hour, air, weather } = sky(s);
+    const status = thermalState(s.core);
+    const celsius = (f: number) => ((f - 32) / 1.8).toFixed(1) + '℃';
+    const detail = hour + ':00 ' + weather + ' ' + celsius(air) + '  体温 ' + celsius(s.core);
+    const fire = s.fires[tileKey(s)] ?? 0;
+    const skyIcon = frame.elements.find(e => e.image?.startsWith('x2_Sky'));
+    if (skyIcon) {
+        skyIcon.image = 'x2_Sky' + (s.cloud ? 'Cloud' : phase === 'Night' ? 'Night' : 'Day') + '.png';
+        action(skyIcon, detail, () => notify(detail));
+        if (s.cloud === 2) {
+            const overlay = add(air <= 32 ? 'x2_SkySnow.png' : 'x2_SkyRain.png', 1278, 0, 82, 68);
+            action(overlay, detail, () => notify(detail));
+        }
+    }
     const loadName = ['轻便', '略重', '沉重', '过重'][burden(s)];
     const bars: Record<number, [number, string, string]> = {
         70: [s.food, '饱腹', '饥饿'],
         100: [s.water, '润泽', '口渴'],
         160: [Math.max(0, 100 - weight(s)), loadName, loadName],
         130: [s.energy, '精神', '疲劳'],
+        190: [Math.max(0, 100 - Math.abs(98.6 - s.core) * 5), status, status],
+        220: [Math.min(100, Math.max(0, (air - 20) * 1.25)), '温度:', '温度:'],
         250: [s.health, '健康', '虚弱'],
     };
     for (const e of frame.elements) {
@@ -516,6 +534,21 @@ function survival() {
     }
     if (scene !== 'camp') return;
     const current = shelter(s);
+    const tend = () => {
+        const error = tendFire(s);
+        if (error) return notify(error);
+        changed();
+    };
+    const icon = add(fire ? 'x2_ItmCampfireOn.png' : 'x2_ItmCampfireOff.png', 515, 427, 96, 96);
+    icon.solid = icon.scaleImage = true;
+    const prompt = fire ? '添柴  0.25 行动点 · 剩余 ' + fire + ' 小时' : '生火  1 行动点';
+    const button = label(prompt, 628, 432, 555, 42, 0xffcc77);
+    button.solid = true;
+    button.background = '#333333';
+    action(icon, prompt, tend);
+    action(button, prompt, tend);
+    label((fire ? '' : '树皮和细枝 ×1 + ') + '中型树枝 ×1', 628, 482, 560, 45);
+    label(detail + '  遮雨 ' + Math.round(-Number(current.WetTempAdjustMod) / 15 * 100) + '%', 514, 548, 760, 50);
     for (const e of frame.elements) {
         if (e.order === 74 && e.image) {
             e.image = 'x2_' + current.vImageList;
@@ -693,7 +726,7 @@ function landscape(mini: boolean) {
         {
             before: 0,
             camera: 0,
-            image: 'HexSheetSummerMorning.png',
+            image: 'HexSheetSummer' + sky(s).phase + '.png',
             screen: [scale, 0, 0, scale, 760 - 50 * scale, 300 - 46 * scale],
             cells,
         },
@@ -710,6 +743,8 @@ function landscape(mini: boolean) {
             y: dy,
         });
         const danger = hostile(s, t.x, t.y);
+        if (!mini && t.visible && s.fires[t.x + ',' + t.y])
+            add('ItmCampfireOn.png', 755 + dx, 272 + dy, 38, 38).scaleImage = true;
         if (!mini && danger && t.visible) add('CreDogman.png', 710 + dx, 253 + dy, 100, 77);
         if (mini || distance > 1) continue;
         const e = add('HexHilight.png', 710 + dx, 254 + dy, 100, 76);
@@ -1115,6 +1150,12 @@ async function world() {
         50,
         hurt ? 0xff5d37 : 0xffffff,
     ).camera = 1;
+    const { hour, air, weather } = sky(s);
+    const warmth = label(hour + ':00  ' + weather + ' ' + Math.round((air - 32) / 1.8) +
+        '℃   体温 ' + ((s.core - 32) / 1.8).toFixed(1) + '℃   ' + thermalState(s.core) +
+        (s.fires[tileKey(s)] ? '   营火 ' + s.fires[tileKey(s)] + ' 小时' : ''), 68, 627, 850, 30, 0xffcc77);
+    warmth.camera = 1;
+    warmth.text!.size = 26;
     label(
         '第 ' +
             s.turn +
