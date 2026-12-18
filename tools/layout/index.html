@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>NEO · Flixel 布局采集</title>
+<style>body{margin:0;background:#121719;color:white;font:16px monospace}ruffle-player{display:block;width:1360px;height:768px}button{padding:8px}</style>
+<script src="ruffle/ruffle.js"></script>
+<div id="game"></div>
+<button id="save" disabled>下载当前采样 JSON</button> <span id="info">等待绘制…</span>
+<script>
+const player = window.RufflePlayer.newest().createPlayer();
+document.querySelector('#game').append(player);
+const button = document.querySelector('#save');
+window.receiveLayout = raw => {
+  const data = window.layout = JSON.parse(raw);
+  document.querySelector('#info').textContent = data.scene + ' · ' + data.elements.length + ' 次精灵绘制';
+  button.disabled = false;
+};
+button.onclick = () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(window.layout,null,2)],{type:'application/json'}));
+  link.download = window.layout.scene + '.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+player.ruffle().load({url:'NEOScavenger_Debug.swf',allowScriptAccess:true,autoplay:'on',unmuteOverlay:'hidden'});
+</script>
+<label><input type="checkbox" id="bounds">显示边框</label>
+<canvas id="boxes" width="1360" height="768" style="position:absolute;left:0;top:0;pointer-events:none"></canvas>
+<label><input type="checkbox" id="hits">按钮范围</label>
+<input id="filter" placeholder="按素材、文字、地形过滤">
+<pre id="rows" style="white-space:pre-wrap"></pre>
+<script src="geometry.js"></script>
+<script>
+const context = document.querySelector('#boxes').getContext('2d');
+const toggle = document.querySelector('#bounds');
+const hits = document.querySelector('#hits');
+const search = document.querySelector('#filter');
+function renderLayout() {
+  context.clearRect(0,0,1360,768);
+  const frame=window.layout;
+  if (!frame) return;
+  const lines = ['顺序   素材 / 类型                     屏幕 X, Y         帧宽 × 帧高      内容 / 状态'];
+  for (const e of flattenFrame(frame)) {
+    const label=e.image || e.type;
+    const desc=info(e);
+    if (!(label+' '+desc).toLowerCase().includes(search.value.toLowerCase())) continue;
+    lines.push(String(e.order).padEnd(7) + label.padEnd(32) + origin(e).padEnd(18)
+      + (e.width+' × '+e.height).padEnd(16) + desc);
+    if (toggle.checked) drawBox(context,frame,e);
+    if (hits.checked) drawBox(context,frame,e,true);
+  }
+  document.querySelector('#rows').textContent = lines.join('\n');
+}
+toggle.onchange = hits.onchange = search.oninput = renderLayout;
+const receive = window.receiveLayout;
+window.receiveLayout = raw => { receive(raw); renderLayout(); };
+</script>
