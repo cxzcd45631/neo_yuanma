@@ -1,3 +1,14 @@
+import {
+    freshWorld,
+    nearby,
+    search,
+    kinds,
+    weight,
+    ground,
+    sortGrid,
+    transfer,
+    consume,
+} from './exploration';
 import type { Sprite } from 'pixi.js';
 import { app, draw, load, type Frame, type Draw } from './engine';
 import { input, bind, clearInput, type Actions } from './input';
@@ -54,6 +65,7 @@ let settings: typeof defaults = { ...structuredClone(defaults), ...read(preferen
 function fresh() {
     return {
         scene: 'new2',
+        world: freshWorld(),
         skills: [] as string[],
         event: 2,
         selected: [] as string[],
@@ -108,6 +120,7 @@ function resume() {
         !encounters.has(data.event)
     )
         return notify('存档格式无效。');
+    data.world ??= freshWorld();
     game = data;
     warned = false;
     go(game.scene);
@@ -155,7 +168,12 @@ function leave() {
 function openPanel(id: string) {
     go(scene === id ? 'map2' : id);
 }
-function action(e: Draw, tip: string, run: () => void, drop?: (x: number, y: number) => void) {
+function action(
+    e: Draw,
+    tip: string,
+    run: (shift: boolean) => void,
+    drop?: (x: number, y: number) => void,
+) {
     actions.set(e, { tip, run, drop });
 }
 function add(image: string | null, x: number, y: number, width: number, height: number): Draw {
@@ -272,7 +290,7 @@ function controls() {
         else if (k === 'instr')
             action(e, '操作指南', () =>
                 modal(
-                    '点击或拖动天赋和缺陷，确认后进入故事。选择行动，再点确认。\n\n地图快捷键：Q 物品、C 身体、R 营地、V 载具、T 天赋、X 制作、M 小地图。Esc 返回，主菜单可以保存退出。',
+                    '点击或拖动天赋和缺陷，确认后进入故事。选择行动，再点确认。\n\n地图快捷键：E 搜寻、空格结束回合、Q 物品、C 身体、R 营地、V 载具、T 天赋、X 制作、M 小地图。Esc 返回，主菜单可以保存退出。',
                 ),
             );
         else if (k === 'credits' || k === 'bbgLink')
@@ -281,9 +299,10 @@ function controls() {
             );
         else if (k === 'bugs' || k === 'esc_zomboid')
             action(e, '版本信息', () =>
-                modal('本版本支持开场剧情与地图界面浏览，尚未接入完整生存模拟。'),
+                modal('本版本支持开场剧情与地图探索，尚未接入完整生存模拟。'),
             );
         else if (scene === 'options' || k === 'mute') option(k, e);
+        else if (k === 'main_wait') action(e, '结束回合（空格）', endTurn);
         else if (panels[k]) action(e, e.button.tip || k, () => openPanel(panels[k]));
         else if (k === 'confirm') action(e, '确认', confirmChoice);
         else if (k === 'random')
@@ -422,10 +441,126 @@ async function encounter() {
         }
     }
 }
+function endTurn() {
+    const s = game.world;
+    s.ap = 4;
+    s.turn++;
+    s.food = Math.max(0, s.food - 5);
+    s.water = Math.max(0, s.water - 8);
+    s.message = '新回合开始。';
+    changed();
+}
+function scavenge() {
+    const error = search(game.world);
+    if (error) return notify(error);
+    go('bag');
+}
+function landscape(mini: boolean) {
+    const s = game.world;
+    const ui = frame.elements.filter((e) => e.order >= (mini ? 4 : 10));
+    frame.elements = [];
+    const scale = mini ? 0.25 : 1;
+    const cells: NonNullable<Frame['maps']>[number]['cells'] = [];
+    frame.maps = [
+        {
+            before: 0,
+            camera: 0,
+            image: 'HexSheetSummerMorning.png',
+            screen: [scale, 0, 0, scale, 760 - 50 * scale, 300 - 46 * scale],
+            cells,
+        },
+    ];
+    for (const t of nearby(s, mini)) {
+        const { dx, dy, code, type, distance } = t;
+        cells.push({
+            name: type.strName,
+            srcX: (code % 13) * 100,
+            srcY: Math.floor(code / 13) * 152 + (t.visible ? 0 : 76),
+            width: 100,
+            height: 76,
+            x: dx,
+            y: dy,
+        });
+        if (mini || distance > 1) continue;
+        const e = add('HexHilight.png', 710 + dx, 254 + dy, 100, 76);
+        e.alpha = 0.001;
+        action(
+            e,
+            distance === 0
+                ? type.strName + ' · 查看地面'
+                : type.strName + ' · ' + type.nTerrainCost + ' 行动点',
+            () => {
+                if (!distance) return go('bag');
+                if (type.bPassable !== '1') return notify('无法通行。');
+                if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
+                s.x = t.x;
+                s.y = t.y;
+                s.ap = Math.max(0, s.ap - Number(type.nTerrainCost));
+                s.message = '到达' + type.strName + (ground(s).length ? '，地上有物品。' : '。');
+                changed();
+            },
+        );
+    }
+    for (const image of ['Person.png', 'CreItmHospitalGown.png']) {
+        const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
+        e.scaleImage = mini;
+    }
+    if (!mini) action(add('btn_main_scavenge.png', 0, 390, 63, 20), '搜寻（E，消耗 1 行动点）', scavenge);
+    frame.elements.push(...ui);
+    frame.elements.forEach((e, i) => (e.order = i));
+}
+function inventory() {
+    const s = game.world;
+    add('x2_ItmBackpack.png', 790, 59, 120, 140);
+    add(null, 925, 39, 200, 200);
+    label('背包 ' + weight(s).toFixed(2) + ' kg', 925, 243, 400, 40);
+    label('点击收放物品\n拖动调整位置\nShift + 点击\n食用或饮水', 1135, 112, 218, 190);
+    for (const pack of [false, true]) {
+        const list = pack ? s.pack : ground(s);
+        const sort = frame.elements.find((e) => e.order === (pack ? 67 : 92))!;
+        action(sort, '整理物品', () => (sortGrid(list, pack) ? changed() : notify('空间不足。')));
+        for (const a of list) {
+            const k = kinds[a.id],
+                x = (pack ? 925 : 65) + 20 * a.x,
+                y = 39 + 20 * a.y;
+            const e = add(k.image, x, y, k.w * 20, k.h * 20);
+            e.solid = true;
+            e.scaleImage = true;
+            if (a.n > 1) {
+                const count = label(String(a.n), x, y, 40, 28);
+                count.text!.size = 18;
+            }
+            action(
+                e,
+                k.name + ' × ' + a.n + ' · ' + (k.weight * a.n).toFixed(2) + ' kg',
+                (shift) => {
+                    if (shift && pack) {
+                        if (!consume(s, a)) return notify('无法食用。');
+                        s.message = '已使用' + k.name;
+                        return changed();
+                    }
+                    if (!transfer(s, a, !pack)) return notify('空间不足。');
+                    changed();
+                },
+                (px, py) => {
+                    const dest = px >= 925 && px < 1125 && py >= 39 && py < 239;
+                    if (!dest && !(px >= 65 && px < 465 && py >= 39 && py < 619)) return;
+                    const col = Math.floor((px - (dest ? 925 : 65)) / 20),
+                        row = Math.floor((py - 39) / 20);
+                    if (!transfer(s, a, dest, col, row)) return notify('位置被占用或空间不足。');
+                    changed();
+                },
+            );
+        }
+    }
+}
 async function world() {
+    const s = game.world;
     const hurt = game.visited.includes(12);
-    // The replay records a cursor highlight from the moment of capture.
-    for (const e of frame.elements) if (e.image === 'HexHilightInvalid.png') e.alpha = 0;
+    for (const e of frame.elements)
+        if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
+    if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
+    if (scene === 'bag') inventory();
     if (scene === 'body' && hurt) {
         add('x2_WoundLCCCutMild.png', 418, 48, 484, 564);
         add('x2_WoundLCCBloodMild.png', 418, 48, 484, 564);
@@ -439,6 +574,7 @@ async function world() {
             .map((id) => items.get(id)!.image);
         for (const name of [
             ...materials,
+            ...s.pack.map((a) => kinds[a.id].image),
             'x2_ItmHospitalGownStored.png',
             'x2_ItmTalismanStored.png',
             'x2_ItmHospitalWristStrapStored.png',
@@ -453,14 +589,26 @@ async function world() {
         }
     }
     label(
-        hurt ? '你破窗逃出，胸部被划伤。' : '你已离开冷冻机构。',
+        s.message || (hurt ? '你破窗逃出，胸部被划伤。' : '你已离开冷冻机构。'),
         68,
         657,
         850,
         50,
         hurt ? 0xff5d37 : 0xffffff,
     ).camera = 1;
-    label('Q 背包   C 身体   X 制作   R 营地   V 载具   T 天赋   M 地图', 68, 724, 850, 36).camera = 1;
+    label(
+        '第 ' +
+            s.turn +
+            ' 回合   饱腹 ' +
+            s.food +
+            '   水分 ' +
+            s.water +
+            '   E 搜寻   空格结束回合   Q 背包',
+        68,
+        724,
+        850,
+        36,
+    ).camera = 1;
 }
 // GUIEscMenu scrolls two copies of each strip at different speeds.
 const speeds: Record<string, number> = { Mtns: 0.2, Islands: 0.35, Mid: 0.5, Trees: 0.7, Grass: 1 };
@@ -545,6 +693,11 @@ async function start() {
         if (e.key === 'Escape') leave();
         else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) confirmChoice();
         else if (Object.values(panels).includes(scene)) {
+            if (scene === 'map2' && e.key.toLowerCase() === 'e') return scavenge();
+            if (scene === 'map2' && e.key === ' ') {
+                e.preventDefault();
+                return endTurn();
+            }
             const target = shortcuts[e.key === 'Tab' ? 'Tab' : e.key.toLowerCase()];
             if (target) {
                 e.preventDefault();

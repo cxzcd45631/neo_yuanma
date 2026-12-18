@@ -1,4 +1,5 @@
-// Only the character creation and cryo-facility subset of the AS3 data model.
+import { initWorld } from './exploration';
+// Opening encounters and shared XML data.
 type Row = Record<string, string>;
 async function table(name: string) {
     const response = await fetch('../../data/' + name + '.xml');
@@ -29,9 +30,10 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot] = await Promise.all(
-        ['gamevars', 'itemtypes', 'encounters', 'treasuretable'].map(table),
+    const [vars, types, story, loot, maps, hex] = await Promise.all(
+        ['gamevars', 'itemtypes', 'encounters', 'treasuretable', 'maps', 'hextypes'].map(table),
     );
+    await initWorld(types, maps, hex);
     budget = Number(vars.find((r) => r.strName === 'nSkillPoints')?.strValue);
     if (!budget) throw Error('缺少天赋点数');
     for (const row of types) {

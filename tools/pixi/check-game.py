@@ -36,7 +36,7 @@ root=Path(__file__).resolve().parents[2]
 with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever,daemon=True).start()
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
-    page=browser.new_page(viewport={'width':1360,'height':768})
+    page=browser.new_page(reduced_motion='reduce',viewport={'width':1360,'height':768})
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.on('console',lambda m:print(m.text,flush=True) if m.type=='error' else None)
@@ -86,6 +86,18 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['selected']==['90.1']
     for event in (12,2117,2115,1):
         story(event)
+    click(30,400,'bag')
+    assert saved()['world']['ap']==4
+    click(74,49,'bag',drag=(935,49))
+    assert saved()['world']['pack'][0]['n']==5
+    click(935,49,'bag')
+    assert not saved()['world']['pack']
+    click(74,49,'bag')
+    click(30,630,'map2')
+    click(840,280,'map2')
+    assert saved()['world']['y']==163
+    click(30,260,'map2')
+    assert saved()['world']['turn']==2
     for y,name in [(630,'bag'),(670,'body'),(710,'camp'),(750,'vehicle'),(550,'traits'),(590,'craft'),(470,'minimap'),(430,'map2'),(630,'bag'),(630,'map2')]:
         click(30,y,name)
     page.keyboard.press('x')
@@ -95,6 +107,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.reload()
     ready('menu2')
     click(740,51,'craft')
+    assert saved()['world']['y']==163 and saved()['world']['pack']
     assert saved()['skills']==['91.3']
     page.keyboard.press('Escape')
     ready('map2')

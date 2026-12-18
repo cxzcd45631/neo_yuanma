@@ -17,6 +17,7 @@ export type Draw = Rect & {
     y: number;
     button?: { tip?: string; mask: boolean; threshold: number };
     scaleImage?: boolean;
+    solid?: boolean;
 };
 export type Frame = {
     width: number;

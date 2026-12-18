@@ -5,7 +5,7 @@ declare const BUTTONS: string[];
 const buttons = new Set(BUTTONS);
 const masks = new Map<string, Uint8ClampedArray>();
 const tip = document.querySelector('aside')!;
-type Action = { tip: string; run: () => void; drop?: (x: number, y: number) => void };
+type Action = { tip: string; run: (shift: boolean) => void; drop?: (x: number, y: number) => void };
 export type Actions = Map<Draw, Action>;
 type Target = {
     sprite: Sprite;
@@ -15,6 +15,7 @@ type Target = {
     down: Texture;
     mask?: Uint8ClampedArray;
     threshold: number;
+    hex: boolean;
 };
 let targets: Target[] = [];
 let hover: Target | undefined, pressed: Target | undefined;
@@ -55,7 +56,8 @@ export async function bind(actions: Actions, sprites: Map<Draw, Sprite>) {
                 normal,
                 hover: await variant('_on.png'),
                 down: await variant('_dn.png'),
-                mask: masks.get(name),
+                mask: e.solid ? undefined : masks.get(name),
+                hex: name === 'HexHilight.png',
                 threshold: e.button?.threshold || 1,
             };
         }),
@@ -67,11 +69,13 @@ function hit() {
         const x = Math.floor(p.x),
             y = Math.floor(p.y);
         if (x < 0 || y < 0 || x >= t.normal.width || y >= t.normal.height) return false;
+        if (t.hex) return Math.abs(y - 46) <= 20 && Math.abs(x - 50) + Math.abs(y - 46) <= 50;
         return !t.mask || t.mask[(y * t.normal.width + x) * 4 + 3] >= t.threshold;
     });
 }
 function paint(t: Target) {
     const active = pressed === t && t === hover;
+    if (t.hex) t.sprite.alpha = hover === t ? 1 : 0.001;
     t.sprite.texture = active ? t.down : hover === t ? t.hover : t.normal;
     t.sprite.tint = active ? 0xaaaaaa : hover === t && t.hover === t.normal ? 0xbfe9bb : 0xffffff;
 }
@@ -135,7 +139,7 @@ export function input() {
         app.render();
         tip.textContent = '';
         if (drag) t.action.drop?.(cursor.x, cursor.y);
-        else if (t === hover) t.action.run();
+        else if (t === hover) t.action.run(e.shiftKey);
     };
     canvas.onpointercancel = canvas.onpointerleave = () => {
         const t = pressed ?? hover;
