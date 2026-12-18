@@ -3,6 +3,7 @@ type Row = Record<string, string>;
 type Kind = { name: string; image: string; w: number; h: number; max: number; weight: number };
 export const kinds: Record<string, Kind> = {};
 let map: number[][], terrain: Row[];
+let camps: Row[] = [];
 export async function initWorld(
     types: Row[],
     maps: Row[],
@@ -10,6 +11,7 @@ export async function initWorld(
     recipes: Row[],
     ingredients: Row[],
     loot: Row[],
+    campTypes: Row[],
 ) {
     map = maps
         .find((r) => r.id === '2')!
@@ -17,6 +19,7 @@ export async function initWorld(
         .split(/\r?\n/)
         .map((line) => line.split(',').map(Number));
     terrain = [];
+    camps = campTypes;
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
         [
@@ -121,6 +124,11 @@ export function freshWorld() {
         food: 80,
         water: 80,
         bandaged: false,
+        health: 100,
+        energy: 90,
+        bleeding: 0,
+        recovery: 0,
+        shelters: {} as Record<string, number>,
     };
 }
 export type World = ReturnType<typeof freshWorld>;
@@ -244,4 +252,64 @@ export function search(s: World) {
     s.searched.push(location(s));
     s.ap = Math.max(0, s.ap - 1);
     s.message = '搜寻完成，点击地上的物品装入背包。';
+}
+
+export function campOptions(s: World) {
+    const group = terrain[map[s.y][s.x]].nDefaultCampID;
+    const options: Record<string, number[]> = {
+        '519': [1, 3, 4],
+        '521': [1, 2, 3, 6],
+        '523': [1, 2, 5, 7],
+    };
+    return (options[group] ?? [1]).map((id) => camps.find((c) => +c.id === id)!);
+}
+export function shelter(s: World) {
+    const options = campOptions(s);
+    return options.find((c) => +c.id === s.shelters[location(s)]) ?? options[0];
+}
+export type Activity = 'wait' | 'rest' | 'sleep';
+export function advance(s: World, cut: boolean, activity: Activity) {
+    const camp = shelter(s);
+    const sleeping = activity === 'sleep',
+        resting = activity === 'rest';
+    const before = s.health;
+    s.turn++;
+    s.food = Math.max(0, s.food - 5);
+    s.water = Math.max(0, s.water - 8);
+    s.energy = Math.max(
+        0,
+        Math.min(
+            100,
+            s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
+        ),
+    );
+    const effects: string[] = [];
+    if (cut && !s.bandaged) {
+        s.bleeding++;
+        s.health -= Math.min(10, 2 + s.bleeding);
+        effects.push('胸部出血，需包扎');
+    } else if (cut && s.recovery < 6) {
+        s.recovery += resting ? 2 : 1;
+        if (s.recovery >= 6) effects.push('伤口愈合');
+    }
+    if (!s.food) {
+        s.health -= 5;
+        effects.push('饥饿');
+    }
+    if (!s.water) {
+        s.health -= 10;
+        effects.push('脱水');
+    }
+    if (!s.energy) {
+        s.health -= 3;
+        effects.push('精疲力竭');
+    }
+    if (s.health === before) {
+        if (resting || sleeping)
+            s.health += (resting ? 6 : 3) + Math.round(Number(camp.m_fHealPerHourMod) * 100);
+    }
+    s.health = Math.min(100, Math.max(0, s.health));
+    s.ap = s.health === 0 ? 0 : s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4;
+    if (s.health !== before) effects.push('健康 ' + (s.health > before ? '+' : '') + (s.health - before));
+    s.message = [sleeping ? '睡眠一小时' : resting ? '休息一小时' : '新回合开始', ...effects].join(' · ');
 }

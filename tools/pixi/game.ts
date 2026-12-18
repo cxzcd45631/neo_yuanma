@@ -1,4 +1,9 @@
 import {
+    advance,
+    type Activity,
+    campOptions,
+    shelter,
+    location as tileKey,
     book,
     craft,
     quantity,
@@ -123,7 +128,8 @@ function resume() {
         !encounters.has(data.event)
     )
         return notify('存档格式无效。');
-    data.world ??= freshWorld();
+    data.world = { ...freshWorld(), ...data.world };
+    if (!data.world.health) return notify('本次冒险已结束，请开始新故事。');
     game = data;
     warned = false;
     go(game.scene);
@@ -308,7 +314,8 @@ function controls() {
         else if (k === 'bugs' || k === 'esc_zomboid')
             action(e, '版本信息', () => modal('本版本支持开场剧情与地图探索，尚未接入完整生存模拟。'));
         else if (scene === 'options' || k === 'mute') option(k, e);
-        else if (k === 'main_wait') action(e, '结束回合（空格）', endTurn);
+        else if (k === 'main_wait') action(e, '结束回合（空格）', () => endTurn());
+        else if (k === 'main_rest') action(e, '营地休息', () => endTurn('rest'));
         else if (panels[k]) action(e, e.button.tip || k, () => openPanel(panels[k]));
         else if (k === 'confirm') action(e, '确认', confirmChoice);
         else if (k === 'random')
@@ -447,14 +454,85 @@ async function encounter() {
         }
     }
 }
-function endTurn() {
+function endTurn(activity: Activity = 'wait') {
     const s = game.world;
-    s.ap = 4;
-    s.turn++;
-    s.food = Math.max(0, s.food - 5);
-    s.water = Math.max(0, s.water - 8);
-    s.message = '新回合开始。';
+    if (activity !== 'wait' && scene !== 'camp') return go('camp');
+    advance(s, game.visited.includes(12), activity);
+    if (!s.health) {
+        if (settings.autosave) save();
+        go('menu2');
+        modal('你在第 ' + s.turn + ' 回合死亡。\n' + s.message);
+        return;
+    }
     changed();
+}
+function survival() {
+    const s = game.world;
+    const bars: Record<number, [number, string, string]> = {
+        70: [s.food, '饱腹', '饥饿'],
+        100: [s.water, '润泽', '口渴'],
+        130: [s.energy, '精神', '疲劳'],
+        250: [s.health, '健康', '虚弱'],
+    };
+    for (const e of frame.elements) {
+        if (e.screen[4] !== 0) continue;
+        const y = e.screen[5];
+        if (e.height === 8 && bars[y]) {
+            e.width = Math.max(1, Math.round(bars[y][0] * 0.59));
+            if (!bars[y][0]) e.alpha = 0;
+        }
+        if (e.text && bars[y + 20]) {
+            const [value, good, bad] = bars[y + 20];
+            e.text.value = value <= 30 ? bad : good;
+        }
+    }
+    if (scene === 'map2' || scene === 'camp') {
+        action(add('btn_main_sleep.png', 0, 270, 63, 20), '睡眠恢复精神', () => endTurn('sleep'));
+    }
+    if (scene !== 'camp') return;
+    const current = shelter(s);
+    for (const e of frame.elements) {
+        if (e.order === 74 && e.image) {
+            e.image = 'x2_' + current.vImageList;
+            e.scaleImage = true;
+        }
+        if (e.height === 8 && e.screen[4] === 680)
+            e.width = Math.round(59 * (1 + Number(current.fSleepQuality)));
+        if (e.height === 8 && e.screen[4] === 760)
+            e.width = Math.max(1, Math.round(590 * Number(current.m_fHealPerHourMod)));
+    }
+    label(current.strDesc, 840, 46, 325, 46);
+    let y = 110;
+    for (const c of campOptions(s)) {
+        if (c === current) continue;
+        const e = add('x2_' + c.vImageList, 1240, y, 60, 60);
+        e.scaleImage = e.solid = true;
+        action(e, c.strDesc, () => {
+            s.shelters[tileKey(s)] = +c.id;
+            changed();
+        });
+        y += 85;
+    }
+    label(
+        (y === 110 ? '此处没有其他营地。' : '点击右侧营地切换位置。') + '每次睡眠或休息推进一小时。',
+        514,
+        138,
+        620,
+        72,
+    );
+    label('睡眠恢复精神，休息帮助伤口愈合。\n先止血，保持饮食和水分充足。', 514, 234, 620, 96);
+    for (const [i, mode] of (['sleep', 'rest'] as const).entries()) {
+        const x = 520 + 290 * i;
+        const e = add('btn_main_' + mode + '.png', x, 348, 126, 40);
+        e.scaleImage = true;
+        action(e, mode === 'sleep' ? '睡眠一小时' : '休息一小时', () => endTurn(mode));
+    }
+    for (const a of ground(s)) {
+        const k = kinds[a.id];
+        const e = add(k.image, 65 + a.x * 20, 39 + a.y * 20, k.w * 20, k.h * 20);
+        e.solid = true;
+        action(e, k.name + ' × ' + a.n, () => go('bag'));
+    }
 }
 function scavenge() {
     const error = search(game.world);
@@ -695,12 +773,14 @@ async function crafting() {
 }
 async function world() {
     const s = game.world;
+    survival();
     const hurt = game.visited.includes(12) && !s.bandaged;
     for (const e of frame.elements)
         if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
     if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
     if (scene === 'bag') inventory();
-    if (scene === 'body' && s.bandaged) label('胸部已包扎', 905, 80, 330, 46, 0x8cec75);
+    if (scene === 'body' && s.bandaged)
+        label(s.recovery >= 6 ? '胸部伤口已愈合' : '胸部已包扎', 905, 80, 330, 46, 0x8cec75);
     if (scene === 'body' && hurt) {
         label('胸部出血，背包中按住 Shift 点击干净的布包扎。', 905, 80, 330, 150, 0xff8466);
         add('x2_WoundLCCCutMild.png', 418, 48, 484, 564);
@@ -723,7 +803,11 @@ async function world() {
             s.food +
             '   水分 ' +
             s.water +
-            '   E 搜寻   空格结束回合   Q 背包',
+            '   精神 ' +
+            s.energy +
+            '   健康 ' +
+            s.health +
+            '   R 营地',
         68,
         724,
         850,

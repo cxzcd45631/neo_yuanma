@@ -122,6 +122,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['world']['y']==163
     click(30,260,'map2')
     assert saved()['world']['turn']==2
+    click(30,280,'camp')
+    click(30,280,'camp')
+    assert saved()['world']['energy']==100
+    click(30,300,'camp')
+    assert saved()['world']['turn']==4
+    click(30,430,'map2')
     for y,name in [(630,'bag'),(670,'body'),(710,'camp'),(750,'vehicle'),(550,'traits'),(590,'craft'),(470,'minimap'),(430,'map2'),(630,'bag'),(630,'map2')]:
         click(30,y,name)
     page.keyboard.press('x')
