@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>NEO · 新的故事</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            background: #070908;
+            color: white;
+            height: 100dvh;
+            display: grid;
+            place-items: center;
+            font: 16px/1.45 system-ui;
+        }
+        canvas {
+            display: block;
+            touch-action: none;
+            max-width: 100vw;
+            max-height: 100dvh;
+            object-fit: contain;
+        }
+        aside,
+        output {
+            pointer-events: none;
+            position: fixed;
+            color: #f5f6e8;
+            border: 1px solid #777e70;
+            padding: 8px 14px;
+            background: #1a1f1df5;
+            max-width: min(400px, 92vw);
+            white-space: pre-line;
+            overflow-wrap: anywhere;
+            max-height: 90vh;
+            overflow: hidden;
+        }
+        output {
+            bottom: 5%;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ffdc84;
+        }
+        :empty:is(aside, output) {
+            display: none;
+        }
+        dialog {
+            background: #242926;
+            color: white;
+            border: 1px solid #727d72;
+            max-width: min(490px, 92vw);
+            white-space: pre-line;
+        }
+        dialog::backdrop {
+            background: #0009;
+        }
+        button {
+            font: inherit;
+            border: 1px solid #888f81;
+            background: #353c37;
+            color: white;
+            padding: 5px 16px;
+            margin: 6px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #50634f;
+        }
+    </style>
+    <body>
+        <aside></aside>
+        <output>加载游戏资源…</output>
+        <dialog>
+            <p></p>
+            <form method="dialog">
+                <button value="ok">确定</button><button value="cancel">取消</button>
+            </form>
+        </dialog>
+        <script src="game.js"></script>
+    </body>
+</html>

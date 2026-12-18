@@ -1,0 +1,118 @@
+"""Play the opening with real pointer events and a disposable Chromium profile."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+def ready(scene):
+    page.wait_for_selector(f'canvas[data-scene="{scene}"]')
+    print(scene, flush=True)
+
+def saved():
+    return page.evaluate("JSON.parse(localStorage.getItem('neo.story.v1'))")
+
+def click(x,y,scene=None,drag=None):
+    old=page.locator('canvas').get_attribute('data-revision')
+    page.mouse.move(x,y)
+    page.mouse.down()
+    if drag:
+        page.mouse.move(*drag,steps=4)
+    page.mouse.up()
+    if scene:
+        page.wait_for_function("r=>document.querySelector('canvas').dataset.revision!==r",arg=old)
+        ready(scene)
+
+def story(target):
+    click(1160,435,'map2' if target==1 else 'cryo')
+    if target!=1:
+        assert saved()['event']==target
+
+root=Path(__file__).resolve().parents[2]
+with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) as server, sync_playwright() as pw:
+    Thread(target=server.serve_forever,daemon=True).start()
+    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    page=browser.new_page(viewport={'width':1360,'height':768})
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('console',lambda m:print(m.text,flush=True) if m.type=='error' else None)
+    page.route('**/samples*/**',lambda route:route.abort())
+    page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')
+    ready('menu2')
+    click(740,50)
+    assert '尚无存档' in page.inner_text('output')
+    click(686,385,'options')
+    click(864,98,'options')
+    assert page.evaluate("JSON.parse(localStorage.getItem('neo.options.v1')).levels[0]")==90
+    click(686,385,'menu2')
+    click(740,186,'new2')
+    # A transparent corner of the medical icon must not consume a click.
+    click(189,35)
+    assert not saved()['skills']
+    page.mouse.move(230,55)
+    assert '医务' in page.inner_text('aside')
+    click(230,55,'new2',drag=(935,52))
+    assert saved()['skills']==['91.1']
+    click(934,52,'new2')
+    assert not saved()['skills']
+    click(710,350,'new2')
+    assert len(saved()['skills'])==len(set(saved()['skills']))
+    page.keyboard.press('Escape')
+    ready('pause')
+    click(740,183,'menu2')
+    click(740,183)
+    page.locator('dialog button[value=ok]').click()
+    ready('new2')
+    click(120,55,'new2')
+    click(352,375)
+    assert '冲突' in page.inner_text('output')
+    for x in [230,355,480]:
+        click(x,55,'new2')
+    click(710,279)
+    assert '不足' in page.inner_text('output')
+    for _ in range(3):
+        click(930,52,'new2')
+    assert saved()['skills']==['91.3']
+    click(710,279)
+    assert '未使用' in page.inner_text('output')
+    click(710,279,'cryo')
+    click(1160,435)
+    assert '请选择' in page.inner_text('output')
+    click(90,390,'cryo')
+    assert saved()['selected']==['90.1']
+    for event in (12,2117,2115,1):
+        story(event)
+    for y,name in [(630,'bag'),(670,'body'),(710,'camp'),(750,'vehicle'),(550,'traits'),(590,'craft'),(470,'minimap'),(430,'map2'),(630,'bag'),(630,'map2')]:
+        click(30,y,name)
+    page.keyboard.press('x')
+    ready('craft')
+    click(30,12,'pause')
+    click(740,185,'menu2')
+    page.reload()
+    ready('menu2')
+    click(740,51,'craft')
+    assert saved()['skills']==['91.3']
+    page.keyboard.press('Escape')
+    ready('map2')
+    # A second build exercises a skill-based story branch and returning from it.
+    page.keyboard.press('Escape')
+    ready('pause')
+    click(740,185,'menu2')
+    click(740,185)
+    page.locator('dialog button[value=ok]').click()
+    ready('new2')
+    click(230,55,'new2')
+    click(710,279)
+    click(710,279,'cryo')
+    click(172,384,'cryo')
+    story(7)
+    click(100,425,'cryo')
+    story(20)
+    story(16)
+    assert not errors,errors
+    browser.close()
+    server.shutdown()

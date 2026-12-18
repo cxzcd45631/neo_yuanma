@@ -1,0 +1,152 @@
+import { app, load, texture, type Draw } from './engine';
+import { Point, Sprite, Texture } from 'pixi.js';
+
+declare const BUTTONS: string[];
+const buttons = new Set(BUTTONS);
+const masks = new Map<string, Uint8ClampedArray>();
+const tip = document.querySelector('aside')!;
+type Action = { tip: string; run: () => void; drop?: (x: number, y: number) => void };
+export type Actions = Map<Draw, Action>;
+type Target = {
+    sprite: Sprite;
+    action: Action;
+    normal: Texture;
+    hover: Texture;
+    down: Texture;
+    mask?: Uint8ClampedArray;
+    threshold: number;
+};
+let targets: Target[] = [];
+let hover: Target | undefined, pressed: Target | undefined;
+let start = new Point();
+let ghost: Sprite | undefined;
+const cursor = new Point();
+
+export function clearInput() {
+    targets = [];
+    hover = pressed = undefined;
+    tip.textContent = '';
+    app.canvas.style.cursor = '';
+    ghost?.destroy();
+    ghost = undefined;
+}
+export async function bind(actions: Actions, sprites: Map<Draw, Sprite>) {
+    const list = [...actions].filter(([e]) => sprites.has(e)).sort(([a], [b]) => b.order - a.order);
+    targets = await Promise.all(
+        list.map(async ([e, action]) => {
+            const sprite = sprites.get(e)!;
+            const normal = sprite.texture;
+            const name = e.image!;
+            const stem = name.replace(/(_off|_on)?\.png$/, '');
+            const variant = (suffix: string) =>
+                buttons.has(stem + suffix) ? texture(stem + suffix) : normal;
+            if (!masks.has(name)) {
+                const image = await load(name);
+                const c = document.createElement('canvas');
+                c.width = image.width;
+                c.height = image.height;
+                const ctx = c.getContext('2d')!;
+                ctx.drawImage(image, 0, 0);
+                masks.set(name, ctx.getImageData(0, 0, c.width, c.height).data);
+            }
+            return {
+                sprite,
+                action,
+                normal,
+                hover: await variant('_on.png'),
+                down: await variant('_dn.png'),
+                mask: masks.get(name),
+                threshold: e.button?.threshold || 1,
+            };
+        }),
+    );
+}
+function hit() {
+    return targets.find((t) => {
+        const p = t.sprite.toLocal(cursor);
+        const x = Math.floor(p.x),
+            y = Math.floor(p.y);
+        if (x < 0 || y < 0 || x >= t.normal.width || y >= t.normal.height) return false;
+        return !t.mask || t.mask[(y * t.normal.width + x) * 4 + 3] >= t.threshold;
+    });
+}
+function paint(t: Target) {
+    const active = pressed === t && t === hover;
+    t.sprite.texture = active ? t.down : hover === t ? t.hover : t.normal;
+    t.sprite.tint = active ? 0xaaaaaa : hover === t && t.hover === t.normal ? 0xbfe9bb : 0xffffff;
+}
+export function input() {
+    const canvas = app.canvas as HTMLCanvasElement;
+    function move(e: PointerEvent) {
+        const box = canvas.getBoundingClientRect();
+        cursor.set(
+            ((e.clientX - box.left) * 1360) / box.width,
+            ((e.clientY - box.top) * 768) / box.height,
+        );
+        const next = hit();
+        if (pressed?.action.drop && !ghost && Math.hypot(cursor.x - start.x, cursor.y - start.y) > 6) {
+            ghost = new Sprite(pressed.normal);
+            ghost.anchor.set(0.5);
+            ghost.alpha = 0.8;
+            app.stage.addChild(ghost);
+        }
+        if (ghost) ghost.position.copyFrom(cursor);
+        const last = hover;
+        hover = next;
+        if (last !== next || ghost) {
+            if (last) paint(last);
+            if (next) paint(next);
+            canvas.style.cursor = ghost ? 'grabbing' : next ? 'pointer' : '';
+            tip.textContent = ghost ? '' : (next?.action.tip ?? '');
+            app.render();
+        }
+        if (tip.textContent) {
+            tip.style.left =
+                Math.max(0, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 4)) + 'px';
+            tip.style.top =
+                Math.max(
+                    0,
+                    e.clientY + 20 + tip.offsetHeight > innerHeight
+                        ? e.clientY - tip.offsetHeight - 8
+                        : e.clientY + 20,
+                ) + 'px';
+        }
+    }
+    canvas.onpointermove = move;
+    canvas.onpointerdown = (e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        move(e);
+        pressed = hover;
+        if (!pressed) return;
+        start.copyFrom(cursor);
+        canvas.setPointerCapture(e.pointerId);
+        paint(pressed);
+        app.render();
+    };
+    canvas.onpointerup = (e) => {
+        if (!pressed || !e.isPrimary || e.button !== 0) return;
+        move(e);
+        const t = pressed,
+            drag = !!ghost;
+        ghost?.destroy();
+        ghost = undefined;
+        pressed = undefined;
+        paint(t);
+        app.render();
+        tip.textContent = '';
+        if (drag) t.action.drop?.(cursor.x, cursor.y);
+        else if (t === hover) t.action.run();
+    };
+    canvas.onpointercancel = canvas.onpointerleave = () => {
+        const t = pressed ?? hover;
+        pressed = hover = undefined;
+        ghost?.destroy();
+        ghost = undefined;
+        tip.textContent = '';
+        canvas.style.cursor = '';
+        if (t) {
+            paint(t);
+            app.render();
+        }
+    };
+}

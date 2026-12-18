@@ -1,4 +1,4 @@
-# PixiJS 中文界面回放
+# PixiJS 游戏与界面回放
 
 在仓库根目录执行以下命令。需要 Node.js、npm 和 Python 3。
 
@@ -7,6 +7,18 @@ npm --prefix tools/pixi ci
 npm --prefix tools/pixi run build
 python3 -m http.server 8777 --bind 127.0.0.1
 ```
+
+## 互动版
+
+打开 `http://127.0.0.1:8777/tools/pixi/game.html`，也可以在回放页选择“进入游戏”。点击或拖动天赋和缺陷，剩余点数未用完时再次确认。开场选择窗户或可用技能，确认后沿剧情进入地图。Q 背包、C 身体、R 营地、V 载具、T 天赋、X 制作、M 小地图、Tab 世界地图。Esc 返回或暂停。
+
+存档和设置保存在当前浏览器同源的 localStorage，只有一个进度槽。开启自动保存后开始新故事会提示覆盖。关闭自动保存时通过主菜单手动保存退出。存档不兼容 Flash。
+
+构建时从 samples-fixed 提取布局，运行时从 XML 读取天赋、点数和冷冻设施剧情。当前支持开场选择与地图窗口切换。地图沿用固定布局，未实现移动、战斗、物品操作、制作结算或完整事件条件。开场有多个相同条件的分支时采用首个可用结果。
+
+构建后运行 `python3 tools/pixi/check-game.py`，使用 Python Playwright 和 /usr/bin/chromium 在独立会话验证拖放、互斥、点数、破窗与医务路线、窗口切换和存档恢复。
+
+## 静态回放
 
 浏览器访问 `http://127.0.0.1:8777/tools/pixi/`，默认进入技能选择。用下拉框、上一页/下一页按钮或方向键切换 37 组场景。用 `?scene=cryo` 直接进入开场，`?scene=craft&bare` 隐藏导航并进入制作。场景编号见 `../layout/samples-fixed/scenes.json`。画布为 1360 × 768，窄屏按比例缩放。
 

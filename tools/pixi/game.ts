@@ -1,0 +1,560 @@
+import type { Sprite } from 'pixi.js';
+import { app, draw, load, type Frame, type Draw } from './engine';
+import { input, bind, clearInput, type Actions } from './input';
+import { items, encounters, initData, blocked, points, randomSkills, choices, match } from './story';
+
+declare const LAYOUTS: Record<string, Frame>;
+const panels: Record<string, string> = {
+    main_hexmap: 'map2',
+    main_map: 'minimap',
+    main_cond: 'body',
+    inv_menu_items: 'bag',
+    inv_menu_camp: 'camp',
+    inv_menu_vehicle: 'vehicle',
+    inv_menu_skills: 'traits',
+    inv_menu_craft: 'craft',
+};
+const shortcuts: Record<string, string> = {
+    q: 'bag',
+    x: 'craft',
+    r: 'camp',
+    v: 'vehicle',
+    c: 'body',
+    m: 'minimap',
+    t: 'traits',
+    Tab: 'map2',
+};
+const slots = LAYOUTS.new2.elements.filter((e) => e.image?.match(/^x2_Itm(Skill|Flaw)/));
+const roster = new Map<string, Draw>();
+const screen = document.querySelector('output')!;
+const dialog = document.querySelector('dialog')!;
+const saveKey = 'neo.story.v1',
+    preferences = 'neo.options.v1';
+const defaults = {
+    size: 'auto',
+    filter: false,
+    stretch: false,
+    mute: false,
+    autosave: true,
+    levels: [100, 100, 100, 60],
+};
+const music = new Audio('../../assets/sounds/148_cueTitleMusic_cueTitleMusic.mp3');
+const sound = new Audio(
+    '../../assets/sounds/93_NEOScavengerSounds_cuePickup_NEOScavengerSounds_cuePickup.mp3',
+);
+music.loop = true;
+function read(key: string) {
+    try {
+        return JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch {
+        return null;
+    }
+}
+let settings: typeof defaults = { ...structuredClone(defaults), ...read(preferences) };
+function fresh() {
+    return {
+        scene: 'new2',
+        skills: [] as string[],
+        event: 2,
+        selected: [] as string[],
+        visited: [] as number[],
+    };
+}
+let game = fresh(),
+    scene = 'menu2',
+    returnTo = 'menu2',
+    warned = false,
+    busy = true;
+let actions: Actions;
+let frame: Frame;
+let timer = 0,
+    revision = 0;
+function notify(message: string) {
+    clearTimeout(timer);
+    screen.textContent = message;
+    timer = window.setTimeout(() => (screen.textContent = ''), 4200);
+}
+function modal(text: string, ok?: () => void) {
+    dialog.querySelector('p')!.textContent = text;
+    dialog.querySelectorAll('button')[1].hidden = !ok;
+    dialog.returnValue = '';
+    dialog.onclose = () => {
+        if (dialog.returnValue === 'ok') ok?.();
+    };
+    dialog.showModal();
+}
+function store(key: string, value: unknown) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch {
+        notify('无法写入浏览器存储，请检查权限。');
+        return false;
+    }
+}
+function save() {
+    return store(saveKey, game);
+}
+function resume() {
+    const data = read(saveKey);
+    if (!data) return notify('尚无存档，请先开始新的故事。');
+    if (
+        !['new2', 'cryo', ...Object.values(panels)].includes(data.scene) ||
+        !Array.isArray(data.skills) ||
+        !data.skills.every((id: string) => roster.has(id)) ||
+        !Array.isArray(data.visited) ||
+        !Array.isArray(data.selected) ||
+        !data.selected.every((id: string) => items.has(id)) ||
+        !encounters.has(data.event)
+    )
+        return notify('存档格式无效。');
+    game = data;
+    warned = false;
+    go(game.scene);
+}
+function resize() {
+    app.ticker.maxFPS = settings.levels[3];
+    const canvas = app.canvas;
+    const scale = Math.min(
+        innerWidth / 1360,
+        innerHeight / 768,
+        settings.size === 'auto' ? Infinity : Number(settings.size) / 1360,
+    );
+    canvas.style.width = (settings.stretch ? innerWidth : 1360 * scale) + 'px';
+    canvas.style.height = (settings.stretch ? innerHeight : 768 * scale) + 'px';
+    canvas.style.objectFit = 'fill';
+    canvas.style.imageRendering = settings.filter ? 'auto' : 'pixelated';
+}
+function audio() {
+    const [master, bgm, fx] = settings.levels;
+    sound.volume = settings.mute ? 0 : (master * fx) / 10000;
+    music.volume = settings.mute ? 0 : (master * bgm) / 10000;
+    if (music.volume && ['menu2', 'options', 'pause'].includes(scene)) music.play().catch(() => {});
+    else music.pause();
+}
+function go(id: string) {
+    scene = id;
+    if (!['menu2', 'pause', 'options'].includes(id)) {
+        game.scene = id;
+        if (settings.autosave) save();
+    }
+    audio();
+    refresh();
+}
+function changed() {
+    if (settings.autosave) save();
+    refresh();
+}
+function leave() {
+    if (scene === 'options') return go(returnTo);
+    if (scene === 'pause') return go(game.scene);
+    if (scene === 'menu2') return;
+    if (!['new2', 'cryo', 'map2'].includes(scene)) go('map2');
+    else go('pause');
+}
+function openPanel(id: string) {
+    go(scene === id ? 'map2' : id);
+}
+function action(e: Draw, tip: string, run: () => void, drop?: (x: number, y: number) => void) {
+    actions.set(e, { tip, run, drop });
+}
+function add(image: string | null, x: number, y: number, width: number, height: number): Draw {
+    const e: Draw = {
+        image,
+        x,
+        y,
+        width,
+        height,
+        order: frame.elements.length,
+        screen: [1, 0, 0, 1, x, y],
+        camera: 0,
+        alpha: 1,
+        frame: 0,
+    };
+    frame.elements.push(e);
+    return e;
+}
+function label(value: string, x: number, y: number, w: number, h: number, color = 0xffffff) {
+    const e = add(null, x, y, w, h);
+    e.text = { font: 'pixelmid', size: 32, color, align: 'left', value };
+    return e;
+}
+function option(key: string, e: Draw) {
+    const on = (v: boolean) => {
+        e.image = e.image!.replace(/_(off|on)\.png$/, v ? '_on.png' : '_off.png');
+    };
+    function update() {
+        store(preferences, settings);
+        resize();
+        audio();
+        refresh();
+    }
+    if (['auto', '800', '1024', '1360'].includes(key)) {
+        on(settings.size === key);
+        action(e, '画面宽度 · ' + (key === 'auto' ? '自动适应' : key), () => {
+            settings.size = key;
+            settings.stretch = false;
+            update();
+        });
+    } else if (key === 'mute' || key === 'filter' || key === 'stretch' || key === 'autosave') {
+        on(settings[key]);
+        const names = { mute: '静音', filter: '缩放平滑', stretch: '拉伸至窗口', autosave: '自动保存' };
+        action(e, names[key] + (settings[key] ? ' · 已开启' : ' · 已关闭'), () => {
+            settings[key] = !settings[key];
+            update();
+        });
+    } else if (key === 'fullscreen') {
+        on(!!document.fullscreenElement);
+        action(e, '切换全屏', async () => {
+            try {
+                if (document.fullscreenElement) await document.exitFullscreen();
+                else await document.documentElement.requestFullscreen();
+            } catch {
+                notify('当前浏览器无法切换全屏。');
+            }
+        });
+    } else if (key === 'reset')
+        action(e, '恢复默认设置', () => {
+            settings = structuredClone(defaults);
+            update();
+        });
+    else if (key === 'craft_next' || key === 'craft_prev') {
+        const i = [72, 124, 176, 332].indexOf(e.y);
+        const delta = key === 'craft_next' ? 1 : -1;
+        action(
+            e,
+            (delta > 0 ? '提高' : '降低') + ['游戏音量', '音乐音量', '音效音量', '帧率上限'][i],
+            () => {
+                settings.levels[i] = Math.max(
+                    i === 3 ? 15 : 0,
+                    Math.min(i === 3 ? 60 : 100, settings.levels[i] + delta * (i === 3 ? 15 : 10)),
+                );
+                update();
+            },
+        );
+    }
+}
+function controls() {
+    for (const e of frame.elements) {
+        if (scene === 'options' && e.text && e.x === 1020) {
+            const i = [93, 145, 197, 353].indexOf(e.y);
+            e.text.value = String(settings.levels[i]) + (i === 3 ? '' : '%');
+        }
+        if (!e.image || !e.button) continue;
+        const k = e.image.replace(/^(x2_)?btn_/, '').replace(/(_on|_off)?\.png$/, '');
+        if (k === 'play')
+            action(e, '开始新的故事', () => {
+                const start = () => {
+                    game = fresh();
+                    warned = false;
+                    go('new2');
+                };
+                if (read(saveKey) && settings.autosave)
+                    modal('新故事将覆盖本浏览器中的存档，继续吗？', start);
+                else start();
+            });
+        else if (k === 'load') action(e, '继续上次的故事', resume);
+        else if (k === 'options')
+            action(e, '设置', () => {
+                returnTo = scene;
+                go('options');
+            });
+        else if (k === 'main_help')
+            action(e, scene === 'options' ? '返回' : '主菜单', () =>
+                go(scene === 'options' ? returnTo : 'pause'),
+            );
+        else if (k === 'esc_resume') action(e, '回到游戏', () => go(game.scene));
+        else if (k === 'esc_save')
+            action(e, '保存并返回主菜单', () => {
+                if (save()) go('menu2');
+            });
+        else if (k === 'esc_exit') action(e, '退出游戏', () => location.assign('./'));
+        else if (k === 'instr')
+            action(e, '操作指南', () =>
+                modal(
+                    '点击或拖动天赋和缺陷，确认后进入故事。选择行动，再点确认。\n\n地图快捷键：Q 物品、C 身体、R 营地、V 载具、T 天赋、X 制作、M 小地图。Esc 返回，主菜单可以保存退出。',
+                ),
+            );
+        else if (k === 'credits' || k === 'bbgLink')
+            action(e, '制作信息', () =>
+                modal('NEO Scavenger · Blue Bottle Games\n汉化整合版 v1.15 · PixiJS 界面移植'),
+            );
+        else if (k === 'bugs' || k === 'esc_zomboid')
+            action(e, '版本信息', () =>
+                modal('本版本支持开场剧情与地图界面浏览，尚未接入完整生存模拟。'),
+            );
+        else if (scene === 'options' || k === 'mute') option(k, e);
+        else if (panels[k]) action(e, e.button.tip || k, () => openPanel(panels[k]));
+        else if (k === 'confirm') action(e, '确认', confirmChoice);
+        else if (k === 'random')
+            action(e, '随机分配天赋和缺陷', () => {
+                game.skills = randomSkills([...roster.keys()]);
+                warned = false;
+                changed();
+            });
+        else if (e.button.tip) action(e, e.button.tip, () => notify('此操作需要后续的游戏逻辑。'));
+    }
+}
+function toggle(list: string[], id: string) {
+    const index = list.indexOf(id);
+    if (index < 0) list.push(id);
+    else list.splice(index, 1);
+}
+function skillGrid() {
+    frame.elements = frame.elements.filter((e) => !e.image?.match(/^x2_Itm(Skill|Flaw)/));
+    const { used, left } = points(game.skills);
+    const total = frame.elements.find((e) => e.text?.value.startsWith('使用:'))?.text;
+    if (total) {
+        total.value = '使用: ' + used + '\n剩余: ' + left;
+        total.color = left < 0 ? 0xff5d37 : 0x00ff00;
+    }
+    for (const [id, slot] of roster) {
+        const picked = game.skills.includes(id),
+            flaw = id.startsWith('96.');
+        if (!picked && scene === 'traits') continue;
+        const i = game.skills.filter((k) => k.startsWith('96.') === flaw).indexOf(id);
+        const x = picked ? 872 + (i % 4) * 120 : slot.x;
+        const y = picked ? (flaw ? 355 : 32) + Math.floor(i / 4) * 40 : slot.y;
+        const e = add(slot.image, x, y, slot.width, slot.height);
+        const item = items.get(id)!;
+        const disabled = blocked(id, game.skills);
+        if (disabled) e.alpha = 0.35;
+        const tip =
+            item.name + ' · ' + (flaw ? '返还 ' : '消耗 ') + Math.abs(item.points) + ' 点\n' + item.info;
+        const change = () => {
+            if (scene === 'traits') return;
+            if (disabled) return notify('与已选天赋或缺陷冲突，请先移除对应项。');
+            toggle(game.skills, id);
+            warned = false;
+            changed();
+        };
+        action(e, tip, change, (dx, dy) => {
+            const top = flaw ? 355 : picked ? 35 : 32,
+                start = picked ? 69 : 872;
+            if (dx >= start && dx < start + 480 && dy >= top && dy < top + 240) change();
+        });
+    }
+}
+function available() {
+    return choices(game.event, game.skills, game.visited);
+}
+function confirmChoice() {
+    if (scene === 'new2') {
+        const { left } = points(game.skills);
+        if (left < 0) return notify('点数不足，请少选天赋或增加缺陷。');
+        if (left && !warned) {
+            warned = true;
+            return notify('还有 ' + left + ' 点未使用，再次确认将放弃剩余点数。');
+        }
+        go('cryo');
+    } else if (scene === 'cryo') {
+        const path = match(available(), game.selected);
+        if (!path) return notify('请选择有效的行动或技能组合。');
+        game.visited.push(game.event);
+        game.selected = [];
+        if (path.target === 1) go('map2');
+        else {
+            game.event = path.target;
+            go('cryo');
+        }
+    }
+}
+async function encounter() {
+    const event = encounters.get(game.event)!;
+    add(event.image, 66, 2, 520, 360).scaleImage = true;
+    const description = label(event.description, 593, 1, 767, 358);
+    // A few console logs include enough explicit line breaks to fill the panel.
+    // Keep all paragraphs visible above the action slots.
+    const lines = event.description.split('\n');
+    for (const size of [32, 30, 28, 26, 24, 22, 20]) {
+        description.text!.size = size;
+        const count = lines.reduce(
+            (n, line) => n + Math.max(1, Math.ceil((line.length * size * 0.7) / 763)),
+            0,
+        );
+        if ((count * size * 704) / 1024 <= 354) break;
+    }
+    const paths = available();
+    const ids = [...new Set(paths.flatMap((p) => p.requires))];
+    const chosen = match(paths, game.selected);
+    const prompt = chosen
+        ? chosen.target === 1
+            ? '进入世界地图'
+            : encounters.get(chosen.target)!.title
+        : '请选择行动';
+    label('目前所选的应对行动:\n' + prompt, 977, 363, 383, 116, 0xcccc00);
+    const confirm = frame.elements.find((e) => e.image?.startsWith('x2_btn_confirm'))!;
+    confirm.y = confirm.screen[5] = prompt.length > 15 ? 477 : 411;
+    for (const selected of [false, true]) {
+        const left = selected ? 529 : 67;
+        let x = left,
+            y = 362,
+            h = 0;
+        for (const id of ids.filter((k) => game.selected.includes(k) === selected)) {
+            const item = items.get(id)!;
+            const img = await load(item.image);
+            if (x + img.width > left + 440) {
+                x = left;
+                y += h;
+                h = 0;
+            }
+            const e = add(item.image, x, y, img.width, img.height);
+            x += img.width;
+            h = Math.max(h, img.height);
+            const choose = () => {
+                if (
+                    !selected &&
+                    !paths.some(
+                        (p) =>
+                            p.requires.includes(id) && game.selected.every((k) => p.requires.includes(k)),
+                    )
+                )
+                    game.selected = [];
+                toggle(game.selected, id);
+                changed();
+            };
+            const outcome = paths.find((p) => p.requires.length === 1 && p.requires[0] === id);
+            const detail = outcome ? encounters.get(outcome.target)?.title : '';
+            action(e, [item.name, detail, item.info].filter(Boolean).join('\n'), choose, (dx, dy) => {
+                const dest = selected ? 67 : 529;
+                if (dx >= dest && dx < dest + 440 && dy >= 362 && dy < 602) choose();
+            });
+        }
+    }
+}
+async function world() {
+    const hurt = game.visited.includes(12);
+    // The replay records a cursor highlight from the moment of capture.
+    for (const e of frame.elements) if (e.image === 'HexHilightInvalid.png') e.alpha = 0;
+    if (scene === 'body' && hurt) {
+        add('x2_WoundLCCCutMild.png', 418, 48, 484, 564);
+        add('x2_WoundLCCBloodMild.png', 418, 48, 484, 564);
+    }
+    if (scene === 'traits') skillGrid();
+    if (scene === 'craft') {
+        let x = 73,
+            y = 39;
+        const materials = game.skills
+            .filter((id) => id.startsWith('91.'))
+            .map((id) => items.get(id)!.image);
+        for (const name of [
+            ...materials,
+            'x2_ItmHospitalGownStored.png',
+            'x2_ItmTalismanStored.png',
+            'x2_ItmHospitalWristStrapStored.png',
+        ]) {
+            const img = await load(name);
+            if (x + img.width > 473) {
+                x = 73;
+                y += 40;
+            }
+            add(name, x, y, img.width, img.height);
+            x += img.width;
+        }
+    }
+    label(
+        hurt ? '你破窗逃出，胸部被划伤。' : '你已离开冷冻机构。',
+        68,
+        657,
+        850,
+        50,
+        hurt ? 0xff5d37 : 0xffffff,
+    ).camera = 1;
+    label('Q 背包   C 身体   X 制作   R 营地   V 载具   T 天赋   M 地图', 68, 724, 850, 36).camera = 1;
+}
+// GUIEscMenu scrolls two copies of each strip at different speeds.
+const speeds: Record<string, number> = { Mtns: 0.2, Islands: 0.35, Mid: 0.5, Trees: 0.7, Grass: 1 };
+let strips: { sprite: Sprite; speed: number; second: boolean }[] = [];
+let distance = 0;
+function scroll(dt: number) {
+    distance = (distance + dt * 0.015) % 27200;
+    for (const { sprite, speed, second } of strips) {
+        sprite.x = (Math.floor(distance * speed) % 1360) - (second ? 1360 : 0);
+    }
+}
+async function refresh() {
+    app.stop();
+    strips = [];
+    busy = true;
+    clearInput();
+    clearTimeout(timer);
+    screen.textContent = '';
+    try {
+        frame = structuredClone(LAYOUTS[scene]);
+        actions = new Map();
+        controls();
+        if (scene === 'new2') skillGrid();
+        else if (scene === 'cryo') await encounter();
+        else if (Object.values(panels).includes(scene)) await world();
+        frame.elements.forEach((e, i) => {
+            if (!frame.maps?.length) e.order = i;
+        });
+        const sprites = new Map<Draw, Sprite>();
+        await draw(scene, frame, 'live', sprites);
+        await bind(actions, sprites);
+        for (const [e, sprite] of sprites) {
+            const layer = e.image?.match(/^titleScroll(.*)\.png$/)?.[1];
+            if (layer && speeds[layer]) strips.push({ sprite, speed: speeds[layer], second: e.x < 0 });
+        }
+        if (strips.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) app.start();
+        app.canvas.dataset.scene = scene;
+        app.canvas.dataset.revision = String(++revision);
+        app.canvas.dataset.event = String(game.event);
+        busy = false;
+    } catch (err) {
+        fail(err);
+    }
+}
+function fail(err: unknown) {
+    clearTimeout(timer);
+    console.error(err);
+    screen.textContent = '加载失败：' + String(err);
+}
+async function start() {
+    await Promise.all([
+        initData(),
+        app.init({
+            width: 1360,
+            height: 768,
+            autoStart: false,
+            preference: 'webgl',
+            resolution: 1,
+            background: 0,
+            preserveDrawingBuffer: true,
+        }),
+    ]);
+    for (const slot of slots) {
+        const item = [...items.values()].find((t) => t.image === slot.image);
+        if (!item) throw Error('缺少物品 ' + slot.image);
+        roster.set(item.id, slot);
+    }
+    app.ticker.add((t) => scroll(t.deltaMS));
+    document.body.append(app.canvas);
+    input();
+    resize();
+    window.onresize = resize;
+    app.canvas.addEventListener('pointerdown', () => {
+        audio();
+        if (sound.volume) {
+            sound.currentTime = 0;
+            sound.play().catch(() => {});
+        }
+    });
+    window.addEventListener('keydown', (e) => {
+        if (busy || dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.key === 'Escape') leave();
+        else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) confirmChoice();
+        else if (Object.values(panels).includes(scene)) {
+            const target = shortcuts[e.key === 'Tab' ? 'Tab' : e.key.toLowerCase()];
+            if (target) {
+                e.preventDefault();
+                openPanel(target);
+            }
+        }
+    });
+    document.addEventListener('fullscreenchange', () => {
+        if (scene === 'options' && !busy) refresh();
+    });
+    await refresh();
+}
+start().catch(fail);
