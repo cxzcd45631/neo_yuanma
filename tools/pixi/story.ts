@@ -93,7 +93,7 @@ export async function initData() {
         for (const path of paths) visit(path.target);
     }
     visit(2);
-    initPlaces(triggers, story, types, conditions, ingredients, groups, encounters);
+    initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps);
 }
 
 // GUIInventory.SkillPairCheck: flaw and talent subgroup IDs are mutually exclusive.

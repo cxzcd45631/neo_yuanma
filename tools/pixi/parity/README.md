@@ -133,3 +133,5 @@ actions.json 的最后一组回合来自开局逃离后生成一只鹿和一名�
 - route 键为事件编号及应答物品。原版 Encounter.HandleResponse 返回下一事件及其奖励表编号。这里核对分支选择，不代表原版逐条发放和领取了全部奖励。
 - 脚本最后通过 Player.TriggerEncounter 打开事件 135。见[原版截图](screens/as3-zom.png)及[移植版截图](screens/pixi-zom.png)。移植版从相邻地块进入。底部日志和背包状态不同。
 - parity/places.js 另测排队、技能条件、概率边界、扣费、重复进入、传送、实验室及奖励保护。check-game.py 测实际移动、选项、读档及场景切换。
+
+补充样本使用 `STORY_MORE=1 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py`，写入 story-more.json。探针在开场后读取条件 222、223、224、225、412、420，并以该角色直接调用事件 219 的应答逻辑。该角色有医务技能，100 次选择 90.6 均进入 223。空 94.0 医疗箱返回 219，装入 94.1 后返回 222。工具实际扣除、跨地块待领取奖励和随机坐标由移植版测试覆盖，未在原版完整界面实测。

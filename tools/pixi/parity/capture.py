@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     click(760,293)
     wait(800)
     page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
-    suite = next((name for name in ('story','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
+    suite = next((name for name in ('story_more','story','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
     if suite != 'reference':
         page.evaluate("name=>{window.probeReady=()=>window.startProbe?name:false}",suite)
     page.evaluate('window.startProbe=true')
@@ -63,5 +63,5 @@ with sync_playwright() as pw:
         image('x2_ItmEncEnter.png')
         wait(900)
         page.screenshot(path='/tmp/as3-place.png')
-    Path(__file__).with_name(suite+'.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
+    Path(__file__).with_name(suite.replace('_','-')+'.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
     browser.close()

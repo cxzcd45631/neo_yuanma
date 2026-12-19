@@ -9,6 +9,28 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "story_more") {
+            var flags:Array=[];
+            for each(var flagID:int in [222,223,224,225,412,420]) flags.push(p.HasCondition(flagID));
+            recordEvent("player-flags",flags);
+            var shared:Vector.<ItemInstance>=new Vector.<ItemInstance>();
+            shared.push(DataHandler.GetItem("90.6"));
+            var repeated:Array=[];
+            for(var storySampleIndex:int=0;storySampleIndex<100;storySampleIndex++) repeated.push(DataHandler.GetEncounter(219).Clone().HandleResponse(p,shared).m_nID);
+            recordEvent("route/219/90.6",repeated);
+            var kit:ItemInstance=DataHandler.GetItem("94.0",false);
+            var kitProxy:ItemInstance=kit.Clone(false);
+            kitProxy.m_objProxy=kit;
+            var kitItems:Vector.<ItemInstance>=new Vector.<ItemInstance>();
+            kitItems.push(kitProxy);
+            var kitEmpty:Encounter=DataHandler.GetEncounter(219).Clone().HandleResponse(p,kitItems);
+            var load:ItemInstance=DataHandler.GetItem("94.1");
+            kit.vItems.push(load);
+            var kitFull:Encounter=DataHandler.GetEncounter(219).Clone().HandleResponse(p,kitItems);
+            recordEvent("route/219/94.0",[kitEmpty.m_nID,kitFull.m_nID,kit.IsCharged(1,0,0)]);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "story") {
             for each (var trigSpec:Array in [[3,0,0,0,21],[3,0,0,0,22],[5,34,126,0,8],[9,40,108,0,20],[10,40,108,0,21],[15,40,108,0,6],[13,57,191,0,8],[17,20,148,0,8],[17,20,154,0,8],[18,19,187,31,8],[19,20,148,29,8],[114,14,163,30,8],[115,17,124,32,8],[124,0,0,28,8],[132,25,36,35,8]]) {
                var tr:EncounterTrigger = DataHandler.GetEncounterTrigger(trigSpec[0]-1);

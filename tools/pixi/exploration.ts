@@ -122,7 +122,7 @@ export type Stack = {
     x: number;
     y: number;
 };
-export function terrainName(s:World) { return terrain[map[s.y][s.x]].strName; }
+export function terrainName(s:World) { return terrain[terrainCode(s)].strName; }
 export function quantity(s: World, id: string) {
     return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
 }
@@ -140,7 +140,9 @@ export function freshWorld() {
         plot: {
             active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
-            claimed: [] as number[], pending: [] as Stack[],
+            claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
+            randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
+            skillsAdded: [] as string[], skillsRemoved: [] as string[], ending: 0,
         },
         searched: [] as string[],
         searchLocations: {} as Record<string, string[]>,
@@ -187,7 +189,7 @@ export function initializeTerrainGround(s: World, x=s.x, y=s.y, roll=Math.random
     if (s.ground[key]) return;
     const list: Stack[] = [];
     s.ground[key]=list;
-    for (const a of generateFinds(terrain[map[y][x]]?.nTreasureID ?? '', roll))
+    for (const a of generateFinds(terrain[tileCode(s,x,y)]?.nTreasureID ?? '', roll))
         insert(list, a.id, a.n, false, undefined, undefined, a);
 }
 export function mass(a: Stack): number {
@@ -321,21 +323,21 @@ export function tileLight(s: World) {
     return lighting(s) + ambientLight(s);
 }
 function ambientLight(s: World) {
-    return Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
+    return Number(terrain[terrainCode(s)].vLightLevels.split(',')[sky(s).period]);
 }
 // PlayState.UpdateVisibility limits movement in darkness, without lighting adjacent hexes.
 export function limitDarkTravel(s: World, skills: string[]) {
     if (tileLight(s) < minimumLight(s,skills)) s.ap=Math.min(s.ap,1+terrainCost(s));
 }
-export function terrainCost({x,y}: {x:number;y:number}) {
-    return Number(terrain[map[y][x]].nTerrainCost);
+export function terrainCost(s: {x:number;y:number;plot?:World['plot']}) {
+    return Number(terrain[s.plot?.terrainOverrides?.[s.x+','+s.y] ?? map[s.y][s.x]].nTerrainCost);
 }
 export function passable(x: number, y: number) {
     return terrain[map[y]?.[x]]?.bPassable === '1';
 }
 function visibleTiles(s:World,skills:string[]) {
     return fieldOfView(s, sky(s).period, 2 + Number(!!s.gear['颈部']),
-        minimumLight(s,skills), p => terrain[map[p.y]?.[p.x]]);
+        minimumLight(s,skills), p => terrain[tileCode(s,p.x,p.y)]);
 }
 export function nearby(s: World, mini: boolean, skills: string[] = []) {
     const sight=visibleTiles(s,skills);
@@ -347,7 +349,7 @@ export function nearby(s: World, mini: boolean, skills: string[] = []) {
                 dy = 20 * (y - s.y);
             if (Math.abs(dx) > (mini ? 2400 : 720) || Math.abs(dy) > (mini ? 1200 : 360)) continue;
             const key = x + ',' + y,
-                code = map[y][x],
+                code = tileCode(s,x,y),
                 type = terrain[code];
             const distance = Math.max(Math.abs(dx) / 80, (Math.abs(dx) / 80 + Math.abs(dy) / 20) / 2);
             const visible = sight.has(key);
@@ -447,9 +449,8 @@ export function removeGear(s: World, slot: string, toPack: boolean) {
     delete s.identifiedGear[slot];
     return true;
 }
-export function terrainCode(s: World) {
-    return map[s.y][s.x];
-}
+function tileCode(s:World,x:number,y:number) { return s.plot.terrainOverrides?.[x+','+y] ?? map[y]?.[x]; }
+export function terrainCode(s: World) { return tileCode(s,s.x,s.y); }
 type SearchPool = { sites: string[]; updated?: number };
 type SiteRoll = (initial: boolean) => string[];
 
@@ -478,7 +479,7 @@ export function refreshPool(
 
 function refreshTile(s: World, x: number, y: number, roll: () => number) {
     const key = x + ',' + y;
-    const type = terrain[map[y]?.[x]];
+    const type = terrain[tileCode(s,x,y)];
     if (!type) return;
     const hour = s.turn + (s.combatSeconds ?? 0) / 3600;
     // A redraw, opening the panel or loading a save must not reroll a failed gate.

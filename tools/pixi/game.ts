@@ -1,4 +1,4 @@
-import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot } from './places';
+import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -471,6 +471,20 @@ function skillGrid() {
     }
 }
 function showPlace(id:number) {
+    const plot=game.world.plot;
+    game.skills=game.skills.filter(id=>!plot.skillsRemoved.includes(id));
+    for (const id of plot.skillsAdded) if (!game.skills.includes(id)) game.skills.push(id);
+    plot.skillsAdded=[];
+    plot.skillsRemoved=[];
+    if (plot.ending) {
+        const ending=encounters.get(plot.ending);
+        game.world.plot.active=false;
+        game.scene='map2';
+        if (settings.autosave) save();
+        go('menu2');
+        modal((ending?.title ?? '旅程结束')+'\n\n'+(ending?.description ?? '你的旅程在这里告一段落。'));
+        return;
+    }
     game.event=id;
     game.selected=[];
     go('cryo');
@@ -504,7 +518,7 @@ function confirmChoice() {
             }
             const queued=nextPlace(s);
             if (queued) return showPlace(queued);
-            s.message=s.plot.pending.length ? '地面已满。整理后点击领取剧情物品。' : '离开了'+encounters.get(game.event)!.title;
+            s.message=pendingPlotLoot(s).length ? '地面已满。整理后点击领取剧情物品。' : '离开了'+encounters.get(game.event)!.title;
             return go('map2');
         }
         const path = match(available(), game.selected);
@@ -612,6 +626,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     if (s.fight) return;
     stopSleep();
     advance(s, activity, game.skills, hour || 1);
+    expirePlotConditions(s);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
@@ -620,7 +635,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     }
     populate(s, passable);
     const foe = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
-        cost: terrainCost,
+        cost: point => terrainCost({...point,plot:s.plot}),
         threat: threatOf(s) + (game.skills.includes('91.3') ? 0.3 : 0),
         value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
         deposit: (home, item) => {
@@ -1116,8 +1131,8 @@ function landscape(mini: boolean) {
         badge.text!.size=20;
     }
     const again=reentry(s);
-    if (!mini && (again || s.plot.pending.length)) {
-        const pending=!!s.plot.pending.length;
+    if (!mini && (again || pendingPlotLoot(s).length)) {
+        const pending=!!pendingPlotLoot(s).length;
         const caption=pending ? '领取剧情物品' : '进入 '+(s.plot.markers[tileKey(s)]||encounters.get(again)!.title);
         const button=label(caption,490,570,420,43,0xffd079);
         button.background='#253329';
@@ -1741,7 +1756,9 @@ function fightTurn() {
     const s = game.world;
     if (!s.fight?.choice) return notify('请先选择行动。');
     const kind = s.fight.kind === 2 ? 2 : 1;
+    const hour=s.turn;
     resolve(s, game.skills);
+    if (s.turn!==hour) expirePlotConditions(s);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');

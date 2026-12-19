@@ -1,6 +1,7 @@
 import samples from './story.json';
-import {freshWorld,ground,location} from '../exploration';
-import {nextPlace,triggerAt,beginPlace,placeChoices,resolvePlace,enterPlace,reentry,collectPlotLoot,seedPlot} from '../places';
+import more from './story-more.json';
+import {freshWorld,ground,location,terrainCode} from '../exploration';
+import {nextPlace,triggerAt,beginPlace,placeChoices,resolvePlace,enterPlace,reentry,collectPlotLoot,seedPlot,pendingPlotLoot,randomizePlaces,expirePlotConditions} from '../places';
 import {encounters} from '../story';
 
 export function checkPlaces(check) {
@@ -22,6 +23,43 @@ export function checkPlaces(check) {
         }
     }
     check('story/sample-counts',[triggers,routes,samples.done],[15,23,true]);
+    check('story/native-base-flags',more['player-flags'],[false,true,true,true,true,true]);
+    const chart=at(19,187);
+    check('story/untrained-path',route(chart,219,'90.6').target,230);
+    chart.plot.flags[136]=-1;
+    check('story/native-trained-path',route(chart,219,'90.6').target,more['route/219/90.6'][0]);
+    chart.pack=[{id:'94.0',n:1,x:0,y:0}];
+    check('story/native-empty-kit',placeChoices(chart,219,[]).some(p=>p.target===222),false);
+    chart.pack[0].inside=[{id:'94.1',n:1,x:0,y:0}];
+    const kit=placeChoices(chart,219,[]).find(p=>p.target===222);
+    check('story/native-filled-kit',[!!kit,more['route/219/94.0'][1]],[true,222]);
+    enterPlace(chart,222,kit);
+    check('story/kit-consumed',[chart.pack[0].inside.length,chart.pack[0].condition],[0,0.95]);
+    const again=at(56,192);
+    again.plot.money=40;
+    enterPlace(again,2211);
+    const countItems=(list,id)=>list.reduce((n,a)=>n+(a.id===id?a.n:0)+countItems(a.inside||[],id),0);
+    const first=countItems(ground(again),'98.1');
+    enterPlace(again,2211);
+    check('story/repeat-payment',[again.plot.money,countItems(ground(again),'98.1')>first],[0,true]);
+    const random=at(20,164);
+    let rng=123456;
+    randomizePlaces(random,()=>((rng=(rng*1664525+1013904223)>>>0)/4294967296));
+    const randomEntries=Object.entries(random.plot.randomSites);
+    check('story/random-positions',[randomEntries.length,new Set(randomEntries.map(([,p])=>p)).size],[90,90]);
+    check('story/random-terrain',randomEntries.every(([,pos])=>{
+        const [x,y]=pos.split(',').map(Number);
+        random.x=x; random.y=y;
+        return [9,11,15].includes(terrainCode(random));
+    }),true);
+    const randomSave=JSON.parse(JSON.stringify(random));
+    randomizePlaces(randomSave,()=>{throw Error('Story locations rerolled on load')});
+    check('story/random-save',JSON.stringify(randomSave.plot.randomSites),JSON.stringify(random.plot.randomSites));
+    const chained=at(19,187);
+    enterPlace(chained,226);
+    chained.turn+=4;
+    expirePlotConditions(chained,()=>0);
+    check('story/timed-condition',[chained.plot.flags[132]===undefined,chained.plot.flags[133]>chained.turn],[true,true]);
     const dawn=at(40,108);
     dawn.turn=1;
     check('story/night',beginPlace(dawn),1553);
@@ -83,7 +121,14 @@ export function checkPlaces(check) {
     const blocked=at(17,124);
     blocked.ground[location(blocked)]=Array.from({length:580},(_,i)=>({id:'86.8',n:1,x:i%20,y:Math.floor(i/20)}));
     enterPlace(blocked,952);
-    check('story/overflow',blocked.plot.pending.length>0,true);
+    check('story/overflow',pendingPlotLoot(blocked).length>0,true);
+    const originalLocation=location(blocked);
+    blocked.x++;
+    check('story/overflow-other-tile',pendingPlotLoot(blocked).length,0);
+    blocked.x--;
+    check('story/overflow-return',location(blocked)===originalLocation && pendingPlotLoot(blocked).length>0,true);
+    const restored=JSON.parse(JSON.stringify(blocked));
+    check('story/overflow-save',pendingPlotLoot(restored).length,pendingPlotLoot(blocked).length);
     blocked.ground[location(blocked)]=[];
-    check('story/collect',[collectPlotLoot(blocked),blocked.plot.pending.length,ground(blocked).length>0],[true,0,true]);
+    check('story/collect',[collectPlotLoot(blocked),pendingPlotLoot(blocked).length,ground(blocked).length>0],[true,0,true]);
 }
