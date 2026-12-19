@@ -1,0 +1,150 @@
+      // Included only in a temporary CONSOLE build. Never evaluate user AS3.
+      private var labIds:Dictionary = new Dictionary(true);
+      private var labNext:int = 0;
+      private var labTrace:Boolean = true;
+      private var labBusy:Boolean = false;
+      private var labRest:Boolean = false;
+      private var labStarted:Boolean = false;
+
+      private function labId(obj:Object):int {
+         if (!labIds[obj]) labIds[obj] = ++labNext;
+         return labIds[obj];
+      }
+      private function labItems(list:Vector.<ItemInstance>):Object {
+         var result:Object = {};
+         for each(var it:ItemInstance in list) if(it && it.ItemDefinition)
+            result[labId(it)] = {type:it.IDString,slot:it.Slot ? it.Slot.nSlotIndex : -1,count:it.StackCount,durability:it.fDurability};
+         return result;
+      }
+      private function labActor(c:Creature,full:Boolean):Object {
+         var hex:FlxHexTile = c.m_tilCurrentHex;
+         var o:Object = {name:c.m_strNamePrivate,type:c is AICreature ? AICreature(c).m_nID : 0,
+            alive:c.Alive,ap:c.m_fMovesLeft,foodDebt:c.fFoodDebt,waterDebt:c.fWaterDebt,
+            sleepDebt:c.fSleepDebt,temperatureF:c.fCoreTemp,blood:c.m_fBloodLeft,
+            painReserve:c.m_fPainLeft,immune:c.m_fImmuneLeft,morale:c.m_fMorale,
+            weight:c.Encumberance,moveCost:c.m_fMoveCost,rest:c.Resting,sleep:c.Asleep,
+            conditions:{},wounds:{}};
+         o.cover=c.m_fCover; o.defense=c.m_fDefense;
+         if(c.m_objPair)o.range=c.m_objPair.nRange;
+         if(c.m_objMoveLast)o.lastMove=c.m_objMoveLast.m_strName;
+         if(hex) {o.x=hex.GetHexCoords().x;o.y=hex.GetHexCoords().y;}
+         for each(var pc:PlayerCondition in c.aCurrentStates) if(pc)
+            o.conditions[pc.m_nID]={name:pc.strName,count:pc.m_nStacked,duration:pc.m_fDuration};
+         for each(var w:GUIInventoryWound in c.m_vAllWoundSlots) if(w)
+            o.wounds[w.nSlotIndex]={name:w.strName,cut:w.m_fCutSeverity,blunt:w.m_fBluntSeverity,
+               bleeding:w.m_fBleedRate,infection:w.m_fInfectRate,pain:w.m_fPain,staunched:w.m_bStaunched};
+         if(full) o.items=labItems(c.GetItems(true,true,true,true));
+         return o;
+      }
+      private function labState():Object {
+         var weather:Weather=grpWeatherNode.objWeatherLast;
+         var data:Object={mode:m_nGameState,date:objDate.time,hour:objDate.hours,player:labActor(sprPlayer,true),
+            weather:{temperatureF:weather.fTemp,precipitation:weather.bPrecip,cloud:weather.bOvercast},
+            tile:{name:tilCurrentHex.strName,scent:tilCurrentHex.Scent,cost:tilCurrentHex.nTerrainCost},
+            ground:labItems(tilCurrentHex.GroundObject.GetItems()),actors:{}};
+         for each(var a:AICreature in m_aCreatures)
+            if(a && a.m_tilCurrentHex) data.actors[labId(a)]=labActor(a,true);
+         return data;
+      }
+      public function labStage(label:String):void {
+         if(!labStarted || !labTrace) return;
+         try {
+            var full:Boolean=label=="before"||label=="after"||label.indexOf(".")>0;
+            if(!full && !labBusy)return;
+            ExternalInterface.call("neoStage",label,JSON.stringify(full?labState():{player:labActor(sprPlayer,false)}));
+         } catch(e:Error) {ExternalInterface.call("neoStage","error",JSON.stringify({message:e.message}));}
+      }
+      private function labRun(q:Object):Object {
+         var p:Player=sprPlayer;
+         var op:String=q.op;
+         var n:Number=q.value;
+         var w:GUIInventoryWound;
+         var h:FlxHexTile;
+         var ai:AICreature;
+         var it:ItemInstance;
+         var count:int=0;
+         if(op=="inspect")return labState();
+         if(op=="trace"){labTrace=q.on;return {trace:labTrace};}
+         if(m_nGameState!=GAMESTATE_GAMEREADY || labBusy)throw new Error("请先返回世界地图并等待结算");
+         if(op=="turn"||op=="rest"||op=="sleep"){
+            if(op=="rest"){labRest=true;p.Resting=true;}
+            if(op=="sleep")p.Asleep=true;
+            BtnEndTurn();
+            return {pending:true};
+         }
+         if(op=="give"||op=="recipe"){
+            for each(var id:String in q.ids){
+               it=DataHandler.GetItem(id);
+               if(!it)throw new Error("无效物品 "+id);
+               if(grpInventoryUI.AddItemToSlot(it,p.grpGroundSlot)!=null)
+                  throw new Error("地面已满，已放置 "+count+" 件");
+               count++;
+            }
+            if(op=="recipe")p.AddRecipe=int(n);
+         }else if(op=="skill"){
+            p.AddSkill([q.id],true);
+         }else if(op=="spawn"||op=="battle"){
+            h=tilCurrentHex;
+            if(op=="spawn"){
+               h=null;
+               for each(var near:FlxHexTile in MapUtils.GetHexRing(tilCurrentHex.GetHexCoords(),1))
+                  if(near && near.bPassable && !near.m_vOccupants.length){h=near;break;}
+               if(!h)throw new Error("相邻地块没有空位");
+            }
+            for(count=0;count<q.count;count++){
+               ai=DataHandler.GetCreature(int(n));
+               if(!ai)throw new Error("未知生物");
+               AddCreature(ai,h.GetHexCoords());
+            }
+            if(op=="battle")StartBattle(null);
+         }else if(op=="teleport"||op=="move"){
+            h=MapUtils.GetTileByCoords(new FlxPoint(q.x,q.y));
+            if(!h||!h.bPassable||h.GetHexCoords().x!=q.x||h.GetHexCoords().y!=q.y)throw new Error("无效地块");
+            if(op=="move"){
+               if(MapUtils.GetHexDistance(tilCurrentHex.GetHexCoords(),h.GetHexCoords())!=1)throw new Error("只能移动到相邻地块");
+               MovePlayer(h);
+            }else AlignPlayerToHex(h);
+         }else if(op=="time"){
+            objDate.hours=q.hour;objDate.minutes=q.minute;UpdateDate();
+         }else if(op=="weather"){
+            var met:Weather=grpWeatherNode.objWeatherLast;
+            met.bPrecip=q.kind=="rain"||q.kind=="snow";
+            met.bOvercast=q.kind!="clear";
+            if(q.kind=="snow")met.fTemp=Math.min(30,met.fTemp);
+            if(q.kind=="rain")met.fTemp=Math.max(34,met.fTemp);
+            if(q.temp!=null)met.fTemp=q.temp;
+            UpdateVisibility(tilCurrentHex);
+         }else if(op=="health"){p.m_fBloodLeft=n/100;
+         }else if(op=="heal"){
+            p.m_fBloodLeft=p.m_fPainLeft=p.m_fImmuneLeft=1;
+            for each(w in p.m_vAllWoundSlots){
+               w.m_fBluntSeverity=w.m_fCutSeverity=w.m_fBleedRate=w.m_fPain=w.m_fInfectRate=0;
+               w.ApplyConditionThresholds();w.UpdateImage();
+            }
+         }else if(op=="save"||op=="load"){
+            var old:String=DataHandler.m_strSaveGameBind;
+            var ok:Boolean=false;
+            try{
+               DataHandler.m_strSaveGameBind="neoLab_"+q.slot;
+               if(op=="load")ok=DataHandler.LoadGame();
+               else if(!DataHandler.SaveGame(function(done:Boolean):void{ok=done;}))ok=false;
+            }finally{DataHandler.m_strSaveGameBind=old;}
+            if(!ok)throw new Error("存档读写失败或存档不存在");
+            return {slot:q.slot};
+         }else throw new Error("未知操作");
+         p.UpdateStatus();UpdatePlayerUI();
+         return {count:count,state:labState()};
+      }
+      private function labPoll():void {
+         if(!sprPlayer||!tilCurrentHex||!ExternalInterface.available)return;
+         if(!labStarted){
+            if(m_nGameState!=GAMESTATE_GAMEREADY)return;
+            labStarted=true;
+         }
+         var raw:String=ExternalInterface.call("neoPoll",m_nGameState,labBusy);
+         if(!raw)return;
+         try {
+            var q:Object=JSON.parse(raw);
+            ExternalInterface.call("neoReply",JSON.stringify(labRun(q)));
+         }catch(e:Error){ExternalInterface.call("neoReply",JSON.stringify({error:e.message}));}
+      }

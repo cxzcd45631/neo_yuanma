@@ -1,5 +1,7 @@
 # 游戏界面绘制采集
 
+见[原版调试控制台](console/README.md)，可生成物品、准备战斗并导出操作前后的数据。
+
 在 Linux 仓库根目录运行，需要 Java、Python 3、npm 和 GNU sed。
 
 ```bash

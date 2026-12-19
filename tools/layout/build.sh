@@ -17,7 +17,10 @@ sed -i '/private var m_bMask:Boolean;/a\      public function get layoutMask():B
 sed -i '/this.drawHexmap(_loc2_,_loc1_);/i\               LayoutProbe.tiles[_loc2_] = [];
  /param1.pixels.copyPixels(_tiles,this.rectOffset/a\                     LayoutProbe.tile(param1,_loc14_,_loc10_,widthInTiles,_flashPoint,this.rectOffset);
  /_loc2_.draw(_loc1_,_flashPoint);/a\            LayoutProbe.blit(_loc2_,_loc1_,_flashPoint,_tiles);' "$flx/FlxHexmap.as"
-if [[ ${EVENTS:-0} == 1 ]]; then
+if [[ ${CONSOLE:-0} == 1 ]]; then
+    : "${PROBE_OUT:?Set a temporary console SWF path}"
+    python3 "$root/tools/layout/console/inject.py" "$work/src"
+elif [[ ${EVENTS:-0} == 1 ]]; then
     : "${PROBE_OUT:?Set an absolute temporary output path}"
     sed -i '/protected function Exposure/s/protected/public/' src/Creature.as
     sed -i '/private function ApproachHex/s/private/public/' src/AICreature.as
