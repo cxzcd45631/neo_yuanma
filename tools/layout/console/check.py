@@ -24,7 +24,7 @@ def image(name):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(
-        executable_path="/usr/bin/chromium", args=["--enable-unsafe-swiftshader"]
+        executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None, args=["--enable-unsafe-swiftshader"]
     )
     page = browser.new_page(viewport={"width": 1360, "height": 820})
 

@@ -17,7 +17,7 @@ def image(name):
     page.wait_for_function("n=>window.layout?.elements.some(e=>e.image===n)", arg=name, timeout=180000)
 
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(viewport={'width':1360,'height':820})
     page.route("**/NEOScavenger_Debug.swf",lambda r:r.fulfill(path=os.environ['PROBE_OUT']))
     page.add_init_script("""window.events={};window.probeReady=()=>!!window.startProbe;

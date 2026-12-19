@@ -5,6 +5,7 @@ import json
 import subprocess
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 from threading import Thread
 
@@ -34,7 +35,7 @@ with (
     sync_playwright() as pw,
 ):
     Thread(target=server.serve_forever, daemon=True).start()
-    browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
+    browser = pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None)
     page = browser.new_page()
     page.goto(f"http://127.0.0.1:{server.server_port}/tools/pixi/package.json")
     page.add_script_tag(content=source)

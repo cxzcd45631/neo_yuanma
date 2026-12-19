@@ -1,6 +1,7 @@
 """Render in Chromium with reference PNG requests blocked; compare offline."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 from threading import Thread
 import json
@@ -39,7 +40,7 @@ def compare(page,scene,mode):
 results={}
 with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root.parents[1]))) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever,daemon=True).start()
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(viewport={'width':1360,'height':768},device_scale_factor=1)
     page.route('**/samples/*.png',lambda route: route.abort())
     for scene in sys.argv[1:] or ['menu','craft']:

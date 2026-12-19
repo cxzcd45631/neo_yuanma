@@ -1,6 +1,7 @@
 """Play the opening with real pointer events and a disposable Chromium profile."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright
@@ -35,7 +36,7 @@ def story(target):
 root=Path(__file__).resolve().parents[2]
 with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever,daemon=True).start()
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(reduced_motion='reduce',viewport={'width':1360,'height':768})
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))

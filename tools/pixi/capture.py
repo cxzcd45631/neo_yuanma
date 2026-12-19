@@ -1,5 +1,6 @@
 """Capture synchronized sprite layers and independent Ruffle reference frames."""
 import json
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -34,7 +35,7 @@ def capture(name):
 
 
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(viewport={'width':1360,'height':820})
     page.on('pageerror',lambda e:print(e,flush=True))
     page.goto('http://127.0.0.1:8765')

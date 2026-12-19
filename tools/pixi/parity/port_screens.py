@@ -1,6 +1,7 @@
 """Capture equivalent Pixi scenes in a disposable local game, then exercise treatment."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright
@@ -11,7 +12,7 @@ class Quiet(SimpleHTTPRequestHandler):
 
 with ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=Path(__file__).resolve().parents[3])) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever,daemon=True).start()
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader'])
+    browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(reduced_motion='reduce',viewport={'width':1360,'height':768})
     page.on('pageerror',lambda e:print(e,flush=True))
     page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')

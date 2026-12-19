@@ -1,12 +1,13 @@
 """Run with Python Playwright, Chromium and Pillow while serve.sh is running."""
 import json
+import os
 from pathlib import Path
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
 folder = Path(__file__).resolve().parent
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path='/usr/bin/chromium',
+    browser = pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,
                                  args=['--enable-unsafe-swiftshader'])
     page = browser.new_page(viewport={'width': 1360, 'height': 820})
     page.goto('http://127.0.0.1:8765')
