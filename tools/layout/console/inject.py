@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from instrument import generate
+import writes
 
 root = Path(sys.argv[1]).resolve()
 if root == Path(__file__).resolve().parents[3] / "src":
@@ -160,3 +161,38 @@ play('if(op=="inspect")return labState();', """
             }
             return grpInventoryUI.labSelect(q.code,op=="unselect");
          }""")
+
+(root / "org/flixel/LabWrites.as").write_text((here / "LabWrites.as").read_text())
+writes.generate(root)
+play("var op:String=q.op;", 'if(op=="writes")return LabWrites.control(q.action,q.filter);')
+
+play("private var labStarted:Boolean = false;", (here / "frames.as.inc").read_text())
+play("var op:String=q.op;", 'if(op=="frameOpen")return labOpen(q.slot);')
+play("labStarted=true;", """
+            if(labArmed){
+               labArmed=false;
+               FlxGame.labTick=labTick;
+               FlxGame.labEnd=labEnd;
+               LabWrites.frame=0;
+               ExternalInterface.call("neoFrameReady");
+               return;
+            }""")
+patch("org/flixel/FlxGame","protected function step() : void","""
+      public static var labTick:Function;
+      public static var labEnd:Function;
+      protected function step() : void""",True)
+patch("org/flixel/FlxGame","this.update();","""
+         if(labTick!=null && !labTick())return;
+         ++LabWrites.frame;
+         var endHook:Function=labEnd;
+         this.update();
+         if(endHook!=null && endHook==labEnd)endHook();""",True)
+patch("org/flixel/system/input/Mouse","public function record() : MouseRecord","""
+      public function labInput(v:Array=null):Array {
+         if(!v)return [_globalScreenPosition.x,_globalScreenPosition.y,_current,_currentRight,wheel,_currentDouble];
+         _globalScreenPosition.x=v[0];_globalScreenPosition.y=v[1];
+         _current=v[2];_currentRight=v[3];wheel=v[4];_currentDouble=v[5];
+         updateCursor();
+         return v;
+      }
+      public function record() : MouseRecord""",True)

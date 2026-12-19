@@ -134,3 +134,44 @@ python tools/layout/console/scenario.py /tmp/replay/neo-lab.json
 录制在 setup 后保存原版地图存档，再读档开始实验。读档期间按源码位置分流固定种子的随机数，避免原版重新生成天气和 NPC 状态时引入无关差异。脚本期间记录实际随机序列。回放在新的浏览器上下文恢复同一 Ruffle 存档并验证调用点、消费次数、起止快照、阶段、操作结果和监测值。角色、地面和背包的实例键按内容归一化。原始 detail、截图和地图全量导出留给人工复查。错误或差异导致非零退出，结果写入报告。最后一条命令可独立重新生成报告。
 
 仅使用可信的本地录制文件。JSON 包含实验存档，HTML 不嵌入存档。仅支持本工具的 Ruffle 本地存储格式，保持相同构建和数据。原版存档只保存游戏设计中的持久字段，不能冻结运行中的战斗、动画、任意帧或输入。读档后实例号可能变化，尽量避免在录制脚本中写死实例号。录制模式自动管理 save、load、journal 和 rng，实验脚本不要再次切换它们。
+
+### 动态赋值追踪
+
+```text
+writes clear;writes on PlayerCondition
+condition add 171
+writes off;writes show
+export
+```
+
+- `writes on` 跟踪动态写入，后接可选的文件名或接收者表达式片段。无过滤时，输入和画面刷新也会产生大量记录。开始实验前可先开 `journal on`，每轮自动转存，手动交互时用 `journal flush`。单次转存前保留 8000 条，超限计入 writes.lost。
+- JSON 中的 writes.events 包含逻辑帧、源码位置、接收者表达式、对象编号、动态键和写入前后值。对象编号只在本次运行中有效，与 inspect 的实例号分别编号。missing 表示值为 undefined，unreadable 表示无法读取。对象只记录类型和引用编号。额外读取访问器可能触发其原有副作用。
+- 当前源码扫描到 1332 处下标写入，含字典、数组、Vector、计算字段、复合赋值、自增减和 delete，另有 26 处 Object 或 * 局部变量的点号属性赋值。writes.py 在临时源码插桩，编译时检查对应位置。数量是静态插桩点统计，单次运行只覆盖走过的路径。新增语法须扩展扫描器和 test_writes.py。原生方法内部变更、push/splice、引擎或第三方字节码内部写入没有通用拦截。
+
+### 逻辑帧录制和恢复
+
+在空闲地图执行 `film record`，工具会保存并重新加载专用 timeline 存档。从读档完成开始记录每次 Flixel 逻辑更新的输入、随机种子、控制台请求和关键状态。录制期间可正常操作游戏，包括进入战斗、选择动作等。帧号 0 表示刚完成读档的基线。录制前的历史无法追溯。
+
+| 命令 | 作用 |
+|---|---|
+| `film status`、`film pause` | 显示当前位置、记录长度和分叉信息，或在本次更新后暂停 |
+| `film seek 84` | 从地图基线重演到第 84 次逻辑更新后暂停。即使该帧在战斗中也不要求有对应存档 |
+| `film step 3` | 从暂停位置按原输入前进三帧，省略数字时前进一帧 |
+| `film resume` | 在原记录末尾继续录制 |
+| `film branch` | 从当前帧继续录制并丢弃后续记录。需要保留旧时间线时请先 export |
+| `film stop` | 从当前状态交还控制并退出录制，保留已录时间线 |
+
+离线报告的滑块可查看每帧输入、命令及相邻帧关键字段差异，恢复可交互的游戏需用 film seek 或 --timeline。暂停后可使用 inspect、options、fields、get 等命令验证状态。export 包含 film.save 和 film.steps，文件含原版存档和键鼠输入，仅载入可信记录。新会话进入地图后可执行 `await neoLab.restoreFrame(data.film,84)`。支持最长 36000 帧，达到上限自动暂停。重演耗时随帧号增长。使用相同代码、游戏资源、窗口尺寸和 Ruffle 版本。
+
+命令行示例在战斗中结束录制。先从输出中确认 length，再指定不超过该长度的目标帧。省略 --frame 默认恢复到最后一帧。
+
+```bash
+python tools/layout/console/check.py --film \
+  --script 'set player.fFoodDebt 3;battle 狗人;wait interaction;wait 1200;options' \
+  --out /tmp/film
+python tools/layout/console/check.py --timeline /tmp/film/neo-lab.json \
+  --frame 10 --out /tmp/restored
+CHECK_FRAMES=1 python tools/layout/console/check.py
+```
+
+重演按帧核对场景、游戏时间、玩家位置与主要数值、天气、AI 位置与行动点等，以及可读的遭遇选项。首次检测到分叉时暂停并报告帧号。该机制依赖从基线重演，不保存虚拟机堆、调用栈、真实时钟、声音和异步资源状态。不能恢复未录制的历史、指令执行中间点或保证视觉效果逐像素一致。地图读档之前的菜单、开场和切出 PlayState 之后的其他场景不属于录制范围。

@@ -33,6 +33,8 @@ def write(path, data):
 
 
 def render(out, data):
+    if data.get("film"):
+        data = {**data, "film": {"steps":data["film"]["steps"]}}
     template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     payload = json.dumps({k: v for k, v in data.items() if k != "checkpoint"},
                          ensure_ascii=False).replace("<", r"\u003c")
@@ -84,7 +86,7 @@ def execute(page, args, run):
         errors.append(report["rows"][-1]["error"])
     if status["failure"]:
         errors.append(status["failure"])
-    if data["detail"]["lost"]:
+    if data["detail"]["lost"] or data["writes"]["lost"]:
         errors.append("追踪记录溢出")
     if previous:
         if status["cursor"] != status["size"]:
@@ -97,6 +99,47 @@ def execute(page, args, run):
     write(out / "neo-lab.json", data)
     render(out, data)
     print(report["stats"])
+    if errors:
+        raise SystemExit("，".join(errors))
+
+
+def frame_experiment(page, args, run):
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    if args.timeline and args.timeline.resolve() == (out / "neo-lab.json").resolve():
+        raise SystemExit("请保留原始帧文件")
+    if args.setup:
+        run(args.setup)
+    run("journal on;detail on;snapshot start")
+    page.screenshot(path=str(out / "before.png"))
+    errors = []
+    try:
+        if args.timeline:
+            film = json.loads(args.timeline.read_text(encoding="utf-8"))["film"]
+            n = len(film["steps"]) if args.frame is None else args.frame
+            page.evaluate("a=>neoLab.restoreFrame(a.film,a.n)", dict(film=film, n=n))
+        else:
+            run("film record")
+            result = page.evaluate("a=>neoLab.experiment(a.repeat,a.script,a.watch)",
+                                   dict(repeat=args.repeat,script=args.script,watch=args.watch))
+            if result.get("interrupted"):
+                errors.append(result["rows"][-1]["error"])
+            run("film pause")
+    except Exception as exc:
+        errors.append(str(exc))
+    page.wait_for_timeout(350)
+    page.screenshot(path=str(out / "after.png"))
+    run("snapshot end")
+    data = page.evaluate("neoLab.capture()")
+    status = page.evaluate("neoLab.frameStatus()")
+    if status["fault"] or status["phase"] != "paused":
+        errors.append("目标帧未验证")
+    if data["detail"]["lost"] or data["writes"]["lost"]:
+        errors.append("事件记录溢出")
+    data.update(frameStatus=status,errors=errors)
+    write(out / "neo-lab.json",data)
+    render(out,data)
+    print(status)
     if errors:
         raise SystemExit("，".join(errors))
 

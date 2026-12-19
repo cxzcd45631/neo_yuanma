@@ -17,6 +17,7 @@ sed -i '/private var m_bMask:Boolean;/a\      public function get layoutMask():B
 sed -i '/this.drawHexmap(_loc2_,_loc1_);/i\               LayoutProbe.tiles[_loc2_] = [];
  /param1.pixels.copyPixels(_tiles,this.rectOffset/a\                     LayoutProbe.tile(param1,_loc14_,_loc10_,widthInTiles,_flashPoint,this.rectOffset);
  /_loc2_.draw(_loc1_,_flashPoint);/a\            LayoutProbe.blit(_loc2_,_loc1_,_flashPoint,_tiles);' "$flx/FlxHexmap.as"
+sed -i '/this.m_dictIMG\[_loc3_\] = param1;/a\            LayoutProbe.names[param1.bitmapData] = _loc3_;' src/DataSet.as
 if [[ ${CONSOLE:-0} == 1 ]]; then
     : "${PROBE_OUT:?Set a temporary console SWF path}"
     python3 "$root/tools/layout/console/inject.py" "$work/src"
@@ -35,7 +36,6 @@ elif [[ ${SCENARIOS:-0} == 1 ]]; then
     sed -i '/override public function update() : void/{n;a\         layoutScenario();
     }' src/PlayState.as
 fi
-sed -i '/this.m_dictIMG\[_loc3_\] = param1;/a\            LayoutProbe.names[param1.bitmapData] = _loc3_;' src/DataSet.as
 sed -i '/this._state.draw();/i\         LayoutProbe.begin();
  /this._state.draw();/a\         LayoutProbe.finish(this._state);' "$flx/FlxGame.as"
 sed -i '/buffer.copyPixels(this.framePixels/a\                  LayoutProbe.record(this,_loc1_,int(this._flashPoint.x),int(this._flashPoint.y));

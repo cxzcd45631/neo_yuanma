@@ -3,14 +3,116 @@
     let pending, mode, busy;
     const frames = [],
         stages = [];
+    let film = null, phase = 'idle', position = 0, goal = 0, fault = null;
+    let currentInput, replayCommand, replayReply;
+    function frameStatus() {
+        return { phase, position, length: film?.steps.length ?? 0, fault };
+    }
+    window.neoFrameExit = () => {
+        fault = {position, error:"已退出 PlayState"};
+        phase = "idle";
+        currentInput = null;
+    };
+    window.neoFrameReady = () => {
+        position = 0;
+        phase = goal ? 'replaying' : 'paused';
+    };
+    window.neoFrame = raw => {
+        if (phase === 'idle') return 'stop';
+        if (phase === 'paused' || phase === 'loading') return 'pause';
+        if (phase === 'replaying') {
+            const row = film.steps[position];
+            replayCommand = row.command;
+            return JSON.stringify(row.input);
+        }
+        currentInput = {input: JSON.parse(raw)};
+        return '';
+    };
+    window.neoFrameEnd = raw => {
+        if (phase === 'recording') {
+            film.steps.push({...currentInput, signature: raw});
+            currentInput = null;
+            if (++position >= 36000) phase = 'paused';
+        } else if (phase === 'replaying') {
+            const expected = film.steps[position++].signature;
+            if (expected !== raw) fault = {position, expected, actual:raw};
+            if (fault || position === goal) phase = 'paused';
+        }
+    };
+    async function openFilm(n) {
+        if (!Number.isInteger(n) || n < 0 || n > film.steps.length) throw Error('帧号超出记录范围');
+        goal = n;
+        fault = null;
+        phase = 'loading';
+        const key = location.hostname + '/NEOScavenger_Debug.swf/neoLab_timeline';
+        try {
+            localStorage.setItem(key, film.save);
+            await request({op:'frameOpen',slot:'timeline'});
+            const until = Date.now() + 120000 + n*200;
+            while (!fault && phase !== 'paused') {
+                if (Date.now()>until) throw Error('重建帧超时');
+                await new Promise(resolve=>setTimeout(resolve,50));
+            }
+        } catch (e) { phase='idle'; throw e; }
+        if (fault) throw Error('帧回放分叉 ' + JSON.stringify(fault));
+        return frameStatus();
+    }
+    async function timeline(action, arg) {
+        if (action === 'status') return frameStatus();
+        if (action === 'record') {
+            if (phase !== 'idle') throw Error('请先 film stop');
+            await step('save timeline');
+            const save = localStorage.getItem(location.hostname + '/NEOScavenger_Debug.swf/neoLab_timeline');
+            if (!save) throw Error('找不到基线');
+            film = {save,steps:[]};
+            await openFilm(0);
+            phase = 'recording';
+        } else if (!film) throw Error('尚未录制');
+        else if (action === 'seek') return openFilm(Number(arg));
+        else if (action === 'step' && phase === 'paused' && !fault) {
+            goal = position + integer(arg ?? 1, 36000);
+            if (goal > film.steps.length) throw Error('已到记录末尾');
+            phase = 'replaying';
+            const until = Date.now() + 30000 + (goal-position)*200;
+            while (phase === 'replaying') {
+                if (Date.now() > until) { phase='paused'; throw Error('单步超时'); }
+                await new Promise(resolve=>setTimeout(resolve,40));
+            }
+            if (fault) throw Error('帧回放分叉 ' + JSON.stringify(fault));
+        } else if (action === 'branch' && phase === 'paused' && !fault) {
+            film.steps.length=position;
+            phase='recording';
+        }
+        else if (action === 'pause' && phase === 'recording') phase = 'paused';
+        else if (action === 'resume' && phase === 'paused' && position === film.steps.length && !fault)
+            phase = 'recording';
+        else if (action === 'stop') phase = 'idle';
+        else throw Error('请在末帧继续录制，或用 film stop 从当前帧接管');
+        return frameStatus();
+    }
     window.neoPoll = (state, wait) => {
         mode = state;
         busy = wait;
+        if (phase === 'replaying') {
+            if (!replayCommand) return '';
+            replayReply = true;
+            const raw = replayCommand;
+            replayCommand = null;
+            return raw;
+        }
         if (!pending || pending.sent) return '';
         pending.sent = true;
-        return JSON.stringify(pending.command);
+        const raw = JSON.stringify(pending.command);
+        if (currentInput && phase === 'recording') currentInput.command = raw;
+        return raw;
     };
     window.neoReply = (raw) => {
+        if (replayReply) {
+            replayReply = false;
+            const reply = JSON.parse(raw);
+            if (reply.error) fault = {position:position+1,error:reply.error};
+            return;
+        }
         if (!pending) return;
         const job = pending;
         pending = null;
@@ -202,16 +304,20 @@ inspect [玩家/生物名/实例号] | snapshot [名称] | diff [名称]
 fields player | get player.fFoodDebt | set player.fFoodDebt 2
 detail on/off/show/clear | rng record/replay/status/dump/off
 condition add/remove 171 | loot 70 20 | strike 11 100 | batch 5 rest 1
+writes on/off/show/clear | film record/pause/seek/step/branch/resume/stop/status
 wait map/interaction | assert player.fCoreTemp > 90
 journal on/off/flush | options select unselect confirm | calls Creature.EndTurn/off | map | decision 90.28,90.30 50
 trace on/off | last | export | clear | help`;
     const inspect = () => request({ op: 'inspect' });
-    const archive = { events: [], lost: 0, stages: [], frames: [] };
+    const archive = { writes: [], missed: 0, events: [], lost: 0, stages: [], frames: [] };
     let journaling = false;
     async function flush() {
         const part = await request({op:'detail',action:'drain'});
         archive.events.push(...part.events);
         archive.lost += part.lost;
+        const dynamic = await request({op:'writes',action:'drain'});
+        archive.writes.push(...dynamic.events);
+        archive.missed += dynamic.lost;
     }
     async function checkpoint(slot, data) {
         if (!/^[a-zA-Z0-9_-]{1,32}$/.test(slot) || slot === 'auto') throw Error('无效实验存档名');
@@ -287,10 +393,20 @@ trace on/off | last | export | clear | help`;
             detail.events = archive.events.concat(detail.events);
             detail.lost += archive.lost;
         }
-        return { world, frames: journaling ? archive.frames : frames, stages: journaling ? archive.stages : stages, snapshots: Object.fromEntries(snapshots), detail, random, experiments };
+        const writes = await request({op:'writes',action:'show'});
+        if (journaling) {
+            writes.events = archive.writes.concat(writes.events);
+            writes.lost += archive.missed;
+        }
+        return { film, writes, world, frames: journaling ? archive.frames : frames, stages: journaling ? archive.stages : stages, snapshots: Object.fromEntries(snapshots), detail, random, experiments };
     }
     async function step(line) {
         const [op, a, b, ...extra] = line.split(/\s+/);
+        if (op === 'film') return timeline(a ?? 'status',b);
+        if (phase === 'paused' && !['inspect','options','fields','get','export','last','help','detail','writes','snapshot','diff'].includes(op))
+            throw Error('请先 film stop 或 film resume');
+        if (phase === 'recording' && ['load','save','rng'].includes(op)) throw Error('录制中不能切换存档和随机源');
+        if (op === 'writes') return request({op,action:a,filter:b});
         if (op === 'wait') {
             if (a === 'map' || a === 'interaction') {
                 const end = Date.now() + integer(b ?? 30000, 120000);
@@ -313,6 +429,8 @@ trace on/off | last | export | clear | help`;
             (extra.length || (b && ['rng', 'detail'].includes(op)))) throw Error('参数过多');
         if (op === 'journal') {
             if (a === 'on') {
+                archive.writes = []; archive.missed = 0;
+                await request({op:"writes",action:"clear"});
                 archive.events = []; archive.stages = []; archive.frames = []; archive.lost = 0;
                 await request({op:'detail', action:'clear'});
                 journaling = true;
@@ -491,7 +609,7 @@ trace on/off | last | export | clear | help`;
                 e.stopImmediatePropagation();
                 e.preventDefault();
                 panel.hidden = !panel.hidden;
-                if (panel.hidden) input.blur();
+                if (panel.hidden) { input.blur(); document.querySelector("ruffle-player")?.focus(); }
                 else input.focus();
                 return;
             }
@@ -516,7 +634,7 @@ trace on/off | last | export | clear | help`;
                 await ready;
                 const options =
                     q === undefined
-                        ? 'help wait assert journal options map calls decision fields get set condition detail rng loot strike batch find give recipe skill spawn battle move teleport time weather health heal turn rest sleep inspect snapshot diff trace save load last clear export'
+                        ? 'help writes film wait assert journal options map calls decision fields get set condition detail rng loot strike batch find give recipe skill spawn battle move teleport time weather health heal turn rest sleep inspect snapshot diff trace save load last clear export'
                               .split(' ')
                               .filter((x) => x.startsWith(op))
                         : Object.hasOwn(catalog, op)
@@ -537,6 +655,14 @@ trace on/off | last | export | clear | help`;
         run,
         capture,
         checkpoint,
+        frameStatus,
+        async restoreFrame(data,n) {
+            if (running || phase !== 'idle' || !data?.save || !Array.isArray(data.steps))
+                throw Error('请先停止录制并传入有效的帧数据');
+            running = true;
+            try { film=data; return await openFilm(n); }
+            finally { running=false; }
+        },
         experiments,
         async experiment(count, script, paths = []) {
             if (running) throw Error('命令执行中');

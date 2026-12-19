@@ -18,8 +18,9 @@ class ScenarioTest(unittest.TestCase):
 
     def test_report_text(self):
         with tempfile.TemporaryDirectory() as tmp:
-            render(Path(tmp), {"checkpoint": "private-save", "name": "</script><img>"})
+            render(Path(tmp), {"checkpoint": "private-save", "film": {"save":"frame-save", "steps":[]}, "name": "</script><img>"})
             text = (Path(tmp) / "index.html").read_text()
             self.assertNotIn("private-save", text)
+            self.assertNotIn("frame-save", text)
             self.assertNotIn("</script><img>", text)
             self.assertIn(r"\u003c/script>", text)

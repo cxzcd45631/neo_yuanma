@@ -18,6 +18,8 @@ a{color:#97d7ff}#status{color:#f7b074}
 <a href="before.png"><img loading="lazy" src="before.png" alt="开始"></a>
 <a href="after.png"><img loading="lazy" src="after.png" alt="结束"></a></details>
 <details><summary>实验参数与统计</summary><pre id="stats"></pre></details>
+<section id="timeline" hidden><label id="tickLabel" for="tick"></label>
+<input type="range" id="tick" min="1" style="width:97%"><pre id="tickData" style="max-height:18em;overflow:auto"></pre></section>
 <nav><select aria-label="数据集"></select><input placeholder="搜索角色、字段、函数、坐标或物品 ID">
 <button id="prev">上一页</button><button id="next">下一页</button><output></output></nav>
 <main></main>
@@ -25,15 +27,39 @@ a{color:#97d7ff}#status{color:#f7b074}
 <script>
 const $=s=>document.querySelector(s), data=JSON.parse($('#payload').textContent);
 const report=data.experiments.at(-1), events=data.detail.events;
+const steps=data.film?.steps;
+if (steps?.length) {
+ const panel=$('#timeline'),slider=$('#tick'),label=$('#tickLabel');
+ panel.hidden=false;
+ slider.max=steps.length;
+ slider.value=data.frameStatus?.position || steps.length;
+ function seek() {
+   const n=Number(slider.value),row=steps[n-1];
+   label.textContent='逻辑帧 '+n+' / '+steps.length;
+   const keys=['场景','正在结算','游戏时间','X','Y','行动点','体温 °F','血量','饥饿负债','水分负债',
+     '睡眠负债','气温 °F','降水','阴天','AI','遭遇'];
+   const state=JSON.parse(row.signature);
+   const old=n>1?JSON.parse(steps[n-2].signature):[];
+   const lines=state.map((v,i)=>{
+     const current=JSON.stringify(v), before=JSON.stringify(old[i]);
+     const change=n>1 && current!==before ? before+' → ' : '';
+     return keys[i]+'  '+change+current;
+   });
+   $('#tickData').textContent=['指令  '+(row.command||'无'),'输入  '+JSON.stringify(row.input),...lines].join('\n');
+ }
+ slider.oninput=seek;
+ seek();
+}
 const sets={
- '回放差异':data.differences||[], '数值变化':events.filter(e=>['change','modifier','exposure'].includes(e.kind)),
+ '回放差异':data.differences||[], '动态写入':data.writes?.events||[],
+ '运行帧':data.film?.steps||[], '数值变化':events.filter(e=>['change','modifier','exposure'].includes(e.kind)),
  'AI 与遭遇':events.filter(e=>['combat','move','encounter','response'].includes(e.kind)),
  '函数调用':events.filter(e=>e.kind==='call'), '全部追踪':events,
  '实验结果':report?.rows||[], '操作差异':data.frames.flatMap(f=>f.changes.map(c=>({action:f.action,...c}))),
  '阶段快照':data.stages, '地图':data.world?.tiles||[], '随机序列':data.random.tape,
  '命名快照':Object.entries(data.snapshots)
 };
-$('#status').textContent=[data.scenario?.script,...(data.errors||[]),'记录丢失 '+data.detail.lost].filter(Boolean).join('  ·  ');
+$('#status').textContent=[data.scenario?.script,...(data.errors||[]),'记录丢失 '+(data.detail.lost+(data.writes?.lost||0))].filter(Boolean).join('  ·  ');
 $('#stats').textContent=JSON.stringify({scenario:data.scenario,stats:report?.stats,random:data.random.mode},null,2);
 for(const [k,rows] of Object.entries(sets))if(rows.length)$('select').add(new Option(k+' · '+rows.length,k));
 let page=0,rows=[];
@@ -46,11 +72,11 @@ function render(){
  $('#prev').disabled=!page;$('#next').disabled=base+40>=rows.length;
 }
 function filter(){
- page=0;const q=$('input').value.toLowerCase();
+ page=0;const q=$('nav input').value.toLowerCase();
  rows=(sets[$('select').value]||[]).map((r,i)=>'#'+(i+1)+'   '+JSON.stringify(r)).filter(s=>s.toLowerCase().includes(q));
  render();
 }
-$('select').onchange=$('input').oninput=filter;
+$('select').onchange=$('nav input').oninput=filter;
 $('#prev').onclick=()=>{page--;render()};$('#next').onclick=()=>{page++;render()};filter();
 </script>
 </html>

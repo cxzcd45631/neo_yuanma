@@ -4,7 +4,7 @@ import argparse
 import os
 from pathlib import Path
 
-from scenario import execute
+from scenario import execute, frame_experiment
 
 from playwright.sync_api import sync_playwright
 
@@ -35,10 +35,17 @@ parser.add_argument("--out", type=Path, help="输出目录")
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--record", action="store_true", help="从原版存档重新加载并记录随机序列")
 mode.add_argument("--replay", type=Path, help="恢复实验 JSON 中的存档并验证结果")
+mode.add_argument("--film", action="store_true", help="按逻辑帧录制脚本")
+mode.add_argument("--timeline", type=Path, help="恢复录制帧 JSON")
+parser.add_argument("--frame", type=int, help="恢复到指定逻辑帧，默认末帧")
 args = parser.parse_args()
+if args.timeline and (args.script or args.setup) or args.film and not args.script:
+    parser.error("--film 需要脚本，--timeline 使用文件内记录")
+if args.frame is not None and not args.timeline:
+    parser.error("--frame 需指定 --timeline")
 if (args.replay and (args.script or args.setup)) or (args.record and not args.script):
     parser.error("录制需要 --script，回放自动读取原实验脚本")
-if bool(args.script or args.replay) != bool(args.out):
+if bool(args.script or args.replay or args.timeline) != bool(args.out):
     parser.error("--script 与 --out 需要同时指定")
 
 with sync_playwright() as pw:
@@ -86,11 +93,56 @@ with sync_playwright() as pw:
         print(command, flush=True)
         return page.evaluate("cmd=>neoLab.run(cmd)", command)
 
+    if args.film or args.timeline:
+        frame_experiment(page,args,run)
+        raise SystemExit(0)
     if args.script or args.replay:
         execute(page, args, run)
         raise SystemExit(0)
 
     run("snapshot")
+    if os.getenv("CHECK_FRAMES"):
+        run("writes on PlayerCondition")
+        run("condition add 171")
+        trace = run("writes show")
+        print("dynamic", len(trace["events"]), flush=True)
+        assert trace["events"]
+        run("writes off")
+        run("film record")
+        page.mouse.click(450, 15)
+        wait(350)
+        page.mouse.move(510, 315)
+        page.keyboard.down("Shift")
+        wait(600)
+        page.keyboard.up("Shift")
+        run("set player.fFoodDebt 3")
+        run("battle 狗人;wait interaction")
+        wait(1400)
+        opts = run("options")
+        print(opts, flush=True)
+        pick = opts["available"][0]
+        run("select " + pick)
+        wait(300)
+        target = run("film status")["position"]
+        run("unselect " + pick)
+        wait(500)
+        end = run("film pause")
+        print(target, end, flush=True)
+        assert not run("options")["selected"]
+        film = page.evaluate("(async()=> (await neoLab.capture()).film)()")
+        assert run(f"film seek {target}")["position"] == target
+        assert pick in run("options")["selected"]
+        assert run("get player.fFoodDebt")["value"] == 3
+        wait(300)
+        assert run("film status")["position"] == target
+        assert run("film step")["position"] == target + 1
+        run("film branch")
+        wait(300)
+        assert run("film pause")["position"] > target + 1
+        assert any(row["input"]["keys"] for row in film["steps"]), "未收到游戏按键"
+        run("film stop")
+        print("frame restored", flush=True)
+        raise SystemExit(0)
     money = run("get player.lab_Player_m_fMoney")["value"]
     assert run("set player.lab_Player_m_fMoney 5")["value"] == 5
     run(f"set player.lab_Player_m_fMoney {money}")
