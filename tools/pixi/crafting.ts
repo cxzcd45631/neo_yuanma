@@ -1,3 +1,4 @@
+import { powered, useCost, discharge } from './devices';
 import { kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
 import { sky } from './climate';
 
@@ -19,10 +20,9 @@ type Recipe = {
 };
 export const book: Recipe[] = [];
 const defaults = new Map<string, Stack[]>();
-const charged = new Set<string>();
+
 export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Row[]) {
     book.length = 0;
-    charged.clear();
     defaults.clear();
     const groups = new Map<string, Part>();
     const items = types
@@ -43,7 +43,6 @@ export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Ro
                             .filter((v) => kinds[v.id] && v.n > 0),
                     );
             }
-            if (t.strChargeProfiles === '27') charged.add(id);
             return { id, props: new Set((t.vProperties || '').split(',')) };
         });
     for (const rule of rules.filter((r) => r.nID)) {
@@ -117,6 +116,13 @@ export function stock(s: World, skills: string[] = []) {
     return counts;
 }
 
+export function toolStock(s: World, id: string) {
+    return flatten([...(s.ground[location(s)] ?? []), ...s.pack]).reduce(
+        (n, a) => n + (a.id === id && powered(a) ? a.n : 0),
+        0,
+    );
+}
+
 // Augmenting paths let a scarce item move from a flexible slot to a strict one.
 // Tools may serve several different requirements, e.g. screwdriver and pliers.
 export function planRecipe(s: World, r: Recipe, skills: string[] = []) {
@@ -153,10 +159,10 @@ export function planRecipe(s: World, r: Recipe, skills: string[] = []) {
     for (const [i, p] of r.parts.entries()) {
         if (p.tool) {
             for (const id of p.ids) {
-                if (charged.has(id) && !counts.get('10.3')) continue;
                 const n = Math.min(
                     p.count - plan[i].length,
-                    (counts.get(id) ?? 0) + Number(tools.has(id)) - (owners.get(id)?.length ?? 0),
+                    (useCost(id) ? toolStock(s, id) : (counts.get(id) ?? 0) + Number(tools.has(id))) -
+                        (owners.get(id)?.length ?? 0),
                 );
                 for (let j = 0; j < n; j++) plan[i].push(id);
                 if (plan[i].length === p.count) break;
@@ -256,12 +262,13 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
     const worn: Stack[] = [];
     for (const [id, n] of tools) {
         if (n === 1 && virtual.includes(id)) continue;
-        const candidates = inputs.filter((a) => a.id === id && a.n > 0);
+        const candidates = inputs.filter((a) => a.id === id && a.n > 0 && powered(a));
         const slot = Object.keys(gear).find((k) => gear[k] === id);
         let remaining = n;
         for (const a of candidates) {
             if (!remaining) break;
             const count = Math.min(remaining, a.n);
+            if (useCost(id) && !discharge(a)) return '需要电池电量。';
             if (kinds[id].use) {
                 const durability = (a.condition ?? 1) - kinds[id].use;
                 if (durability > 0 && a.n === count) a.condition = durability;
@@ -273,7 +280,7 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
             }
             remaining -= count;
         }
-        if (remaining && slot) {
+        if (remaining && slot && !useCost(id)) {
             condition[slot] = (condition[slot] ?? 1) - kinds[id].use;
             if (condition[slot] <= 0) {
                 delete gear[slot];
@@ -282,13 +289,6 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
             remaining--;
         }
         if (remaining) return '缺少工具：' + kinds[id].name;
-        if (charged.has(id)) {
-            for (let i = 0; i < n; i++) {
-                const cell = find('10.3');
-                if (!cell) return '需要电池电量。';
-                cell.n--;
-            }
-        }
     }
     function clean(items: Stack[]): Stack[] {
         for (const a of items) if (a.inside) a.inside = clean(a.inside);

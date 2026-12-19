@@ -1,3 +1,4 @@
+import { tickDevices, insertFound } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
@@ -217,7 +218,6 @@ export function insert(
 }
 export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number) {
     if (
-        (Array.isArray(grid) && grid[0] === 4 && a.id === '5.3') ||
         !from.includes(a) ||
         a.inside === to ||
         (a.id === '5.5' && grid)
@@ -285,6 +285,7 @@ export const slotsByItem: Record<string, string> = {
 export function equip(s: World, a: Stack) {
     const slot = slotsByItem[a.id];
     const from = s.pack.includes(a) ? s.pack : ground(s);
+    if (slot !== '背包' && a.inside?.length) return false;
     if (!slot || !from.includes(a)) return false;
     if (slot === '背包' && (s.gear[slot] || from === s.pack)) return false;
     const next = structuredClone(from);
@@ -416,7 +417,7 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
         if (s.site === 'Forest01' && skills.includes('91.12')) drops.push(...drawLoot('52',roll));
     }
     const next = structuredClone(ground(s));
-    for (const [id, n] of drops) if (!insert(next, id, n, false)) return '地面空间不足。';
+    for (const [id, n] of drops) if (!insertFound(next, id, n, roll)) return '地面空间不足。';
     s.ground[location(s)] = next;
     s.searched.push(location(s) + '/' + s.site);
     s.found = drops;
@@ -493,6 +494,8 @@ export function advance(s: World, activity: Activity, skills: string[] = []) {
             s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
         ),
     );
+    tickDevices(s.pack);
+    for (const list of Object.values(s.ground)) tickDevices(list);
     let spoiled = decay(s.pack, kinds);
     for (const [tile, list] of Object.entries(s.ground)) {
         const count = decay(list, kinds);

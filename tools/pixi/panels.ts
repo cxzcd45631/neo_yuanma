@@ -14,7 +14,7 @@ export async function panel(ctx:CanvasRenderingContext2D, scene:string, x:number
         // GUIValues.ScaleBitmapData clips a uniformly scaled image to the requested height.
         const bg=await load('GUIBG.png');
         ctx.drawImage(bg,0,0,w,bg.height*w/bg.width);
-    } else if(grids.has(key)) {
+    } else if(grids.has(key) || (scene==='bag' && x===925 && w%20===0 && h%20===0)) {
         ctx.drawImage(await load('GUIGrid.png'),0,0,w/2,h/2,0,0,w,h);
     } else if (panels[key]) {
         ctx.drawImage(await load(panels[key]),0,0,w,h);

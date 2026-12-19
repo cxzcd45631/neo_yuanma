@@ -14,20 +14,36 @@ export const foodNames: Record<string, string> = {
 };
 
 // AS3 uses hours of debt. The HUD stores the remaining percentage.
-const meals: Record<string, [number, number]> = {
-    '98.10': [0, 4], '98.2': [0, 4], '98.1': [0, 4], '98.11': [0, 4],
-    '101.12': [1, 0.5], '101.6': [48, 6], '101.13': [48, 6], '101.8': [12, 0],
-    '101.9': [4, 0.5], '101.11': [4, 0.5], '101.10': [1, 0],
-};
+type Row = Record<string, string>;
+const meals = new Map<string, { food: number; water: number; effects: Set<string> }>();
+export function initMeals(types: Row[], conditions: Row[]) {
+    meals.clear();
+    const rules = new Map(conditions.map(row => [row.id,row]));
+    for (const row of types) {
+        if (!['98','101'].includes(row.nGroupID)) continue;
+        const effects = new Set(row.aUseConditions.split(',').filter(v => v.startsWith('211=')).map(v => v.slice(4)));
+        let food = 0, water = 0;
+        for (const id of effects) {
+            const rule = rules.get(id);
+            if (!rule) continue;
+            const values = rule.aModifiers.split(',').map(Number);
+            rule.aFieldNames.split(',').forEach((key,i) => {
+                if (key === 'fFoodDebt') food -= values[i];
+                if (key === 'fWaterDebt') water -= values[i];
+            });
+        }
+        if (food || water) meals.set(row.nGroupID + '.' + row.nSubgroupID, {food,water,effects});
+    }
+}
 
 export function consume(s: World, a: Stack, list: Stack[]) {
-    const meal = meals[a.id];
-    if (!meal || !list.includes(a)) return false;
-    s.food = Math.min(100, s.food + meal[0] * 100 / 168);
-    s.water = Math.min(100, s.water + meal[1] * 100 / 72);
+    const meal = meals.get(a.id);
+    if (!meal || !list.includes(a) || a.inside?.length) return false;
+    s.food = Math.max(0, Math.min(100, s.food + meal.food * 100 / 168));
+    s.water = Math.max(0, Math.min(100, s.water + meal.water * 100 / 72));
     if (!--a.n) list.splice(list.indexOf(a), 1);
-    if (a.id === '101.8' || a.id === '101.10') s.poison ||= 24;
-    if (['101.6','101.8','101.9','101.10'].includes(a.id)) {
+    if (meal.effects.has('77')) s.poison ||= 24;
+    if (meal.effects.has('48')) {
         s.enteritis ||= 48;
         s.exposures++;
     }

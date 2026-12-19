@@ -1,4 +1,5 @@
-import { stock, productList, reverseRecipe } from './crafting';
+import { capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
+import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
@@ -226,6 +227,10 @@ function go(id: string) {
     refresh();
 }
 function changed() {
+    if (scene === 'bag') {
+        checkPower(game.world.pack);
+        checkPower(ground(game.world));
+    }
     if (settings.autosave) save();
     refresh();
 }
@@ -964,12 +969,19 @@ function eat(a: Stack, list: Stack[]) {
 }
 
 let openBag: Stack | undefined;
+function parentOf(list: Stack[], target: Stack): Stack | undefined {
+    for (const a of list) {
+        if (a.inside?.includes(target)) return a;
+        const parent = a.inside && parentOf(a.inside, target);
+        if (parent) return parent;
+    }
+}
 function inventory() {
     const s = game.world;
-    if (!openBag || !s.pack.includes(openBag)) openBag = undefined;
+    if (openBag && !s.pack.includes(openBag) && !parentOf(s.pack, openBag)) openBag = undefined;
     const pocket = openBag;
     const carried = pocket ? (pocket.inside ??= []) : s.pack;
-    const size = kinds[pocket ? '5.3' : '5.5'].capacity!;
+    const size = pocket ? capacity(pocket)! : kinds['5.5'].capacity!;
     function unload(slot: string, toPack: boolean) {
         if (!removeGear(s, slot, toPack)) return notify('空间不足，请先整理。');
         openBag = undefined;
@@ -1000,14 +1012,24 @@ function inventory() {
     }
     const load = weight(s);
     label('负重 ' + load.toFixed(2) + ' / 100 kg', 925, 243, 415, 40, load >= 25 ? 0xffab52 : 0xffffff);
-    label('Shift + 点击\n装备或打开袋子', 1135, 112, 218, 92);
+    if (!pocket) label('Shift + 点击\n装备或打开容器', 1135, 112, 218, 92);
     if (pocket) {
-        const back = label(' 返回背包', 1010, 46, 120, 34);
+        const parent = parentOf(s.pack, pocket);
+        const back = label(parent ? ' 返回上层' : ' 返回背包', size[0] <= 4 ? 1010 : 1140, 46, 120, 34);
+        label(kinds[pocket.id].name + powerInfo(pocket), 1135, 90, 220, 98).text!.size = 23;
+        if (switchTarget(pocket.id)) {
+            const key = label('切换开关', 1140, 190, 160, 38);
+            key.solid = true;
+            key.background = '#354339';
+            action(key, '打开或关闭设备', () =>
+                toggleDevice(pocket) ? changed() : notify('请装入电量充足的电池。'),
+            );
+        }
         back.text!.size = 26;
         back.background = '#354339';
         back.solid = true;
-        action(back, '返回背包', () => {
-            openBag = undefined;
+        action(back, '返回上层', () => {
+            openBag = parent;
             refresh();
         });
     }
@@ -1043,23 +1065,21 @@ function inventory() {
             }
             action(
                 e,
-                k.name +
-                    ' × ' +
-                    a.n +
-                    ' · ' +
-                    mass(a).toFixed(2) +
-                    ' kg' +
-                    freshness(a),
+                k.name + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a),
                 (shift) => {
-                    if (shift && pack && a.id === '5.3') {
+                    if (shift && pack && capacity(a) && !slotsByItem[a.id] && !remedies[a.id]) {
                         openBag = a;
                         refresh();
                         return;
                     }
                     if (shift && pack && pocket) {
-                        if (!insert(s.pack, a.id, a.n, true, undefined, undefined, a))
+                        const index = list.indexOf(a);
+                        list.splice(index, 1);
+                        if (!moveStack(a, [a], s.pack, true)) {
+                            list.splice(index, 0, a);
                             return notify('背包空间不足。');
-                        list.splice(list.indexOf(a), 1);
+                        }
+                        openBag = undefined;
                         changed();
                         return;
                     }
@@ -1070,6 +1090,10 @@ function inventory() {
                         return eat(a, list);
                     }
                     if (!pack && !s.gear['背包']) return notify('请先装备背包。');
+                    if (!pack && pocket) {
+                        if (!storeInside(pocket, a, list)) return notify('容器不兼容或空间不足。');
+                        return changed();
+                    }
                     if (!moveStack(a, list, pack ? ground(s) : carried, pack ? false : size))
                         return notify('空间不足。');
                     changed();
@@ -1082,15 +1106,21 @@ function inventory() {
                     const col = Math.floor((px - (dest ? 925 : 65)) / 20),
                         row = Math.floor((py - 39) / 20);
                     if (dest && !s.gear['背包']) return notify('请先装备背包。');
-                    const target =
-                        dest && !pocket
-                            ? carried.find((b) => b.id === '5.3' && b !== a && b.x === col && b.y === row)
-                            : undefined;
-                    if (target) {
-                        if (!moveStack(a, list, (target.inside ??= []), kinds[target.id].capacity!))
-                            return notify('袋子空间不足。');
-                        changed();
-                        return;
+                    const target = (dest ? carried : ground(s)).find(
+                        (b) =>
+                            b !== a &&
+                            capacity(b) &&
+                            col >= b.x &&
+                            row >= b.y &&
+                            col < b.x + kinds[b.id].w &&
+                            row < b.y + kinds[b.id].h,
+                    );
+                    if (target || (dest && pocket)) {
+                        const ok = target
+                            ? storeInside(target, a, list)
+                            : storeInside(pocket!, a, list, col, row);
+                        if (!ok) return notify('容器不兼容或空间不足。');
+                        return changed();
                     }
                     if (!moveStack(a, list, dest ? carried : ground(s), dest ? size : false, col, row))
                         return notify('位置被占用或空间不足。');
@@ -1353,7 +1383,7 @@ async function crafting() {
                 Object.assign(s, freshWorld(), { gear: {}, ap: 10 });
                 skills.length = 0;
                 for (const id of ids) grant(id);
-                if (ids.includes('19.4')) grant('10.3');
+                if (ids.includes('19.4')) prepareTester(ground(s).find((a) => a.id === '19.4')!);
                 chosen = planRecipe(s, recipe, skills) ?? [];
                 changed();
             });
@@ -1367,7 +1397,7 @@ async function crafting() {
         const x = 657 + (i % cols) * w,
             y = 26 + Math.floor(i / cols) * h;
         const available = (id: string) =>
-            (counts.get(id) ?? 0) + (part.tool && Object.values(s.gear).includes(id) ? 1 : 0);
+            part.tool && useCost(id) ? toolStock(s, id) : (counts.get(id) ?? 0) + (part.tool && Object.values(s.gear).includes(id) ? 1 : 0);
         const options = part.ids;
         const fallback = options.find((id) => available(id) >= part.count) ?? options[0];
         if (!fallback) {
@@ -1386,7 +1416,7 @@ async function crafting() {
         }
         const id = group[0];
         const tip =
-            (id === '19.4' ? '需要电池电量 ×1\n' : '') +
+            (useCost(id) ? '需要内置电量 ×' + useCost(id) + '\n' : '') +
             (part.tool ? '工具 · ' : '材料 · ') +
             part.name +
             '\n' +
@@ -1407,7 +1437,7 @@ async function crafting() {
         const tx = h < 100 ? x + 53 : x + 4,
             ty = h < 100 ? y + 10 : y + h - 51;
         const title =
-            (id === '19.4' && !counts.get('10.3') ? '缺电 ' : part.tool ? '工具 ' : '') +
+            (useCost(id) && counts.get(id) && !available(id) ? '缺电 ' : part.tool ? '工具 ' : '') +
             (part.name ?? kinds[id].name);
         label(title.slice(0, h < 100 ? 7 : 13), tx, ty, w - (tx - x) - 3, 24).text!.size = 24;
         label(

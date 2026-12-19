@@ -1,3 +1,5 @@
+import { consume } from '../provisions';
+import { insertFound, prepareTester, units, tickDevices, toggle, storeInside } from '../devices';
 import { book, kinds, freshWorld, ground, insert, planRecipe, craft } from '../exploration';
 import { reverseRecipe } from '../crafting';
 
@@ -8,6 +10,37 @@ function totals(rows) {
 }
 
 export function checkCatalog(samples, check) {
+    const item = (id, n = 1) => ({ id, n, x: 0, y: 0 });
+    const torch = item('34.0'),
+        aa = item('33.1'),
+        cell = item('10.3', 2);
+    const loose = [aa, cell];
+    check(
+        'power/wrong-slot',
+        [storeInside(torch, cell, loose), toggle(torch), loose.length],
+        [false, false, 2],
+    );
+    check(
+        'power/load',
+        [storeInside(aa, cell, loose), storeInside(torch, aa, loose), toggle(torch), loose.length],
+        [true, true, true, 0],
+    );
+    tickDevices([torch]);
+    check('power/first-hour', [torch.id, units(torch)], ['34.1', 1]);
+    tickDevices([torch]);
+    check('power/empty', [torch.id, units(torch), torch.inside.length], ['34.0', 0, 1]);
+    const rtg = item('33.6');
+    tickDevices([rtg]);
+    check('power/rtg', units(rtg), 10);
+    const found = [];
+    insertFound(found, '19.4', 1, () => 0);
+    check('power/search', [found[0].inside[0].n, units(found[0])], [2, 2]);
+    const world = freshWorld();
+    const snacks = [item('101.1'), item('101.16')];
+    consume(world, snacks[0], snacks);
+    check('food/crackers', [world.food, world.water], [80 + 100 / 168, 80 - 50 / 72]);
+    consume(world, snacks[0], snacks);
+    check('food/berries', [world.poison, snacks.length], [24, 0]);
     const items = samples.filter((r) => !r.recipe);
     const runs = samples.filter((r) => r.recipe);
     check('catalog/items', Object.keys(kinds).sort(), items.map((r) => r.id).sort());
@@ -29,7 +62,7 @@ export function checkCatalog(samples, check) {
             if (id.startsWith('91.')) skills.push(id);
             else if (!insert(ground(s), id, 1, false)) throw Error('No room for ' + id + ' in ' + row.id);
         }
-        if (row.ids.includes('19.4')) insert(ground(s), '10.3', 1, false);
+        if (row.ids.includes('19.4')) prepareTester(ground(s).find((a) => a.id === '19.4'));
         const plan = planRecipe(s, recipe, skills);
         const prefix = 'catalog/' + row.id;
         if (row.missing.length) {
@@ -38,7 +71,8 @@ export function checkCatalog(samples, check) {
         }
         if (row.id === '79' && plan) {
             const empty = structuredClone(s);
-            empty.ground['20,164'] = ground(empty).filter((a) => a.id !== '10.3');
+            ground(empty).find((a) => a.id === '19.4').inside = [];
+            insert(ground(empty), '10.3', 1, false);
             const before = JSON.stringify(empty);
             check(
                 'catalog/no-power',

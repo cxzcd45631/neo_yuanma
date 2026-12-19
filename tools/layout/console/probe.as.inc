@@ -76,11 +76,27 @@
             try {
                var items:Vector.<ItemInstance> = new Vector.<ItemInstance>();
                for each(var code:String in spec.ids){
-                  var srcItem:ItemInstance=DataHandler.GetItem(code);
+                  var srcItem:ItemInstance=DataHandler.GetItem(code,code!="19.4" && code!="34.1");
                   if(!srcItem)throw new Error("missing "+code);
-                  if(!spec.recipe){row.type=srcItem.IDString;continue;}
+                  if(!spec.recipe)row.type=srcItem.IDString;
+                  if(code=="19.4" || code=="34.1"){
+                     var battery:ItemInstance=DataHandler.GetItem("33.1",false);
+                     var unit:ItemInstance=DataHandler.GetItem("10.3");
+                     if(!srcItem.AcceptsItem(battery) || srcItem.AcceptsItem(unit) || !battery.AcceptsItem(unit))
+                        throw new Error("unexpected battery format");
+                     battery.vItems.push(unit);
+                     battery.m_objParentContainer=srcItem;
+                     unit.m_objParentContainer=battery;
+                     srcItem.vItems.push(battery);
+                     if(!srcItem.IsCharged(1,1,0))throw new Error("nested charge not detected");
+                     if(!spec.recipe){
+                        srcItem.Discharge(1,1,0);
+                        if(srcItem.GetCharges("10.3").length)throw new Error("charge not consumed");
+                        if(code=="34.1" && srcItem.IDString!="34.0")throw new Error("flashlight still on");
+                     }
+                  }
+                  if(!spec.recipe)continue;
                   if(code=="39.0")srcItem.vItems.push(DataHandler.GetItem("98.3"));
-                  if(code=="19.4")srcItem.vItems.push(DataHandler.GetItem("10.3"));
                   var proxy:ItemInstance=srcItem.Clone(false);
                   proxy.m_objProxy=srcItem;
                   items.push(proxy);

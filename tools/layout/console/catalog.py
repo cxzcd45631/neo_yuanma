@@ -69,6 +69,9 @@ def capture(page, out):
         + "\n]\n",
         encoding="utf8",
     )
+    failures = [f"{r['id']}: {r['failure']}" for r in results if r.get("failure")]
+    if failures:
+        raise RuntimeError("原版验证失败 " + "; ".join(failures))
     print(
         "items",
         sum(bool(r.get("type")) for r in results),

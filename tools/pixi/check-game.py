@@ -419,6 +419,20 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert any(a['id']=='16.2' for a in w['ground']['19,165'])
     assert w['message'].startswith('掠夺者倒下了')
     assert not errors,errors
+    page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'bag',skills:[],event:2115,visited:[2],selected:[],world:{pack:[{id:'34.0',x:0,y:0,n:1},{id:'33.1',x:6,y:0,n:1},{id:'10.3',x:8,y:0,n:2}]}}))""")
+    click(740,51,'bag')
+    click(1095,49,'bag',drag=(1055,49))
+    click(1055,49,'bag',drag=(935,49))
+    assert saved()['world']['pack'][0]['inside'][0]['inside'][0]['n']==2
+    shiftclick(935,49)
+    click(1190,206,'bag')
+    assert saved()['world']['pack'][0]['id']=='34.1'
+    shiftclick(935,49)
+    click(1060,60,'bag')
+    click(1190,206,'bag')
+    assert saved()['world']['pack'][0]['id']=='34.0'
     original = saved()
     page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html?craftLab=1')
     ready('craft')
@@ -438,6 +452,15 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(550,470,'craft')
     assert count('46.0')==tools+1 and saved()==original
     click(400,596,'craft')
+    page.once('dialog',lambda d:d.accept('79'))
+    click(280,596,'craft')
+    click(106,52,'craft')
+    click(550,518,'craft')
+    def battery():
+        return next(a for a in lab()['ground']['20,164'] if a['id']=='19.4')['inside'][0]
+    assert battery()['inside'][0]['n']==1
+    click(1230,282,'craft')
+    assert not battery()['inside'] and count('98.11')==1 and saved()==original
     assert not errors,errors
     browser.close()
     server.shutdown()

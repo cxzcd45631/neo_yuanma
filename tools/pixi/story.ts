@@ -1,3 +1,5 @@
+import { initMeals } from './provisions';
+import { initDevices } from './devices';
 import { initWorld } from './exploration';
 // Opening encounters and shared XML data.
 type Row = Record<string, string>;
@@ -30,7 +32,7 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes] = await Promise.all(
+    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions] = await Promise.all(
         [
             'gamevars',
             'itemtypes',
@@ -42,8 +44,12 @@ export async function initData() {
             'ingredients',
             'camptypes',
             'attackmodes',
+            'chargeprofiles',
+            'conditions',
         ].map(table),
     );
+    initDevices(types, charges);
+    initMeals(types, conditions);
     await initWorld(types, maps, hex, recipes, ingredients, loot, camps, story, modes);
     budget = Number(vars.find((r) => r.strName === 'nSkillPoints')?.strValue);
     if (!budget) throw Error('缺少天赋点数');
