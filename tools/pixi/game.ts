@@ -1,4 +1,4 @@
-import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions } from './places';
+import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -653,12 +653,16 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     });
     if (foe) {
         const kind = 'kind' in foe ? foe.kind : 1;
+        const foeName = ('name' in foe && foe.name) ? foe.name : species[kind === 2 ? 2 : 1].name;
         const retreat = escapeTile(s, foe, passable) ?? s;
         s.fight = { ...startFight([retreat.x, retreat.y], kind),
             home: 'kind' in foe ? key(foe.home) : foe.home, hp: foe.hp ?? 60,
-            range: 1, visible: true, last: '伏击' };
+            range: 1, visible: true, last: '伏击',
+            name: 'name' in foe ? foe.name : undefined,
+            image: 'image' in foe ? foe.image : undefined,
+            corpse: 'corpse' in foe ? foe.corpse : undefined };
         s.hiding = s.running = false;
-        s.message = species[kind === 2 ? 2 : 1].name + '追上了你，近距离伏击！';
+        s.message = foeName + '追上了你，近距离伏击！';
         return go('battle');
     }
     const evening=beginPlace(s,true);
@@ -1048,7 +1052,8 @@ function landscape(mini: boolean) {
         });
         const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
         const actor = s.roamers.find(a => key(a) === key(t));
-        const plotCharacters=(s.plot.characters ?? []).filter(a=>key(a)===key(t));
+        const plotCharacters=(s.plot.characters ?? []).filter(a=>key(a)===key(t) &&
+            !(s.roamers ?? []).some(r=>r.plotActor && r.creature===a.creature && key(r.home)===key(a)));
         const scouted = s.inspected === key(t);
         const spotted = dog && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'));
         const trail = s.tracks[key(t)];
@@ -1073,8 +1078,8 @@ function landscape(mini: boolean) {
             add('ItmCampfireOn.png', 755 + dx, 272 + dy, 38, 38).scaleImage = true;
         if (!mini && actor && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'))) {
             const profile = species[actor.kind];
-            const icon = add(profile.image, 710 + dx, 253 + dy, 100, 77);
-            const info = profile.name + ' · ' + actor.activity;
+            const icon = add(actor.image ?? profile.image, 710 + dx, 253 + dy, 100, 77);
+            const info = (actor.name ?? profile.name) + ' · ' + actor.activity;
             if (distance > 1) action(icon, info, () => notify(info));
             else hint = info;
         }
@@ -1106,24 +1111,27 @@ function landscape(mini: boolean) {
                 if (dog || looter) {
                     const ambush = s.hiding && !canDetect(visibility(s, game.skills), tileLight(s),
                         s.fires[tileKey(s)] ? 0.8 : 0, 0.5, 0.75) && (scouted || game.skills.includes('91.2'));
+                    const foeName = dog ? species[1].name : (looter?.name ?? species[2].name);
                     s.fight = { ...startFight([s.x,s.y], looter ? 2 : 1),
                         home: dog ? dog.home : key(looter!.home),
                         hp: dog ? dog.hp : looter!.hp ?? 60,
-                        visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3 };
+                        visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3,
+                        name: dog ? undefined : looter?.name, image: dog ? undefined : looter?.image,
+                        corpse: dog ? undefined : looter?.corpse };
+                    s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
+                        s.fight.visible ? '发现' + foeName + '。' : '附近有动静，侦查或逃跑。';
                 }
                 takeStep(s, t, Number(type.nTerrainCost), game.skills);
                 limitDarkTravel(s, game.skills);
                 if (s.fight) {
                     s.hiding = s.running = false;
-                    s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
-                        s.fight.visible ? '发现' + species[s.fight.kind === 2 ? 2 : 1].name + '。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
                 const story=beginPlace(s);
                 if (story) return showPlace(story);
                 s.message = tileKey(s) === '20,164' && s.returnedToCryo && !s.labDiscovered
                     ? '回到冷冻室。按 R 打开营地，可探索走廊。'
-                    : '到达' + type.strName + (actor ? ' · 发现' + species[actor.kind].name : '') + (ground(s).length ? '，地上有物品。' : '。');
+                    : '到达' + type.strName + (actor ? ' · 发现' + (actor.name ?? species[actor.kind].name) : '') + (ground(s).length ? '，地上有物品。' : '。');
                 changed();
             },
         );
@@ -1157,6 +1165,30 @@ function landscape(mini: boolean) {
             if (pending) return collectPlotLoot(s) ? changed() : notify('地面空间不足。');
             if (enterPlace(s,again)) showPlace(again);
         });
+    }
+    if (!mini && terrainCode(s)===20) {
+        // GUIDMC's downtown hub. The original map screen is replaced by seven
+        // data-driven place buttons; the port keeps the map visible and overlays
+        // the same entry points in the free right-hand column.
+        label(' ',990,58,345,438).background='#17211d';
+        const title=label('底特律市中心',1010,68,300,38,0xffd079);
+        title.text!.size=30;
+        const entries=dmcChoices(s);
+        entries.forEach((entry,index)=>{
+            const button=label(entry.label,1010,116+index*46,304,38,0xe8e2c7);
+            button.solid=true;
+            button.background='#354339';
+            button.text!.size=24;
+            action(button,'进入 '+entry.label,()=>{
+                if (!enterPlace(s,entry.encounter)) return notify('目前无法前往'+entry.label+'。');
+                game.selected=[];
+                showPlace(entry.encounter);
+            });
+        });
+        if (!entries.length) {
+            const empty=label('暂时没有可进入的地点。',1012,120,300,60,0xffad45);
+            empty.text!.size=24;
+        }
     }
     if (!mini && s.aiming) add('CurSpy.png', 779, 298, 22, 22).scaleImage = true;
     if (!mini && (s.hiding || s.running)) {
@@ -1323,7 +1355,7 @@ function inventory() {
         label(percent + '%', x, y + 32, 75, 25, percent <= 25 ? 0xff7540 : 0xc5d5c9).text!.size = 23;
         action(icon, itemName(equipped(s,slot)) + powerInfo(equipped(s,slot)) + ' · 点击卸到地上，Shift 点击放回背包', (shift) => unload(slot, shift));
     }
-    for (const [i,slot] of ['下装','头巾','左鞋','右鞋','左手套','右手套'].entries()) {
+    for (const [i,slot] of ['下装','头巾','左鞋','右鞋','左手套','右手套','项链','左手腕','右手腕'].entries()) {
         const id = s.gear[slot];
         if (!id) continue;
         const row = label(slot+' '+Math.ceil(100*(s.condition[slot]??1))+'%',485+(i%3)*142,530+Math.floor(i/3)*40,138,35);
@@ -1771,6 +1803,7 @@ function fightTurn() {
     const s = game.world;
     if (!s.fight?.choice) return notify('请先选择行动。');
     const kind = s.fight.kind === 2 ? 2 : 1;
+    const foeName = s.fight.name ?? species[kind].name;
     const hour=s.turn;
     resolve(s, game.skills);
     if (s.turn!==hour) expirePlotConditions(s);
@@ -1779,7 +1812,7 @@ function fightTurn() {
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
-        modal('你在与' + species[kind].name + '的战斗中死亡。');
+        modal('你在与' + foeName + '的战斗中死亡。');
         return;
     }
     if (!s.fight) {
@@ -1791,9 +1824,10 @@ function fightTurn() {
 function battle() {
     const s = game.world,
         f = s.fight!;
-    const rival = species[f.kind === 2 ? 2 : 1];
+    const profile = species[f.kind === 2 ? 2 : 1];
+    const rival = { ...profile, name: f.name ?? profile.name, image: f.image ?? profile.image };
     const actor = f.kind === 2 ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home) : undefined;
-    const attackName = f.kind === 2 ? foeAttack(2, actor?.pack).name : rival.wield;
+    const attackName = f.kind === 2 ? (actor?.attack?.name ?? foeAttack(2, actor?.pack).name) : rival.wield;
     survival();
     const options = moves(f, s, game.skills);
     const info = (id: string) =>

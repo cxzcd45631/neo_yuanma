@@ -33,7 +33,7 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures] = await Promise.all(
+    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions] = await Promise.all(
         [
             'gamevars',
             'itemtypes',
@@ -47,7 +47,7 @@ export async function initData() {
             'attackmodes',
             'chargeprofiles',
             'conditions',
-            'headlines', 'encountertriggers', 'creaturesources', 'creatures',
+            'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions',
         ].map(table),
     );
     initDevices(types, charges, headlines, recipes);
@@ -82,7 +82,7 @@ export async function initData() {
             .get(row.nItemsID)!
             .split(',')
             .map((s) => s.split('x')[0])
-            .filter((s) => s.startsWith('90.'));
+            .filter((s) => s.includes('.') && s !== '0.0');
         encounters.set(id, {
             title: row.strName,
             description: row.strDesc,
@@ -93,7 +93,7 @@ export async function initData() {
         for (const path of paths) visit(path.target);
     }
     visit(2);
-    initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures);
+    initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures, dmc, factions);
 }
 
 // GUIInventory.SkillPairCheck: flaw and talent subgroup IDs are mutually exclusive.

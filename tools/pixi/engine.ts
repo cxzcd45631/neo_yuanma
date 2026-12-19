@@ -64,13 +64,52 @@ type TileMap = {
     }[];
 };
 const images = new Map<string, Promise<HTMLImageElement>>();
+// The full item table loads 442 images during boot. Chrome rejects img.decode()
+// with EncodingError once too many decodes are in flight at once (about the
+// first 256 succeed), so decode through a small queue and retry any transient failure.
+const decodeQueue: (() => void)[] = [];
+let decoding = 0;
+const DECODE_LIMIT = 12;
+function acquireDecode() {
+    if (decoding < DECODE_LIMIT) {
+        decoding++;
+        return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => decodeQueue.push(resolve));
+}
+function releaseDecode() {
+    const next = decodeQueue.shift();
+    if (next) next();
+    else decoding--;
+}
+async function decodeImage(src: string) {
+    await acquireDecode();
+    const img = new Image();
+    img.src = src;
+    try {
+        await img.decode();
+        return img;
+    } finally {
+        releaseDecode();
+    }
+}
 export function load(name: string) {
     if (!images.has(name)) {
-        const img = new Image();
-        img.src = '../../img/' + encodeURIComponent(name);
+        const src = '../../img/' + encodeURIComponent(name);
         images.set(
             name,
-            img.decode().then(() => img),
+            (async () => {
+                let last: unknown;
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    try {
+                        return await decodeImage(attempt ? src + '?retry=' + attempt : src);
+                    } catch (error) {
+                        last = error;
+                        await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
+                    }
+                }
+                throw last;
+            })(),
         );
     }
     return images.get(name)!;

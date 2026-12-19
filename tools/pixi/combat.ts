@@ -19,6 +19,9 @@ export type Fight = {
     last: string;
     morale?: number;
     stunned?: boolean;
+    name?: string;
+    image?: string;
+    corpse?: string;
 };
 export function encounter(origin: [number, number], kind = 1): Fight {
     return {
@@ -119,9 +122,9 @@ export function moraleMargin(s: World, skills: string[], brave: boolean, roll = 
     const f=s.fight!;
     const kind=f.kind ?? 1;
     const foe = kind === 2 ? opponent(s, f) as Roamer | undefined : undefined;
-    const attack = foeAttack(kind, foe?.pack);
+    const attack = foe?.attack ?? foeAttack(kind, foe?.pack);
     const jitter=(2*roll()-1)**3 * 0.0625;
-    const courage=(kind === 2 ? ((timid || foe?.timid) ? -0.3 : 0) + (foe?.mood ?? 0) : (brave ? 0.3 : 0));
+    const courage=(kind === 2 ? ((timid || foe?.timid) ? -0.3 : 0) + (foe?.mood ?? 0) + (foe?.hostile ? 0.3 : 0) : (brave ? 0.3 : 0));
     const own=attack.morale + courage + jitter
         + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
     const threat=threatOf(s) + (skills.includes('91.3') ? 0.3 : 0)
@@ -150,11 +153,12 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
 export function resolve(s: World, skills: string[], roll = Math.random) {
     const f = s.fight!;
     const kind = f.kind ?? 1;
-    const rival = species[kind === 2 ? 2 : 1];
+    const fallback = species[kind === 2 ? 2 : 1];
+    const rival = { ...fallback, name: f.name ?? fallback.name, image: f.image ?? fallback.image, corpse: f.corpse ?? fallback.corpse };
     const dog = kind === 1 ? s.dogs.find(d => d.home === f.home) : undefined;
     const looter = kind === 2 ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home) : undefined;
     const foe = dog ?? looter;
-    const foeAtk = foeAttack(kind, looter?.pack);
+    const foeAtk = looter?.attack ?? foeAttack(kind, looter?.pack);
     const move = f.choice;
     if (!moves(f, s, skills).includes(move)) return;
     // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
@@ -177,7 +181,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const guard = move === '44' || move === '43';
     const light = tileLight(s);
     f.morale = moraleMargin(s, skills, dog?.brave ?? false, roll, looter?.timid ?? false);
-    const retreat = f.morale < 0 && !f.ambush;
+    const retreat = f.morale < 0 && !f.ambush && !looter?.hostile;
     f.stunned = false;
     if (foe && retreat) {
         foe.avoid = location(s);
@@ -246,6 +250,11 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         const loot = insert(ground(s), rival.corpse, 1, false);
         if (looter) {
             // AICreature.KillCreature drops the corpse and everything the creature carried.
+            if (looter.plotActor && s.plot?.characters) {
+                const home=key(looter.home);
+                const index=s.plot.characters.findIndex(a=>key(a)===home && a.creature===looter.creature);
+                if (index>=0) s.plot.characters.splice(index,1);
+            }
             for (const item of looter.pack ?? []) insert(ground(s), item.id, item.n, false);
             if (looter.cargo) insert(ground(s), looter.cargo.id, looter.cargo.n, false, undefined, undefined, looter.cargo);
         }

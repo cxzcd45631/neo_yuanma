@@ -656,6 +656,29 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(740,51,'map2')
     page.mouse.move(760,340)
     assert '剧情人物' in page.inner_text('aside')
+    # Downtown hub buttons launch the original city encounters; the gate exits.
+    for event,y in [(814,135),(842,181)]:
+        load_map(dict(x=57,y=191,plot=dict(done=[12,13],randomReady=True,randomSites={},terrainOverrides={})))
+        click(1100,y,'cryo')
+        assert saved()['event']==event
+    load_map(dict(x=57,y=191,plot=dict(done=[12,13],randomReady=True,randomSites={},terrainOverrides={})))
+    click(1100,225,'cryo')
+    assert saved()['event']==1123
+    before_exit=page.locator('canvas').get_attribute('data-revision')
+    click(1160,435)
+    page.wait_for_function("r=>document.querySelector('canvas').dataset.revision!==r",arg=before_exit)
+    ready('cryo')
+    # The destination (56,193) is a new hex type, so the teleport also queues
+    # the first-visit Sprawl encounter 2251 before returning to the map.
+    assert saved()['event']==2251
+    assert saved()['world']['x']==56 and saved()['world']['y']==193
+    # New wrist equipment slot accepts the Detroit pass bracelet.
+    page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'bag',skills:[],event:2115,visited:[2],selected:[],world:{x:20,y:164,plot:{randomReady:true,randomSites:{},terrainOverrides:{}},ground:{'20,164':[{id:'89.1',x:0,y:0,n:1}]}}}))""")
+    click(740,51,'bag')
+    shiftclick(75,49)
+    assert saved()['world']['gear']['左手腕']=='89.1'
     assert not errors,errors
     browser.close()
     server.shutdown()

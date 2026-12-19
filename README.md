@@ -7,6 +7,8 @@
 这是从 `..\NEOScavenger.exe` / 原版 SWF 里**反编译并修到能编译、能运行**的 AS3 工程。
 本目录自成一体：改源码 → 跑 `build.bat` → 得到 `NEOScavenger.swf` → 双击就能玩。
 
+> 当前活跃开发是 `tools\pixi\` 下的浏览器移植版，进度与交接见[核心系统移植任务待办](docs/核心系统移植任务待办.md)和 [Pixi 说明](tools/pixi/README.md)；本文件主要说明 AS3 反推基线与 SWF 构建。
+
 ## 目录结构
 
 | 路径 | 内容 | 说明 |

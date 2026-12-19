@@ -1,9 +1,11 @@
 import samples from './story.json';
 import more from './story-more.json';
 import effects from './story-effects.json';
-import {freshWorld,ground,location,terrainCode} from '../exploration';
-import {nextPlace,triggerAt,beginPlace,placeChoices,resolvePlace,enterPlace,reentry,collectPlotLoot,seedPlot,pendingPlotLoot,randomizePlaces,expirePlotConditions} from '../places';
+import {freshWorld,ground,location,terrainCode,passable} from '../exploration';
+import {nextPlace,triggerAt,beginPlace,placeChoices,resolvePlace,enterPlace,reentry,collectPlotLoot,seedPlot,pendingPlotLoot,randomizePlaces,expirePlotConditions,applyCondition,removePlotCondition,conditionModifier,has,derivedConditions,terrainFromRoll,dmcChoices} from '../places';
 import {encounters} from '../story';
+import {patrol} from '../tracking';
+import {encounter as startFight,resolve as resolveFight} from '../combat';
 
 export function checkPlaces(check) {
     const at=(x,y)=>Object.assign(freshWorld(),{x,y});
@@ -56,6 +58,113 @@ export function checkPlaces(check) {
     const randomSave=JSON.parse(JSON.stringify(random));
     randomizePlaces(randomSave,()=>{throw Error('Story locations rerolled on load')});
     check('story/random-save',JSON.stringify(randomSave.plot.randomSites),JSON.stringify(random.plot.randomSites));
+    check('story/terrain-table',[0,57,58,74,75,89,90,91,92,93,94,95,96,97,98,99].map(terrainFromRoll),
+        [3,3,4,4,5,5,7,9,10,10,11,15,15,25,26,27]);
+    // Condition engine: one-shot action carriers, stacks/thresholds and inverse effects.
+    const cash=at(20,164);
+    applyCondition(cash,309);
+    applyCondition(cash,309);
+    check('story/oneshot-money',[cash.plot.money,cash.plot.flags[309]===undefined],[1000,true]);
+    const bruises=at(20,164);
+    for(let i=0;i<3;i++) applyCondition(bruises,68);
+    check('story/oneshot-wounds',[Math.round(bruises.wounds.reduce((n,w)=>n+(w.blunt??0),0)*10)/10,bruises.plot.flags[68]===undefined],[0.3,true]);
+    bruises.wounds[0].dressed=false; bruises.wounds[0].bleed=0.2; bruises.wounds[0].infection=0.5;
+    bruises.core=93;
+    applyCondition(bruises,552);
+    applyCondition(bruises,553);
+    check('story/clean-reset',[bruises.wounds[0].dressed,bruises.wounds[0].bleed,bruises.wounds[0].infection,bruises.core],[true,0,0,98.6]);
+    const trail=at(20,164);
+    for(let i=0;i<2;i++) applyCondition(trail,743);
+    check('story/threshold-before',[trail.plot.conditionStacks[743],has(trail,750),trail.health],[2,false,100]);
+    applyCondition(trail,743);
+    check('story/threshold-warning',[trail.plot.conditionStacks[743],trail.plot.flags[750]===undefined,trail.health],[3,true,100]);
+    for(let i=0;i<2;i++) applyCondition(trail,743);
+    check('story/threshold-fatal',[trail.plot.conditionStacks[743],has(trail,744),trail.health],[5,true,0]);
+    const ginny=at(20,164);
+    applyCondition(ginny,671); applyCondition(ginny,671);
+    check('story/threshold-ginny-before',has(ginny,672),false);
+    applyCondition(ginny,671);
+    check('story/threshold-ginny-add',[has(ginny,672),ginny.plot.flags[672]===-1],[true,true]);
+    removePlotCondition(ginny,671);
+    check('story/threshold-ginny-reverse',[has(ginny,672),ginny.plot.conditionStacks[671]],[false,2]);
+    const skilled=at(20,164);
+    for(let i=0;i<3;i++) applyCondition(skilled,785);
+    check('story/stack-skill-before',[skilled.plot.skillsAdded.includes('91.18'),has(skilled,781)],[false,false]);
+    applyCondition(skilled,785);
+    check('story/stack-skill-add',[skilled.plot.skillsAdded.includes('91.18'),has(skilled,781),skilled.plot.flags[783]===undefined],[true,true,true]);
+    removePlotCondition(skilled,785); removePlotCondition(skilled,785);
+    check('story/stack-skill-kept',[skilled.plot.skillsAdded.includes('91.18'),has(skilled,781),skilled.plot.conditionStacks[785]],[true,true,2]);
+    const pn=at(20,164);
+    pn.turn=2; applyCondition(pn,198);
+    const firstDue=pn.plot.flags[198];
+    pn.turn=5; applyCondition(pn,198);
+    check('story/stack-no-reset',[firstDue,pn.plot.flags[198],pn.plot.conditionStacks[198]],[26,26,2]);
+    removePlotCondition(pn,198);
+    check('story/stack-remove-one',[has(pn,198),pn.plot.conditionStacks[198]],[true,1]);
+    removePlotCondition(pn,198);
+    check('story/stack-remove-last',[has(pn,198),pn.plot.flags[198]],[false,undefined]);
+    const nano=at(20,164);
+    nano.turn=1; applyCondition(nano,64);
+    nano.turn=3; applyCondition(nano,64);
+    check('story/nano-reset',[nano.plot.flags[64],nano.plot.conditionStacks[64],nano.plot.immunities.includes(40)],[9,2,true]);
+    applyCondition(nano,198);
+    check('story/nano-immune',has(nano,198),false);
+    removePlotCondition(nano,64);
+    check('story/nano-still-active',[has(nano,64),has(nano,198)],[true,false]);
+    removePlotCondition(nano,64);
+    check('story/nano-removed',[has(nano,64),nano.plot.immunities.includes(40)],[false,false]);
+    applyCondition(nano,198);
+    check('story/nano-after',has(nano,198),true);
+    const rep=at(20,164);
+    applyCondition(rep,779);
+    const repDown=rep.plot.factionGlobalRep[13];
+    removePlotCondition(rep,779);
+    check('story/faction-rep',[repDown,rep.plot.factionGlobalRep[13]],[0-10,0]);
+    const queued=at(20,164);
+    applyCondition(queued,424);
+    check('story/trigger-encounter',[queued.plot.queue.includes(1080),queued.plot.flags[424]===undefined],[true,true]);
+    const jailed=at(20,164);
+    jailed.food=100; jailed.water=100; jailed.energy=100;
+    applyCondition(jailed,626);
+    check('story/pass-time',[jailed.turn,jailed.health>0],[25,true]);
+    const stolen=at(20,164);
+    stolen.pack=[{id:'101.0',n:1,x:0,y:0}];
+    applyCondition(stolen,299);
+    check('story/lose-random-item',stolen.pack.length,0);
+    const moral=at(20,164);
+    applyCondition(moral,225);
+    check('story/morality-add',conditionModifier(moral,'m_nMorality'),3);
+    removePlotCondition(moral,225);
+    check('story/morality-rollback',conditionModifier(moral,'m_nMorality'),0);
+    // Equipment/possession conditions open the Detroit gate and share mask immunity.
+    const detroit=at(57,192);
+    check('story/detroit-locked',placeChoices(detroit,26,[]).some(p=>p.target===30),false);
+    detroit.gear['左手腕']='89.1';
+    check('story/detroit-equip',[derivedConditions(detroit).has(28),placeChoices(detroit,26,[]).some(p=>p.target===30)],[true,true]);
+    enterPlace(detroit,30);
+    check('story/detroit-enter',location(detroit),'57,191');
+    const downtown=at(57,191);
+    const hub=dmcChoices(downtown).map(entry=>entry.encounter);
+    check('story/dmc-hub',[hub.includes(814),hub.includes(842),hub.includes(1123),
+        hub.includes(1223),hub.includes(1124)],[true,true,true,true,false]);
+    check('story/dmc-clinic-routes',placeChoices(downtown,842,[]).map(path=>path.target).sort((a,b)=>a-b),
+        [844]);
+    downtown.plot.flags[349]=-1;
+    check('story/dmc-clinic-inside',placeChoices(downtown,842,[]).map(path=>path.target).sort((a,b)=>a-b),
+        [843]);
+    check('story/dmc-gate-exit',[enterPlace(downtown,1123),location(downtown)],[true,'56,193']);
+    const mask=at(20,164);
+    mask.gear['头巾']='102.6';
+    check('story/mask-equipped',[has(mask,605),derivedConditions(mask).has(605)],[true,true]);
+    applyCondition(mask,620);
+    check('story/mask-immunity',has(mask,620),false);
+    delete mask.gear['头巾'];
+    applyCondition(mask,620);
+    check('story/mask-unequip',has(mask,620),true);
+    const offered=at(17,124);
+    const parkChoices=placeChoices(offered,938,[]);
+    check('story/offered-items',[parkChoices.some(p=>p.target===989&&p.requires.includes('103.8')),
+        parkChoices.some(p=>p.target===944&&p.requires.includes('103.9'))],[true,true]);
     const chained=at(19,187);
     enterPlace(chained,226);
     chained.turn+=4;
@@ -77,6 +186,26 @@ export function checkPlaces(check) {
     const soldiers=spawned.plot.characters.filter(a=>a.source===29).length;
     check('story/npc-multiple',soldiers>=4 && soldiers<=7,true);
     check('story/native-soldier-source',effects['source/29'],[24,4,4]);
+    const troopers=spawned.roamers.filter(a=>a.plotActor && a.creature===24);
+    check('story/npc-hostile-actors',[spawned.x,spawned.y,troopers.length===soldiers,
+        troopers.every(a=>a.hostile && a.attack?.name==='拳头')],[25,37,true,true]);
+    const wraith=at(20,164);
+    enterPlace(wraith,5);
+    const wraithActor=wraith.roamers.find(a=>a.plotActor && a.creature===5);
+    check('story/wraith-actor',[!!wraithActor,wraithActor?.hostile,wraithActor?.attack?.name,
+        wraithActor?.x===20&&wraithActor?.y===164],[true,true,'抓紧',true]);
+    const contact=patrol(wraith,passable,false,[],{cost:()=>1,value:()=>0,deposit:()=>false,threat:0},()=>0.1);
+    check('story/wraith-contact',[contact?.name,contact?.plotActor,wraith.plot.characters[0]?.creature],
+        [wraith.plot.characters[0]?.name,true,5]);
+    const battleState=at(20,164);
+    enterPlace(battleState,5);
+    const enemy=battleState.roamers.find(a=>a.plotActor && a.creature===5);
+    battleState.fight={...startFight([20,164],2),home:'20,164',hp:1,range:1,visible:true,ambush:true,opening:true,
+        choice:'33',name:enemy.name,image:enemy.image,corpse:enemy.corpse};
+    resolveFight(battleState,[],()=>0.99);
+    check('story/npc-defeat',[battleState.fight===null,battleState.roamers.some(a=>a.plotActor),
+        battleState.plot.characters.some(a=>a.creature===5),battleState.ground['20,164'].some(a=>a.id==='16.2')],
+        [true,false,false,true]);
     const minePath=at(19,187);
     const follow=(id,choice,expected)=>{
         const selected=route(minePath,id,...choice);
@@ -157,6 +286,7 @@ export function checkPlaces(check) {
     const gate=at(57,192);
     enterPlace(gate,33);
     check('story/teleport',location(gate),'56,191');
+    check('story/teleport-chain',[gate.plot.queue.filter(id=>id===70).length,nextPlace(gate)],[1,70]);
     const blocked=at(17,124);
     blocked.ground[location(blocked)]=Array.from({length:580},(_,i)=>({id:'86.8',n:1,x:i%20,y:Math.floor(i/20)}));
     enterPlace(blocked,952);

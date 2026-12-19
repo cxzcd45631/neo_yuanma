@@ -1,9 +1,9 @@
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, type Stack, type World } from './exploration';
+import { exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
 import { generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
-import { injure } from './medicine';
+import { injure, hitSite, fracture } from './medicine';
 import { ring } from './tracking';
 
 type Row = Record<string,string>;
@@ -17,15 +17,91 @@ const groups = new Map<string,Set<string>>();
 const triggers = new Map<number,Row>();
 const sources = new Map<number,Row>();
 const creatures = new Map<number,Row>();
+const itemProperties = new Map<string,Set<string>>();
+const equipRules = new Map<string,[string,number][]>();
+const possessRules = new Map<string,[string,number][]>();
+const dmcEntries:{encounter:number;image:string}[]=[];
+const factionToPlayer=new Map<number,number>();
+type ConditionRule = {
+    fields:{name:string;value:number}[];
+    effects:{name:string;args:string[]}[];
+    thresholds:{stacks:number;targets:number[]}[];
+    nextIds:number[];
+    nextChances:number[];
+};
+const conditionRules = new Map<number,ConditionRule>();
+// Current port slots mapped back to the slot indices used by aEquipConditions.
+const slotIndexes:Record<string,number[]> = {
+    左鞋:[2], 右鞋:[3], 下装:[4], 左手腕:[5], 右手腕:[6], 左手套:[7], 右手套:[8],
+    上衣:[11], 外套:[11], 护甲:[11], 头巾:[17], 眼部:[17,18],
+    手持:[20,21], 肩背:[20,21], 照明:[20,21], 颈部:[20,21,23], 项链:[23],
+    背包:[22], 载具:[207],
+};
 const randomCandidates: string[] = [];
 const randomTerrain: string[] = [];
+// MapUtils.RandomizeTerrain rolls one weighted replacement for every template
+// tile 3. The template is stored as index-1, so these are raw map values.
+const terrainRolls = [
+    [3, 58], [4, 17], [5, 15], [7, 1], [9, 1], [10, 2],
+    [11, 1], [15, 2], [25, 1], [26, 1], [27, 1],
+] as const;
+export function terrainFromRoll(n:number) {
+    let total=0;
+    for (const [terrain,weight] of terrainRolls) {
+        total+=weight;
+        if (n<total) return terrain;
+    }
+    return terrainRolls[terrainRolls.length-1][0];
+}
 let mapHeight=0;
 let mapWidths:number[]=[];
 // Fixed locations and terrain discoveries. The opening and lab have their own UI.
 const supported = [3,4,5,6,9,10,11,12,13,15,17,18,19,114,115,117,118,119,123,124,125,126,132];
 const numbers = (text:string) => (text || '').split(',').map(Number).filter(Boolean);
+function parseCondition(row:Row):ConditionRule {
+    const modifiers=(row.aModifiers || '').split(',');
+    const fields=(row.aFieldNames || '').split(',').map((name,index)=>({
+        name:name.trim(), value:Number(modifiers[index]) || 0,
+    })).filter(field=>field.name);
+    const effects=(row.aEffects || '').split(';').filter(Boolean).map(entry=>{
+        const [name,...rest]=entry.split('=');
+        return {name:name.trim(), args:rest.join('=').split(',').map(arg=>arg.trim()).filter(Boolean)};
+    });
+    const thresholds=(row.aThresholds || '').split(';').filter(Boolean).flatMap(entry=>{
+        const [stacks,targets='']=entry.split('=');
+        const ids=targets.split(',').map(Number).filter(Boolean);
+        return +stacks>0 && ids.length ? [{stacks:+stacks,targets:ids}] : [];
+    });
+    // DataHandler drops zero placeholders before pairing successors with chances.
+    const nextIds=(row.vIDNext || '').split(',').map(Number).filter(Boolean);
+    const nextChances=(row.vChanceNext || '').split(',').map(Number);
+    return {fields,effects,thresholds,nextIds,nextChances};
+}
+function parsePairs(text:string) {
+    return (text || '').split(',').flatMap(part=>{
+        const [slot,condition]=part.split('=');
+        const id=Number(condition);
+        return id ? [[slot.trim(),id] as [string,number]] : [];
+    });
+}
 export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], ingredients:Row[],
-    loot:Map<string,string>, scenes:Map<number,Encounter>, maps:Row[], sourceRows:Row[], creatureRows:Row[]) {
+    loot:Map<string,string>, scenes:Map<number,Encounter>, maps:Row[], sourceRows:Row[], creatureRows:Row[], dmcRows:Row[]=[], factionRows:Row[]=[]) {
+    itemProperties.clear(); equipRules.clear(); possessRules.clear(); conditionRules.clear();
+    dmcEntries.length=0; factionToPlayer.clear();
+    for (const row of factionRows) {
+        const relation=(row.dictFactions || '').split(',').find(entry=>entry.startsWith('0='));
+        if (relation) factionToPlayer.set(+row.id,Number(relation.slice(2)));
+    }
+    for (const row of dmcRows) {
+        const encounter=+row.nEncounterID;
+        if (encounter>1) dmcEntries.push({encounter,image:row.strImg});
+    }
+    for (const row of types) {
+        const id=row.nGroupID+'.'+row.nSubgroupID;
+        itemProperties.set(id,new Set((row.vProperties || '').split(',').filter(Boolean)));
+        equipRules.set(id,parsePairs(row.aEquipConditions));
+        possessRules.set(id,parsePairs(row.aPossessConditions));
+    }
     for (const row of sourceRows) sources.set(+row.id,row);
     for (const row of creatureRows) creatures.set(+row.id,row);
     for (const row of rules) if (supported.includes(+row.id) || (row.strName ?? '').includes('me_')) triggers.set(+row.id,row);
@@ -40,7 +116,10 @@ export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], 
             if (code===3) randomTerrain.push(x+','+y);
         }
     }));
-    for (const row of states) conditions.set(+row.id,row);
+    for (const row of states) {
+        conditions.set(+row.id,row);
+        conditionRules.set(+row.id,parseCondition(row));
+    }
     for (const row of story) {
         if (+row.nType || +row.id<=1) continue;
         const paths:Route[] = [];
@@ -54,7 +133,10 @@ export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], 
                 complexity:counts.reduce((a,b)=>a+b,0)+uses+hours+hexes});
             for (const [id] of parts) if (!id.includes('.')) groups.set(id,new Set());
         }
-        const props = (loot.get(row.nItemsID) || '').split(',').map(k=>k.split('x')[0]).filter(k=>k.startsWith('90.'));
+        // GenerateTreasure makes every offered item available to this event's
+        // response validator, not just the 90.* action placeholders.
+        const props = (loot.get(row.nItemsID) || '').split(',').map(k=>k.split('x')[0])
+            .filter(k=>k.includes('.') && k!=='0.0');
         const node = {row,paths,props,title:row.strName,description:row.strDesc||row.strName,image:row.strImg||'EncBlank.png'};
         places.set(+row.id,node);
         if (!scenes.has(+row.id)) scenes.set(+row.id,node);
@@ -102,12 +184,12 @@ export function randomizePlaces(s:World,roll=Math.random) {
     s.plot.randomSites ??= {};
     const candidates=randomCandidates.filter(key=>key!==location(s));
     // MapUtils.RandomizeTerrain replaces each template tile 3 before placing encounters.
-    // Preserve only the three eligible terrain types here, leaving other terrain unchanged.
+    // The weighted table is ordered and includes types which do not host random events.
     s.plot.terrainOverrides ??= {};
     for (const key of randomTerrain) {
-        const n=Math.floor(roll()*100);
-        const code=n===91?9:n===94?11:n===95||n===96?15:0;
-        if (code) { s.plot.terrainOverrides[key]=code; if (key!==location(s)) candidates.push(key); }
+        const code=terrainFromRoll(Math.floor(roll()*100));
+        if (code !== 3) s.plot.terrainOverrides[key] = code;
+        if (key !== location(s) && code !== 3 && [9, 11, 15].includes(code)) candidates.push(key);
     }
     for (const [id,row] of triggers) {
         if (!(row.strName ?? '').includes('me_') || !candidates.length) continue;
@@ -117,21 +199,76 @@ export function randomizePlaces(s:World,roll=Math.random) {
     s.plot.randomReady=true;
 }
 
-function has(s:World,id:number) {
+function activeFlag(s:World,id:number) {
+    const expiry=s.plot.flags[id];
+    return expiry===-1 || (expiry!==undefined && expiry>s.turn);
+}
+function addDerived(ids:Set<number>,removed:Set<number>,pairs:[string,number][]|undefined,slot?:string) {
+    for (const [target,cond] of pairs ?? []) {
+        if (!cond) continue;
+        if (slot!==undefined && !(slotIndexes[slot]??[]).includes(+target)) continue;
+        if (cond>0) ids.add(cond); else removed.add(-cond);
+    }
+}
+// aEquipConditions live only while an item is worn; blank-slot
+// aPossessConditions live while an item is carried (including inside a bag).
+export function derivedConditions(s:World):Set<number> {
+    const ids=new Set<number>(), removed=new Set<number>();
+    for (const [slot,id] of Object.entries(s.gear ?? {})) {
+        if (!id) continue;
+        addDerived(ids,removed,equipRules.get(id),slot);
+    }
+    const visit=(list:Stack[]=[])=>{
+        for (const item of list) {
+            addDerived(ids,removed,possessRules.get(item.id)?.filter(([target])=>target===''));
+            if (item.inside?.length) visit(item.inside);
+        }
+    };
+    for (const id of Object.values(s.gear ?? {}))
+        if (id) addDerived(ids,removed,possessRules.get(id)?.filter(([target])=>target===''));
+    visit(s.pack);
+    for (const list of Object.values(s.loaded ?? {})) visit(list);
+    for (const id of removed) ids.delete(id);
+    return ids;
+}
+function immuneIds(s:World) {
+    const ids=new Set(s.plot.immunities ?? []);
+    for (const condition of derivedConditions(s)) {
+        for (const effect of conditionRules.get(condition)?.effects ?? []) {
+            if (effect.name!=='SetImmunity') continue;
+            for (const arg of effect.args) {
+                const id=Number(arg);
+                if (id>0) ids.add(id);
+                else if (id<0) ids.delete(-id);
+            }
+        }
+    }
+    return ids;
+}
+export function has(s:World,id:number) {
     if (id===412) return true;
     if (id===10) return s.core<82.1;
     if (id===420) return s.turn<24;
     if (id===18) return s.knockedOut;
     if (id===213) return s.labDiscovered;
     if (id===223 || id===224) return s.plot.flags[id] === -1;
-    const expiry = s.plot.flags[id];
-    return expiry===-1 || expiry>s.turn;
+    return activeFlag(s,id) || derivedConditions(s).has(id);
+}
+function preconditions(s:World,id:number) {
+    const row = places.get(id)?.row;
+    return !!row && numbers(row.aPreConditions).every(n=>n<0 ? !has(s,-n) : has(s,n));
 }
 function allowed(s:World,id:number) {
     if (id===1) return true;
     const row = places.get(id)?.row;
-    return !!row && +row.fPrice<=s.plot.money &&
-        numbers(row.aPreConditions).every(n=>n<0 ? !has(s,-n) : has(s,n));
+    return !!row && +row.fPrice<=s.plot.money && preconditions(s,id);
+}
+// GUIDMC builds its city buttons from dmcplaces and shows only entries whose
+// encounter passes the same price/precondition checks as any other story node.
+export function dmcChoices(s:World) {
+    return dmcEntries.filter(entry=>allowed(s,entry.encounter)).map(entry=>({
+        ...entry,label:places.get(entry.encounter)?.title ?? String(entry.encounter),
+    }));
 }
 export function triggerAt(s:World,id:number,code=terrainCode(s),roll=Math.random) {
     const row=triggers.get(id);
@@ -160,9 +297,7 @@ export function reentry(s:World) {
     }
     return 0;
 }
-export function beginPlace(s:World,timeOnly=false) {
-    if (s.plot.active || s.fight || !s.health || s.knockedOut) return 0;
-    randomizePlaces(s);
+function queueTriggers(s:World,timeOnly=false) {
     // DM.AppendEncounter pushes all matches; NextEncounter pops the last first.
     for (const id of timeOnly ? [3,123] : triggers.keys()) {
         const target=triggerAt(s,id);
@@ -170,6 +305,11 @@ export function beginPlace(s:World,timeOnly=false) {
         if (+triggers.get(id)!.bUnique) s.plot.done.push(id);
         s.plot.queue.push(target);
     }
+}
+export function beginPlace(s:World,timeOnly=false) {
+    if (s.plot.active || s.fight || !s.health || s.knockedOut) return 0;
+    randomizePlaces(s);
+    queueTriggers(s,timeOnly);
     return nextPlace(s);
 }
 export function nextPlace(s:World) {
@@ -288,84 +428,250 @@ function useRoute(s:World, route:Route) {
     }
     return true;
 }
-function removeCondition(s:World,id:number) {
-    if (s.plot.flags[id]===undefined) return;
-    delete s.plot.flags[id];
-    s.plot.immunities ??= [];
-    const rule=conditions.get(id);
-    if (!rule) return;
-    for (const entry of (rule.aEffects||'').split(';')) {
-        const [effect,args='']=entry.split('=');
-        if (effect==='SetImmunity') for (const n of numbers(args)) {
-            if (n>0) s.plot.immunities=s.plot.immunities.filter(id=>id!==n);
-            else if (!s.plot.immunities.includes(-n)) s.plot.immunities.push(-n);
-        }
-        if (effect==='ChainCondition') for (const n of numbers(args)) apply(s,-n);
-        if (effect==='AddSkill' || effect==='AddTrait') {
-            s.plot.skillsAdded=s.plot.skillsAdded.filter(id=>id!==args);
-            if (!s.plot.skillsRemoved.includes(args)) s.plot.skillsRemoved.push(args);
-        }
-        if (effect==='RemoveSkill' || effect==='RemoveTrait') {
-            s.plot.skillsRemoved=s.plot.skillsRemoved.filter(id=>id!==args);
-            if (!s.plot.skillsAdded.includes(args)) s.plot.skillsAdded.push(args);
-        }
-    }
+function conditionStack(s:World,id:number) {
+    return s.plot.conditionStacks?.[id] ?? (s.plot.flags[id]!==undefined ? 1 : 0);
 }
-function apply(s:World,id:number) {
-    if (id<0) {removeCondition(s,-id); return;}
-    s.plot.immunities ??= [];
-    if (s.plot.immunities.includes(id)) return;
-    const rule=conditions.get(id);
-    if (!rule || id===1) return;
-    if (id===222 || id===223 || id===224) { s.plot.flags[id]=-1; return; }
-    const active=has(s,id);
-    if (active && rule.bStackable!=='1') {
-        if (rule.bResetTimer==='1' && +rule.fDuration>0) s.plot.flags[id]=s.turn + +rule.fDuration;
+function clampPercent(value:number) {
+    return Math.min(100,Math.max(0,value));
+}
+function loseRandomItem(s:World,property:number,roll:()=>number) {
+    const matches=(id:string)=>property<0 || itemProperties.get(id)?.has(String(property));
+    const candidates=new Set<string>();
+    for (const id of Object.values(s.gear ?? {})) if (id && matches(id)) candidates.add(id);
+    for (const item of s.pack) if (matches(item.id)) candidates.add(item.id);
+    for (const list of Object.values(s.loaded ?? {})) for (const item of list) if (matches(item.id)) candidates.add(item.id);
+    if (!candidates.size) return;
+    const pool=[...candidates];
+    remove(s,pool[Math.min(pool.length-1,Math.floor(roll()*pool.length))],1);
+}
+function loseAllItems(s:World,slotSpec:number) {
+    if (slotSpec===200) { s.ground[location(s)]=[]; return; }
+    const drop=(slot:string)=>{
+        if (slot==='背包') s.pack=[];
+        delete s.gear[slot]; delete s.loaded[slot]; delete s.condition[slot];
+        delete s.components[slot]; delete s.identifiedGear[slot];
+    };
+    if (slotSpec<0) {
+        s.pack=[];
+        for (const slot of Object.keys(s.gear)) drop(slot);
         return;
     }
-    s.plot.flags[id]=+rule.fDuration>0 ? s.turn + +rule.fDuration : -1;
-    if (+rule.bFatal) { s.health=0; s.message=rule.strName; }
-    (rule.aFieldNames||'').split(',').forEach((key,i)=>{
-        const value=Number(rule.aModifiers?.split(',')[i]);
-        const clamp=(n:number)=>Math.min(100,Math.max(0,n));
-        if (key==='Money') s.plot.money=Math.max(0,s.plot.money+value);
-        if (key==='fFoodDebt') s.food=clamp(s.food-value*100/168);
-        if (key==='fWaterDebt') s.water=clamp(s.water-value*100/72);
-        if (key==='fSleepDebt') s.energy=clamp(s.energy-value*100/288);
-        if (key==='WoundCut') injure(s,'胸部',value);
-        if (key==='WoundBruise') injure(s,'胸部',0,value);
-    });
-    for (const entry of (rule.aEffects||'').split(';')) {
-        const [effect,args='']=entry.split('=');
-        if (effect==='AddSkill' || effect==='AddTrait') {
-            s.plot.skillsRemoved=s.plot.skillsRemoved.filter(id=>id!==args);
-            if (!s.plot.skillsAdded.includes(args)) s.plot.skillsAdded.push(args);
+    const target:Record<number,string>={2:'左鞋',3:'右鞋',20:'手持',21:'肩背',22:'背包'};
+    if (target[slotSpec]) drop(target[slotSpec]);
+}
+function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>number) {
+    const sign=isAdd ? 1 : -1;
+    for (const {name,value} of rule.fields) {
+        const delta=sign*value;
+        if (name==='Money') s.plot.money+=delta;
+        else if (name==='fFoodDebt') s.food=clampPercent(s.food-delta*100/168);
+        else if (name==='fWaterDebt') s.water=clampPercent(s.water-delta*100/72);
+        else if (name==='fSleepDebt') s.energy=clampPercent(s.energy-delta*100/288);
+        else if (name==='fCoreTemp') s.core+=delta;
+        else if (name==='WoundCut' && isAdd && value) injure(s,hitSite(value,0,roll),value,0);
+        else if (name==='WoundBruise' && isAdd && value) injure(s,hitSite(0,value,roll),0,value);
+        else if (name==='CleanAndDress' && isAdd) {
+            for (const wound of s.wounds) {
+                wound.dressed=true; wound.bleed=0; wound.infection=0;
+                if (fracture(wound)) wound.splinted=true;
+            }
         }
-        if (effect==='RemoveSkill' || effect==='RemoveTrait') {
-            s.plot.skillsAdded=s.plot.skillsAdded.filter(id=>id!==args);
-            if (!s.plot.skillsRemoved.includes(args)) s.plot.skillsRemoved.push(args);
+        else if (name==='ResetTemp' && isAdd) s.core=98.6;
+        else if (name==='TriggerEncounter' && isAdd && value>0 && preconditions(s,value)) {
+            s.plot.queue.push(value);
         }
-        if (effect==='ChainCondition') for (const next of numbers(args)) apply(s,next);
-        if (effect==='SetImmunity') for (const next of numbers(args)) {
-            if (next>0 && !s.plot.immunities.includes(next)) s.plot.immunities.push(next);
-            if (next<0) s.plot.immunities=s.plot.immunities.filter(id=>id!==-next);
-        }
-        if (effect==='AddItemGround') {
-            for (const item of generateFinds(args.split(',')[0],Math.random,false,0,false,false)) pendingPlotLoot(s).push(item);
-        }
-        if (effect==='EndGame') s.plot.ending=Number(args.split(',')[0]);
+        else if (name==='LoseRandomItem' && isAdd) loseRandomItem(s,value,roll);
+        else if (name==='LoseAllItems' && isAdd) loseAllItems(s,value);
+        // AddRecipe is a no-op in the port: the full recipe book is always visible.
+        // Remaining numeric fields are exposed through conditionModifier().
+    }
+    void row;
+}
+function syncSkillFlags(s:World,skill:string,added:boolean) {
+    for (const flag of skillFlags.get(skill) ?? []) {
+        if (added) s.plot.flags[flag]=-1;
+        else delete s.plot.flags[flag];
     }
 }
-export function expirePlotConditions(s:World,roll=Math.random) {
-    for (const [key,expiry] of Object.entries(s.plot.flags)) {
-        if (expiry<0 || expiry>s.turn) continue;
-        const id=Number(key), rule=conditions.get(id);
-        removeCondition(s,id);
-        if (!rule) continue;
-        const chances=(rule.vChanceNext||'').split(',').map(Number);
-        (rule.vIDNext||'').split(',').map(Number).forEach((next,i)=>{
-            if (next && roll() < (chances[Math.min(i,chances.length-1)] ?? 0)) apply(s,next);
+function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>number) {
+    for (const {name,args} of rule.effects) {
+        const first=args[0] ?? '';
+        if (name==='AddSkill' || name==='AddTrait') {
+            if (isAdd) {
+                s.plot.skillsRemoved=s.plot.skillsRemoved.filter(id=>id!==first);
+                if (!s.plot.skillsAdded.includes(first)) s.plot.skillsAdded.push(first);
+                syncSkillFlags(s,first,true);
+            } else {
+                s.plot.skillsAdded=s.plot.skillsAdded.filter(id=>id!==first);
+                if (!s.plot.skillsRemoved.includes(first)) s.plot.skillsRemoved.push(first);
+                syncSkillFlags(s,first,false);
+            }
+        } else if (name==='RemoveSkill' || name==='RemoveTrait') {
+            if (isAdd) {
+                s.plot.skillsAdded=s.plot.skillsAdded.filter(id=>id!==first);
+                if (!s.plot.skillsRemoved.includes(first)) s.plot.skillsRemoved.push(first);
+                syncSkillFlags(s,first,false);
+            } else {
+                s.plot.skillsRemoved=s.plot.skillsRemoved.filter(id=>id!==first);
+                if (!s.plot.skillsAdded.includes(first)) s.plot.skillsAdded.push(first);
+                syncSkillFlags(s,first,true);
+            }
+        } else if (name==='SetImmunity') {
+            s.plot.immunities ??= [];
+            for (const arg of args) {
+                let id=Number(arg);
+                if (!id) continue;
+                if (!isAdd) id=-id;
+                if (id>0) { if (!s.plot.immunities.includes(id)) s.plot.immunities.push(id); }
+                else s.plot.immunities=s.plot.immunities.filter(current=>current!==-id);
+            }
+        } else if (name==='ChainCondition') {
+            for (const arg of args) {
+                let id=Number(arg);
+                if (!id) continue;
+                if (!isAdd) id=-id;
+                if (id>0) applyCondition(s,id,roll);
+                else removePlotCondition(s,-id,roll);
+            }
+        } else if (name==='ChangeFactionRep' || name==='ChangeGlobalFactionRep') {
+            const faction=Number(args[0]), amount=Number(args[1]);
+            if (!amount) continue;
+            const ledger=name==='ChangeFactionRep' ? (s.plot.factionRep ??= {}) : (s.plot.factionGlobalRep ??= {});
+            ledger[faction]=(ledger[faction] ?? 0)+(isAdd ? amount : -amount);
+        } else if (name==='AddItemGround') {
+            if (isAdd) for (const item of generateFinds(first,roll,false,0,false,false)) pendingPlotLoot(s).push(item);
+        } else if (name==='EndGame') {
+            if (isAdd) s.plot.ending=Number(first);
+        } else if (name==='PassTime') {
+            if (isAdd) {
+                const hours=Math.max(0,Math.min(168,Math.floor(Number(first) || 0)));
+                // PassTime calls EndDMTurn(hours, null, false): needs advance and
+                // the clock jumps, but weather, AI and encounter checks do not run.
+                s.turn+=hours;
+                s.food=clampPercent(s.food-hours*100/168);
+                s.water=clampPercent(s.water-hours*100/72);
+                s.energy=clampPercent(s.energy-hours*100/288);
+                if (!s.food || !s.water) s.health=0;
+            }
+        }
+        // SetPlayerCondition/SetWaypoint only exist on AICreature. Confiscate
+        // depends on the original locker container and is intentionally left open.
+    }
+    void row;
+}
+function applyThresholds(s:World,rule:ConditionRule,stack:number,forward:boolean,roll:()=>number) {
+    for (const threshold of rule.thresholds) {
+        if (stack !== (forward ? threshold.stacks : threshold.stacks-1)) continue;
+        for (const target of threshold.targets) {
+            const add=forward ? target>0 : target<0;
+            if (add) applyCondition(s,Math.abs(target),roll);
+            else removePlotCondition(s,Math.abs(target),roll);
+        }
+    }
+}
+export function applyCondition(s:World,id:number,roll=Math.random) {
+    if (id<0) { removePlotCondition(s,-id,roll); return; }
+    if (id===1) return;
+    s.plot.conditionStacks ??= {};
+    s.plot.factionRep ??= {};
+    s.plot.factionGlobalRep ??= {};
+    if (immuneIds(s).has(id)) return;
+    const row=conditions.get(id), rule=conditionRules.get(id);
+    if (!row || !rule) return;
+    if (row.bPermanent==='1') {
+        // One-shot action carriers are never active states: replaying them runs
+        // the effects again (e.g. repeated wound, money or skill grants).
+        applyFields(s,row,rule,true,roll);
+        applyEffects(s,row,rule,true,roll);
+        applyThresholds(s,rule,1,true,roll);
+        return;
+    }
+    const before=conditionStack(s,id);
+    const stack=before+1;
+    s.plot.conditionStacks[id]=stack;
+    const duration=Number(row.fDuration)||0;
+    if (before===0) s.plot.flags[id]=duration>0 ? s.turn+duration : -1;
+    else if (row.bResetTimer==='1' && duration>0) s.plot.flags[id]=s.turn+duration;
+    if (stack===1 || row.bStackable==='1') {
+        if (row.bFatal==='1') { s.health=0; s.message=row.strName; }
+        applyFields(s,row,rule,true,roll);
+        applyEffects(s,row,rule,true,roll);
+    }
+    applyThresholds(s,rule,stack,true,roll);
+}
+export function removePlotCondition(s:World,id:number,roll=Math.random) {
+    const row=conditions.get(id), rule=conditionRules.get(id);
+    if (!row || !rule) return;
+    const before=conditionStack(s,id);
+    if (before<=0) return;
+    const stackable=row.bStackable==='1';
+    let after=before;
+    if (row.bRemoveAll==='1' && after>1) after=1;
+    after--;
+    if (after===0 || stackable) {
+        applyFields(s,row,rule,false,roll);
+        applyEffects(s,row,rule,false,roll);
+    }
+    if (after<=0) {
+        delete s.plot.flags[id];
+        delete s.plot.conditionStacks?.[id];
+    } else s.plot.conditionStacks![id]=after;
+    applyThresholds(s,rule,after,false,roll);
+}
+const apply=applyCondition;
+const removeCondition=removePlotCondition;
+export function conditionModifier(s:World,name:string) {
+    let total=0;
+    const add=(row:Row|null|undefined,mult:number)=>{
+        if (!row) return;
+        const fields=(row.aFieldNames || '').split(',');
+        const modifiers=(row.aModifiers || '').split(',');
+        fields.forEach((field,index)=>{
+            if (field.trim()===name) total+=(Number(modifiers[index]) || 0)*mult;
         });
+    };
+    const ids=new Set<number>([
+        ...Object.keys(s.plot.flags ?? {}).map(Number),
+        ...Object.keys(s.plot.conditionStacks ?? {}).map(Number),
+    ]);
+    for (const id of ids) {
+        const count=conditionStack(s,id);
+        if (!count || !activeFlag(s,id)) continue;
+        const row=conditions.get(id);
+        add(row,row?.bStackable==='1' ? count : 1);
+    }
+    for (const id of derivedConditions(s)) add(conditions.get(id),1);
+    return total;
+}
+export function expirePlotConditions(s:World,roll=Math.random) {
+    const due=Object.keys(s.plot.flags).map(Number).filter(id=>{
+        const expiry=s.plot.flags[id];
+        return expiry>0 && expiry<=s.turn;
+    });
+    for (const id of due) {
+        const expiry=s.plot.flags[id];
+        if (!(expiry>0 && expiry<=s.turn)) continue;
+        const row=conditions.get(id), rule=conditionRules.get(id);
+        if (!row || !rule) {
+            delete s.plot.flags[id];
+            delete s.plot.conditionStacks?.[id];
+            continue;
+        }
+        if (row.bStackable==='1') {
+            let guard=0;
+            while (conditionStack(s,id)>0 && guard++<10000) removePlotCondition(s,id,roll);
+        } else {
+            if (conditionStack(s,id)>1) s.plot.conditionStacks![id]=1;
+            removePlotCondition(s,id,roll);
+        }
+        for (let i=0;i<rule.nextIds.length;i++) {
+            const next=rule.nextIds[i];
+            const chance=rule.nextChances[Math.min(i,rule.nextChances.length-1)] ?? 0;
+            if (roll()<chance) {
+                if (next>0) applyCondition(s,next,roll);
+                else removePlotCondition(s,-next,roll);
+            }
+        }
     }
 }
 function spawnPlotCharacters(s:World,event:number,row:Row,roll=Math.random) {
@@ -377,9 +683,33 @@ function spawnPlotCharacters(s:World,event:number,row:Row,roll=Math.random) {
     if (!pos || pos.y<0 || pos.y>=mapHeight || pos.x<0 || pos.x>=mapWidths[pos.y]) return;
     // AS3 assigns the sampled value to an int before entering the loop.
     const count=Math.floor(+source.nMin+roll()*+source.nMax);
+    const name=creature.strNamePublic||creature.strName;
+    // Factions with a positive opinion toward player faction 0 don't engage;
+    // zero or negative reputation makes the same spawned creature hostile.
+    const hostile=(factionToPlayer.get(+creature.nFaction) ?? -100)<=0;
+    let attack=undefined as World['roamers'][number]['attack'];
+    if (hostile) {
+        let best=0;
+        for (const id of (creature.vAttackModes||'').split(',').map(Number).filter(Boolean)) {
+            const mode=attackModes.get(id);
+            if (!mode || mode.type!==0) continue;
+            if (mode.cut+mode.blunt>=best) {
+                best=mode.cut+mode.blunt;
+                attack={name:mode.name,range:mode.range,cut:mode.cut,blunt:mode.blunt,morale:mode.morale};
+            }
+        }
+    }
     s.plot.characters ??= [];
-    for (let i=0;i<count;i++) s.plot.characters.push({...pos,creature:+creature.id,source:+source.id,event,
-        name:creature.strNamePublic||creature.strName,image:creature.strImg});
+    for (let i=0;i<count;i++) {
+        s.plot.characters.push({...pos,creature:+creature.id,source:+source.id,event,name,image:creature.strImg});
+        if (!hostile) continue;
+        s.roamers ??= [];
+        s.roamers.push({x:pos.x,y:pos.y,home:{...pos},kind:2,activity:'观察',hp:80,hostile:true,plotActor:true,
+            creature:+creature.id,name,image:creature.strImg,corpse:'16.2',moves:+creature.nMovesPerTurn||4,attack});
+        s.spawned ??= [];
+        const home=pos.x+','+pos.y;
+        if (!s.spawned.includes(home)) s.spawned.push(home);
+    }
 }
 export function pendingPlotLoot(s:World) {
     s.plot.pendingByLocation ??= {};
@@ -416,7 +746,13 @@ export function enterPlace(s:World,id:number,route?:Route) {
     s.plot.money-=+row.fPrice;
     const teleport=(row.ptTeleport||'').split(',');
     const [x,y]=teleport.map(Number);
-    if (teleport.length>1 && (x || y)) {s.x=x;s.y=y;initializeTerrainGround(s);}
+    if (teleport.length>1 && (x || y)) {
+        s.x=x; s.y=y;
+        initializeTerrainGround(s);
+        // DM.ApplyEncounter calls EncounterCheck on the destination tile before
+        // the current response closes, so its triggers wait in the event queue.
+        queueTriggers(s);
+    }
     spawnPlotCharacters(s,id,row);
     for (const n of numbers(row.aConditions)) apply(s,n);
     for (const marker of (row.aMinimapHexes||'').split(',')) {
