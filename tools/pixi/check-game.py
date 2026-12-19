@@ -95,6 +95,19 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(1150,435,'forestResult')
     click(1150,495,'bag')
     assert saved()['world']['ap']==4
+    w=saved()['world']
+    assert w['searched']
+    assert w['found']==[[a['id'],a['n']] for a in w['foundDetails']]
+    # Exercise inventory and recipes independently of the random opening loot.
+    page.evaluate("""() => {
+        const data=JSON.parse(localStorage.getItem('neo.story.v1'));
+        data.world.ground['20,164']=['86.6','86.1','4.2','13.0'].map((id,i) =>
+            ({id,n:[5,3,2,1][i],x:0,y:i*5}));
+        localStorage.setItem('neo.story.v1',JSON.stringify(data));
+    }""")
+    page.reload()
+    ready('menu2')
+    click(740,51,'bag')
     click(74,49,'bag',drag=(935,49))
     assert saved()['world']['pack'][0]['n']==5
     click(935,49,'bag')
@@ -188,12 +201,13 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     ready('menu2')
 
 
-    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:{x:19,y:163,pack:[{id:'100.0',n:1,x:0,y:0},{id:'86.2',n:1,x:4,y:0},{id:'21.0',n:1,x:7,y:0}]}}))""")
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:{x:19,y:163,searchLocations:{'19,163':['103.0']},ground:{'19,163':[{id:'34.1',x:0,y:0,n:1,inside:[{id:'33.1',n:1,x:0,y:0,inside:[{id:'10.3',x:0,y:0,n:10}]}]}]},pack:[{id:'100.0',n:1,x:0,y:0},{id:'86.2',n:1,x:4,y:0},{id:'21.0',n:1,x:7,y:0}]}}))""")
     click(740,51,'map2')
     click(30,400,'forest')
     click(145,380,'forest')
     click(1150,435,'forestPrep')
-    click(145,380,'forestPrep')
+    click(145,370,'forestPrep')
+    assert '34.1' in saved()['world']['tools']
     click(1150,435,'forestResult')
     click(1150,495,'bag')
     click(1075,49,'bag',drag=(630,360))
@@ -445,9 +459,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.reload()
     ready('menu2')
     click(740,51,'bag')
+    def ground_rounds(world):
+        return sum(a['n'] for a in world['ground']['20,164'] if a['id']=='10.7')
+    before_unload=ground_rounds(saved()['world'])
     click(1190,288,'bag')
     w=saved()['world']
-    assert not w['loaded']['手持'] and w['ground']['20,164'][0]['n']==3
+    assert not w['loaded']['手持'] and ground_rounds(w)==before_unload+3
     assert w['loaded']['照明'][0]['inside'][0]['n']==4
     assert not errors,errors
     original = saved()

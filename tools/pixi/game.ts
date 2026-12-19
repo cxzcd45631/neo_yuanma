@@ -785,7 +785,7 @@ async function searchPanel() {
         let x = 67,
             y = 362,
             row = 0;
-        for (const [id, n] of s.found) {
+        for (const [index, [id, n]] of s.found.entries()) {
             const k = kinds[id];
             if (x + k.w * 20 > 965) {
                 x = 67;
@@ -794,7 +794,10 @@ async function searchPanel() {
             }
             const icon = add(k.image, x, y, k.w * 20, k.h * 20);
             icon.solid = true;
-            action(icon, k.name + ' × ' + n, () => go('bag'));
+            const item = s.foundDetails?.[index];
+            const contents = item?.inside?.map(a => kinds[a.id].name + ' × ' + a.n).join('、');
+            const details = item ? freshness(item) + powerInfo(item) : '';
+            action(icon, k.name + ' × ' + n + details + (contents ? '\n内含 ' + contents : ''), () => go('bag'));
             if (n > 1) label(String(n), x, y, 40, 24).text!.size = 18;
             x += k.w * 20;
             row = Math.max(row, k.h * 20);
@@ -960,7 +963,8 @@ function landscape(mini: boolean) {
     frame.elements.forEach((e, i) => (e.order = i));
 }
 function freshness(a: Stack) {
-    if (!kinds[a.id].decay) return a.condition ? ' · 耐久 ' + Math.ceil(a.condition * 100) + '%' : '';
+    if (a.notes?.length) return '\n' + a.notes.slice(0,a.n).join('\n');
+    if (!kinds[a.id].decay) return a.condition !== undefined ? ' · 耐久 ' + Math.ceil(a.condition * 100) + '%' : '';
     return ' · 剩余 ' + Math.ceil((a.condition ?? 1) / kinds[a.id].decay - 1e-8) + ' 小时';
 }
 

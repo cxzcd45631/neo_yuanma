@@ -53,15 +53,33 @@ def build_catalog():
                 child = rule.split('x')[0]
                 if child and '.' not in child:
                     pending.append(child)
+                elif row['bSuppress'] != '1' and child in items:
+                    item = items[child]
+                    if item['aCapacities'] and item['nTreasureID']:
+                        pending.append(item['nTreasureID'])
     return {'locations': locations, 'terrain': terrain,
             'treasureTables': dict(sorted(found.items(), key=lambda pair: int(pair[0])))}
 
 
+def capture_drops(page, out):
+    cases = [dict(table=t) for t in ['179', '196', '505', '506', '507', '508'] + ['412'] * 12]
+    result = page.evaluate("async rows => (await neoLab.request({op:'searchPreview',rows})).rows", cases)
+    if [r['table'] for r in result] != [r['table'] for r in cases]:
+        raise RuntimeError('Incomplete search drops')
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+
+
 def capture(page, out):
     locations = build_catalog()['locations']
-    cases = [dict(encounter=int(loc['encounter']), period=period, items=items)
+    combinations = [
+        [], ['23.0'], ['100.0'], ['23.0', '100.0'],
+        ['34.0'], ['34.1'], ['102.3'], ['91.10'], ['91.12'], ['91.11'],
+        ['91.4', '91.8'], ['91.12', '91.11'], ['91.10', '23.0', '100.0'],
+        ['34.1', '23.0', '91.8'], ['102.3', '91.12', '91.11'],
+    ]
+    cases = [dict(night=bool({'91.10','102.3'}.intersection(items)), encounter=int(loc['encounter']), period=period, items=items)
              for loc in locations if loc['type'] == '1' for period in (2, 5)
-             for items in ([], ['23.0'], ['100.0'], ['23.0', '100.0'])]
+             for items in combinations]
     result = []
     for start in range(0, len(cases), 12):
         batch = cases[start:start + 12]
@@ -69,7 +87,7 @@ def capture(page, out):
             "async rows => (await neoLab.request({op:'searchPreview',rows})).rows", batch))
     if len(result) != len(cases):
         raise RuntimeError('Incomplete search preview')
-    out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+    out.write_text('[\n' + ',\n'.join(json.dumps(r, ensure_ascii=False) for r in result) + '\n]' + '\n', encoding='utf8')
     print(f'original search previews: {len(result)}', flush=True)
 
 

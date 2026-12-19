@@ -68,21 +68,41 @@
          } catch(e:Error) {ExternalInterface.call("neoStage","error",JSON.stringify({message:e.message}));}
       }
       // Preview original search responses without consuming a location or awarding loot.
+      private function labFound(list:Vector.<ItemInstance>):Array {
+         var rows:Array=[];
+         for each(var a:ItemInstance in list){
+            rows.push({id:a.IDString,n:a.StackCount,condition:a.fDurability,
+               wears:a.m_bDegrades,inside:labFound(a.vItems)});
+         }
+         return rows;
+      }
       private function labSearchPreview(q:Object):Object {
          if(labBusy || m_nGameState!=GAMESTATE_GAMEREADY)throw new Error("请先返回地图");
          var results:Array=[];
          var oldPeriod:int=nTimeOfDay;
+         var oldMinimum:Number=sprPlayer.MinLightLevel;
          try {
             for each(var spec:Object in q.rows){
+               if(spec.table){
+                  var treasure:TreasureGroup=DataHandler.GetTreasure(int(spec.table));
+                  results.push({table:spec.table,items:labFound(treasure.GenerateTreasure(true))});
+                  continue;
+               }
                var period:int=int(spec.period);
                if(period<0 || period>=tilCurrentHex.m_vLightLevels.length)throw new Error("无效时段");
                nTimeOfDay=period;
+               sprPlayer.MinLightLevel=spec.night ? 0.1 : oldMinimum;
                var enc:Encounter=DataHandler.GetEncounter(int(spec.encounter)).Clone();
                if(!enc || enc.m_nType!=Encounter.TYPE_SCAVENGE)throw new Error("无效搜索遭遇");
                var inputs:Vector.<ItemInstance>=new Vector.<ItemInstance>();
                for each(var code:String in spec.items){
-                  var item:ItemInstance=DataHandler.GetItem(code);
+                  var item:ItemInstance=DataHandler.GetItem(code,false);
                   if(!item)throw new Error("缺少物品 "+code);
+                  if(code=="34.1" || code=="102.3"){
+                     var cell:ItemInstance=DataHandler.GetItem(code=="34.1"?"33.1":"33.0",false);
+                     cell.vItems.push(DataHandler.GetItem("10.3"));
+                     item.vItems.push(cell);
+                  }
                   var proxy:ItemInstance=item.Clone(false);
                   proxy.m_objProxy=item;
                   inputs.push(proxy);
@@ -94,7 +114,7 @@
                   accident:enc.m_fAccidentChanceTemp,creature:enc.m_fCreatureChanceTemp,
                   bonusLoot:enc.m_vBonusLoot,bonusAccidents:enc.m_vBonusAccidents});
             }
-         } finally {nTimeOfDay=oldPeriod;}
+         } finally {nTimeOfDay=oldPeriod;sprPlayer.MinLightLevel=oldMinimum;}
          return {rows:results};
       }
       // Isolated item instances, never place test inputs on the player's tile.

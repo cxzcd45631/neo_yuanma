@@ -32,7 +32,7 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions] = await Promise.all(
+    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines] = await Promise.all(
         [
             'gamevars',
             'itemtypes',
@@ -46,9 +46,10 @@ export async function initData() {
             'attackmodes',
             'chargeprofiles',
             'conditions',
+            'headlines',
         ].map(table),
     );
-    initDevices(types, charges);
+    initDevices(types, charges, headlines, recipes);
     initMeals(types, conditions);
     await initWorld(types, maps, hex, recipes, ingredients, loot, camps, story, modes);
     budget = Number(vars.find((r) => r.strName === 'nSkillPoints')?.strValue);

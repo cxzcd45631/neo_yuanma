@@ -1,4 +1,4 @@
-import { tickEquipment, insertFound, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
@@ -103,11 +103,20 @@ export async function initWorld(
             };
         }),
     );
-    for (const row of loot) tables.set(row.id, row.aTreasures ?? '');
+    for (const row of loot) treasureRules.set(row.id,row);
     readRecipes(types, recipes, ingredients, loot);
 }
 
-export type Stack = { condition?: number; inside?: Stack[]; components?: Stack[]; id: string; n: number; x: number; y: number };
+export type Stack = {
+    notes?: string[];
+    condition?: number;
+    inside?: Stack[];
+    components?: Stack[];
+    id: string;
+    n: number;
+    x: number;
+    y: number;
+};
 export function terrainName(s:World) { return terrain[map[s.y][s.x]].strName; }
 export function quantity(s: World, id: string) {
     return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
@@ -146,6 +155,7 @@ export function freshWorld() {
         searchEvent: 0,
         searchRewardClock: Date.now(),
         found: [] as [string, number][],
+        foundDetails: [] as Stack[],
         defeated: [] as string[],
         health: 100,
         energy: 90,
@@ -160,8 +170,8 @@ export function ground(s: World) {
 export function initializeTerrainGround(s: World) {
     if (s.ground[location(s)]) return;
     const list = ground(s);
-    for (const [id, n] of drawLoot(terrain[terrainCode(s)]?.nTreasureID ?? ''))
-        insertFound(list, id, n, Math.random);
+    for (const a of generateFinds(terrain[terrainCode(s)]?.nTreasureID ?? '', Math.random, false, 0, false))
+        insert(list, a.id, a.n, false, undefined, undefined, a);
 }
 export function mass(a: Stack): number {
     return kinds[a.id].weight * a.n + (a.inside ?? []).reduce((v, b) => v + mass(b), 0);
@@ -212,14 +222,18 @@ export function insert(
     pack: Grid,
     x?: number,
     y?: number,
-    meta: Pick<Stack, 'condition' | 'inside' | 'components'> = {},
+    meta: Pick<Stack, 'notes' | 'condition' | 'inside' | 'components'> = {},
 ) {
+    const originalCount = n;
     const { w, h, max } = kinds[id],
         cols = Array.isArray(pack) ? pack[0] : pack ? 10 : 20,
         rows = Array.isArray(pack) ? pack[1] : pack ? 10 : 29;
     for (const a of list) {
         if (
-            a.components || meta.components || a.inside ||
+            !!a.notes !== !!meta.notes ||
+            a.components ||
+            meta.components ||
+            a.inside ||
             meta.inside ||
             (a.condition ?? 1) !== (meta.condition ?? 1) ||
             a.id !== id ||
@@ -227,6 +241,7 @@ export function insert(
         )
             continue;
         const count = Math.min(max - a.n, n);
+        if (meta.notes) a.notes!.push(...meta.notes.slice(originalCount - n, originalCount - n + count));
         a.n += count;
         n -= count;
         if (!n) return true;
@@ -247,7 +262,16 @@ export function insert(
         )
             continue;
         const count = Math.min(max, n);
-        list.push({ id, n: count, x: left, y: top, condition: meta.condition, inside: meta.inside, components: meta.components });
+        list.push({
+            id,
+            n: count,
+            x: left,
+            y: top,
+            notes: meta.notes?.slice(originalCount - n, originalCount - n + count),
+            condition: meta.condition,
+            inside: meta.inside,
+            components: meta.components,
+        });
         n -= count;
         if (!n) return true;
     }
@@ -275,7 +299,10 @@ export function sortGrid(list: Stack[], pack: Grid) {
     return true;
 }
 export function tileLight(s: World) {
-    return lighting(s) + Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
+    return lighting(s) + ambientLight(s);
+}
+function ambientLight(s: World) {
+    return Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
 }
 // PlayState.UpdateVisibility limits movement in darkness, without lighting adjacent hexes.
 export function limitDarkTravel(s: World, skills: string[]) {
@@ -488,21 +515,21 @@ function applicableSearchEffects(s: World, skills: string[]) {
     });
 }
 // Encounter.HandleScavengeResponse scales base chances before applying tools.
-export function searchStats(s: World, skills: string[] = [], light = tileLight(s),
+export function searchStats(s: World, skills: string[] = [], light = ambientLight(s),
                             minimum = minimumLight(s,skills),
                             proximity = searchCoefficient(s)) {
     const row = searchRow(s);
     const visibility = Math.min(1, light / minimum);
-    let lootBonus = 0, accidentBonus = 0, noiseBonus = 0;
+    // Match the original addition order before rounding the three HUD bars.
+    let loot = Number(row?.fLootChance ?? 0.25) * visibility;
+    let accident = Number(row?.fAccidentChance ?? 0) * (2 - visibility);
+    let noise = Number(row?.fCreatureChance ?? 0) * (2 - visibility);
     for (const {effect} of applicableSearchEffects(s, skills)) {
-        lootBonus += Number(effect.fLootChance);
-        accidentBonus += Number(effect.fAccidentChance);
-        noiseBonus += Number(effect.fCreatureChance);
+        loot += Number(effect.fLootChance);
+        accident += Number(effect.fAccidentChance);
+        noise += Number(effect.fCreatureChance);
     }
     const percent = (value: number) => Math.min(100, Math.max(0, Math.round(value * 100)));
-    const loot = Number(row?.fLootChance ?? 0.25) * visibility + lootBonus;
-    const accident = Number(row?.fAccidentChance ?? 0) * (2 - visibility) + accidentBonus;
-    const noise = Number(row?.fCreatureChance ?? 0) * (2 - visibility) + noiseBonus;
     return {
         description: row?.strDesc,
         loot: percent(loot * proximity),
@@ -514,31 +541,36 @@ export function searchStats(s: World, skills: string[] = [], light = tileLight(s
     };
 }
 type Drops = [string, number][];
-const tables = new Map<string, string>();
+export const treasureRules = new Map<string,Row>();
 
 // TreasureGroup.GenerateTreasure rolls comma groups independently. Alternatives
 // separated by | share one cumulative roll, including unsupported items.
-export function drawLoot(table: string, roll = Math.random, depth = 0, reward = false): Drops {
-    const drops: Drops = [];
-    if (depth > 12) return drops;
-    for (const group of (tables.get(table) ?? '').split(',')) {
+export function* rollGroups(table: string, roll: () => number, reward: boolean): Generator<[string, number]> {
+    for (const group of (treasureRules.get(table)?.aTreasures ?? '').split(',')) {
         let ticket = roll();
         const alternatives = group.split('|');
         for (const rule of alternatives) {
-            const [id,chance,amount] = rule.split('x');
-            if (!amount || (ticket -= Number(chance) * (reward && alternatives.length === 1 ? 1.5 : 1)) >= 0) continue;
-            const [low,high=low] = amount.split('-').map(Number);
-            const n = low + Math.round(roll() * (high-low));
-            if (!id.includes('.')) {
-                for (let i=0;i<n;i++) drops.push(...drawLoot(id,roll,depth+1,reward));
-            } else if (kinds[id] && n > 0) drops.push([id,n]);
+            const [id, chance, amount] = rule.split('x');
+            if (!amount || (ticket -= Number(chance) * (reward && alternatives.length === 1 ? 1.5 : 1)) >= 0)
+                continue;
+            const [low, high = low] = amount.split('-').map(Number);
+            const n = low + Math.round(roll() * (high - low));
+            if (n > 0) yield [id, n];
             break;
         }
     }
+}
+export function drawLoot(table: string, roll = Math.random, depth = 0, reward = false): Drops {
+    const drops: Drops = [];
+    if (depth > 12) return drops;
+    for (const [id, n] of rollGroups(table, roll, reward)) {
+        if (!id.includes('.')) {
+            for (let i = 0; i < n; i++) drops.push(...drawLoot(id, roll, depth + 1, reward));
+        } else if (kinds[id]) drops.push([id, n]);
+    }
     return drops;
 }
-
-function searchEffects(s: World, skills: string[]) {
+export function searchEffects(s: World, skills: string[]) {
     const loot: string[] = [], accidents: number[] = [], conditions: number[] = [];
     for (const {effect} of applicableSearchEffects(s, skills)) {
         loot.push(...effect.vLoot.split(',').filter(id => id !== '3' && id !== '0'));
@@ -562,6 +594,8 @@ function useSearchTools(s: World, skills: string[]) {
         if (!tool) continue;
         for (const charge of searchChargeRequirements(id, duration.uses, duration.hours, duration.hexes))
             spendSearchCharge(tool.item, charge.id, charge.count);
+        checkPower([tool.item]);
+        if (tool.slot) s.gear[tool.slot] = tool.item.id;
         const loss = kinds[id].use * duration.uses + kinds[id].hour * duration.hours;
         if (tool.slot) {
             s.condition[tool.slot] = tool.item.condition ?? 1;
@@ -595,21 +629,22 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     const guaranteed = coefficient > 0 && (now - s.searchRewardClock) * coefficient > 240000;
     const hazards = (row?.vAccidents ?? '1').split(',').map(Number);
     const accident = !guaranteed && hazards[0] !== 1 && roll() < stats.accidentChance;
-    const drops: Drops = [];
+    const drops: Stack[] = [];
     const lootWon = !!table && !accident && (guaranteed || roll() < stats.lootChance);
     if (lootWon && table) {
-        drops.push(...drawLoot(table,roll,0,guaranteed));
-        for (const bonus of effects.loot) drops.push(...drawLoot(bonus, roll,0,guaranteed));
+        drops.push(...generateFinds(table, roll, guaranteed));
+        for (const bonus of effects.loot) drops.push(...generateFinds(bonus, roll, guaranteed));
     }
     const next = structuredClone(ground(s));
-    for (const [id, n] of drops) if (!insertFound(next, id, n, roll)) return '地面空间不足。';
+    for (const a of drops) if (!insert(next, a.id, a.n, false, undefined, undefined, a)) return '地面空间不足。';
     s.ground[location(s)] = next;
     useSearchTools(s, skills);
     const current = s.searchLocations[location(s)];
     const index = current.findIndex(id => searchSites.get(id)?.key === s.site);
     if (index >= 0) current.splice(index, 1);
     s.searched.push(location(s) + '/' + s.site);
-    s.found = drops;
+    s.found = drops.map(a => [a.id, a.n]);
+    s.foundDetails = drops;
     s.searchEvent = 0;
     s.searchConditions ??= [];
     for (const condition of effects.conditions)

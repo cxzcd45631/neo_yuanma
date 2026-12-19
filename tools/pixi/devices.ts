@@ -1,9 +1,17 @@
-import { drawLoot, insert, kinds, moveStack, type Stack, type World } from './exploration';
+import { rollGroups, treasureRules, insert, kinds, moveStack, type Stack, type World } from './exploration';
 
 type Row = Record<string, string>;
 const definitions = new Map<string, Row>();
 const profiles = new Map<string, Row>();
-export function initDevices(types: Row[], charges: Row[]) {
+let news: string[] = [];
+let scraps: string[] = [];
+export function initDevices(types: Row[], charges: Row[], headlines: Row[], recipes: Row[]) {
+    news = headlines.map((row) => row.strHeadline).filter(Boolean);
+    const entries = recipes.filter((row) => row.nID);
+    scraps = Array(entries.length).fill('');
+    for (const row of entries)
+        if (row.bScrap !== '0' && +row.nID < entries.length)
+            scraps[+row.nID] = '#' + row.nID + ' ' + row.strName;
     definitions.clear();
     profiles.clear();
     for (const t of types) definitions.set(t.nGroupID + '.' + t.nSubgroupID, t);
@@ -40,37 +48,86 @@ export function storeInside(parent: Stack, item: Stack, from: Stack[], x?: numbe
     return true;
 }
 
-// Search rolls equipment contents separately from the outer site table.
-export function insertFound(list: Stack[], id: string, n: number, roll: () => number) {
-    if (!kinds[id].capacity || !(/^(10|28|29|30|33|60)\./.test(id) || switchTarget(id) || profile(id))) {
-        return insert(list, id, n, false);
-    }
-    const table = definitions.get(id)!.nTreasureID;
+// Search constructs real item instances. Embedded contents use the normal
+// treasure roll, while the outer scavenge roll randomizes durability.
+function foundItems(
+    id: string,
+    n: number,
+    roll: () => number,
+    depth: number,
+    worn: boolean,
+    suppress: boolean,
+): Stack[] {
+    const row = definitions.get(id)!;
+    const result: Stack[] = [];
+    const degrades =
+        +row.fDegradePerHour !== 0 ||
+        +row.fEquipDegradePerHour !== 0 ||
+        (+row.fDegradePerUse > 0 && +row.fDegradePerUse < 1);
     while (n > 0) {
         const count = Math.min(n, kinds[id].max);
         const item: Stack = { id, n: count, x: 0, y: 0 };
-        fillEquipment(item, table, roll);
-        if (!insert(list, id, count, false, undefined, undefined, item)) return false;
+        if (id === '7.0')
+            item.notes = Array.from({ length: count }, () => news[Math.floor(roll() * news.length)]);
+        if (id === '9.0') {
+            // DataHandler.GetItemDef substitutes ordinary paper for missing recipe hints.
+            const notes = Array.from(
+                { length: count },
+                () => scraps[Math.floor(roll() * scraps.length)],
+            ).filter(Boolean);
+            if (notes.length < count) result.push({ id: '86.10', n: count - notes.length, x: 0, y: 0 });
+            if (!notes.length) {
+                n -= count;
+                continue;
+            }
+            item.n = notes.length;
+            item.notes = notes;
+        }
+        const size = capacity(item);
+        const table = row.nTreasureID;
+        if (size && !suppress && table && table !== '3' && table !== '0') {
+            for (let i = 0; i < count; i++) {
+                for (const child of generateFinds(table, roll, false, depth + 1, false)) {
+                    if (accepts(item, child))
+                        insert((item.inside ??= []), child.id, child.n, size, undefined, undefined, child);
+                }
+            }
+        }
+        if (worn && degrades) item.condition = roll() * Number(row.fDurability || 1);
+        result.push(item);
         n -= count;
     }
-    return true;
+    return result;
 }
 
-function fillEquipment(item: Stack, table: string, roll: () => number) {
-    const size = capacity(item);
-    if (!size || !table || table === '3') return;
-    const inside: Stack[] = [];
-    for (let i = 0; i < item.n; i++) {
-        for (const [id, n] of drawLoot(table, roll)) {
-            if (!/^(10|33|35)\./.test(id) && !['86.8', '86.9'].includes(id)) continue;
-            if (accepts(item, { id, n, x: 0, y: 0 })) insert(inside, id, n, size);
+export function generateFinds(
+    table: string,
+    roll = Math.random,
+    reward = false,
+    depth = 0,
+    worn = true,
+): Stack[] {
+    const items: Stack[] = [];
+    const rules = treasureRules.get(table);
+    if (!rules || depth > 12) return items;
+    for (const [id, n] of rollGroups(table, roll, reward)) {
+        if (!id.includes('.')) {
+            for (let i = 0; i < n; i++) items.push(...generateFinds(id, roll, reward, depth + 1, worn));
+        } else if (kinds[id]) items.push(...foundItems(id, n, roll, depth, worn, rules.bSuppress === '1'));
+    }
+    // TreasureGroup.GenerateTreasure tries earlier compatible containers in reverse order.
+    if (rules.bNested === '1') {
+        for (let i = items.length - 1; i > 0; i--) {
+            for (let j = i - 1; j >= 0; j--) if (storeInside(items[j], items[i], items)) break;
         }
     }
-    for (const a of inside) {
-        if (a.id.startsWith('33.') || a.id === '10.2')
-            fillEquipment(a, definitions.get(a.id)!.nTreasureID, roll);
-    }
-    if (inside.length) item.inside = inside;
+    return items;
+}
+
+export function insertFound(list: Stack[], id: string, n: number, roll: () => number) {
+    return foundItems(id, n, roll, 0, true, false).every((a) =>
+        insert(list, a.id, a.n, false, undefined, undefined, a),
+    );
 }
 
 export function units(item: Stack): number {
@@ -211,11 +268,19 @@ export function enough(a: Stack, id: string, count: number) {
         : (a.inside ?? []).reduce((v, b) => v + (b.id === id ? b.n : 0), 0) >= count;
 }
 export function searchChargeRequirements(id: string, uses: number, hours: number, hexes: number) {
-    return (definitions.get(id)?.strChargeProfiles ?? '').split(',').filter(Boolean).map(id => {
-        const p = profiles.get(id)!;
-        return { id: p.strItemID, count: Math.max(0, +p.fPerUse * uses +
-            (+p.fPerHour + +p.fPerHourEquipped) * hours + +p.fPerHex * hexes) };
-    });
+    return (definitions.get(id)?.strChargeProfiles ?? '')
+        .split(',')
+        .filter(Boolean)
+        .map((id) => {
+            const p = profiles.get(id)!;
+            return {
+                id: p.strItemID,
+                count: Math.max(
+                    0,
+                    +p.fPerUse * uses + (+p.fPerHour + +p.fPerHourEquipped) * hours + +p.fPerHex * hexes,
+                ),
+            };
+        });
 }
 export function spendSearchCharge(a: Stack, id: string, count: number) {
     if (a.id === id) a.condition = Math.max(0, (a.condition ?? 1) - count);

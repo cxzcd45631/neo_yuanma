@@ -1,7 +1,7 @@
 import {checkEquipment} from './equipment';
 import {checkCatalog} from "./catalog";
 import catalog from "./catalog.json";
-import searchPreview from './search-preview.json';
+import {checkSearch} from './search';
 import { replay } from "./replay";
 import {initData} from '../story';
 import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, ground, insert, drawLoot, siteTable, search, sites, advance, openLockedSearch, initializeTerrainGround} from '../exploration';
@@ -27,20 +27,7 @@ window.compare = async (r, stages) => {
     }
     const tile = '20,164';
     const world = () => ({...freshWorld(),front:45,cloud:0});
-    if (searchPreview.length !== 112) throw Error('Incomplete search preview samples');
-    for (const row of searchPreview) {
-        const site = {45:'Apt01',50:'Apt02',51:'House01',52:'House02',53:'Office01',54:'Office02',55:'Forest01',56:'Forest02',57:'Grass01',58:'Garage01',61:'Cryo01',1725:'GBS01',1726:'CrashForest',1727:'CrashSwamp'}[row.encounter];
-        if (!site) continue;
-        const sample = world();
-        sample.site = site;
-        sample.tools = row.items;
-        sample.pack = row.items.map((id, x) => ({id, n:1, x, y:0}));
-        const stats = searchStats(sample, [], row.light, row.minimum, row.coefficient);
-        const percent = n => Math.min(100, Math.max(0, Math.round(n * 100)));
-        check(`search-preview/${row.encounter}/${row.period}/${row.items.join('+') || 'none'}`,
-            [stats.loot, stats.safe, stats.quiet],
-            [row.loot, 1 - row.accident, 1 - row.creature].map(percent));
-    }
+    checkSearch(world,check);
     check('woundSlots',slots.map(([id,site,,prob])=>[id,prob,bone(site)?0.67:1]),r.woundSlots);
     const patient=world();
     const arm=injure(patient,'左臂',0,0.75);

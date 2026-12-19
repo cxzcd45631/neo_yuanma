@@ -15,6 +15,9 @@ class SearchCatalogTest(unittest.TestCase):
         self.assertEqual(sum(r['type'] == '1' for r in locations.values()), 14)
         self.assertIn('578', data['treasureTables'])
         self.assertEqual(len(data['terrain']), 37)
+        self.assertEqual(len(data['treasureTables']), 109)
+        self.assertIn('392', data['treasureTables'])  # battery contents
+        self.assertEqual(data['treasureTables']['196']['bSuppress'], '1')
 
 
 if __name__ == '__main__':

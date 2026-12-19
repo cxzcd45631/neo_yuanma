@@ -1,0 +1,164 @@
+import searchCatalog from './search-catalog.json';
+import searchDrops from './search-drops.json';
+import { generateFinds, minimumLight } from '../devices';
+import searchPreview from './search-preview.json';
+import { kinds, searchEffects, treasureRules, searchStats, insert, search } from '../exploration';
+
+export function checkSearch(world, check) {
+    const tile = '20,164';
+    if (searchPreview.length !== 420) throw Error('Incomplete search preview samples');
+    for (const row of searchPreview) {
+        const site = {
+            45: 'Apt01',
+            50: 'Apt02',
+            51: 'House01',
+            52: 'House02',
+            53: 'Office01',
+            54: 'Office02',
+            55: 'Forest01',
+            56: 'Forest02',
+            57: 'Grass01',
+            58: 'Garage01',
+            61: 'Cryo01',
+            1725: 'GBS01',
+            1726: 'CrashForest',
+            1727: 'CrashSwamp',
+        }[row.encounter];
+        if (!site) throw Error('Missing location ' + row.encounter);
+        const sample = world();
+        sample.site = site;
+        const skills = row.items.filter((id) => id.startsWith('91.'));
+        sample.tools = row.items.filter((id) => !skills.includes(id));
+        for (const id of sample.tools) {
+            if (id === '34.1' || id === '102.3') {
+                const slot = id === '34.1' ? '照明' : '眼部';
+                sample.gear[slot] = id;
+                sample.loaded[slot] = [
+                    {
+                        id: id === '34.1' ? '33.1' : '33.0',
+                        n: 1,
+                        x: 0,
+                        y: 0,
+                        inside: [{ id: '10.3', n: 1, x: 0, y: 0 }],
+                    },
+                ];
+            } else sample.pack.push({ id, n: 1, x: 0, y: 0 });
+        }
+        const stats = searchStats(sample, skills, row.light, undefined, row.coefficient);
+        const percent = (n) => Math.min(100, Math.max(0, Math.round(n * 100)));
+        check(
+            `search-preview/${row.encounter}/${row.period}/${row.items.join('+') || 'none'}`,
+            [
+                stats.loot,
+                stats.safe,
+                stats.quiet,
+                minimumLight(sample, skills),
+                stats.lootChance,
+                stats.accidentChance,
+                stats.creatureChance,
+            ],
+            [
+                ...[row.loot, 1 - row.accident, 1 - row.creature].map(percent),
+                row.minimum,
+                row.loot,
+                row.accident,
+                row.creature,
+            ],
+        );
+        const effects = searchEffects(sample, skills);
+        check(
+            'search-bonus/' + row.encounter + '/' + row.period + '/' + (row.items.join('+') || 'none'),
+            [effects.loot.map(Number), effects.accidents],
+            [row.bonusLoot.filter((id) => id !== 3 && id !== 0), row.bonusAccidents.filter((id) => id > 1)],
+        );
+    }
+    function contents(items) {
+        return items.map((a) => [a.id, a.n, contents(a.inside ?? [])]);
+    }
+    if (searchDrops.length !== 18) throw Error('Incomplete search drop samples');
+    // Replay the native choice and wear draw without assuming matching RNG seeds.
+    const choices = treasureRules
+        .get('412')
+        .aTreasures.split('|')
+        .map((r) => r.split('x'));
+    for (const [i, row] of searchDrops.slice(6).entries()) {
+        const original = row.items[0];
+        let ticket = 0;
+        for (const [id, chance] of choices) {
+            if (id === original.id) {
+                ticket += Number(chance) / 2;
+                break;
+            }
+            ticket += Number(chance);
+        }
+        const rolls = [ticket, 0.5, original.condition];
+        const items = generateFinds(row.table, () => rolls.shift() ?? 0.5);
+        check(
+            'found/wear/' + i,
+            [contents(items), items[0]?.condition !== undefined, items[0]?.condition ?? 1],
+            [contents(row.items), original.wears, original.condition],
+        );
+    }
+    for (const row of searchDrops.slice(0, 6)) {
+        const generated = generateFinds(row.table, () => 0.5);
+        check('found/' + row.table, contents(generated), contents(row.items));
+    }
+    // Exercise all referenced tables with low, middle and high RNG draws.
+    function valid(a) {
+        return (
+            Number.isInteger(a.n) &&
+            a.n > 0 &&
+            a.n <= kinds[a.id].max &&
+            (a.condition === undefined || (a.condition >= 0 && a.condition <= 1)) &&
+            (!a.notes || a.notes.length === a.n) &&
+            (a.inside ?? []).every(valid)
+        );
+    }
+    for (const id of Object.keys(searchCatalog.treasureTables)) {
+        check(
+            'found/table/' + id,
+            treasureRules.has(id) &&
+                [0, 0.5, 0.999].every((value) => generateFinds(id, () => value).every(valid)),
+            true,
+        );
+    }
+    const house = world();
+    house.site = 'House01';
+    house.searchLocations[tile] = ['103.0'];
+    // No accident, win loot, select only the container group, then a worn bag.
+    const tickets = [0.99, 0, 0.99, 0.99, 0.99, 0.99, 0.99, 0.01, 0, 0.1, 0, 0.37];
+    const error = search(house, [], () => tickets.shift() ?? 0.99);
+    check(
+        'found/ground',
+        [
+            !error,
+            house.foundDetails[0]?.condition,
+            house.ground[tile]?.find((a) => a.id === '5.3')?.condition,
+        ],
+        [true, 0.37, 0.37],
+    );
+    const lamp = world();
+    lamp.site = 'House01';
+    lamp.searchLocations[tile] = ['103.0'];
+    lamp.gear['照明'] = '34.1';
+    lamp.loaded['照明'] = [{ id: '33.1', n: 1, x: 0, y: 0, inside: [{ id: '10.3', n: 1, x: 0, y: 0 }] }];
+    const unselected = searchStats(lamp);
+    lamp.tools = ['34.1'];
+    check('search/lamp-bonus', searchStats(lamp).lootChance - unselected.lootChance, 0.2);
+    search(lamp, [], () => 0.99);
+    check('search/lamp-empty', [lamp.gear['照明'], lamp.loaded['照明'][0].inside.length], ['34.0', 0]);
+    for (const [ticket, id] of [
+        [0.015, '7.0'],
+        [0.025, '9.0'],
+    ]) {
+        const seq = [ticket, 0, 0.011];
+        const item = generateFinds('417', () => seq.shift() ?? 0.5)[0];
+        const saved = [];
+        insert(saved, item.id, item.n, false, undefined, undefined, item);
+        check(
+            'search/notes/' + id,
+            [item.id, !!item.notes?.[0], saved[0].notes?.[0]],
+            [id, true, item.notes?.[0]],
+        );
+    }
+}

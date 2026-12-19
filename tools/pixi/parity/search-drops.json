@@ -1,0 +1,273 @@
+[
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "32.1",
+        "inside": [
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "101.0",
+            "inside": [],
+            "n": 1
+          }
+        ],
+        "n": 1
+      }
+    ],
+    "table": "179"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "11.4",
+        "inside": [
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "98.1",
+            "inside": [],
+            "n": 2
+          }
+        ],
+        "n": 1
+      }
+    ],
+    "table": "196"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "11.1",
+        "inside": [
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "98.6",
+            "inside": [],
+            "n": 2
+          }
+        ],
+        "n": 1
+      }
+    ],
+    "table": "505"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "11.7",
+        "inside": [
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "55.3",
+            "inside": [],
+            "n": 10
+          },
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "55.3",
+            "inside": [],
+            "n": 10
+          }
+        ],
+        "n": 1
+      }
+    ],
+    "table": "506"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "11.2",
+        "inside": [
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "98.8",
+            "inside": [],
+            "n": 12
+          }
+        ],
+        "n": 1
+      }
+    ],
+    "table": "507"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "33.1",
+        "inside": [
+          {
+            "wears": false,
+            "condition": 1,
+            "id": "10.3",
+            "inside": [],
+            "n": 20
+          }
+        ],
+        "n": 1
+      }
+    ],
+    "table": "508"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.6961640599183738,
+        "id": "5.4",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "32.1",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.7086910852231085,
+        "id": "5.1",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.0891240849159658,
+        "id": "5.4",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.6083727488294244,
+        "id": "5.3",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.6693178750574589,
+        "id": "5.2",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.2668205313384533,
+        "id": "5.3",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": false,
+        "condition": 1,
+        "id": "32.1",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.1522504761815071,
+        "id": "5.5",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.2770470166578889,
+        "id": "5.4",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.6379123833030462,
+        "id": "27.0",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "condition": 0.24560619797557592,
+        "id": "5.4",
+        "inside": [],
+        "n": 1
+      }
+    ],
+    "table": "412"
+  }
+]
