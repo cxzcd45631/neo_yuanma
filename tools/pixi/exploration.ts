@@ -135,6 +135,8 @@ export function freshWorld() {
         searched: [] as string[],
         searchLocations: {} as Record<string, string[]>,
         searchUpdated: {} as Record<string, number>,
+        searchChecked: {} as Record<string, number>,
+        siteIndex: -1,
         searchConditions: [] as number[],
         searchAllergy: 0,
         message: '',
@@ -167,10 +169,12 @@ export const location = (s: World) => s.x + ',' + s.y;
 export function ground(s: World) {
     return (s.ground[location(s)] ??= []);
 }
-export function initializeTerrainGround(s: World) {
-    if (s.ground[location(s)]) return;
-    const list = ground(s);
-    for (const a of generateFinds(terrain[terrainCode(s)]?.nTreasureID ?? '', Math.random, false, 0, false))
+export function initializeTerrainGround(s: World, x=s.x, y=s.y, roll=Math.random) {
+    const key=x+','+y;
+    if (s.ground[key]) return;
+    const list: Stack[] = [];
+    s.ground[key]=list;
+    for (const a of generateFinds(terrain[map[y][x]]?.nTreasureID ?? '', roll))
         insert(list, a.id, a.n, false, undefined, undefined, a);
 }
 export function mass(a: Stack): number {
@@ -314,9 +318,12 @@ export function terrainCost({x,y}: {x:number;y:number}) {
 export function passable(x: number, y: number) {
     return terrain[map[y]?.[x]]?.bPassable === '1';
 }
-export function nearby(s: World, mini: boolean, skills: string[] = []) {
-    const sight = fieldOfView(s, sky(s).period, 2 + Number(!!s.gear['颈部']),
+function visibleTiles(s:World,skills:string[]) {
+    return fieldOfView(s, sky(s).period, 2 + Number(!!s.gear['颈部']),
         minimumLight(s,skills), p => terrain[map[p.y]?.[p.x]]);
+}
+export function nearby(s: World, mini: boolean, skills: string[] = []) {
+    const sight=visibleTiles(s,skills);
     const seen = new Set(s.seen);
     const result = [];
     for (let y = 0; y < map.length; y++) {
@@ -409,40 +416,87 @@ export function removeGear(s: World, slot: string, toPack: boolean) {
 export function terrainCode(s: World) {
     return map[s.y][s.x];
 }
-export function sites(s: World) {
-    s.searchLocations ??= {};
-    const tile = location(s);
-    s.searchUpdated ??= {};
-    if (!s.searchLocations[tile]) {
-        s.searchLocations[tile] = [];
-    } else if (s.searchUpdated[tile] === undefined) {
-        // Saves made before the update already have a generated location list.
-        if (s.searchLocations[tile].length) s.searchUpdated[tile] = s.turn;
-    }
-    const current = s.searchLocations[tile];
-    const now = s.turn;
-    if (current.length < 5 && (s.searchUpdated[tile] === undefined || now > s.searchUpdated[tile]) &&
-        Math.random() <= searchCoefficient(s)) {
-        const last = s.searchUpdated[tile];
-        const table = last === undefined ? terrain[terrainCode(s)]?.nScavengeInitialID :
-            terrain[terrainCode(s)]?.nScavengeItemsIDPerHour;
-        const hours = last === undefined ? 1 : Math.min(300, Math.max(0, now - last));
-        for (let i = 0; table && i < hours && current.length < 5; i++) {
-            if (last === undefined || Math.random() <= searchCoefficient(s))
-                current.push(...drawLoot(table).flatMap(([id, n]) => Array(n).fill(id)));
+type SearchPool = { sites: string[]; updated?: number };
+type SiteRoll = (initial: boolean) => string[];
+
+// FlxHexTile.UpdateScavengeItems checks capacity before appending a whole batch.
+export function refreshPool(
+    pool: SearchPool,
+    hour: number,
+    visible: boolean,
+    passable: boolean,
+    coefficient: number,
+    generate: SiteRoll,
+    roll = Math.random,
+) {
+    if (!visible || !passable || pool.sites.length >= 5 || roll() > coefficient) return;
+    if (pool.updated === undefined) {
+        pool.sites.push(...generate(true));
+    } else {
+        const elapsed = hour - pool.updated;
+        if (elapsed < 1) return;
+        for (let remaining = Math.min(300, elapsed); remaining > 0 && pool.sites.length < 5; remaining--) {
+            if (roll() <= coefficient) pool.sites.push(...generate(false));
         }
-        if (last === undefined || hours >= 1) s.searchUpdated[tile] = now;
-        // Existing saves recorded a completed location by its image name.
-        s.searchLocations[tile] = current.filter(id => {
-            const site = searchSites.get(id);
-            return site && (last !== undefined ||
-                (!s.searched.includes(tile) && !s.searched.includes(tile + '/' + site.key)));
-        });
     }
-    return s.searchLocations[tile].map(id => ({ ...searchSites.get(id)!, id }));
+    pool.updated = hour;
 }
-export function searchCoefficient(s: World) {
-    if (terrainCode(s) === 13) return 1;
+
+function refreshTile(s: World, x: number, y: number, roll: () => number) {
+    const key = x + ',' + y;
+    const type = terrain[map[y]?.[x]];
+    if (!type) return;
+    const hour = s.turn + (s.combatSeconds ?? 0) / 3600;
+    // A redraw, opening the panel or loading a save must not reroll a failed gate.
+    const lastCheck = s.searchChecked[key];
+    if (lastCheck === hour) return;
+    const previous = s.searchLocations[key];
+    const pool: SearchPool = {
+        sites: (previous ?? []).filter((id) => searchSites.has(id)),
+        updated: s.searchUpdated[key],
+    };
+    // A saved empty pool is exhausted, even if the old save lacks its timestamp.
+    if (previous && pool.updated === undefined && lastCheck === undefined) pool.updated = hour;
+    const generate = (initial: boolean) => {
+        const table = initial ? type.nScavengeInitialID : type.nScavengeItemsIDPerHour;
+        const batch = drawLoot(table, roll)
+            .flatMap(([id, n]) => Array<string>(n).fill(id))
+            .filter((id) => searchSites.has(id));
+        if (initial && s.searched.length) {
+            // Migrate records from saves predating per-tile pools, one occurrence at a time.
+            for (const record of s.searched) {
+                if (record === key) return [];
+                if (!record.startsWith(key + '/')) continue;
+                const i = batch.findIndex((id) => key + '/' + searchSites.get(id)!.key === record);
+                if (i >= 0) batch.splice(i, 1);
+            }
+        }
+        return batch;
+    };
+    if (pool.sites.length < 5) s.searchChecked[key] = hour;
+    refreshPool(pool, hour, true, type.bPassable === '1', searchCoefficient({ x, y }), generate, roll);
+    s.searchLocations[key] = pool.sites;
+    if (pool.updated !== undefined) s.searchUpdated[key] = pool.updated;
+}
+
+export function refreshVisibleSearch(s: World, skills: string[], roll = Math.random) {
+    for (const key of visibleTiles(s, skills)) {
+        const [x, y] = key.split(',').map(Number);
+        initializeTerrainGround(s, x, y, roll);
+        refreshTile(s, x, y, roll);
+    }
+}
+
+export function sites(s: World) {
+    refreshTile(s, s.x, s.y, Math.random);
+    return (s.searchLocations[location(s)] ?? []).map((id, index) => ({
+        ...searchSites.get(id)!,
+        id,
+        index,
+    }));
+}
+export function searchCoefficient(s: Pick<World,'x'|'y'>) {
+    if (map[s.y][s.x] === 13) return 1;
     const dx = Math.abs(2 * (s.x - 57) + (s.y & 1));
     const dy = Math.abs(s.y - 192);
     const originalDistance = dx + Math.max(0, dy - dx) / 2;
@@ -615,7 +669,8 @@ export function siteTable(site: string) {
 }
 
 export function search(s: World, skills: string[] = [], roll = Math.random) {
-    if (!sites(s).some((a) => a.key === s.site)) return '请选择地点。';
+    const selected=sites(s).find(a=>a.key===s.site && (s.siteIndex<0 || a.index===s.siteIndex));
+    if(!selected)return '请选择地点。';
     const locked = openLockedSearch(s, skills);
     if (locked) return locked;
     if (s.ap <= 0) return '行动点不足，按空格结束回合。';
@@ -640,9 +695,10 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     s.ground[location(s)] = next;
     useSearchTools(s, skills);
     const current = s.searchLocations[location(s)];
-    const index = current.findIndex(id => searchSites.get(id)?.key === s.site);
-    if (index >= 0) current.splice(index, 1);
-    s.searched.push(location(s) + '/' + s.site);
+    current.splice(selected.index,1);
+    s.siteIndex=-1;
+    const record=location(s)+'/'+s.site;
+    if(!s.searched.includes(record))s.searched.push(record);
     s.found = drops.map(a => [a.id, a.n]);
     s.foundDetails = drops;
     s.searchEvent = 0;

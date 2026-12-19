@@ -91,6 +91,19 @@ def capture(page, out):
     print(f'original search previews: {len(result)}', flush=True)
 
 
+def capture_refresh(page, out):
+    steps = [
+        dict(hour=1, visible=False), dict(hour=1, passable=False), dict(hour=1),
+        dict(hour=1, take=1), dict(hour=1.5), dict(hour=2), dict(hour=3.25),
+        dict(hour=5.25), dict(hour=8), dict(hour=8, take=2), dict(hour=9, take=5),
+        dict(hour=410), dict(hour=410, take=5),
+    ]
+    rows = page.evaluate("async steps => (await neoLab.request({op:'searchRefresh',steps})).rows", steps)
+    if len(rows) != len(steps):
+        raise RuntimeError('Incomplete refresh capture')
+    out.write_text(json.dumps(rows, indent=2) + '\n', encoding='utf8')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)

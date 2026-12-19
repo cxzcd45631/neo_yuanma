@@ -1,0 +1,133 @@
+[
+  {
+    "sites": [],
+    "updated": null,
+    "step": {
+      "visible": false,
+      "hour": 1
+    }
+  },
+  {
+    "sites": [],
+    "updated": null,
+    "step": {
+      "passable": false,
+      "hour": 1
+    }
+  },
+  {
+    "sites": [
+      "103.11"
+    ],
+    "updated": 1,
+    "step": {
+      "hour": 1
+    }
+  },
+  {
+    "sites": [],
+    "updated": 1,
+    "step": {
+      "take": 1,
+      "hour": 1
+    }
+  },
+  {
+    "sites": [],
+    "updated": 1,
+    "step": {
+      "hour": 1.5
+    }
+  },
+  {
+    "sites": [
+      "103.3"
+    ],
+    "updated": 2,
+    "step": {
+      "hour": 2
+    }
+  },
+  {
+    "sites": [
+      "103.3",
+      "103.3",
+      "103.3"
+    ],
+    "updated": 3.25,
+    "step": {
+      "hour": 3.25
+    }
+  },
+  {
+    "sites": [
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3"
+    ],
+    "updated": 5.25,
+    "step": {
+      "hour": 5.25
+    }
+  },
+  {
+    "sites": [
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3"
+    ],
+    "updated": 5.25,
+    "step": {
+      "hour": 8
+    }
+  },
+  {
+    "sites": [
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3"
+    ],
+    "updated": 8,
+    "step": {
+      "take": 2,
+      "hour": 8
+    }
+  },
+  {
+    "sites": [
+      "103.3"
+    ],
+    "updated": 9,
+    "step": {
+      "take": 5,
+      "hour": 9
+    }
+  },
+  {
+    "sites": [
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3",
+      "103.3"
+    ],
+    "updated": 410,
+    "step": {
+      "hour": 410
+    }
+  },
+  {
+    "sites": [],
+    "updated": 410,
+    "step": {
+      "take": 5,
+      "hour": 410
+    }
+  }
+]

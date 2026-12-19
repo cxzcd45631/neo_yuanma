@@ -1,3 +1,5 @@
+import timeline from './search-refresh.json';
+import { refreshPool, refreshVisibleSearch, drawLoot, sites } from '../exploration';
 import searchCatalog from './search-catalog.json';
 import searchDrops from './search-drops.json';
 import { generateFinds, minimumLight } from '../devices';
@@ -5,6 +7,63 @@ import searchPreview from './search-preview.json';
 import { kinds, searchEffects, treasureRules, searchStats, insert, search } from '../exploration';
 
 export function checkSearch(world, check) {
+    const pool = { sites: [] };
+    if (timeline.length !== 13) throw Error('Missing search refresh samples');
+    for (const [index, row] of timeline.entries()) {
+        const { hour, visible = true, passable = true, take = 0 } = row.step;
+        pool.sites.splice(0, take);
+        refreshPool(pool, hour, visible, passable, 1, (initial) =>
+            drawLoot(initial ? '575' : '69').map(([id]) => id),
+        );
+        check(
+            'refresh/native/' + index,
+            [pool.sites.slice(), pool.updated ?? null],
+            [row.sites, row.updated],
+        );
+    }
+    const overdue = { sites: [], updated: 1 };
+    let calls = 0;
+    refreshPool(overdue, 401, true, true, 1, () => {
+        calls++;
+        return [];
+    });
+    check('refresh/300-hours', [calls, overdue.updated], [300, 401]);
+    const skipped = { sites: [], updated: 3 };
+    refreshPool(
+        skipped,
+        5,
+        true,
+        true,
+        0.2,
+        () => ['103.0'],
+        () => 0.7,
+    );
+    check('refresh/no-roll', [skipped.sites.length, skipped.updated], [0, 3]);
+    const seen = world();
+    refreshVisibleSearch(seen, [], () => 0.5);
+    const origin = '20,164';
+    check('refresh/visible', Object.keys(seen.searchLocations).length > 1, true);
+    seen.ground[origin] = [];
+    seen.searchLocations[origin] = [];
+    const restored = JSON.parse(JSON.stringify(seen));
+    refreshVisibleSearch(restored, [], () => {
+        throw Error('Reload rerolled loot');
+    });
+    check('refresh/reload', [restored.ground[origin], sites(restored).length], [[], 0]);
+    restored.y--;
+    refreshVisibleSearch(restored, [], () => 0.5);
+    restored.y++;
+    refreshVisibleSearch(restored, [], () => 0.5);
+    check('refresh/return', [restored.ground[origin], sites(restored).length], [[], 0]);
+    const old = world();
+    old.searchLocations[origin] = [];
+    check('refresh/legacy-empty', sites(old).length, 0);
+    const duplicate = world();
+    duplicate.site = 'House01';
+    duplicate.siteIndex = 2;
+    duplicate.searchLocations[origin] = ['103.0', '103.11', '103.0'];
+    search(duplicate, [], () => 0.99);
+    check('refresh/selection', duplicate.searchLocations[origin], ['103.0', '103.11']);
     const tile = '20,164';
     if (searchPreview.length !== 420) throw Error('Incomplete search preview samples');
     for (const row of searchPreview) {

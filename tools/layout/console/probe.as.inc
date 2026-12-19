@@ -76,6 +76,26 @@
          }
          return rows;
       }
+      // Isolated tile with guaranteed single-site tables. Never modify the live map.
+      private function labSearchRefresh(q:Object):Object {
+         var tile:FlxHexTile=new FlxHexTile(null,0,1,1,false,0,0);
+         tile.bScavenged=true;
+         tile.m_nScavengeInitialID=575;
+         tile.m_nScavengeItemsIDPerHour=69;
+         var rows:Array=[];
+         for each(var step:Object in q.steps){
+            var date:Date=new Date();
+            date.setTime(Number(step.hour)*3600000);
+            tile.bPassable=step.passable!==false;
+            if(step.take)tile.m_vScavengeItems.splice(0,int(step.take));
+            tile.UpdateScavengeItems(date,step.visible!==false);
+            var sites:Array=[];
+            for each(var item:ItemInstance in tile.m_vScavengeItems)sites.push(item.IDString);
+            rows.push({step:step,sites:sites,updated:tile.m_objLastScavengeUpdate ?
+               tile.m_objLastScavengeUpdate.getTime()/3600000 : null});
+         }
+         return {rows:rows};
+      }
       private function labSearchPreview(q:Object):Object {
          if(labBusy || m_nGameState!=GAMESTATE_GAMEREADY)throw new Error("请先返回地图");
          var results:Array=[];

@@ -205,8 +205,12 @@ python tools/layout/console/check.py --search-drops /tmp/search-drops.json
 
 第二条调用原版 GenerateTreasure(true)，检查 6 组固定满装物品和 12 次随机容器。随机耐久每次不同。快照保存在 tools/pixi/parity 下的同名文件。更新快照前请检查差异。search-catalog.json 包含递归引用及可生成的容器内容表，共 109 张。
 
-Pixi 另有程序级测试检查搜索技能的一次性条件、开锁技能、工具耐久、鼻敏感事故、地点再生以及概率精度。这些测试使用固定随机数，验证实现的预期行为，并非原版完整搜索过程的实测。地点更新按当前地块被访问的时间近似计算，尚未复现原版对视野内地块的全部更新时机。搜索保底计时、生物生成和部分设备充能也仍需进一步对照。
+Pixi 另有程序级测试检查搜索技能的一次性条件、开锁技能、工具耐久、鼻敏感事故、地点再生以及概率精度。这些测试使用固定随机数，验证实现的预期行为，并非原版完整搜索过程的实测。搜索保底计时、生物生成和部分设备充能也仍需进一步对照。
 
 运行 `python -m unittest discover -s tools/layout/console -p 'test_search_catalog.py'` 检查地点映射和依赖表。修改 XML 后重新生成快照并检查差异。
 
 同一命令还验证猎枪 60.1、左轮 30.0、高斯步枪 60.10。使用空武器运行 AttackMode.IsLoaded 和 Discharge，检查空仓、装填、射击扣除弹药，以及高斯步枪缺电和消耗 10 格电量的行为。
+
+### 搜寻地点刷新对照
+
+重新构建调试版后，运行 `python tools/layout/console/check.py --search-refresh /tmp/search-refresh.json`。探针在独立地块上用固定初始表 575 和小时表 69 调用原版 `UpdateScavengeItems`，不修改玩家所在地。13 步覆盖不可见、不可通行、搜空、跨小时、满 5 处暂停计时及移除后的补充。结果可与 `tools/pixi/parity/search-refresh.json` 比较。固定表用于验证时序，不能据此推算各地形的随机掉率。

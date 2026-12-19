@@ -7,7 +7,7 @@ import { species, visibility, canDetect, inspect, movementCost, fieldAction, tak
 import { encounter as startFight, moves, weapon, threatOf, rangedMode, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
-    sites, openLockedSearch, searchToolApplies, initializeTerrainGround,
+    sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
     searchStats,
     terrainCost, terrainCode, tileLight, limitDarkTravel, searchText,
     slotsByItem,
@@ -134,7 +134,7 @@ function store(key: string, value: unknown) {
     }
 }
 function save() {
-    return store(saveKey, game);
+    return store(saveKey, {...game,savedAt:Date.now()});
 }
 function resume() {
     const data = read(saveKey);
@@ -185,6 +185,10 @@ function resume() {
         for (const floor of Object.values(data.world.ground)) migrate(floor as Stack[]);
     }
     if (!data.world.health) return notify('本次冒险已结束，请开始新故事。');
+    // The SWF reward timer measures runtime, not hours spent offline.
+    if (data.savedAt && legacy?.searchRewardClock)
+        data.world.searchRewardClock += Math.max(0, Date.now() - data.savedAt);
+    else data.world.searchRewardClock = Date.now();
     game = data;
     warned = false;
     go(game.scene);
@@ -209,6 +213,10 @@ function audio() {
     if (music.volume && ['menu2', 'options', 'pause'].includes(scene)) music.play().catch(() => {});
     else music.pause();
 }
+function syncSearch() {
+    if(!craftLab && !['new2','cryo','menu2','options','pause'].includes(scene))
+        refreshVisibleSearch(game.world,game.skills);
+}
 function go(id: string) {
     openBag = undefined;
     if (id === 'craft') {
@@ -221,12 +229,14 @@ function go(id: string) {
     scene = id;
     if (!['menu2', 'pause', 'options'].includes(id)) {
         game.scene = id;
+        syncSearch();
         if (settings.autosave) save();
     }
     audio();
     refresh();
 }
 function changed() {
+    syncSearch();
     if (scene === 'bag') {
         checkPower(game.world.pack);
         checkPower(ground(game.world));
@@ -577,7 +587,6 @@ function endTurn(activity: Activity = 'wait') {
     changed();
 }
 function survival() {
-    initializeTerrainGround(game.world);
     const s = game.world;
     const { phase, hour, air, weather } = sky(s);
     const status = thermalState(s.core);
@@ -707,9 +716,10 @@ function survival() {
 }
 function scavenge() {
     const s = game.world;
-    if (!sites(s).length) return notify('这里已经搜过了。');
+    if (!sites(s).length) return notify('这里暂时没有可搜寻的地点。');
     if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
     s.site = '';
+    s.siteIndex = -1;
     s.tools = [];
     go('forest');
 }
@@ -720,7 +730,8 @@ async function searchPanel() {
         result = scene === 'forestResult';
     const tutorial = pick && !s.searched.length;
     const stats = searchStats(s, game.skills);
-    const site = sites(s).find((a) => a.key === s.site);
+    const locations=sites(s);
+    const site=locations.find(a=>a.key===s.site && (s.siteIndex<0 || a.index===s.siteIndex));
     const confirm = () => {
         if (result) return go('map2');
         if (!site) return notify('请选择搜寻地点。');
@@ -739,7 +750,7 @@ async function searchPanel() {
             e.text.value = '目前所选的应对行动:\n' + (site ? '搜寻' + site.name : '请选择地点');
         if (e.text && e.x === 593 && !result) {
             e.text.value = pick
-                ? '环视四周，有几个地方值得搜寻。选择一处地点，或者停止搜寻。'
+                ? '这里有 '+locations.length+' 处可搜寻的地点。选择一处地点，或者停止搜寻。'
                 : (stats.description ?? '搜寻' + site?.name + '。可选择工具，或直接确认。');
         }
         if (e.text && e.x === 593) {
@@ -826,9 +837,10 @@ async function searchPanel() {
     }
     await option('x2_ItmEncExit.png', '停止搜寻', false, () => go('map2'));
     if (pick) {
-        for (const a of sites(s))
-            await option(a.image, a.name, s.site === a.key, () => {
-                s.site = s.site === a.key ? '' : a.key;
+        for (const a of locations)
+            await option(a.image, a.name, site===a, () => {
+                s.site = site===a ? '' : a.key;
+                s.siteIndex = site===a ? -1 : a.index;
                 changed();
             });
     } else {

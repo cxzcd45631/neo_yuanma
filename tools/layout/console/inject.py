@@ -150,6 +150,7 @@ patch("GUIInventory", "var _loc3_:Encounter = this.objEncounter.HandleResponse(t
 patch("GUIInventory", "public function ConfirmResponse() : void",
       (here / "encounter.as.inc").read_text() + "      public function ConfirmResponse() : void", True)
 play('if(op=="inspect")return labState();', """
+         if(op=="searchRefresh")return labSearchRefresh(q);
          if(op=="searchPreview")return labSearchPreview(q);
          if(op=="options" || op=="select" || op=="unselect" || op=="confirm"){
             if(m_nGameState!=GAMESTATE_INVENTORY)throw new Error("尚未进入交互");

@@ -467,6 +467,46 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert not w['loaded']['手持'] and ground_rounds(w)==before_unload+3
     assert w['loaded']['照明'][0]['inside'][0]['n']==4
     assert not errors,errors
+    # Two identical houses must remain independently selectable across reloads.
+    def reload_game(scene):
+        page.reload()
+        ready('menu2')
+        click(740,51,scene)
+    page.evaluate("""localStorage.setItem('neo.story.v1', JSON.stringify({
+        scene:'map2',skills:[],event:2115,visited:[2],selected:[],
+        world:{searchLocations:{'20,164':['103.0','103.0']},ground:{'20,164':[]}}
+    }))""")
+    reload_game('map2')
+    click(30,400,'forest')
+    click(205,380,'forest')
+    assert saved()['world']['siteIndex']==1
+    click(1150,435,'forestPrep')
+    reload_game('forestPrep')
+    click(1150,435,'forestResult')
+    first=saved()['world']
+    assert first['searchLocations']['20,164']==['103.0'] and first['ap']==4
+    page.evaluate('''() => {
+        const data = JSON.parse(localStorage.getItem('neo.story.v1'));
+        data.savedAt -= 3600000;
+        data.world.searchRewardClock -= 3600000;
+        localStorage.setItem('neo.story.v1', JSON.stringify(data));
+    }''')
+    reload_game('forestResult')
+    assert page.evaluate("Date.now()") - saved()['world']['searchRewardClock'] < 240000
+    assert saved()['world']['ground']==first['ground']
+    click(1150,435,'map2')
+    click(30,400,'forest')
+    click(145,380,'forest')
+    click(1150,435,'forestPrep')
+    click(1150,435,'forestResult')
+    click(1150,435,'map2')
+    reload_game('map2')
+    depleted=saved()['world']
+    assert depleted['searchLocations']['20,164']==[] and depleted['ap']==3
+    click(30,400)
+    page.wait_for_function("document.querySelector('output').innerText.includes('暂时没有')")
+    assert saved()['world']['ground']==depleted['ground']
+    assert not errors,errors
     original = saved()
     page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html?craftLab=1')
     ready('craft')
