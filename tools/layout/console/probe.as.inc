@@ -67,6 +67,36 @@
             ExternalInterface.call("neoStage",label,JSON.stringify(state));
          } catch(e:Error) {ExternalInterface.call("neoStage","error",JSON.stringify({message:e.message}));}
       }
+      // Preview original search responses without consuming a location or awarding loot.
+      private function labSearchPreview(q:Object):Object {
+         if(labBusy || m_nGameState!=GAMESTATE_GAMEREADY)throw new Error("请先返回地图");
+         var results:Array=[];
+         var oldPeriod:int=nTimeOfDay;
+         try {
+            for each(var spec:Object in q.rows){
+               var period:int=int(spec.period);
+               if(period<0 || period>=tilCurrentHex.m_vLightLevels.length)throw new Error("无效时段");
+               nTimeOfDay=period;
+               var enc:Encounter=DataHandler.GetEncounter(int(spec.encounter)).Clone();
+               if(!enc || enc.m_nType!=Encounter.TYPE_SCAVENGE)throw new Error("无效搜索遭遇");
+               var inputs:Vector.<ItemInstance>=new Vector.<ItemInstance>();
+               for each(var code:String in spec.items){
+                  var item:ItemInstance=DataHandler.GetItem(code);
+                  if(!item)throw new Error("缺少物品 "+code);
+                  var proxy:ItemInstance=item.Clone(false);
+                  proxy.m_objProxy=item;
+                  inputs.push(proxy);
+               }
+               enc.HandleScavengeResponse(inputs,false);
+               results.push({encounter:spec.encounter,period:period,items:spec.items,
+                  light:tilCurrentHex.m_vLightLevels[period],minimum:sprPlayer.MinLightLevel,
+                  coefficient:tilCurrentHex.m_fDMCCoeff,loot:enc.m_fLootChanceTemp,
+                  accident:enc.m_fAccidentChanceTemp,creature:enc.m_fCreatureChanceTemp,
+                  bonusLoot:enc.m_vBonusLoot,bonusAccidents:enc.m_vBonusAccidents});
+            }
+         } finally {nTimeOfDay=oldPeriod;}
+         return {rows:results};
+      }
       // Isolated item instances, never place test inputs on the player's tile.
       private function labCatalog(q:Object):Object {
          var rows:Array=[];

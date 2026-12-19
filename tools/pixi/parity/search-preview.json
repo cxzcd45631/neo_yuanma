@@ -1,0 +1,1874 @@
+[
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 51,
+    "loot": 0.2,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.6,
+    "encounter": 51,
+    "loot": 0.4,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 51,
+    "loot": 0.2,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.6,
+    "encounter": 51,
+    "loot": 0.4,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 51,
+    "loot": 0.06,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.95,
+    "encounter": 51,
+    "loot": 0.26,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 51,
+    "loot": 0.06,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.95,
+    "encounter": 51,
+    "loot": 0.26,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 52,
+    "loot": 0.1,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.6,
+    "encounter": 52,
+    "loot": 0.30000000000000004,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 52,
+    "loot": 0.1,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.6,
+    "encounter": 52,
+    "loot": 0.30000000000000004,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 52,
+    "loot": 0.03,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.95,
+    "encounter": 52,
+    "loot": 0.23,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 52,
+    "loot": 0.03,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.95,
+    "encounter": 52,
+    "loot": 0.23,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 45,
+    "loot": 0.25,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.25,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 45,
+    "loot": 0.45,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.35,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 45,
+    "loot": 0.25,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.25,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 45,
+    "loot": 0.45,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.35,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 45,
+    "loot": 0.075,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.425,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 45,
+    "loot": 0.275,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.525,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 45,
+    "loot": 0.075,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.425,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 45,
+    "loot": 0.275,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.525,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 50,
+    "loot": 0.2,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.6,
+    "encounter": 50,
+    "loot": 0.4,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 50,
+    "loot": 0.2,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.6,
+    "encounter": 50,
+    "loot": 0.4,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 50,
+    "loot": 0.06,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.95,
+    "encounter": 50,
+    "loot": 0.26,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 50,
+    "loot": 0.06,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.95,
+    "encounter": 50,
+    "loot": 0.26,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 53,
+    "loot": 0.1,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 53,
+    "loot": 0.30000000000000004,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 53,
+    "loot": 0.1,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.07,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 53,
+    "loot": 0.30000000000000004,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 53,
+    "loot": 0.03,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 53,
+    "loot": 0.23,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 53,
+    "loot": 0.03,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.11900000000000001,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 53,
+    "loot": 0.23,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.21900000000000003,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 54,
+    "loot": 0.2,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.25,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 54,
+    "loot": 0.4,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.35,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 54,
+    "loot": 0.2,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.25,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 54,
+    "loot": 0.4,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.35,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 54,
+    "loot": 0.06,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.425,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 54,
+    "loot": 0.26,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.525,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 54,
+    "loot": 0.06,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.425,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 54,
+    "loot": 0.26,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.525,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 55,
+    "loot": 0.5,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 55,
+    "loot": 0.5,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 55,
+    "loot": 0.5,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 55,
+    "loot": 0.5,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 55,
+    "loot": 0.15,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.255,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 55,
+    "loot": 0.15,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.255,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 55,
+    "loot": 0.15,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.255,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 55,
+    "loot": 0.15,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.255,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 56,
+    "loot": 0.75,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.1,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 56,
+    "loot": 0.95,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.2,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 56,
+    "loot": 0.75,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.1,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 56,
+    "loot": 0.95,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.2,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 56,
+    "loot": 0.22499999999999998,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 56,
+    "loot": 0.425,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.27,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 56,
+    "loot": 0.22499999999999998,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.17,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 56,
+    "loot": 0.425,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.27,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 57,
+    "loot": 0.15,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 57,
+    "loot": 0.15,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 57,
+    "loot": 0.15,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.5,
+    "encounter": 57,
+    "loot": 0.15,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 57,
+    "loot": 0.045,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 57,
+    "loot": 0.045,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 57,
+    "loot": 0.045,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.85,
+    "encounter": 57,
+    "loot": 0.045,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 58,
+    "loot": 0.1,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.05,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 58,
+    "loot": 0.30000000000000004,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15000000000000002,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 58,
+    "loot": 0.1,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.05,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 58,
+    "loot": 0.30000000000000004,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15000000000000002,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 58,
+    "loot": 0.03,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.085,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 58,
+    "loot": 0.23,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.185,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 58,
+    "loot": 0.03,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.085,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 58,
+    "loot": 0.23,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.185,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.1,
+    "encounter": 61,
+    "loot": 1,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.1,
+    "encounter": 61,
+    "loot": 1,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.1,
+    "encounter": 61,
+    "loot": 1,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.1,
+    "encounter": 61,
+    "loot": 1,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.17,
+    "encounter": 61,
+    "loot": 0.3,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.17,
+    "encounter": 61,
+    "loot": 0.3,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.17,
+    "encounter": 61,
+    "loot": 0.3,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.17,
+    "encounter": 61,
+    "loot": 0.3,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 1725,
+    "loot": 0.5,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.25,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 1725,
+    "loot": 0.7,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.35,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 1725,
+    "loot": 0.5,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.25,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 1725,
+    "loot": 0.7,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.35,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 1725,
+    "loot": 0.15,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.425,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 1725,
+    "loot": 0.35,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.525,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 1725,
+    "loot": 0.15,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.425,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 1725,
+    "loot": 0.35,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.525,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 1727,
+    "loot": 0.85,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.05,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 1727,
+    "loot": 1.05,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15000000000000002,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 1727,
+    "loot": 0.85,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.05,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 1727,
+    "loot": 1.05,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15000000000000002,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 1727,
+    "loot": 0.255,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.085,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 1727,
+    "loot": 0.455,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.185,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 1727,
+    "loot": 0.255,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.085,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 1727,
+    "loot": 0.455,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.185,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 1726,
+    "loot": 0.35,
+    "light": 1,
+    "items": [],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.05,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 1726,
+    "loot": 0.55,
+    "light": 1,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15000000000000002,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.25,
+    "encounter": 1726,
+    "loot": 0.35,
+    "light": 1,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.05,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.35,
+    "encounter": 1726,
+    "loot": 0.55,
+    "light": 1,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 2,
+    "coefficient": 1,
+    "accident": 0.15000000000000002,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 1726,
+    "loot": 0.105,
+    "light": 0.15,
+    "items": [],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.085,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 1726,
+    "loot": 0.305,
+    "light": 0.15,
+    "items": [
+      "23.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.185,
+    "bonusLoot": [
+      3
+    ]
+  },
+  {
+    "bonusAccidents": [],
+    "creature": 0.425,
+    "encounter": 1726,
+    "loot": 0.105,
+    "light": 0.15,
+    "items": [
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.085,
+    "bonusLoot": []
+  },
+  {
+    "bonusAccidents": [
+      39,
+      1724
+    ],
+    "creature": 0.525,
+    "encounter": 1726,
+    "loot": 0.305,
+    "light": 0.15,
+    "items": [
+      "23.0",
+      "100.0"
+    ],
+    "minimum": 0.5,
+    "period": 5,
+    "coefficient": 1,
+    "accident": 0.185,
+    "bonusLoot": [
+      3
+    ]
+  }
+]

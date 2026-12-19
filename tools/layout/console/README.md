@@ -188,4 +188,14 @@ PORT=8765 python tools/layout/console/check.py --catalog /tmp/catalog.json
 
 批量验证还会用 33.1（AA 电池）和 10.3（电量）实测 19.4 水质检测器及 34.1 手电筒的装填限制、递归电量查询和放电，检查手电筒耗尽后是否切换为 34.0。若有 failure，先写出采集文件供排查，再以非零状态退出。
 
+### 搜索数据清单与掉落抽样
+
+运行 `python tools/layout/console/search_catalog.py --out /tmp/search-catalog.json`，从搜索入口 42 的响应提取地点、遭遇、基础概率和响应规则，并收集地形初始及每小时地点表、奖励表和递归引用。`tools/pixi/parity/search-catalog.json` 是当前数据的快照。地形表记录的是掉落表引用，地点出现概率还受地块系数、生成时机与容量限制影响。
+
+在控制台执行 `loot 45 100` 可调用原版掉落表 45 一百次，结果包括每轮物品数量。也可使用 `check.py --script 'loot 45 100' --out /tmp/search-sample` 自动进入地图并保存实验结果。此命令单独抽取掉落表，不执行完整搜索流程，也不模拟搜索保底、光照、工具或危险判定，不能将抽样频率视为完整搜索概率。原版使用随机数，样本存在波动。
+
+重新构建 CONSOLE 调试版后，`python tools/layout/console/check.py --search-preview /tmp/search-preview.json` 批量调用原版搜索预览，采集 14 类直接搜索遭遇在当前地块上白天和夜间、空手和工具组合的 112 组概率及附加奖励。样本保存在 `tools/pixi/parity/search-preview.json`，目前对 Pixi 已实现的四类地点进行回归比较。上锁仓库先进入普通遭遇，需先选择工具才能进入搜索，不包含在这批预览中。预览不执行搜索结果和物品生成，也不改变玩家已获得技能。采样使用开场技能和地块系数，不能代表所有技能及地区。
+
+运行 `python -m unittest discover -s tools/layout/console -p 'test_search_catalog.py'` 检查地点映射和依赖表。修改 XML 后重新生成快照并检查差异。
+
 同一命令还验证猎枪 60.1、左轮 30.0、高斯步枪 60.10。使用空武器运行 AttackMode.IsLoaded 和 Discharge，检查空仓、装填、射击扣除弹药，以及高斯步枪缺电和消耗 10 格电量的行为。

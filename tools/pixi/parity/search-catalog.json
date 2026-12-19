@@ -1,0 +1,940 @@
+{
+  "locations": [
+    {
+      "item": "103.0",
+      "name": "一间废弃的房子",
+      "encounter": "51",
+      "type": "1",
+      "image": "ItmScavengeHouse01.png",
+      "loot": [
+        "40"
+      ],
+      "lootChance": "0.2",
+      "accidentChance": "0.07",
+      "creatureChance": "0.5",
+      "accidents": "100,102,103,104,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,41.0x1=64x1x1x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.1",
+      "name": "一间废弃的活动车房",
+      "encounter": "52",
+      "type": "1",
+      "image": "ItmScavengeHouse02.png",
+      "loot": [
+        "41"
+      ],
+      "lootChance": "0.1",
+      "accidentChance": "0.07",
+      "creatureChance": "0.5",
+      "accidents": "100,102,103,104,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.2",
+      "name": "严重损毁的公寓大厦",
+      "encounter": "45",
+      "type": "1",
+      "image": "ItmScavengeApt01.png",
+      "loot": [
+        "42"
+      ],
+      "lootChance": "0.25",
+      "accidentChance": "0.25",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104,39,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.3",
+      "name": "一幢废弃的公寓大楼",
+      "encounter": "50",
+      "type": "1",
+      "image": "ItmScavengeApt02.png",
+      "loot": [
+        "51"
+      ],
+      "lootChance": "0.2",
+      "accidentChance": "0.07",
+      "creatureChance": "0.5",
+      "accidents": "100,102,103,104,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,41.0x1=64x1x1x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.4",
+      "name": "一栋废弃的办公大楼",
+      "encounter": "53",
+      "type": "1",
+      "image": "ItmScavengeOffice01.png",
+      "loot": [
+        "43"
+      ],
+      "lootChance": "0.1",
+      "accidentChance": "0.07",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,41.0x1=64x1x1x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.5",
+      "name": "被毁坏的办公楼",
+      "encounter": "54",
+      "type": "1",
+      "image": "ItmScavengeOffice02.png",
+      "loot": [
+        "44"
+      ],
+      "lootChance": "0.2",
+      "accidentChance": "0.25",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104,39",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.6",
+      "name": "一片森林",
+      "encounter": "55",
+      "type": "1",
+      "image": "ItmScavengeForest01.png",
+      "loot": [
+        "45"
+      ],
+      "lootChance": "0.5",
+      "accidentChance": "0.15",
+      "creatureChance": "0.25",
+      "accidents": "106,105,43",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.12x1=59x1x0x0x0,2.0x1=71x1x1x0x0,91.8x1=109x1x0x0x0,49x1=930x1x0x1x0,90.10x1=42x1x0x0x0"
+    },
+    {
+      "item": "103.7",
+      "name": "林中小屋",
+      "encounter": "56",
+      "type": "1",
+      "image": "ItmScavengeForest02.png",
+      "loot": [
+        "46"
+      ],
+      "lootChance": "0.75",
+      "accidentChance": "0.1",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.8",
+      "name": "一片开阔的区域",
+      "encounter": "57",
+      "type": "1",
+      "image": "ItmScavengeGrass01.png",
+      "loot": [
+        "48"
+      ],
+      "lootChance": "0.15",
+      "accidentChance": "0",
+      "creatureChance": "0.5",
+      "accidents": "",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,91.12x1=59x1x0x0x0,90.10x1=42x1x0x0x0"
+    },
+    {
+      "item": "103.9",
+      "name": "贮藏小屋",
+      "encounter": "58",
+      "type": "1",
+      "image": "ItmScavengeGarage01.png",
+      "loot": [
+        "50"
+      ],
+      "lootChance": "0.1",
+      "accidentChance": "0.05",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104,1724",
+      "responses": "=40x1x0x0x0,91.2x1=46x1x0x0x0,78x1=48x1x0x1x0,91.8x1=47x1x0x0x0,52x1=49x1x1x0x0,49x1=930x1x1x1x0,90.10x1=42x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.10",
+      "name": "锁住的仓库",
+      "encounter": "1327",
+      "type": "0",
+      "image": "ItmScavengeGarage01.png",
+      "loot": [
+        "0"
+      ],
+      "lootChance": "0",
+      "accidentChance": "0",
+      "creatureChance": "0",
+      "accidents": "",
+      "responses": "90.10x1=42x1x0x0x0,52x1=63x1x1x0x0,41.0x1=60x1x1x0x0,=42x1x0x0x0"
+    },
+    {
+      "item": "103.11",
+      "name": "盖吉斯人体冷冻机构",
+      "encounter": "61",
+      "type": "1",
+      "image": "ItmScavengeCryoBldg.png",
+      "loot": [
+        "574"
+      ],
+      "lootChance": "1",
+      "accidentChance": "0",
+      "creatureChance": "0.1",
+      "accidents": "1",
+      "responses": "90.10x1=42x1x0x0x0,=40x1x0x0x0,91.4x1=1536x1x0x0x0,91.1x1=1535x1x0x0x0"
+    },
+    {
+      "item": "103.12",
+      "name": "黑沼泽废墟",
+      "encounter": "1725",
+      "type": "1",
+      "image": "ItmScavengeGBS01.png",
+      "loot": [
+        "598"
+      ],
+      "lootChance": "0.5",
+      "accidentChance": "0.25",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104",
+      "responses": "41.0x1=64x1x1x0x0,91.8x1=47x1x0x0x0,49x1=930x1x1x1x0,78x1=48x1x0x1x0,52x1=49x1x1x0x0,91.2x1=46x1x0x0x0,90.10x1=42x1x0x0x0,=40x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.13",
+      "name": "沼泽坠机点",
+      "encounter": "1727",
+      "type": "1",
+      "image": "ItmScavengeCrashSwamp.png",
+      "loot": [
+        "606"
+      ],
+      "lootChance": "0.85",
+      "accidentChance": "0.05",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104",
+      "responses": "41.0x1=64x1x1x0x0,91.8x1=47x1x0x0x0,49x1=930x1x1x1x0,78x1=48x1x0x1x0,52x1=49x1x1x0x0,91.2x1=46x1x0x0x0,90.10x1=42x1x0x0x0,=40x1x0x0x0,91.15x1=2202x1x0x0x0"
+    },
+    {
+      "item": "103.14",
+      "name": "森林坠机点",
+      "encounter": "1726",
+      "type": "1",
+      "image": "ItmScavengeCrashForest.png",
+      "loot": [
+        "606"
+      ],
+      "lootChance": "0.35",
+      "accidentChance": "0.05",
+      "creatureChance": "0.25",
+      "accidents": "100,102,103,104,1724",
+      "responses": "41.0x1=64x1x1x0x0,91.8x1=47x1x0x0x0,49x1=930x1x1x1x0,78x1=48x1x0x0x0,52x1=49x1x1x0x0,91.2x1=46x1x0x0x0,90.10x1=42x1x0x0x0,=40x1x0x0x0,91.15x1=2202x1x0x0x0"
+    }
+  ],
+  "terrain": [
+    {
+      "id": "1",
+      "strName": "海洋",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "2",
+      "strName": "海滨",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "3",
+      "strName": "沙地",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "4",
+      "strName": "平原",
+      "nScavengeInitialID": "579",
+      "nScavengeItemsIDPerHour": "29",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "5",
+      "strName": "树林",
+      "nScavengeInitialID": "578",
+      "nScavengeItemsIDPerHour": "28",
+      "vLightLevels": "0.25,1.0,1.0,1.0,0.25,0.15"
+    },
+    {
+      "id": "6",
+      "strName": "山丘",
+      "nScavengeInitialID": "579",
+      "nScavengeItemsIDPerHour": "29",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "7",
+      "strName": "山地",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "8",
+      "strName": "城郊废墟",
+      "nScavengeInitialID": "726",
+      "nScavengeItemsIDPerHour": "27",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "9",
+      "strName": "冷冻机构",
+      "nScavengeInitialID": "575",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "10",
+      "strName": "城市废墟 (摩天大厦)",
+      "nScavengeInitialID": "727",
+      "nScavengeItemsIDPerHour": "25",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.57"
+    },
+    {
+      "id": "11",
+      "strName": "林中小屋",
+      "nScavengeInitialID": "580",
+      "nScavengeItemsIDPerHour": "30",
+      "vLightLevels": "0.25,1.0,1.0,1.0,0.25,0.15"
+    },
+    {
+      "id": "12",
+      "strName": "城市废墟",
+      "nScavengeInitialID": "727",
+      "nScavengeItemsIDPerHour": "25",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.57"
+    },
+    {
+      "id": "13",
+      "strName": "北城墙",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "1.0,1.0,1.0,1.0,1.0,1.0"
+    },
+    {
+      "id": "14",
+      "strName": "棚户区",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.8"
+    },
+    {
+      "id": "15",
+      "strName": "棚户区集市",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.8"
+    },
+    {
+      "id": "16",
+      "strName": "碎石堆",
+      "nScavengeInitialID": "725",
+      "nScavengeItemsIDPerHour": "25",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "17",
+      "strName": "城市大门",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "1.0,1.0,1.0,1.0,1.0,1.0"
+    },
+    {
+      "id": "18",
+      "strName": "东南城墙",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "1.0,1.0,1.0,1.0,1.0,1.0"
+    },
+    {
+      "id": "19",
+      "strName": "东北方偏北城墙",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "1.0,1.0,1.0,1.0,1.0,1.0"
+    },
+    {
+      "id": "20",
+      "strName": "东北城墙",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "1.0,1.0,1.0,1.0,1.0,1.0"
+    },
+    {
+      "id": "21",
+      "strName": "大都市市中心",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "1.0,1.0,1.0,1.0,1.0,1.0"
+    },
+    {
+      "id": "22",
+      "strName": "山丘 (惊骸之谷)",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "23",
+      "strName": "检验平原",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "24",
+      "strName": "检验平原",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "25",
+      "strName": "检验平原",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "26",
+      "strName": "山丘 (水源)",
+      "nScavengeInitialID": "579",
+      "nScavengeItemsIDPerHour": "29",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "27",
+      "strName": "沼泽",
+      "nScavengeInitialID": "579",
+      "nScavengeItemsIDPerHour": "29",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "28",
+      "strName": "平原(水)",
+      "nScavengeInitialID": "579",
+      "nScavengeItemsIDPerHour": "29",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "29",
+      "strName": "巨型黑沼泽",
+      "nScavengeInitialID": "581",
+      "nScavengeItemsIDPerHour": "475",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "30",
+      "strName": "僵僵镇",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.8"
+    },
+    {
+      "id": "31",
+      "strName": "异怪森林",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.2,0.8,0.8,0.8,0.2,0.15"
+    },
+    {
+      "id": "32",
+      "strName": "同位素矿山",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "33",
+      "strName": "阿勒根游乐场",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    },
+    {
+      "id": "34",
+      "strName": "印第安部落国",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.8"
+    },
+    {
+      "id": "35",
+      "strName": "萨吉诺精神研究所",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.57"
+    },
+    {
+      "id": "36",
+      "strName": "格雷林营地",
+      "nScavengeInitialID": "3",
+      "nScavengeItemsIDPerHour": "3",
+      "vLightLevels": "0.8,1.0,1.0,1.0,0.8,0.57"
+    },
+    {
+      "id": "37",
+      "strName": "平原",
+      "nScavengeInitialID": "579",
+      "nScavengeItemsIDPerHour": "29",
+      "vLightLevels": "0.57,1.0,1.0,1.0,0.57,0.15"
+    }
+  ],
+  "treasureTables": {
+    "3": {
+      "strName": "空白",
+      "aTreasures": "0.0x0.0x0",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "5": {
+      "strName": "医疗工具",
+      "aTreasures": "94.2x1.0x1-1,11.6x0.5x1-1,11.5x1.0x1-1",
+      "bNested": "1",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "25": {
+      "strName": "城市搜刮点",
+      "aTreasures": "103.2x0.001x1-1|103.3x0.001x1-1|103.4x0.001x1-1|103.5x0.001x1-1|103.9x0.0008x1-1|103.10x0.0002x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "27": {
+      "strName": "郊区搜刮点",
+      "aTreasures": "103.0x0.002x1-1|103.1x0.002x1-1|103.9x0.0008x1-1|103.10x0.0002x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "28": {
+      "strName": "森林搜刮点",
+      "aTreasures": "103.6x0.005x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "29": {
+      "strName": "旷野搜刮点",
+      "aTreasures": "103.8x0.001x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "30": {
+      "strName": "林中小屋搜刮点",
+      "aTreasures": "103.6x0.005x1-1,103.7x0.02x1-1,103.9x0.008x1-1,103.10x0.002x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "40": {
+      "strName": "一间废弃的房子",
+      "aTreasures": "414x0.02x1-1,418x0.75x3-5,423x0.1x1-3,413x0.1x1-3,422x0.33x2-5,412x0.1x1-2,728x0.4x1-1,728x0.1x1-3,395x0.02x1-1,426x0.02x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "41": {
+      "strName": "一间废弃的活动房",
+      "aTreasures": "414x0.02x1-2,418x0.85x3-8,423x0.1x1-3,413x0.1x1-3,422x0.33x2-5,412x0.1x1-2,728x0.4x1-1,728x0.1x1-3,395x0.04x1-1,426x0.02x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "42": {
+      "strName": "一个破碎的公寓建筑",
+      "aTreasures": "414x0.02x1-4,418x1x5-11,423x0.1x1-5,413x0.1x1-5,422x0.33x1-8,412x0.1x1-5,728x0.1x1-2,728x0.1x1-2,395x0.02x1-1,426x0.02x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "43": {
+      "strName": "一栋废弃的办公大楼",
+      "aTreasures": "418x1x4-11,423x0.1x1-5,413x0.1x3-9,422x0.05x1-3,412x0.1x1-3,728x0.1x1-2,94.2x0.18x1-1|94.0x0.04x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "44": {
+      "strName": "一个被摧毁的办公建筑",
+      "aTreasures": "418x1x7-13,413x0.05x1-2,422x0.2x3-6,412x0.1x1-3,728x0.1x1-2,94.2x0.01x1-1|94.0x0.001x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "45": {
+      "strName": "一片森林",
+      "aTreasures": "98.1x0.3x1-2,98.2x0.1x1-2,101.5x0.2x1-2,101.7x0.2x1-2",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "46": {
+      "strName": "林中小屋",
+      "aTreasures": "414x0.08x1-1,415x1x1-1,416x0.1x1-3,423x0.05x2-5,413x0.05x2-4,422x0.35x2-6,412x0.05x1-2,415x0.2x1-2,415x0.1x1-2,395x0.1x1-2,426x0.1x1-2",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "48": {
+      "strName": "一片开阔的旷野",
+      "aTreasures": "417x0.05x1-1,417x0.05x1-1,417x0.05x1-3",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "50": {
+      "strName": "上了锁的仓库搜刮项目",
+      "aTreasures": "422x0.4x2-4,412x0.2x2-3,728x0.8x1-2,728x0.4x1-1,395x0.1x1-1,426x0.1x1-2",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "51": {
+      "strName": "废弃公寓建筑搜刮项目",
+      "aTreasures": "414x0.03x2-4,418x1x5-11,423x0.15x1-3,413x0.15x1-3,422x0.52x2-5,412x0.15x1-3,728x0.4x1-2,728x0.1x1-2,395x0.02x1-2,426x0.02x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "52": {
+      "strName": "草药学额外战利品",
+      "aTreasures": "98.1x0.6x2-5,98.2x0.2x2-5,101.5x0.5x3-6,101.7x0.2x2-5,101.12x0.6x4-10,101.14x0.3x3-5,101.16x0.1x2-4,101.18x0.1x2-4",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "67": {
+      "strName": "多功能刀",
+      "aTreasures": "46.0x1.0x1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "73": {
+      "strName": "松鼠陷阱战利品",
+      "aTreasures": "16.0x0.8x1-2,16.0x0.4x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "175": {
+      "strName": "4个小吃",
+      "aTreasures": "101.3x1.0x4",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "179": {
+      "strName": "满的汤罐头",
+      "aTreasures": "32.1x1x1,101.0x1x1",
+      "bNested": "1",
+      "bSuppress": "1",
+      "bIdentify": "0"
+    },
+    "196": {
+      "strName": "水瓶 (满)",
+      "aTreasures": "11.4x1x1-1,98.1x1x2-2",
+      "bNested": "1",
+      "bSuppress": "1",
+      "bIdentify": "1"
+    },
+    "340": {
+      "strName": "工具",
+      "aTreasures": "21.3x1.0x1-1,21.4x1.0x1-1,23.0x1.0x1-1,46.0x1.0x1-1,86.0x1.0x5-5",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "394": {
+      "strName": "随机的衬衫",
+      "aTreasures": "78.3x0.119x1-1|78.5x0.055x1-1|78.7x0.225x1-1|78.6x0.02x1-1|78.13x0.01x1-1|78.12x0.119x1-1|78.11x0.138x1-1|78.10x0.119x1-1|78.9x0.119x1-1|78.17x.038x1-1|78.1x.038x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "395": {
+      "strName": "随机的武器",
+      "aTreasures": "10.4x0.03x1-5|10.5x0.03x1-5|10.6x0.03x1-5|11.2x0.03x1-1|13.0x0.04x1-1|13.1x0.03x1-1|21.0x0.04x1-1|21.3x0.03x1-1|21.4x0.03x1-1|23.0x0.03x1-1|23.1x0.03x1-1|28.0x0.03x1-1|28.1x0.03x1-1|28.2x0.03x1-1|29.0x0.03x1-1|30.0x0.03x1-1|30.1x0.03x1-1|31.0x0.03x1-1|31.1x0.03x1-1|31.2x0.03x1-1|32.0x0.03x1-1|46.0x0.03x1-1|60.1x0.03x1-1|60.3x0.03x1-1|60.4x0.03x1-1|60.5x0.03x1-1|60.6x0.029x1-1|60.7x0.029x1-1|86.6x0.03x1-1|86.7x0.04x1-1|86.8x0.03x1-20|86.9x0.04x1-1|60.8x0.001x1-1|60.9x0.001x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "412": {
+      "strName": "随机容器",
+      "aTreasures": "5.3x0.26x1-1|5.5x.04x1-1|27.0x.17x1-1|32.1x0.1x1-1|94.2x0.04x1-1|5.1x0.02x1-1|5.2x0.1x1-1|5.4x0.17x1-1|5.6x0.1x1-1",
+      "bNested": "0",
+      "bSuppress": "1",
+      "bIdentify": "0"
+    },
+    "413": {
+      "strName": "随机饮料",
+      "aTreasures": "11.1x0.2x1-1|11.2x0.1x1-1|11.4x0.7x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "414": {
+      "strName": "随机药物",
+      "aTreasures": "11.0x0.05x1-1|11.5x0.1x1-1|11.6x0.1x1-1|11.7x0.15x1-1|11.8x0.1x1-1|11.9x0.1x1-1|11.10x0.1x1-1|11.11x0.1x1-1|11.12x0.2x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "415": {
+      "strName": "随机携带工具",
+      "aTreasures": "2.0x0.02x1-1|2.1x0.02x1-1|4.2x0.04x1-5|6.0x0.03x1-1|14.0x0.04x1-1|14.1x0.03x1-1|17.0x0.04x1-1|18.0x0.02x1-3|18.1x0.02x1-3|21.0x0.04x1-1|21.3x0.04x1-1|21.4x0.03x1-1|23.0x0.04x1-1|23.1x0.03x1-1|32.0x0.055x1-1|39.0x0.08x1-1|41.0x0.02x1-1|46.0x0.06x1-1|94.0x0.005x1-1|100.0x0.04x1-1|100.1x0.04x1-1|100.2x0.03x1-1|100.3x0.04x1-1|100.4x0.03x1-1|102.0x0.02x1-1|34.0x0.03x1-1|451x0.05x1-1|19.4x0.03x1-1|102.6x0.01x1-1|39.1x0.01x1-1|39.2x0.01x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "416": {
+      "strName": "随机携带垃圾",
+      "aTreasures": "4.0x0.05x1-6|4.4x0.03x1-3|4.1x0.04x1-3|7.0x0.03x1-1|453x0.05x1-1|9.0x0.05x1-8|13.0x0.04x1-5|13.1x0.03x1-1|13.2x0.04x1-5|17.0x0.05x1-1|86.0x0.05x1-16|86.1x0.05x1-9|86.2x0.04x1-7|86.5x0.03x1-1|86.6x0.05x1-3|86.7x0.06x1-1|86.8x0.03x1-20|86.9x0.04x1-1|87.0x0.03x1-2|86.10x0.04x1-8|452x0.04x1-1|426x0.02x1-1|599x0.03x1-3|86.18x0.06x1-5|52.0x.02x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "417": {
+      "strName": "随机平原垃圾",
+      "aTreasures": "5.3x0.01x1-1|7.0x0.01x1-1|9.0x0.01x1-2|13.2x0.02x1-3|16.0x0.02x1-1|86.8x0.39x1-20|86.9x0.29x1-1|101.5x0.01x1-2|101.7x0.01x1-2|101.12x0.025x1-4|101.14x0.025x1-4|101.16x0.025x1-4|101.18x0.025x1-4|98.1x0.05x1-1|98.2x0.05x1-1|86.10x0.01x1-2|86.18x0.02x1-3",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "418": {
+      "strName": "随机城市垃圾",
+      "aTreasures": "3.0x0.0005x1-1|3.1x0.0015x1-1|3.2x0.001x1-1|3.4x0.001x1-1|4.0x0.07x1-9|5.3x0.07x1-1|7.0x0.05x1-1|9.0x0.04x1-3|11.1x0.05x1-1|11.2x0.025x1-1|11.4x0.025x1-1|11.7x0.005x1-1|13.0x0.025x1-4|13.2x0.05x1-5|17.0x0.02x1-1|86.0x0.05x1-18|86.1x0.05x1-20|86.2x0.04x1-15|86.3x0.0005x1-1|86.4x0.0005x1-1|86.5x0.001x1-4|86.6x0.08x1-5|86.7x0.05x1-1|86.8x0.09x1-20|86.9x0.09x1-1|98.1x0.02x1-1|98.2x0.029x1-1|599x0.01x1-1|86.18x0.045x1-5|52.0x.01x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "420": {
+      "strName": "随机鞋类",
+      "aTreasures": "50.0x0.06x1-1|50.1x0.06x1-1|50.2x0.04x1-1|50.3x0.04x1-1|50.4x0.09x1-1|50.5x0.09x1-1|50.7x0.05x1-1|50.8x0.05x1-1|50.9x0.11x1-1|50.10x0.11x1-1|50.6x0.3x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "421": {
+      "strName": "随机的裤子",
+      "aTreasures": "95.0x0.5x1-1|95.1x0.3x1-1|95.2x0.14x1-1|95.3x0.05x1-1|95.4x0.01x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "422": {
+      "strName": "随机衣服",
+      "aTreasures": "394x0.4x1-1|420x0.3x1-1|421x0.3x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "423": {
+      "strName": "随机的食品（城市）",
+      "aTreasures": "32.1x0.1667x1-1|101.1x0.1667x1-1|101.2x0.1667x1-5|101.3x0.1667x1-1|101.4x0.1667x1-10|5.4x0.1667x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "426": {
+      "strName": "随机弹药",
+      "aTreasures": "10.0x0.125x1-5|10.1x0.125x1-5|10.7x0.125x1-6|10.8x0.125x1-6|10.9x0.125x1-7|10.10x0.125x1-7|10.11x0.125x1-5|10.12x0.125x1-5",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "451": {
+      "strName": "随机电脑硬件设备",
+      "aTreasures": "8.14x0.18x1|8.10x0.18x1|8.0x0.18x1|8.2x0.18x1|8.1x0.18x1|8.16x0.02x1|8.12x0.02x1|8.8x0.02x1|8.5x0.02x1|8.4x0.02x1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "452": {
+      "strName": "随机电池",
+      "aTreasures": "33.0x0.1x1|33.1x0.4x1|33.2x0.1x1|33.3x0.1x1|33.4x0.2x1|33.5x0.1x1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "453": {
+      "strName": "随机电脑硬件废品",
+      "aTreasures": "8.14x0.4x1|8.10x0.2x1|8.0x0.1x1|8.2x0.05x1|8.1x0.05x1",
+      "bNested": "0",
+      "bSuppress": "1",
+      "bIdentify": "0"
+    },
+    "455": {
+      "strName": "随机存储硬件设备废品",
+      "aTreasures": "8.16x0.4x1-1|8.12x0.2x1-1|8.8x0.15x1-1|8.5x0.05x1-1,452x0.8x1-2",
+      "bNested": "0",
+      "bSuppress": "1",
+      "bIdentify": "0"
+    },
+    "475": {
+      "strName": "大黑沼泽清除位置",
+      "aTreasures": "103.12x0.0012x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "505": {
+      "strName": "苏打水瓶 (满)",
+      "aTreasures": "11.1x1x1-1,98.6x1x2-2",
+      "bNested": "1",
+      "bSuppress": "1",
+      "bIdentify": "1"
+    },
+    "506": {
+      "strName": "非处方止疼片x6 w/盒子",
+      "aTreasures": "11.7x1x1-1,55.3x1x20-20",
+      "bNested": "1",
+      "bSuppress": "1",
+      "bIdentify": "1"
+    },
+    "507": {
+      "strName": "满满一瓶威士忌",
+      "aTreasures": "11.2x1.0x1-1,98.8x1x12-12",
+      "bNested": "1",
+      "bSuppress": "1",
+      "bIdentify": "1"
+    },
+    "508": {
+      "strName": "满电的AA电池",
+      "aTreasures": "33.1x1x1-1,10.3x1.0x20-20",
+      "bNested": "1",
+      "bSuppress": "1",
+      "bIdentify": "1"
+    },
+    "574": {
+      "strName": "低温设施可用窗",
+      "aTreasures": "26.4x1.0x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "575": {
+      "strName": "低温设施初次搜刮位置",
+      "aTreasures": "103.11x1.0x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "576": {
+      "strName": "碎石处初次搜刮建筑",
+      "aTreasures": "103.2x0.4x1-1|103.3x0.04x1-1|103.4x0.04x1-1|103.5x0.4x1-1|103.9x0.1x1-1|103.10x0.02x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "577": {
+      "strName": "郊区初次搜刮建筑",
+      "aTreasures": "103.0x0.35x1-1|103.1x0.35x1-1|103.9x0.2x1-1|103.10x0.1x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "578": {
+      "strName": "森林初次搜刮位置",
+      "aTreasures": "103.6x1x1-1,103.14x0.002x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "579": {
+      "strName": "旷野初次搜刮位置",
+      "aTreasures": "103.8x0.1x1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "580": {
+      "strName": "林中小屋初次搜刮位置",
+      "aTreasures": "103.7x0.65x1-1|103.1x0.35x1-1,103.9x0.1x1-1|103.10x0.05x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "581": {
+      "strName": "大黑沼初次搜刮位置",
+      "aTreasures": "103.12x0.12x1-3,103.13x0.01x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "598": {
+      "strName": "大黑沼搜刮物",
+      "aTreasures": "422x0.4x2-4,412x0.2x2-3,415x0.8x1-2,415x0.4x1-1,395x0.1x1-1,426x0.1x1-2,451x0.25x1-1|453x0.25x1-1|452x0.25x1-1,40.1x0.03x1-1|40.0x0.01x1-1|102.6x0.01x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "599": {
+      "strName": "随机 UVD",
+      "aTreasures": "43.0x0.12x1-1|43.1x0.12x1-1|43.2x0.12x1-1|43.3x0.04x1-1|42.0x0.03x1-1|42.1x0.03x1-1|42.2x0.03x1-1|42.3x0.01x1-1|42.4x0.5x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "606": {
+      "strName": "随机货物",
+      "aTreasures": "27.0x1x1-4,607x0.2x1-1,599x0.077x20-34|95.0x0.077x9-14|508x0.077x25-42|507x0.077x12-19|506x0.077x13-25|505x0.077x24-48|455x0.077x11-23|340x0.077x5-11|196x0.077x12-16|175x0.077x6-12|179x0.077x8-16|1.1x0.077x10-17|5.4x0.077x6-15",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "607": {
+      "strName": "纳米箱或医疗箱",
+      "aTreasures": "94.0x0.1x1-1|94.2x0.9x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "719": {
+      "strName": "城区初次搜刮建筑",
+      "aTreasures": "103.2x0.2x1-1|103.3x0.2x1-1|103.4x0.2x1-1|103.5x0.2x1-1|103.9x0.16x1-1|103.10x0.04x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "725": {
+      "strName": "碎石处初次搜刮位置",
+      "aTreasures": "576x1x2-4",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "726": {
+      "strName": "郊区初次搜刮位置",
+      "aTreasures": "577x1x2-5",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "727": {
+      "strName": "城区初次搜刮位置",
+      "aTreasures": "719x1x2-5",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    },
+    "728": {
+      "strName": "随机家庭工具",
+      "aTreasures": "2.0x0.02x1-1|2.1x0.02x1-1|4.2x0.04x1-5|6.0x0.03x1-1|14.0x0.05x1-1|14.1x0.03x1-1|17.0x0.05x1-1|18.0x0.02x1-3|18.1x0.02x1-3|21.0x0.04x1-1|21.3x0.04x1-1|21.4x0.03x1-1|23.0x0.04x1-1|23.1x0.03x1-1|32.0x0.055x1-1|39.0x0.1x1-1|46.0x0.06x1-1|94.2x0.015x1-1|100.0x0.04x1-1|100.1x0.04x1-1|100.2x0.03x1-1|100.3x0.04x1-1|100.4x0.03x1-1|34.0x0.04x1-1|451x0.06x1-1|19.4x0.03x1-1",
+      "bNested": "0",
+      "bSuppress": "0",
+      "bIdentify": "0"
+    }
+  }
+}
