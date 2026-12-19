@@ -1,0 +1,90 @@
+import samples from './survival.json';
+import {fitsPack, hourlyEquipmentAndWeather, freshWorld, ground, equip, wear, removeGear, packSize, metabolism, weight, moveStack, advance} from '../exploration';
+import {capacity, accepts, equipped, storeInside} from '../devices';
+import {limits, fatigueTick, sleepQuality, loadLimit, needStage} from '../needs';
+import {weatherTick, sky, exposure} from '../climate';
+import {fieldAction} from '../tracking';
+
+export function checkSurvival(check) {
+    const item = id => ({id,x:0,y:0,n:1});
+    check('survival/limits',Object.values(limits),samples.limits);
+    const patient = freshWorld();
+    patient.food = 100-2400/limits.food;
+    patient.water = 100-1200/limits.water;
+    patient.energy = 100-1200/limits.energy;
+    patient.wounds.push({site:'胸部',cut:0.1,bleed:0.1,infection:0,dressed:false});
+    for (let h=0;h<9;h++) {
+        const rest = h===3 || h===4, sleep = h>=6;
+        patient.cloud = h<3 ? 2 : 0;
+        patient.front = h<3 ? 60 : 90;
+        // The opening wound causes extra thirst only on the first tick.
+        if (h===1) patient.wounds=[];
+        metabolism(patient,1,sleep,rest);
+        const quality = sleepQuality(patient,0);
+        fatigueTick(patient,1,sleep ? h-5 : 0,quality);
+        exposure(patient,0,'20,164',[],undefined,rest || sleep);
+        const debts = ['food','water','energy'].map(k => (100-patient[k])*limits[k]/100);
+        check('survival/hour/'+(h+1),[...debts,patient.core],samples.history[h].slice(0,4));
+    }
+    for (const id of ['5.0','5.1','5.2','5.3','5.4','5.5','5.6','3.0','3.1','3.2','3.3','3.4']) {
+        const bag = item(id), s = freshWorld();
+        s.gear={};
+        ground(s).push(bag);
+        if (!equip(s,bag)) throw Error('Cannot equip '+id);
+        const allowed = ['4.2','98.1','5.3','13.0','5.5'].map(key=>accepts(bag,item(key)));
+        check('bag/'+id,[...capacity(bag).map(n=>n*10),weight(s),...allowed],samples['bag/'+id]);
+    }
+    const pockets = freshWorld();
+    const jeans=item('95.0');
+    jeans.inside=[item('4.2')];
+    ground(pockets).push(jeans);
+    const initial = weight(pockets);
+    check('clothes/pocket',equip(pockets,jeans) && weight(pockets)>initial,true);
+    check('clothes/unequip',removeGear(pockets,'下装',false) && ground(pockets)[0].inside[0].id,'4.2');
+    const wet = Object.assign(freshWorld(),{front:45,cloud:2});
+    const dry = structuredClone(wet), sheltered = structuredClone(wet);
+    dry.cloud=0;
+    exposure(wet,0,'20,164',[]);
+    exposure(dry,0,'20,164',[]);
+    exposure(sheltered,-15,'20,164',[]);
+    check('climate/roof',[wet.core<dry.core,sheltered.core],[true,dry.core]);
+    const coat = Object.assign(freshWorld(),{front:45,cloud:2});
+    coat.gear['外套']='78.16';
+    exposure(coat,0,'20,164',[]);
+    check('climate/coat',coat.core,98.6 + 2*(1-Math.exp((71.5-45)/40)));
+    const hot = Object.assign(freshWorld(),{core:103,water:100});
+    metabolism(hot,1,false,false);
+    check('climate/heat',hot.water,100-150/72);
+    const winter = Object.assign(freshWorld(),{turn:120*24,front:15,cloud:2});
+    weatherTick(winter,()=>0);
+    check('climate/snow',sky(winter).weather,'雪');
+    const s=freshWorld(), cart=item('3.0'), rag=item('4.2');
+    ground(s).push(cart,rag);
+    equip(s,cart);
+    const loaded = storeInside(equipped(s,'载具'),ground(s)[0],ground(s),11,11);
+    check('cart/drag',[loaded,loadLimit(s),!!fieldAction(s,'main_run',[])],[true,250,true]);
+    const aged=structuredClone(s);
+    aged.loaded['载具'][0] = {...item('101.6'),condition:0.00001};
+    hourlyEquipmentAndWeather(aged,[]);
+    check('cart/aging',[aged.loaded['载具'][0].id,aged.condition['载具']],['101.8',0.996]);
+    const blocked=structuredClone(s);
+    blocked.ground['20,164']=Array.from({length:580},(_,n)=>({...item('86.8'),x:n%20,y:Math.floor(n/20)}));
+    wear(blocked,'载具',1);
+    check('cart/full ground',[blocked.gear['载具'],blocked.loaded['载具'][0].id,ground(blocked).length],['3.0','4.2',580]);
+    const saved=JSON.parse(JSON.stringify(s));
+    wear(saved,'载具',1);
+    check('cart/broken',[loadLimit(saved),ground(saved).map(a=>a.id),!!saved.loaded['载具']],[100,['4.2'],false]);
+    removeGear(s,'载具',false);
+    check('cart/unload',ground(s)[0].inside[0].x,11);
+    const small=freshWorld();
+    small.gear={'背包':'5.2'};
+    ground(small).push(rag);
+    check('pack/format',[fitsPack(small,rag),fitsPack(small,item('98.1')),fitsPack(small,item('5.5'))],[true,false,false]);
+    check('pack/bounds',moveStack(rag,ground(small),small.pack,packSize(small),6,0),false);
+    check('needs/thresholds',[100,75,200/3,50,0].map(needStage),[0,1,2,3,4]);
+    Object.assign(small,{food:50,water:50,energy:40});
+    check('needs/load',loadLimit(small),1);
+    small.water=0.01;
+    advance(small,'wait');
+    check('needs/dehydration',small.health,0);
+}

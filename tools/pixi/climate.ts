@@ -32,39 +32,58 @@ export function weatherTick(s: World, roll = Math.random) {
 
 export function thermalState(t: number) {
     return t < 82.1 ? '体温过低' : t < 90.1 ? '寒冷' : t < 96.1 ? '颤抖' :
-        t <= 100 ? '舒适' : t < 102 ? '燥热' : '中暑';
+        t < 100 ? '舒适' : t < 102 ? '燥热' : '中暑';
 }
 
-// conditions.xml 19, 524, 37, 528: reductions in safe limits (°F) and cooling rate.
-const layers: Record<string, number[]> = {
-    '78.4': [3.5, 3, 0.5], '78.1': [7, 6, 1],
-    '78.0': [42, 15, 2.5], '78.7': [12, 9, 1.5], '78.2': [42, 15, 2.5],
-};
+// Item slots select a condition. Some garments only modify the lower limit.
+const layers = new Map<string,number[]>();
+type Row = Record<string,string>;
+export function initLayers(types:Row[], conditions:Row[]) {
+    const rules = new Map(conditions.map(rule=>[rule.id,rule]));
+    layers.clear();
+    for (const item of types) {
+        const slot = item.vEquipSlots?.split('=')[0].split(',')[0];
+        const layer = [0,0,0];
+        for (const entry of (item.aEquipConditions || '').split(',')) {
+            const [target,id] = entry.split('=');
+            const rule = rules.get(id);
+            if (target !== slot || !rule?.aFieldNames || !rule.aModifiers) continue;
+            const values = rule.aModifiers.split(',').map(Number);
+            rule.aFieldNames.split(',').forEach((field,i)=>{
+                const index = ['MinSafeTemp','MaxSafeTemp','BodyInsulation'].indexOf(field);
+                if (index>=0) layer[index] += values[i];
+            });
+        }
+        if (layer.some(Boolean)) layers.set(item.nGroupID+'.'+item.nSubgroupID,layer);
+    }
+}
 
-export function exposure(s: World, cover: number, key: string, effects: string[], camp?: Record<string, number>) {
+export function exposure(s: World, cover: number, key: string, effects: string[], camp?: Record<string, number>, resting = false) {
     const { air } = sky(s);
     const wet = s.cloud === 2 ? Math.max(0, 15 + cover) : 0;
     let min = 82 + wet, max = 110 + wet, rate = 4;
     for (const id of Object.values(s.gear)) {
-        if (!layers[id]) continue;
-        const [low, high, insulation] = layers[id];
-        min -= low;
-        max -= high;
-        rate -= insulation;
+        const layer = layers.get(id);
+        if (!layer) continue;
+        const [low, high, insulation] = layer;
+        min += low;
+        max += high;
+        rate += insulation;
     }
     const fire = s.fires[key] ? (s.fires[key] < 0.1 ? 10 : 40) : 0;
     min += (camp?.MinSafeTemp ?? 0) - fire;
     max += camp?.MaxSafeTemp ?? 0;
     rate += camp?.BodyInsulation ?? 0;
-    if (s.core < 96.1) min -= 5;
+    // Conditions 12, 185, 570, 13 and 14 shift both safe thresholds.
+    const shift = (resting ? 15 : 0) + (s.core >= 100 ? 15 : s.core >= 90.1 && s.core < 96.1 ? -5 : 0);
+    min += shift;
+    max += shift;
     // Creature.Exposure, one hour per turn.
     const limit = Math.min(min, s.core);
-    if (air < limit) s.core += Math.max(0.25, rate) * (1 - Math.exp((limit - air) / 40));
-    else s.core = Math.min(air < max ? 98.6 : Infinity, s.core + 2.16);
-    if (s.core < 96.1 || s.core > 100) {
+    if (air < limit) s.core += Math.max(0, rate) * (1 - Math.exp((limit - air) / 40));
+    else s.core = Math.min(air < max ? 98.6 : Infinity, s.core + (s.core >= 100 ? 1.16 : 2.16));
+    if (s.core < 96.1 || s.core >= 100) {
         effects.push(thermalState(s.core));
-        s.energy = Math.max(0, s.energy - 3);
-        if (s.core > 100) s.water = Math.max(0, s.water - 4);
     }
     if (s.core < 90.1 || s.core >= 102) s.health -= 5;
     if (s.core < 82.1 || s.core >= 106) s.health -= 10;

@@ -1,3 +1,4 @@
+import { deprivation } from './needs';
 import type { World } from './exploration';
 
 // GUIInventory.AddWound order matters: each eligible slot gets its own roll.
@@ -117,12 +118,14 @@ export function tickWound(w: Wound, rate: number, roll = Math.random, hours = 1)
 }
 
 // Conditions 10/11 (hypothermia), 53 (medicine) and 185 (rest).
-export function healing(s: World, skills: string[], resting = false) {
-    const cold = s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0;
+export function healing(s: World, skills: string[], resting = false, sleeping = false) {
+    const penalty = deprivation(s) + (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0);
+    const recovery = sleeping || unconscious(s) ? 2 : resting ? 1 : 0;
     return {
-        rate: (unconscious(s) ? 0.15 : 0.1) + (skills.includes('91.1') ? 0.04 : 0)
-            + (resting ? 0.025 : 0) - cold * 0.005,
-        blood: 0.078125 + (resting ? 0.01 : 0) - cold * 0.01,
+        rate: 0.1 + (skills.includes('91.1') ? 0.04 : 0)
+            + recovery * 0.025 - penalty * 0.005,
+        blood: 0.078125 + (recovery - penalty) * 0.01,
+        immune: recovery * 0.1 - penalty * 0.05,
     };
 }
 
@@ -144,7 +147,7 @@ export function settleWounds(s: World, rate: number, effects: string[], hours = 
 }
 
 export function recover(s: World, rate: number, effects: string[], bloodRate = 0.078125,
-    hours = 1, roll = Math.random, hourElapsed = true) {
+    hours = 1, roll = Math.random, hourElapsed = true, immuneMod = 0) {
     // Creature.EndTurn expires conditions before applying restoration.
     if (hourElapsed) {
         if (s.antibiotic) s.antibiotic--;
@@ -154,7 +157,7 @@ export function recover(s: World, rate: number, effects: string[], bloodRate = 0
     settleWounds(s, rate, effects, hours, roll);
     if (s.blood < 10) s.health = 0;
     restoreBlood(s, bloodRate * hours);
-    const restore = 0.6 + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0)
+    const restore = 0.6 + immuneMod + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0)
         - (s.poisonSevere ? 3 : 0) - (s.choleraLate ? 5 : 0) - (s.choleraSevere ? 15 : 0);
     s.immunity = Math.max(0, Math.min(100, s.immunity + hours * restore));
     if (!s.immunity) s.health -= 5 * hours;

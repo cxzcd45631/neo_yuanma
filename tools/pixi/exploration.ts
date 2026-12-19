@@ -1,9 +1,10 @@
+import { deprivation, fatigueTick, limits, loadLimit, sleepQuality } from './needs';
 import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
-import { identifyFinds, checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { accepts, identifyFinds, checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
-import { exposure, sky, weatherTick } from './climate';
+import { exposure, initLayers, sky, weatherTick } from './climate';
 import { readRecipes, craft } from './crafting';
 export { book, planRecipe, craft } from './crafting';
 import { load } from './engine';
@@ -62,6 +63,7 @@ export async function initWorld(
         .map((line) => line.split(',').map(Number));
     terrain = [];
     initCamps(campTypes, types, conditions);
+    initLayers(types,conditions);
     for (const row of ingredients) searchIngredients.set(row.nID, row);
     for (const row of story) {
         searchEncounters.set(row.id, row);
@@ -194,7 +196,7 @@ export function weight(s: World) {
     );
 }
 export function burden(s: World) {
-    const n = weight(s);
+    const n = weight(s) * 100 / loadLimit(s);
     return n >= 100 ? 3 : n >= 50 ? 2 : n >= 25 ? 1 : 0;
 }
 export function wear(s: World, slot: string, loss: number) {
@@ -209,7 +211,7 @@ export function wear(s: World, slot: string, loss: number) {
         const floor = structuredClone(ground(s));
         for (const a of slot === '背包' ? s.pack : s.loaded[slot]) {
             if (!insert(floor, a.id, a.n, false, undefined, undefined, a))
-                return '地面空间不足，请先清空破损背包。';
+                return '地面空间不足，请先清空破损容器。';
         }
         s.ground[location(s)] = floor;
         if (slot === '背包') s.pack = [];
@@ -293,8 +295,7 @@ export function insert(
 export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number) {
     if (
         !from.includes(a) ||
-        a.inside === to ||
-        (a.id === '5.5' && grid)
+        a.inside === to
     )
         return false;
     const next = structuredClone(to.filter((b) => b !== a));
@@ -352,12 +353,18 @@ export function nearby(s: World, mini: boolean, skills: string[] = []) {
     return result;
 }
 export const slotsByItem: Record<string, string> = {
-    '78.4': '上衣',
+    ...Object.fromEntries([3,4,5,9,10,11,12,13,17].map(n=>['78.'+n,'上衣'])),
+    ...Object.fromEntries([6,8,16].map(n=>['78.'+n,'外套'])),
+    ...Object.fromEntries([0,1,2,3,4].map(n=>['95.'+n,'下装'])),
+    ...Object.fromEntries([0,1,2,3,4,5,6,7,8,9,10].map(n=>['50.'+n,[1,3,5,8,10].includes(n)?'右鞋':'左鞋'])),
+    '24.0':'左手套','24.1':'左手套','102.4':'头巾',
     '78.1': '上衣',
     '78.7': '外套',
     '78.0': '外套',
     '78.2': '护甲',
-    '5.5': '背包',
+    '5.2': '背包', '5.3': '背包', '5.5': '背包',
+    '5.0': '肩背', '5.1': '肩背', '5.4': '手持', '5.6': '手持',
+    '3.0': '载具', '3.1': '载具', '3.2': '载具', '3.3': '载具', '3.4': '载具',
     '16.1': '手持',
     '21.0': '手持',
     '29.0': '手持',
@@ -369,19 +376,28 @@ export const slotsByItem: Record<string, string> = {
     '100.2': '颈部',
     '100.4': '颈部',
 };
+export function packSize(s:World): [number,number] {
+    return kinds[s.gear['背包']]?.capacity ?? [0,0];
+}
+export function fitsPack(s:World, a:Stack) {
+    return !!s.gear['背包'] && accepts(equipped(s,'背包'),a);
+}
 export function equip(s: World, a: Stack) {
-    const slot = slotsByItem[a.id];
+    let slot = slotsByItem[a.id];
+    if (slot==='左手套' && s.gear[slot] && !s.gear['右手套']) slot='右手套';
+    if (a.id==='50.6' && s.gear[slot] && !s.gear['右鞋']) slot='右鞋';
     const from = s.pack.includes(a) ? s.pack : ground(s);
-    if (slot !== '背包' && a.inside?.length && !['手持','眼部','照明'].includes(slot)) return false;
+    if (slot !== '背包' && a.inside?.length && !['手持','眼部','照明','肩背','载具','下装','外套','护甲'].includes(slot)) return false;
     if (!slot || !from.includes(a)) return false;
     if (slot === '背包' && (s.gear[slot] || from === s.pack)) return false;
     const next = structuredClone(from);
     const index = from.indexOf(a);
     if (--next[index].n === 0) next.splice(index, 1);
     const old = s.gear[slot];
+    if (old && from === s.pack && !fitsPack(s,equipped(s,slot))) return false;
     if (
         old &&
-        !insert(next, old, 1, from === s.pack, undefined, undefined, { identified: s.identifiedGear[slot], condition: s.condition[slot], components: s.components[slot], inside: s.loaded[slot] })
+        !insert(next, old, 1, from === s.pack ? packSize(s) : false, undefined, undefined, { identified: s.identifiedGear[slot], condition: s.condition[slot], components: s.components[slot], inside: s.loaded[slot] })
     )
         return false;
     from.splice(0, from.length, ...next);
@@ -393,6 +409,7 @@ export function equip(s: World, a: Stack) {
     s.identifiedGear[slot] = !!a.identified;
     s.condition[slot] = a.condition ?? 1;
     if (slot === '背包') s.pack = a.inside ?? [];
+    if (slot === '载具') s.running = false;
     return true;
 }
 export function unloadWeapon(s: World) {
@@ -406,10 +423,10 @@ export function unloadWeapon(s: World) {
 }
 export function removeGear(s: World, slot: string, toPack: boolean) {
     const id = s.gear[slot];
-    if (!id || (toPack && (!s.gear['背包'] || slot === '背包'))) return false;
+    if (!id || (toPack && (slot === '背包' || !fitsPack(s,equipped(s,slot))))) return false;
     const contents = slot === '背包' ? s.pack : s.loaded[slot];
     if (
-        !insert(toPack ? s.pack : ground(s), id, 1, toPack, undefined, undefined, {
+        !insert(toPack ? s.pack : ground(s), id, 1, toPack ? packSize(s) : false, undefined, undefined, {
             identified: s.identifiedGear[slot],
             condition: s.condition[slot],
             components: s.components[slot],
@@ -796,74 +813,78 @@ export function shelter(s: World) {
 }
 // Condition 106 applies once after wounds tick. Rest (185) reduces both rates.
 export function metabolism(s: World, hours: number, out: boolean, resting: boolean) {
-    const rate = (out ? 0.5 : 1) - (resting ? 0.25 : 0);
+    const rate = (out ? 0.5 : 1) - (resting ? 0.25 : 0) + (s.energy <= 50 && s.energy > 0 ? 0.25 : 0);
+    const sweat = s.core >= 106 ? 1 : s.core >= 102 ? 0.5 : s.core >= 100 ? 0.25 : 0;
     const bleeding = s.wounds.some(w => !w.dressed && w.bleed > 0);
-    s.food = Math.max(0, s.food - hours * rate * 100 / 168);
+    s.food = Math.max(0, s.food - hours * rate * 100 / limits.food);
     const dehydration = (s.diarrhea ? 1.5 : 0) + (s.vomiting ? 1.5 : 0)
         + (s.choleraLate ? 2.5 : 0) + (s.choleraSevere ? 5 : 0);
-    s.water = Math.max(0, s.water - hours * (rate + dehydration + (bleeding ? 0.5 : 0)) * 100 / 72);
+    s.water = Math.max(0, s.water - hours * (rate + sweat + dehydration + (bleeding ? 0.5 : 0)) * 100 / limits.water);
 }
 
-export type Activity = 'wait' | 'rest' | 'sleep';
-export function advance(s: World, activity: Activity, skills: string[] = [], sleepHour = 1) {
-    const camp = shelter(s);
-    const sleeping = activity === 'sleep',
-        resting = activity === 'rest';
-    const before = s.health;
-    const healingRates = healing(s, skills, resting);
-    const out = unconscious(s);
-    s.reserve = Math.min(1, s.reserve + Math.max(0, s.ap));
-    s.turn++;
-    const effects: string[] = [];
+// Movement and a completed hour of combat tick these shared world clocks once.
+export function hourlyEquipmentAndWeather(s:World, effects:string[]) {
     const previous = sky(s).weather;
     weatherTick(s);
     if (sky(s).weather !== previous) effects.push('转' + sky(s).weather);
-    exposure(s, Number(camp.WetTempAdjustMod), location(s), effects, camp.thermal);
-    // Creature.fSleepDebt is represented by the missing portion of the energy bar.
-    const quality = Math.max(0, 1 + camp.fSleepQuality - (s.searchAllergy ? 0.35 : 0));
-    s.energy = sleeping
-        ? 100 - (100 - s.energy) * Math.max(0, 1 - sleepHour * quality / 7)
-        : Math.max(0, Math.min(100, s.energy + (resting ? 4 : -7)));
     for (const tile of Object.values(s.camps))
         for (const site of tile.sites) decay(site.items, kinds);
     tickEquipment(s);
     if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15);
     let spoiled = decay(s.pack, kinds);
+    for (const list of Object.values(s.loaded)) spoiled += decay(list,kinds);
     for (const [tile, list] of Object.entries(s.ground)) {
         const count = decay(list, kinds);
         if (tile === location(s)) spoiled += count;
     }
     if (spoiled) effects.push('食物变质 ×' + spoiled);
+    for (const [slot, id] of Object.entries(s.gear)) {
+        const broken = wear(s, slot, kinds[id].hour);
+        if (broken) effects.push(broken);
+    }
+}
+
+export type Activity = 'wait' | 'rest' | 'sleep';
+export function advance(s: World, activity: Activity, skills: string[] = [], sleepHour = 1) {
+    const camp = shelter(s);
+    const sleeping = activity === 'sleep' || !s.energy,
+        resting = !sleeping && activity === 'rest';
+    const before = s.health;
+    const healingRates = healing(s, skills, resting, sleeping);
+    const out = unconscious(s);
+    s.reserve = Math.min(1, s.reserve + Math.max(0, s.ap));
+    s.turn++;
+    const effects: string[] = [];
+    const quality = sleepQuality(s, camp.fSleepQuality);
+    hourlyEquipmentAndWeather(s,effects);
     illness(s, effects);
-    recover(s, healingRates.rate + Number(camp.m_fHealPerHourMod), effects, healingRates.blood);
-    metabolism(s, 1, out, resting);
+    recover(s, healingRates.rate + Number(camp.m_fHealPerHourMod), effects, healingRates.blood, 1, Math.random, true, healingRates.immune);
+    metabolism(s, 1, out || sleeping, resting && !out);
+    fatigueTick(s,1,sleeping ? sleepHour : 0,quality);
+    exposure(s, Number(camp.WetTempAdjustMod), location(s), effects, camp.thermal, resting || sleeping || out);
     const impaired = painStage(pain(s)) + Number(s.blood < 33) + legPenalty(s);
     if (out && !unconscious(s)) effects.push('恢复意识');
     if (legPenalty(s)) s.reserve = 0;
     if (!s.food) {
-        s.health -= 5;
+        s.health = 0;
         effects.push('饥饿');
     }
     if (!s.water) {
-        s.health -= 10;
+        s.health = 0;
         effects.push('脱水');
     }
     if (!s.energy) {
-        s.health -= 3;
+        s.knockedOut = true;
         effects.push('精疲力竭');
     }
-    if (s.health === before) {
+    if (s.health && s.health === before) {
         if (resting || sleeping)
             s.health += (resting ? 6 : 3) + Math.round(Number(camp.m_fHealPerHourMod) * 100);
     }
     s.health = Math.min(100, Math.max(0, s.health));
     const load = burden(s);
-    s.ap = s.health && !unconscious(s) ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
+    s.ap = s.health && !unconscious(s) ? Math.max(0, 4 - deprivation(s) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 || s.core >= 106 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
     s.movesPerTurn = s.ap;
-    for (const [slot, id] of Object.entries(s.gear)) {
-        const broken = wear(s, slot, kinds[id].hour);
-        if (broken) effects.push(broken);
-    }
     if (s.health !== before) effects.push('健康 ' + (s.health > before ? '+' : '') + (s.health - before));
     s.message = [sleeping ? '睡眠一小时' : resting ? '休息一小时' : '新回合开始', ...effects].join(' · ');
 }

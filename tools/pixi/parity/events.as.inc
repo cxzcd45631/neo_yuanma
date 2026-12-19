@@ -9,6 +9,39 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "survival") {
+            for each (var packID:String in ["5.0","5.1","5.2","5.3","5.4","5.5","5.6","3.0","3.1","3.2","3.3","3.4"]) {
+               var bagProbe:ItemInstance = DataHandler.GetItem(packID);
+               var dims:FlxPoint = bagProbe.ItemDefinition.aCapacities[0];
+               var sizes:Array = [dims.x,dims.y,bagProbe.Weight];
+               for each (var contentID:String in ["4.2","98.1","5.3","13.0","5.5"])
+                  sizes.push(bagProbe.AcceptsItem(DataHandler.GetItem(contentID)));
+               recordEvent("bag/"+packID,sizes);
+            }
+            var climateProbe:Weather = grpWeatherNode.objWeatherLast;
+            p.fCoreTemp = 98.6;
+            p.fFoodDebt = 24;
+            p.fWaterDebt = 12;
+            p.fSleepDebt = 12;
+            recordEvent("limits",[p.fHoursToStarve,p.fHoursToDehydrate,p.fHoursToBlackout,p.fFullyRested]);
+            var history:Array = [];
+            for (var stepIndex:int=0;stepIndex<9;stepIndex++) {
+               if(stepIndex==3) p.AddCondition(p.GetCondition(185));
+               if(stepIndex==5) p.RemoveCondition(p.GetCondition(185));
+               if(stepIndex==6) {
+                  p.Asleep = true;
+               }
+               climateProbe.fTemp = stepIndex<3 ? 60 : 90;
+               climateProbe.bPrecip = stepIndex<3;
+               if(stepIndex==6) p.fSleepQuality = 0.65;
+               var sleepFactor:Number = p.fSleepQuality;
+               p.EndTurn(1,climateProbe);
+               history.push([p.fFoodDebt,p.fWaterDebt,p.fSleepDebt,p.fCoreTemp,sleepFactor,p.fAdjMinSafeTemp]);
+            }
+            recordEvent("history",history);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "medical") {
             for each (var slot:GUIInventoryWound in p.m_vAllWoundSlots) {
                if (slot.m_fCutSeverity <= 0) continue;

@@ -120,7 +120,7 @@ export function leaveTrail(s: World, to: Point, skills: string[]) {
     // AlignCreatureToHex deposits scent on arrival, before paying terrain cost.
     const scent =
         4 +
-        (s.running ? 3 : 0) -
+        (s.running ? 3 : 0) + (s.gear['载具'] ? 3 : 0) -
         (skills.includes('91.5') ? 2 : 0) +
         (s.wounds.some((w) => !w.dressed && w.bleed > 0) ? 2 : 0);
     const strength = arrivalScent(scent, s.ap, s.movesPerTurn ?? 4);
@@ -165,6 +165,7 @@ export function takeStep(s: World, to: Point, terrain: number, skills: string[])
 
 export function fieldAction(s: World, command: string, skills: string[]) {
     if (command === 'main_run') {
+        if (s.gear['载具']) return '拖行载具时无法奔跑。';
         if (!s.running && s.reserve <= 0) return '奔跑储备不足，留出行动点结束回合。';
         s.running = !s.running;
         s.message = s.running ? '开始奔跑，脚印更明显。' : '停止奔跑。';

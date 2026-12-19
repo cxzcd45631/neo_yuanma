@@ -283,6 +283,7 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
         if (remaining && slot && !useCost(id)) {
             condition[slot] = (condition[slot] ?? 1) - kinds[id].use;
             if (condition[slot] <= 0) {
+                if (slot === '背包' ? pack.length : s.loaded[slot]?.length) return '请先清空即将损坏的装备。';
                 delete gear[slot];
                 delete condition[slot];
             }

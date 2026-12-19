@@ -52,7 +52,7 @@ function profile(id: string) {
 
 export function capacity(a: Stack): [number, number] | undefined {
     const grid = kinds[a.id].capacity;
-    if (!grid || grid[0] > 10 || grid[1] > 10) return;
+    if (!grid || (!a.id.startsWith('3.') && (grid[0] > 10 || grid[1] > 10))) return;
     if (a.id === '33.1') return [a.n, 1];
     return a.n === 1 ? grid : undefined;
 }

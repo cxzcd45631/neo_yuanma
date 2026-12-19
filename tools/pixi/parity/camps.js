@@ -94,7 +94,7 @@ export function checkCamps(world, check) {
     sleeper.energy = 30;
     sleeper.front = 80;
     sleeper.fires['20,164'] = 3;
-    const quality = 1 + shelter(sleeper).fSleepQuality;
+    const quality = 1.35 + shelter(sleeper).fSleepQuality;
     advance(sleeper, 'sleep', [], 1);
     check('camp/sleep', sleeper.energy, 30 + 10 * quality);
     sleeper.core = 95;

@@ -143,14 +143,16 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,260,'map2')
     assert saved()['world']['turn']==2
     before=saved()['world']['energy']
+    initial_core=saved()["world"]["core"]
     click(30,280,'camp')
     click(30,280,'camp')
     w=saved()['world']
     tile=w['camps']['20,163']
     quality=1+tile['sites'][tile['selected']]['base'][0]
-    # Cold exposure may offset the first hour of recovery.
-    adjusted=before-3 if w['core']<96.1 or w['core']>100 else before
-    assert abs(w['energy']-(100-(100-adjusted)*(1-quality/7)))<1e-6
+    if 90.1<=initial_core<96.1 or 100<=initial_core<102: quality-=0.35
+    if 102<=initial_core<106: quality-=0.75
+    # Use the initial thermal state before the new hour of exposure.
+    assert abs(w['energy']-(100-(100-before)*(1-quality/7)))<1e-6
     click(30,300,'camp')
     assert saved()['world']['turn']==4
     click(30,430,'map2')
@@ -491,6 +493,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     room=lab_tile['sites'][lab_tile['selected']]
     assert room['id']==8 and sorted(a['id'] for a in room['items'])==['26.2','26.3']
     assert not errors,errors
+    # A fur coat prevents cold from waking the player before the manual wake test.
     # Same camp type, independent inventories. Reload before withdrawing.
     def load_camp():
         page.reload()
@@ -498,7 +501,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
         click(740,51,'camp')
     page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
         scene:'camp',skills:[],event:2115,visited:[2],selected:[],
-        world:{front:78,energy:25,cloud:0,
+        world:{front:78,energy:25,cloud:0,gear:{上衣:'78.4',外套:'78.0',背包:'5.5'},
             camps:{'20,164':{selected:0,sites:[1,1].map(id=>({id,base:[-0.15,0,0,0,0],items:[]}))}},
             ground:{'20,164':[{id:'14.0',n:1,x:0,y:0}]}}
     }))""")
@@ -591,6 +594,24 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert battery()['inside'][0]['n']==1
     click(1230,282,'craft')
     assert not battery()['inside'] and count('98.11')==1 and saved()==original
+    assert not errors,errors
+    # Equip a cart, move cargo outside a backpack's grid, reload and detach.
+    page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'vehicle',skills:[],event:2115,visited:[2],selected:[],world:{
+        ground:{'20,164':[{id:'3.0',x:0,y:0,n:1},{id:'4.2',x:0,y:20,n:1}]}}}))""")
+    click(740,51,'vehicle')
+    click(75,49,'vehicle')
+    assert saved()['world']['gear']['载具']=='3.0'
+    click(75,449,'vehicle',drag=(730,380))
+    assert saved()['world']['loaded']['载具'][0]['x']==11
+    page.reload()
+    ready('menu2')
+    click(740,51,'vehicle')
+    click(905,190,'vehicle')
+    cart=saved()['world']['ground']['20,164'][0]
+    assert cart['id']=='3.0' and cart['inside'][0]['id']=='4.2'
     assert not errors,errors
     browser.close()
     server.shutdown()
