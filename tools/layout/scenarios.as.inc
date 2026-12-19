@@ -8,6 +8,12 @@
             DM.NextEncounter();
             return;
          }
+         if (FlxG.keys.justPressed("F6")) {
+            var limb:GUIInventoryWound = sprPlayer.m_dictSlots[103] as GUIInventoryWound;
+            limb.Damage(0.75,0,0,"","",false);
+            UpdatePlayerUI();
+            return;
+         }
          var duel:Boolean = FlxG.keys.justPressed("F8");
          var forest:Boolean = FlxG.keys.justPressed("F9");
          if (!duel && !forest && !FlxG.keys.justPressed("F4")) return;
@@ -25,6 +31,7 @@
                AlignPlayerToHex(h);
                if (duel) StartBattle(null);
                else UpdatePlayerUI();
+               if (forest) PlayerScavenge();
                return;
             }
          }

@@ -1,6 +1,6 @@
 import { distance, fieldOfView, trackingState } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
-import { medicalState, recover, pain } from './medicine';
+import { medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, sky, weatherTick } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
@@ -19,6 +19,7 @@ type Kind = {
 export const kinds: Record<string, Kind> = {};
 let map: number[][], terrain: Row[];
 let camps: Row[] = [];
+export const searchText = new Map<number,string>();
 const places = new Map<string, Row>();
 export async function initWorld(
     types: Row[],
@@ -39,6 +40,8 @@ export async function initWorld(
     camps = campTypes;
     for (const row of story)
         if (['50', '53', '55', '58'].includes(row.id)) places.set(row.strImg.slice(11, -4), row);
+    for (const row of story)
+        if (['69','43','105','106'].includes(row.id)) searchText.set(+row.id,row.strDesc);
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
         [
@@ -181,6 +184,7 @@ export function freshWorld() {
         site: '',
         alerted: [] as string[],
         tools: [] as string[],
+        searchEvent: 0,
         found: [] as [string, number][],
         defeated: [] as string[],
         health: 100,
@@ -475,11 +479,20 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     s.ground[location(s)] = next;
     s.searched.push(location(s) + '/' + s.site);
     s.found = drops;
+    s.searchEvent = 0;
     s.ap = Math.max(0, s.ap - 1);
     s.message = drops.length ? '搜寻完成，按 Q 查看地面物品。' : '没有找到可用物品。';
     if (accident) {
-        s.energy = Math.max(0, s.energy - 10);
-        s.message += ' 搜寻遇险，精神 -10。';
+        if (s.site === 'Forest01') {
+            const event = [106,105,43][Math.floor(roll()*3)];
+            s.searchEvent = event;
+            if (event === 43) injure(s,hitSite(0.1,0,roll),0.1);
+            if (event !== 106) injure(s,hitSite(0,0.1,roll),0,0.1);
+            s.message += event === 43 ? ' 跌入峡谷。' : event === 105 ? ' 在岩石上滑倒。' : ' 滑下山坡。';
+        } else {
+            s.energy = Math.max(0, s.energy - 10);
+            s.message += ' 搜寻遇险，精神 -10。';
+        }
     }
     if (roll() * 100 >= stats.quiet) {
         const target = nearby(s, false).find(
@@ -515,10 +528,11 @@ export function advance(s: World, activity: Activity) {
     const sleeping = activity === 'sleep',
         resting = activity === 'rest';
     const before = s.health;
+    const out = unconscious(s);
     s.reserve = Math.min(1, s.reserve + Math.max(0, s.ap));
     s.turn++;
-    s.food = Math.max(0, s.food - 100 / 168);
-    s.water = Math.max(0, s.water - 100 / 72);
+    s.food = Math.max(0, s.food - (out ? 50 : 100) / 168);
+    s.water = Math.max(0, s.water - (out ? 50 : 100) / 72);
     const effects: string[] = [];
     const previous = sky(s).weather;
     weatherTick(s);
@@ -538,8 +552,10 @@ export function advance(s: World, activity: Activity) {
     }
     if (spoiled) effects.push('食物变质 ×' + spoiled);
     illness(s, effects);
-    const impaired = pain(s) >= 40 || s.blood < 60;
-    recover(s, 0.1 + Number(camp.m_fHealPerHourMod), effects);
+    recover(s, (out ? 0.15 : 0.1) + Number(camp.m_fHealPerHourMod), effects);
+    const impaired = painStage(pain(s)) + Number(s.blood < 33) + legPenalty(s);
+    if (out && !unconscious(s)) effects.push('恢复意识');
+    if (legPenalty(s)) s.reserve = 0;
     if (!s.food) {
         s.health -= 5;
         effects.push('饥饿');
@@ -558,7 +574,7 @@ export function advance(s: World, activity: Activity) {
     }
     s.health = Math.min(100, Math.max(0, s.health));
     const load = burden(s);
-    s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
+    s.ap = s.health && !unconscious(s) ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
     s.movesPerTurn = s.ap;
     for (const [slot, id] of Object.entries(s.gear)) {
         const broken = wear(s, slot, kinds[id].hour);

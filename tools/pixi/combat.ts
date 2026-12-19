@@ -1,4 +1,4 @@
-import { injure } from './medicine';
+import { injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
 import { tileLight, useGear, wear, ground, insert, location, type World } from './exploration';
 export type Fight = {
     origin: [number, number];
@@ -12,6 +12,8 @@ export type Fight = {
     opening: boolean;
     choice: string;
     last: string;
+    morale?: number;
+    stunned?: boolean;
 };
 export function encounter(origin: [number, number]): Fight {
     return {
@@ -73,7 +75,21 @@ export function decide(pair: 'approach' | 'defend', roll = Math.random) {
     return 1 - roll() ** 2 >= split ? b : a;
 }
 
+// AttackMode.fMorale. The single-opponent model uses the target's weapon
+// and distance, with pain and stun penalties instead of a fixed HP cutoff.
+export const weaponMorale = {拳头:0.05, 爪子:0.5, 撬棍:0.25, 玻璃小刀:0.3, 弹弓:0.2};
+export function moraleMargin(s: World, skills: string[], brave: boolean, roll = Math.random) {
+    const f=s.fight!;
+    const jitter=(2*roll()-1)**3 * 0.0625;
+    const own=weaponMorale.爪子 + (brave ? 0.3 : 0) + jitter
+        + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
+    const threat=weaponMorale[weapon(s)] + (skills.includes('91.3') ? 0.3 : 0)
+        + painMorale(pain(s)) - (f.ambush ? 1 : 0);
+    return own - threat/Math.max(1,f.range);
+}
+
 export function moves(f: Fight, s: World, skills: string[] = []) {
+    if (unconscious(s)) return ['wait'];
     if (!f.visible) return ['37', '32', '34', 'wait'];
     return [
         ...(weapon(s) === '弹弓' && slingShot(f.range, skills.includes('91.16'), 0, false).allowed ? ['41'] : []),
@@ -95,9 +111,11 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
     const light = tileLight(s);
-    const retreat = f.hp < 30 && !f.ambush && f.range === 1;
-    const response = f.range > 1 ? decide('approach',roll) :
-        retreat ? (roll() < 0.5 ? '29' : decide('defend',roll)) : '33';
+    f.morale = moraleMargin(s,skills,dog?.brave ?? false,roll);
+    const retreat = f.morale < 0 && !f.ambush;
+    f.stunned = false;
+    const response = retreat ? (f.range > 1 || roll() < 0.5 ? '29' : decide('defend',roll))
+        : f.range > 1 ? decide('approach',roll) : '33';
     const opposed = response === '43' || response === '44' ? defense[response] : 0;
     if (move === '37' || move === '31') {
         if (dog) {
@@ -133,7 +151,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         }
         if (f.ambush) hit *= 2;
         f.ambush = false;
-        if (landed) f.hp -= hit;
+        if (landed) { f.hp -= hit; f.stunned = hit >= 50; }
         if (equipped !== '拳头') {
             const broken = useGear(s, '手持', trained ? 1 : 2);
             if (broken) log.push(broken);
@@ -164,14 +182,16 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         const protection = (guard ? defense[move] : 0) + (skills.includes('91.3') ? 0.2 : 0);
         const landed = f.range <= 1 && roll() <= meleeChance(protection, light - 0.1);
         if (landed) {
-            const wound = strike('爪子',0.5,roll);
+            const wound = strike('爪子',unconscious(s) ? 1.5 : 0.5,roll);
             const trauma = Math.round(100 * (wound.cut + wound.blunt));
             const loss = Math.max(0, trauma - (s.gear['护甲'] ? 5 : 0) -
                 (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0));
             s.health = Math.max(0, s.health - loss);
-            if (loss >= 5) {
-                injure(s,'上臂');
-                log.push('上臂抓伤出血');
+            if (loss > 0) {
+                const site=hitSite(wound.cut,wound.blunt,roll);
+                const scale=loss/trauma;
+                const injury=injure(s,site,wound.cut*scale,wound.blunt*scale);
+                log.push(site + (fracture(injury) ? '骨折' : injury.bleed ? '抓伤出血' : '挫伤'));
             }
             if (loss && s.gear['护甲']) {
                 const broken = wear(s,'护甲',0.05);

@@ -312,5 +312,29 @@
          var running:Boolean=p.HasCondition(123);
          MovePlayer(dest);
          recordEvent("step",[running,dest.nTerrainCost,p.m_fMovesLeft,p.m_fMoveReserveRemaining,dest.Scent]);
+         for each (arm in [1,7,11,22,34])
+            recordEvent("morale/"+arm,DataHandler.GetAttackMode(arm).m_fMorale);
+         var layoutSlots:Array=[];
+         for each(wound in p.m_vAllWoundSlots)
+            layoutSlots.push([wound.nSlotIndex,wound.m_fProbability,wound.m_fFractureMin]);
+         recordEvent("woundSlots",layoutSlots);
+         wound=p.m_dictSlots[103] as GUIInventoryWound;
+         var priorPain:Number=p.m_fPainLeft;
+         wound.Damage(0.75,0,0,"","",false);
+         recordEvent("armBlow",[wound.m_fBluntSeverity,wound.m_fBleedRate,priorPain-p.m_fPainLeft]);
+         wound.SocketItem(DataHandler.GetItem("22.0"));
+         var healing:Number=p.HealPerHour;
+         wound.EndTurn(1,dt);
+         recordEvent("armSplint",[wound.m_bSplinted,healing,wound.m_fBluntSeverity]);
+         p.m_fPainLeft=p.m_fPainLeftBase;
+         p.UpdateStatus();
+         p.ForceAwake();
+         var moraleBase:Number=p.m_fMorale+p.m_fMoraleHidden;
+         for each(var remaining:Number in [0.8,0.6,0.3,0.24,0.9]){
+            p.m_fPainLeft=remaining*p.m_fPainLeftBase;
+            p.UpdateStatus();
+            recordEvent("shock/"+remaining,[p.HasCondition(178),p.HasCondition(179),p.HasCondition(180),
+                p.HasCondition(18),p.Asleep,p.m_fMorale+p.m_fMoraleHidden-moraleBase]);
+         }
          recordEvent("done",true);
       }

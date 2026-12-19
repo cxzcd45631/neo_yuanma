@@ -4,6 +4,9 @@
 
 | 功能 | 样本键 | 具体比较 |
 | --- | --- | --- |
+| 部位与骨折 | woundSlots、armBlow、armSplint | 17 个伤口槽的顺序、命中概率和骨折阈值，左臂 0.75 钝击的出血、疼痛以及夹板固定一小时后的伤势 |
+| 疼痛和休克 | shock | 逐步下调耐痛余量至 24%，验证原版状态 178、179、180、18，再回调至 90%，检查失去意识仍保留 |
+| 士气 | morale、shock | 对比五种攻击模式的士气值和轻重疼痛的士气修正。另检查同一对手在勇敢与普通状态的撤退选择 |
 | 近战创伤 | strike | 拳头、爪子、撬棍、玻璃小刀每种用 GetWoundLevel 抽样 3000 次，比较射程及切割、钝击均值，绝对容差 0.015 |
 | 格挡、闪避 | guard | 在目标上分别施加 154 和 153，核对防御增量与 2000 次近战判定的命中率，容差 5 个百分点 |
 | 敌人动作 | decision | 分别提供前进与冲锋、闪避与格挡两组候选动作。比较优先级、疲劳值、GetRandomMove 抽样 2000 次的选择比例，容差 5 个百分点 |
@@ -23,7 +26,7 @@
 | 隐匿、奔跑、掩盖和侦查 | hide、run、mask、step、spyClick | 可见度、移动倍率、储备、抵达气味、掩盖前后强度。侦查的行动点依次为 5、5、4 |
 | 追踪、巡逻、伏击 | scentRain、scentDry、move、chase、ambush、detected | 雨天和干燥时气味从 8 到 6 再到 5，AI 单步距离及通行、指定相邻目标的追击落点、两个侦测阈值及未被察觉时近战命中 |
 
-检查数含运行完成标记和辅助断言。随机样本不能证明概率分布。近战只核对护甲结算前的创伤，换算成生命值、护甲减伤和伤口部位仍然简化。敌人以生命值代替士气来决定进攻或退守，未验证完整决策树。掉落会跳过未接入的物品，尚未处理保底、初始随机耐久及全部事故。冷冻机构和草地仍沿用简化物资。弹弓命中试验使用无掩体目标，超出射程时仅检验独立的 CheckAttack 公式，游戏会先检查射程。移植版战斗仍简化了敌人防御和掩体。搜寻对照使用开场位置的地区系数，未覆盖底特律附近的地块。冷降水统一显示为雪，未区分冰雹和雨夹雪。地形样本没有验证整张地图。其他搜寻物、气候随机序列、完整疾病链、普通攻击命中率、敌人种类及长期巡逻决策仍有简化。原版 AI 样本取自地图上的活动生物，无法据此确认狗人专属策略。原版验证配方使用 Recipe.PreSortItems 和 Recipe.Validate，未重放每次背包拖放。
+检查数含运行完成标记和辅助断言。随机样本不能证明概率分布。近战只核对护甲结算前的创伤，换算成生命值、护甲减伤和伤口部位仍然简化。敌人用剩余生命估计疼痛，综合武器、距离、勇敢和晕眩判断士气。尚未验证整棵决策树。掉落会跳过未接入的物品，尚未处理保底、初始随机耐久及全部事故。冷冻机构和草地仍沿用简化物资。弹弓命中试验使用无掩体目标，超出射程时仅检验独立的 CheckAttack 公式，游戏会先检查射程。移植版战斗仍简化了敌人防御和掩体。搜寻对照使用开场位置的地区系数，未覆盖底特律附近的地块。冷降水统一显示为雪，未区分冰雹和雨夹雪。地形样本没有验证整张地图。其他搜寻物、气候随机序列、完整疾病链、普通攻击命中率、敌人种类及长期巡逻决策仍有简化。原版 AI 样本取自地图上的活动生物，无法据此确认狗人专属策略。原版验证配方使用 Recipe.PreSortItems 和 Recipe.Validate，未重放每次背包拖放。
 
 ## 重跑已有样本
 
@@ -52,4 +55,26 @@ bash tools/layout/serve.sh
 ```sh
 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py
 python tools/pixi/parity/check.py
+```
+
+
+## 实机截图
+
+两列为独立运行的截图。原版通过 Ruffle 运行仓库 AS3 场景构建，互动版通过临时存档定位到相同界面。战斗选用树林中的未发现目标，搜寻结果选用原版事件 105，医疗面板选用左臂骨折。两边的附带伤势、装备、消息和天气不完全相同。互动版保留快捷提示与夹板按钮。
+
+| 界面 | AS3 | Pixi |
+| --- | --- | --- |
+| 战斗 | ![原版战斗](screens/as3-battle.png) | ![移植版战斗](screens/pixi-battle.png) |
+| 首次搜寻 | ![原版首次搜寻](screens/as3-forest.png) | ![移植版首次搜寻](screens/pixi-forest.png) |
+| 准备工具 | ![原版准备工具](screens/as3-forestPrep.png) | ![移植版准备工具](screens/pixi-forestPrep.png) |
+| 岩石滑倒 | ![原版岩石滑倒](screens/as3-forestResult.png) | ![移植版岩石滑倒](screens/pixi-forestResult.png) |
+| 左臂骨折 | ![原版左臂骨折](screens/as3-body.png) | ![移植版左臂骨折](screens/pixi-body.png) |
+
+重拍时按上文启动本地服务，在仓库根目录执行以下命令。图片保存在 /tmp 下，文件名前缀分别为 as- 和 port-。搜寻事故和敌人所在的地形会随新档变化。
+
+```sh
+SCENARIOS=1 PROBE_OUT=/tmp/visual.swf bash tools/layout/build.sh
+PROBE_OUT=/tmp/visual.swf python tools/pixi/parity/screens.py
+INJURY=1 PROBE_OUT=/tmp/visual.swf python tools/pixi/parity/screens.py
+python tools/pixi/parity/port_screens.py
 ```

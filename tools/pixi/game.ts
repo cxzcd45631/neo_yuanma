@@ -1,5 +1,5 @@
 import { cooking, consume } from './provisions';
-import { injure, pain, remedies, treat } from './medicine';
+import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
 import { encounter as startFight, moves, weapon, resolve } from './combat';
@@ -7,7 +7,7 @@ import {
     tendFire, cook, butcher,
     sites,
     searchStats,
-    terrainCode, tileLight,
+    terrainCode, tileLight, searchText,
     slotsByItem,
     equip,
     removeGear,
@@ -518,6 +518,19 @@ async function encounter() {
         }
     }
 }
+function incapacitated() {
+    return (scene === 'battle' || scene.startsWith('forest') || Object.values(panels).includes(scene))
+        && unconscious(game.world);
+}
+function waitForRecovery() {
+    if (game.world.fight) {
+        game.world.fight.choice='wait';
+        fightTurn();
+    } else {
+        if (scene !== 'map2') scene = game.scene = 'map2';
+        endTurn();
+    }
+}
 function endTurn(activity: Activity = 'wait') {
     const s = game.world;
     if (activity !== 'wait' && scene !== 'camp') return go('camp');
@@ -565,7 +578,7 @@ function survival() {
         130: [s.energy, '精神', '疲劳'],
         190: [Math.max(0, 100 - Math.abs(98.6 - s.core) * 5), status, status],
         220: [Math.min(100, Math.max(0, (air - 20) * 1.25)), '温度:', '温度:'],
-        250: [Math.min(s.health, s.blood, 100 - pain(s)), s.blood < 60 ? '失血' : pain(s) ? '疼痛' : '健康', '虚弱'],
+        250: [Math.max(0, Math.min(s.health, s.blood, 100 - pain(s))), s.blood < 60 ? '失血' : pain(s) ? '疼痛' : '健康', '虚弱'],
     };
     for (const e of frame.elements) {
         if (e.screen[4] !== 0) continue;
@@ -681,6 +694,7 @@ async function searchPanel() {
     survival();
     const pick = scene === 'forest',
         result = scene === 'forestResult';
+    const tutorial = pick && !s.searched.length;
     const stats = searchStats(s, game.skills);
     const site = sites(s).find((a) => a.key === s.site);
     const confirm = () => {
@@ -702,7 +716,12 @@ async function searchPanel() {
                 ? '环视四周，有几个地方值得搜寻。选择一处地点，或者停止搜寻。'
                 : (stats.description ?? '搜寻' + site?.name + '。可选择工具，或直接确认。');
         }
-        if (e.text && e.x === 593 && !pick) e.height = 290;
+        if (e.text && e.x === 593) {
+            e.height = 350;
+            if (tutorial) e.text.value = searchText.get(69) ?? e.text.value;
+            if (result) e.text.value = searchText.get(s.searchEvent) ??
+                (s.found.length ? '你发现了一些东西！' : '没有找到可用物品。');
+        }
         if (e.height === 8 && e.screen[5] === 334)
             e.width = Math.max(
                 1,
@@ -716,7 +735,13 @@ async function searchPanel() {
             e.screen[4] = 326 - img.width / 2;
             e.screen[5] = 182 - img.height / 2;
         }
-        if (pick && e.width === 200 && e.height === 152) e.tile = terrainCode(s);
+        if (pick && e.width === 200 && e.height === 152) {
+            if (tutorial) {
+                e.width = 520;
+                e.height = 360;
+                e.screen = [1,0,0,1,66,2];
+            } else e.tile = terrainCode(s);
+        }
     }
     label(
         result
@@ -730,6 +755,7 @@ async function searchPanel() {
         80,
     ).camera = 1;
     if (result) {
+        if (s.searchEvent) return;
         let x = 67,
             y = 362,
             row = 0;
@@ -1214,10 +1240,11 @@ function battle() {
         86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + s.energy),
         90: f.visible ? '狗人' : '?',
         92: f.visible ? f.last + '\n\n\n无\n是\n利爪' : '\n\n\n?\n否\n?',
-        93: f.visible ? '状态: 健康 ' + f.hp : '状态: ?',
+        93: f.visible ? '状态: 健康 ' + f.hp + (f.morale === undefined ? '' : f.morale < 0 ? '  怯战' : '  好战') : '状态: ?',
         98: (f.visible ? f.range : '?') + '\n\n低\n艰难',
     };
     for (const e of frame.elements) {
+        if (e.order === 96) e.tile = terrainCode(s);
         if (e.text && fields[e.order] !== undefined) e.text.value = fields[e.order];
         if (e.order === 89 && f.visible) {
             e.image = 'CreDogman.png';
@@ -1254,28 +1281,45 @@ function useMedicine(list: Stack[], item: Stack) {
 
 function medicalPanel() {
     const s = game.world;
-    const bars: Record<number, number> = { 82: s.blood, 87: s.immunity, 92: 100 - pain(s) };
+    const bars: Record<number, number> = { 82: s.blood, 87: s.immunity, 92: Math.max(0,100 - pain(s)) };
     for (const e of frame.elements) {
         if (e.order in bars) {
             e.width = Math.max(1, Math.round(0.59 * bars[e.order]));
             if (!bars[e.order]) e.alpha = 0;
         }
     }
+    for (const w of s.wounds.filter(fracture)) {
+        const hidden = w.site === '左臂' ? [67,68] : w.site === '右臂' ? [69,70] : [];
+        for (const e of frame.elements) if (hidden.includes(e.order)) e.alpha = 0;
+    }
+    const compact = s.wounds.length >= 4;
     let y = 80;
     function line(value: string, color = 0xeeeeee) {
         const row = label(value, 1136, y, 222, 27, color);
-        row.text!.size = 25;
-        y += 28;
+        row.text!.size = compact ? 19 : 25;
+        y += compact ? 21 : 28;
         return row;
     }
     for (const w of s.wounds) {
-        const prefix = w.site === '胸部' ? 'LCC' : 'UAC';
-        const layers = ['CutMild'];
-        if (!w.dressed && w.bleed > 0) layers.push('BloodMild');
-        if (w.infection >= 0.1) layers.push('Infect');
-        for (const layer of layers) add('x2_Wound' + prefix + layer + '.png', 418, 48, 484, 564);
-        line(w.site + (w.dressed ? ' 已包扎' : w.bleed > 0 ? ' 出血' : ' 划伤') + ' ' + Math.ceil(w.cut*100) + '%', w.dressed ? 0x98cf84 : 0xff764c);
-        if (w.infection >= 0.1) line(w.site + '感染', 0xffad45);
+        const prefix = woundSlots.find(slot => slot[1] === w.site)?.[2] ?? (w.site === '胸部' ? 'LCC' : 'UAC');
+        const layers: string[] = [];
+        const grade = (v:number) => v >= 0.67 ? 'Severe' : v >= 0.33 ? '' : 'Mild';
+        if (w.blunt) layers.push('Bruise' + (bone(w.site) ? grade(w.blunt) : w.blunt >= 0.5 ? 'Severe' : ''));
+        if (!bone(w.site)) {
+            if (w.cut) layers.push('Cut' + grade(w.cut));
+            if (!w.dressed && w.bleed > 0) layers.push('Blood' + grade(w.bleed));
+            if (w.infection >= 0.1) layers.push('Infect');
+        }
+        for (const layer of layers) {
+            const overlay=add('x2_Wound' + prefix + layer + '.png',418,48,484,564);
+            if (prefix === 'LAC' ? w.site.startsWith('左') : w.site.startsWith('右'))
+                overlay.screen=[-1,0,0,1,902,48];
+        }
+        const status = fracture(w) ? (w.splinted ? '骨折已固定' : '骨折') :
+            w.dressed ? '已包扎' : w.bleed > 0 ? '出血' : w.cut ? '划伤' : '挫伤';
+        line(w.site + ' ' + status + (compact && w.infection >= 0.1 ? '感染 ' : ' ') + Math.ceil(Math.max(w.cut,w.blunt ?? 0)*100) + '%',
+            w.dressed || w.splinted ? 0x98cf84 : 0xff764c);
+        if (!compact && w.infection >= 0.1) line(w.site + '感染', 0xffad45);
     }
     if (s.dirtyWater || s.toxicWater) line('饮水风险待观察', 0xffad45);
     if (s.diarrhea) line('腹泻 ' + s.diarrhea + 'h', 0xffad45);
@@ -1286,7 +1330,7 @@ function medicalPanel() {
     if (s.poison) line('食物中毒 ' + s.poison + 'h', 0xff764c);
     if (s.antibiotic) line('增强免疫力 ' + s.antibiotic + 'h', 0x98cf84);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
-    if (pain(s) >= 40 || s.blood < 60) line('行动受限', 0xff764c);
+    if (painStage(pain(s)) || s.blood < 33) line(unconscious(s) ? '休克，失去意识' : '行动受限', 0xff764c);
     const treatment = s.wounds.length ? { ...remedies, '98.1': '清洗伤口' } : remedies;
     for (const [id, name] of Object.entries(treatment)) {
         const list = s.pack.some(a => a.id === id) ? s.pack : ground(s);
@@ -1375,6 +1419,13 @@ async function refresh() {
         else if (scene === 'battle') battle();
         else if (scene.startsWith('forest')) await searchPanel();
         else if (Object.values(panels).includes(scene)) await world();
+        if (incapacitated()) {
+            actions.clear();
+            const row = label('失去意识 · 点击等待或按空格', 475, 295, 535, 54, 0xffad45);
+            row.solid=true;
+            row.background='#222222';
+            action(row,'等待',waitForRecovery);
+        }
         frame.elements.forEach((e, i) => {
             if (!frame.maps?.length) e.order = i;
         });
@@ -1431,6 +1482,11 @@ async function start() {
     });
     window.addEventListener('keydown', (e) => {
         if (busy || dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (incapacitated()) {
+            if (e.key === ' ') { e.preventDefault(); waitForRecovery(); }
+            else if (e.key === 'Escape') go('pause');
+            return;
+        }
         if (e.key === 'Escape') leave();
         else if (scene === 'battle' && e.key === 'Enter') fightTurn();
         else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) confirmChoice();

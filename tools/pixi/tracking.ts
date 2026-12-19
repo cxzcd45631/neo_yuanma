@@ -2,7 +2,7 @@ import type { World } from './exploration';
 
 type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
-type Dog = Point & { home: string; hp: number; target?: Point; memory: number };
+type Dog = Point & { home: string; hp: number; brave?: boolean; target?: Point; memory: number };
 type Passable = (x: number, y: number) => boolean;
 export const key = (p: Point) => p.x + ',' + p.y;
 const point = ({x, y}: Point) => ({x, y});
@@ -36,7 +36,7 @@ export function populate(s: World, passable: Passable) {
         known.add(home);
         s.spawned.push(home);
         if (home !== key(s) && !s.dogs.some(d => key(d) === home))
-            s.dogs.push({ x, y, home, hp: 60, memory: 0 });
+            s.dogs.push({ x, y, home, brave: Math.random() < 0.8, hp: 60, memory: 0 });
     }
     for (let y = s.y - 10; y <= s.y + 10; y++)
         for (let x = s.x - 5; x <= s.x + 5; x++)

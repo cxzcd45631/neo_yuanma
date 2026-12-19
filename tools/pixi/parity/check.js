@@ -1,8 +1,8 @@
 import {initData} from '../story';
 import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, drawLoot, siteTable, search, sites, advance} from '../exploration';
-import {strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
+import {weaponMorale, moraleMargin, strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
 import {exposure, sky} from '../climate';
-import {injure, pain, treat, tickWound, recover} from '../medicine';
+import {slots,bone,fracture,painStage,painMorale,unconscious,updateShock,injure, pain, treat, tickWound, recover} from '../medicine';
 import {cooking, consume, decay, illness} from '../provisions';
 import {patrol, takeStep, arrivalScent, fieldAction, inspect, movementCost, canDetect, visibility, fieldOfView, distance, key} from '../tracking';
 
@@ -22,6 +22,32 @@ window.compare = async r => {
     }
     const tile = '20,164';
     const world = () => ({...freshWorld(),front:45,cloud:0});
+    check('woundSlots',slots.map(([id,site,,prob])=>[id,prob,bone(site)?0.67:1]),r.woundSlots);
+    const patient=world();
+    const arm=injure(patient,'左臂',0,0.75);
+    check('armBlow',[arm.blunt,arm.bleed,pain(patient)/100],r.armBlow);
+    if (!fracture(arm) || treat(patient,'22.0')) throw Error('Splint failed');
+    tickWound(arm,r.armSplint[1]);
+    check('armSplint',[arm.splinted,arm.blunt],[r.armSplint[0],r.armSplint[2]]);
+    const shock=world();
+    for (const remaining of [0.8,0.6,0.3,0.24,0.9]) {
+        const amount=(1-remaining)*100;
+        updateShock(shock,amount);
+        const stage=painStage(amount);
+        const event='shock/'+remaining;
+        const out=unconscious(shock);
+        check(event,[stage===1,stage===2,stage===3,shock.knockedOut,out],r[event].slice(0,5));
+        if (!out) check(event+'/morale',painMorale(amount),r[event][5]);
+    }
+    advance(shock,'wait');
+    if (unconscious(shock) || !shock.ap) throw Error('Expected recovery after shock');
+    for (const [id,name] of Object.entries({1:'拳头',7:'爪子',11:'撬棍',22:'玻璃小刀',34:'弹弓'}))
+        check('morale/'+id,weaponMorale[name],r['morale/'+id]);
+    const duelState=world();
+    duelState.gear['手持']='21.0';
+    duelState.fight={...encounter([20,164]),range:1,hp:20};
+    if (moraleMargin(duelState,[],false,()=>0.5)>=0 || moraleMargin(duelState,[],true,()=>0.5)<=0)
+        throw Error('Courage should affect a close duel');
     check('clock',r.clock.map((_,i)=>sky({...world(),turn:i+19}).period),r.clock);
     for(const hour of [6,12,22]) {
         const [vision,min,coords]=r['sight/'+hour];

@@ -1,34 +1,84 @@
 import type { World } from './exploration';
 
-type Site = '胸部' | '上臂';
-type Wound = { site: Site; dressed: boolean; cut: number; infection: number; bleed: number };
+// GUIInventory.AddWound order matters: each eligible slot gets its own roll.
+export const slots = [
+    [100,'左上臂','UAC',0.1],[111,'右上臂','UAC',0.1],[101,'头部','HC',0.1],
+    [102,'右下臂','LAC',0.1],[112,'左下臂','LAC',0.1],[103,'左臂','AF',0.1],
+    [113,'右臂','AF',0.1],[104,'上胸部','UCC',0.25],[105,'下胸部','LCC',0.35],
+    [106,'上腹部','USC',0.3],[107,'下腹部','LSC',0.25],[108,'左大腿','ULC',0.25],
+    [114,'右大腿','ULC',0.1],[109,'左小腿','LLC',0.1],[115,'右小腿','LLC',0.1],
+    [110,'左腿','LF',0.1],[116,'右腿','LF',0.1],
+] as const;
+type Site = typeof slots[number][1] | '胸部' | '上臂';
+type Wound = { site: Site; dressed: boolean; cut: number; infection: number; bleed: number;
+    blunt?: number; splinted?: boolean };
 
-export function medicalState() {
-    return { wounds: [] as Wound[], blood: 100, immunity: 100, antibiotic: 0, analgesic: 0 };
+export function bone(site: Site) {
+    return ['左臂','右臂','左腿','右腿'].includes(site);
+}
+export function fracture(w: Wound) {
+    return bone(w.site) && (w.blunt ?? 0) >= 0.67;
+}
+export function hitSite(cut: number, blunt: number, roll = Math.random): Site {
+    const candidates = slots.filter(([,site]) => blunt > cut || !bone(site));
+    return (candidates.find(slot => roll() <= slot[3]) ?? candidates[candidates.length-1])[1];
+}
+export function painStage(amount: number) {
+    return amount > 75 ? 3 : amount > 50 ? 2 : amount > 25 ? 1 : 0;
+}
+export function painMorale(amount: number) {
+    return [0,-0.15,-0.3,0][painStage(amount)];
+}
+export function legPenalty(s: World) {
+    return 3 * s.wounds.filter(w=>fracture(w) && w.site.endsWith('腿')).length;
+}
+export function unconscious(s: World) {
+    return s.knockedOut || painStage(pain(s)) === 3;
+}
+export function updateShock(s: World, amount = pain(s), elapsed = false) {
+    if (painStage(amount) === 3) s.knockedOut = true;
+    else if (elapsed) s.knockedOut = false;
+    if (s.knockedOut) s.ap = 0;
 }
 
-export function injure(s: World, site: Site) {
+export function medicalState() {
+    return { knockedOut: false, wounds: [] as Wound[], blood: 100, immunity: 100, antibiotic: 0, analgesic: 0 };
+}
+
+export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2, blunt = 0) {
     const w = s.wounds.find(w => w.site === site) ?? { site, dressed: false, cut: 0, bleed: 0, infection: 0 };
     if (!s.wounds.includes(w)) s.wounds.push(w);
-    w.dressed = false;
-    w.cut = Math.min(1, w.cut + (site === '胸部' ? 0.1 : 0.2));
-    w.bleed = Math.max(w.bleed, w.cut);
-    w.infection = Math.min(1, w.infection + Math.random() * 0.05);
+    w.blunt = Math.min(1,(w.blunt ?? 0) + blunt);
+    if (cut > 0) {
+        w.dressed = false;
+        w.cut = Math.min(1,w.cut + cut);
+        w.bleed = Math.max(w.bleed,w.cut);
+        w.infection = Math.min(1,w.infection + Math.random()*0.05);
+    } else if (!bone(site) && w.blunt > 0.5) {
+        w.bleed = Math.min(1,w.bleed + w.blunt - 0.5);
+    }
+    updateShock(s);
+    return w;
 }
 
 export function pain(s: World) {
-    const total = s.wounds.reduce((n, w) => n + (w.cut + w.infection) * 33, s.poisonLate ? 30 : 0);
+    const total = s.wounds.reduce((n, w) => n + Math.min(1,w.cut + (w.blunt ?? 0) + w.infection) * 33, s.poisonLate ? 30 : 0);
     return Math.max(0, total - (s.analgesic ? 25 : 0));
 }
 
 export const remedies: Record<string, string> = {
-    '4.2': '干净的布', '55.3': '止痛药', '55.4': '抗生素',
+    '22.0': '粗制夹板', '4.2': '干净的布', '55.3': '止痛药', '55.4': '抗生素',
 };
 
 // Conditions 171 and 82 reset their timers on another dose.
 export function treat(s: World, id: string) {
-    if (id === '4.2') {
-        const wound = s.wounds.find(w => !w.dressed);
+    if (id === '22.0') {
+        const wound = s.wounds.find(w => fracture(w) && !w.splinted);
+        if (!wound) return '没有需要固定的骨折。';
+        wound.splinted = true;
+        s.message = wound.site + '已用夹板固定。';
+    } else if (id === '4.2') {
+        const wound = s.wounds.find(w => !w.dressed && (w.cut || w.bleed));
         if (!wound) return '没有需要包扎的伤口。';
         wound.dressed = true;
         s.message = wound.site + '已包扎，出血停止。';
@@ -51,9 +101,12 @@ export function treat(s: World, id: string) {
 }
 
 // GUIInventoryWound.EndTurn updates infection before healing and staunching.
-export function tickWound(w: Wound, rate: number) {
+export function tickWound(w: Wound, rate: number, roll = Math.random) {
+    const bluntRate = fracture(w) && !w.splinted ? rate * (2*roll()-1)**3 / 2 : rate;
     w.infection *= 1 + w.cut * 0.1;
     w.cut *= 1 - rate * (1 - w.infection) * 0.5;
+    w.blunt = Math.min(1,(w.blunt ?? 0) * (1 - bluntRate * (1 - w.infection) * 0.5));
+    if (w.blunt < 0.01) w.blunt = 0;
     if (w.cut < 0.01) w.cut = w.infection = 0;
     w.infection = Math.min(1, w.infection);
     w.bleed = w.bleed < 0.1 ? 0 : Math.max(0, w.bleed * (1 - 5 * rate));
@@ -68,14 +121,15 @@ export function recover(s: World, rate: number, effects: string[]) {
             effects.push(w.site + '出血');
         }
         s.immunity -= w.infection * w.cut * 100;
-        if (!w.cut) effects.push(w.site + '伤口愈合');
+        if (!w.cut && !w.blunt) effects.push(w.site + '伤口愈合');
     }
-    s.wounds = s.wounds.filter(w => w.cut > 0);
-    if (!s.blood) s.health = 0;
+    s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt);
+    if (s.blood < 10) s.health = 0;
     s.blood = Math.min(100, s.blood + 0.078125 * Math.max(1, (100 - s.blood) / 10));
     const restore = 0.6 + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0);
     s.immunity = Math.max(0, Math.min(100, s.immunity + restore));
     if (!s.immunity) s.health -= 5;
     if (s.antibiotic) s.antibiotic--;
     if (s.analgesic) s.analgesic--;
+    updateShock(s,pain(s),true);
 }
