@@ -1,5 +1,7 @@
 # NEO Scavenger（汉化整合版 v1.15）反推源码工程
 
+[核心系统移植任务待办](docs/核心系统移植任务待办.md)
+
 [Windows + WSL 2 环境搭建、原版运行与四项开发工具测试](docs/WSL-Flash.md)
 
 这是从 `..\NEOScavenger.exe` / 原版 SWF 里**反编译并修到能编译、能运行**的 AS3 工程。
