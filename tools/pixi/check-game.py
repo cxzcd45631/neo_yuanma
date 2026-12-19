@@ -642,5 +642,20 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     story(141)
     assert saved()['world']['plot']['flags']['130']==-1
     assert not errors,errors
+    # A scripted character remains visible after leaving the event and reloading.
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'cryo',skills:[],event:1581,
+        visited:[2],selected:[],world:{x:30,y:100,turn:8,plot:{active:true,characters:[
+        {x:30,y:102,source:23,creature:19,event:1581,name:'圣父多洛雷斯',image:'CreHuman.png'}]}}}))""")
+    click(740,51,'cryo')
+    story(1)
+    assert saved()['world']['plot']['characters'][0]['creature']==19
+    page.reload()
+    ready('menu2')
+    click(740,51,'map2')
+    page.mouse.move(760,340)
+    assert '剧情人物' in page.inner_text('aside')
+    assert not errors,errors
     browser.close()
     server.shutdown()

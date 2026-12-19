@@ -4,6 +4,7 @@ import { exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds
 import { generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { injure } from './medicine';
+import { ring } from './tracking';
 
 type Row = Record<string,string>;
 type Route = ResponsePath & { chance:number; counts: number[]; uses:number; hours:number; hexes:number; complexity:number };
@@ -14,15 +15,23 @@ const conditions = new Map<number,Row>();
 const returns = new Map<string,number[]>();
 const groups = new Map<string,Set<string>>();
 const triggers = new Map<number,Row>();
+const sources = new Map<number,Row>();
+const creatures = new Map<number,Row>();
 const randomCandidates: string[] = [];
 const randomTerrain: string[] = [];
+let mapHeight=0;
+let mapWidths:number[]=[];
 // Fixed locations and terrain discoveries. The opening and lab have their own UI.
 const supported = [3,4,5,6,9,10,11,12,13,15,17,18,19,114,115,117,118,119,123,124,125,126,132];
 const numbers = (text:string) => (text || '').split(',').map(Number).filter(Boolean);
 export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], ingredients:Row[],
-    loot:Map<string,string>, scenes:Map<number,Encounter>, maps:Row[]) {
+    loot:Map<string,string>, scenes:Map<number,Encounter>, maps:Row[], sourceRows:Row[], creatureRows:Row[]) {
+    for (const row of sourceRows) sources.set(+row.id,row);
+    for (const row of creatureRows) creatures.set(+row.id,row);
     for (const row of rules) if (supported.includes(+row.id) || (row.strName ?? '').includes('me_')) triggers.set(+row.id,row);
     const map = maps.find(row=>row.id==='2')?.strDef.trim().split(/\r?\n/).map(line=>line.split(',').map(Number)) ?? [];
+    mapHeight=map.length;
+    mapWidths=map.map(line=>line.length);
     randomCandidates.length=0;
     randomTerrain.length=0;
     map.forEach((line,y)=>line.forEach((code,x)=>{
@@ -279,8 +288,33 @@ function useRoute(s:World, route:Route) {
     }
     return true;
 }
+function removeCondition(s:World,id:number) {
+    if (s.plot.flags[id]===undefined) return;
+    delete s.plot.flags[id];
+    s.plot.immunities ??= [];
+    const rule=conditions.get(id);
+    if (!rule) return;
+    for (const entry of (rule.aEffects||'').split(';')) {
+        const [effect,args='']=entry.split('=');
+        if (effect==='SetImmunity') for (const n of numbers(args)) {
+            if (n>0) s.plot.immunities=s.plot.immunities.filter(id=>id!==n);
+            else if (!s.plot.immunities.includes(-n)) s.plot.immunities.push(-n);
+        }
+        if (effect==='ChainCondition') for (const n of numbers(args)) apply(s,-n);
+        if (effect==='AddSkill' || effect==='AddTrait') {
+            s.plot.skillsAdded=s.plot.skillsAdded.filter(id=>id!==args);
+            if (!s.plot.skillsRemoved.includes(args)) s.plot.skillsRemoved.push(args);
+        }
+        if (effect==='RemoveSkill' || effect==='RemoveTrait') {
+            s.plot.skillsRemoved=s.plot.skillsRemoved.filter(id=>id!==args);
+            if (!s.plot.skillsAdded.includes(args)) s.plot.skillsAdded.push(args);
+        }
+    }
+}
 function apply(s:World,id:number) {
-    if (id<0) {delete s.plot.flags[-id]; return;}
+    if (id<0) {removeCondition(s,-id); return;}
+    s.plot.immunities ??= [];
+    if (s.plot.immunities.includes(id)) return;
     const rule=conditions.get(id);
     if (!rule || id===1) return;
     if (id===222 || id===223 || id===224) { s.plot.flags[id]=-1; return; }
@@ -312,6 +346,13 @@ function apply(s:World,id:number) {
             if (!s.plot.skillsRemoved.includes(args)) s.plot.skillsRemoved.push(args);
         }
         if (effect==='ChainCondition') for (const next of numbers(args)) apply(s,next);
+        if (effect==='SetImmunity') for (const next of numbers(args)) {
+            if (next>0 && !s.plot.immunities.includes(next)) s.plot.immunities.push(next);
+            if (next<0) s.plot.immunities=s.plot.immunities.filter(id=>id!==-next);
+        }
+        if (effect==='AddItemGround') {
+            for (const item of generateFinds(args.split(',')[0],Math.random,false,0,false,false)) pendingPlotLoot(s).push(item);
+        }
         if (effect==='EndGame') s.plot.ending=Number(args.split(',')[0]);
     }
 }
@@ -319,13 +360,26 @@ export function expirePlotConditions(s:World,roll=Math.random) {
     for (const [key,expiry] of Object.entries(s.plot.flags)) {
         if (expiry<0 || expiry>s.turn) continue;
         const id=Number(key), rule=conditions.get(id);
-        delete s.plot.flags[id];
+        removeCondition(s,id);
         if (!rule) continue;
         const chances=(rule.vChanceNext||'').split(',').map(Number);
         (rule.vIDNext||'').split(',').map(Number).forEach((next,i)=>{
             if (next && roll() < (chances[Math.min(i,chances.length-1)] ?? 0)) apply(s,next);
         });
     }
+}
+function spawnPlotCharacters(s:World,event:number,row:Row,roll=Math.random) {
+    const source=sources.get(+row.nCreatureID);
+    const creature=source && creatures.get(+source.nCreatureID);
+    if (!source || !creature) return;
+    const [radius,index]=(row.ptCreatureHex||'0,0').split(',').map(Number);
+    const pos=radius ? ring(s,radius)[index] : {x:s.x,y:s.y};
+    if (!pos || pos.y<0 || pos.y>=mapHeight || pos.x<0 || pos.x>=mapWidths[pos.y]) return;
+    // AS3 assigns the sampled value to an int before entering the loop.
+    const count=Math.floor(+source.nMin+roll()*+source.nMax);
+    s.plot.characters ??= [];
+    for (let i=0;i<count;i++) s.plot.characters.push({...pos,creature:+creature.id,source:+source.id,event,
+        name:creature.strNamePublic||creature.strName,image:creature.strImg});
 }
 export function pendingPlotLoot(s:World) {
     s.plot.pendingByLocation ??= {};
@@ -360,6 +414,10 @@ export function enterPlace(s:World,id:number,route?:Route) {
     }
     s.plot.active=true;
     s.plot.money-=+row.fPrice;
+    const teleport=(row.ptTeleport||'').split(',');
+    const [x,y]=teleport.map(Number);
+    if (teleport.length>1 && (x || y)) {s.x=x;s.y=y;initializeTerrainGround(s);}
+    spawnPlotCharacters(s,id,row);
     for (const n of numbers(row.aConditions)) apply(s,n);
     for (const marker of (row.aMinimapHexes||'').split(',')) {
         const [pos,title]=marker.split('=');
@@ -368,8 +426,6 @@ export function enterPlace(s:World,id:number,route?:Route) {
         if (title) s.plot.markers[key]=title;
         else delete s.plot.markers[key];
     }
-    const [x,y]=(row.ptTeleport||'').split(',').map(Number);
-    if (x && y) {s.x=x;s.y=y;initializeTerrainGround(s);}
     const key=location(s);
     s.plot.entrances[key]??=[];
     for (const [item,n] of drawLoot(row.nRemoveTreasureID)) {

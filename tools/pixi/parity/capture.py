@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     click(760,293)
     wait(800)
     page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
-    suite = next((name for name in ('story_more','story','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
+    suite = next((name for name in ('story_effects','story_more','story','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
     if suite != 'reference':
         page.evaluate("name=>{window.probeReady=()=>window.startProbe?name:false}",suite)
     page.evaluate('window.startProbe=true')

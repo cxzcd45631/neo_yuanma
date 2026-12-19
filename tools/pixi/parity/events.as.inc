@@ -9,6 +9,23 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "story_effects") {
+            p.RemoveCondition(p.GetCondition(198));
+            p.AddCondition(p.GetCondition(64),false,false);
+            p.AddCondition(p.GetCondition(198),false,false);
+            var blockedEffect:Boolean=p.HasCondition(198);
+            p.RemoveCondition(p.GetCondition(64));
+            p.AddCondition(p.GetCondition(198),false,false);
+            recordEvent("immunity",[blockedEffect,p.HasCondition(198)]);
+            p.RemoveCondition(p.GetCondition(198));
+            var sourceProbe:SourceCreature=DataHandler.GetCreatureSource(23);
+            var ringProbe:FlxPoint=MapUtils.GetHexRing(new FlxPoint(30,100),1)[2].GetHexCoords();
+            recordEvent("source/23",[sourceProbe.m_nCreatureID,sourceProbe.m_nMin,sourceProbe.m_nMax,ringProbe.x,ringProbe.y]);
+            var soldierProbe:SourceCreature=DataHandler.GetCreatureSource(29);
+            recordEvent("source/29",[soldierProbe.m_nCreatureID,soldierProbe.m_nMin,soldierProbe.m_nMax]);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "story_more") {
             var flags:Array=[];
             for each(var flagID:int in [222,223,224,225,412,420]) flags.push(p.HasCondition(flagID));

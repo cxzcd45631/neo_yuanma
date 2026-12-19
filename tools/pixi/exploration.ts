@@ -143,6 +143,7 @@ export function freshWorld() {
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
             skillsAdded: [] as string[], skillsRemoved: [] as string[], ending: 0,
+            immunities: [] as number[], characters: [] as {x:number;y:number;creature:number;source:number;event:number;name:string;image:string}[],
         },
         searched: [] as string[],
         searchLocations: {} as Record<string, string[]>,

@@ -470,7 +470,7 @@ function skillGrid() {
         });
     }
 }
-function showPlace(id:number) {
+function syncPlotEffects() {
     const plot=game.world.plot;
     game.skills=game.skills.filter(id=>!plot.skillsRemoved.includes(id));
     for (const id of plot.skillsAdded) if (!game.skills.includes(id)) game.skills.push(id);
@@ -485,6 +485,10 @@ function showPlace(id:number) {
         modal((ending?.title ?? '旅程结束')+'\n\n'+(ending?.description ?? '你的旅程在这里告一段落。'));
         return;
     }
+}
+function showPlace(id:number) {
+    syncPlotEffects();
+    if (game.world.plot.ending) return;
     game.event=id;
     game.selected=[];
     go('cryo');
@@ -627,6 +631,8 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     stopSleep();
     advance(s, activity, game.skills, hour || 1);
     expirePlotConditions(s);
+    syncPlotEffects();
+    if (s.plot.ending) return;
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
@@ -1042,10 +1048,19 @@ function landscape(mini: boolean) {
         });
         const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
         const actor = s.roamers.find(a => key(a) === key(t));
+        const plotCharacters=(s.plot.characters ?? []).filter(a=>key(a)===key(t));
         const scouted = s.inspected === key(t);
         const spotted = dog && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'));
         const trail = s.tracks[key(t)];
         let hint = '';
+        if (plotCharacters.length && t.visible) {
+            const names=plotCharacters.map(a=>a.name).join('、');
+            hint='剧情人物 · '+names+'（活动尚未实现）';
+            if (!mini) {
+                const icon=add(plotCharacters[0].image,710+dx,253+dy,100,77);
+                if (distance>1) action(icon,hint,()=>notify(hint));
+            }
+        }
         if (!mini && trail && t.visible && (scouted || tracker || trail.age <= 1)) {
             const dir = 2 * (trail.to.x - t.x) + (trail.to.y & 1) - (t.y & 1);
             const arrow = trail.to.y < t.y ? ['↖','↑','↗'] : ['↙','↓','↘'];
@@ -1759,6 +1774,8 @@ function fightTurn() {
     const hour=s.turn;
     resolve(s, game.skills);
     if (s.turn!==hour) expirePlotConditions(s);
+    syncPlotEffects();
+    if (s.plot.ending) return;
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');

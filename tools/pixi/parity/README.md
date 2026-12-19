@@ -135,3 +135,5 @@ actions.json 的最后一组回合来自开局逃离后生成一只鹿和一名�
 - parity/places.js 另测排队、技能条件、概率边界、扣费、重复进入、传送、实验室及奖励保护。check-game.py 测实际移动、选项、读档及场景切换。
 
 补充样本使用 `STORY_MORE=1 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py`，写入 story-more.json。探针在开场后读取条件 222、223、224、225、412、420，并以该角色直接调用事件 219 的应答逻辑。该角色有医务技能，100 次选择 90.6 均进入 223。空 94.0 医疗箱返回 219，装入 94.1 后返回 222。工具实际扣除、跨地块待领取奖励和随机坐标由移植版测试覆盖，未在原版完整界面实测。
+
+使用 `STORY_EFFECTS=1 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py` 采集 story-effects.json。探针依次增加条件 64 和 198，移除 64 后再次增加 198，记录免疫生效和解除。另读取角色来源 23、29 的生物和数量参数，以及 (30,100) 周围第 2 个一格位置。人物生成和存档、矿山连续分支属于移植版自测，尚未在原版完整剧情中验证。
