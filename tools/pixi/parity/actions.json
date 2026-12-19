@@ -1,0 +1,321 @@
+{
+  "stages": [
+    {
+      "label": "before",
+      "data": {
+        "weather": {
+          "cloud": false,
+          "temperatureF": 29.901596901007014,
+          "precipitation": false
+        },
+        "date": 2988597600000,
+        "hour": 6,
+        "player": {
+          "x": 20,
+          "y": 163,
+          "ap": 5,
+          "blood": 1,
+          "foodDebt": 0,
+          "waterDebt": 0,
+          "temperatureF": 98.6,
+          "rest": false,
+          "sleep": false,
+          "conditions": {
+            "53": {
+              "duration": 0,
+              "name": "精通医学",
+              "count": 1
+            }
+          },
+          "wounds": {
+            "102": {
+              "pain": 0.1,
+              "infection": 0.04508809500839561,
+              "blunt": 0,
+              "name": "左下臂",
+              "bleeding": 0.1,
+              "cut": 0.1,
+              "staunched": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "label": "after",
+      "data": {
+        "weather": {
+          "cloud": true,
+          "temperatureF": 30.588840238505558,
+          "precipitation": true
+        },
+        "date": 2988601200000,
+        "hour": 7,
+        "player": {
+          "x": 20,
+          "y": 163,
+          "ap": 4,
+          "blood": 0.9707812499999999,
+          "foodDebt": 1,
+          "waterDebt": 1.5,
+          "temperatureF": 85.22991453678776,
+          "rest": false,
+          "sleep": false,
+          "conditions": {
+            "11": {
+              "duration": 0,
+              "name": "寒冷",
+              "count": 1
+            },
+            "53": {
+              "duration": 0,
+              "name": "精通医学",
+              "count": 1
+            },
+            "106": {
+              "duration": 0,
+              "name": "流血",
+              "count": 1
+            }
+          },
+          "wounds": {
+            "102": {
+              "pain": 0.13885774879018892,
+              "infection": 0.04553897595847957,
+              "blunt": 0,
+              "name": "左下臂",
+              "bleeding": 0.03,
+              "cut": 0.09331877283170936,
+              "staunched": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "label": "combat.before",
+      "data": {
+        "weather": {
+          "cloud": true,
+          "temperatureF": 30.588840238505558,
+          "precipitation": true
+        },
+        "date": 2988601200000,
+        "hour": 7,
+        "player": {
+          "x": 20,
+          "y": 163,
+          "ap": 4,
+          "blood": 0.9707812499999999,
+          "foodDebt": 1,
+          "waterDebt": 1.5,
+          "temperatureF": 85.22991453678776,
+          "range": 23,
+          "rest": false,
+          "sleep": false,
+          "conditions": {
+            "11": {
+              "duration": 0,
+              "name": "寒冷",
+              "count": 1
+            },
+            "53": {
+              "duration": 0,
+              "name": "精通医学",
+              "count": 1
+            },
+            "106": {
+              "duration": 0,
+              "name": "流血",
+              "count": 1
+            }
+          },
+          "wounds": {
+            "102": {
+              "pain": 0.13885774879018892,
+              "infection": 0.04553897595847957,
+              "blunt": 0,
+              "name": "左下臂",
+              "bleeding": 0.03,
+              "cut": 0.09331877283170936,
+              "staunched": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "label": "combat.after",
+      "data": {
+        "weather": {
+          "cloud": true,
+          "temperatureF": 34.67295870458656,
+          "precipitation": true
+        },
+        "date": 2988601236000,
+        "hour": 7,
+        "player": {
+          "x": 20,
+          "y": 163,
+          "ap": 4,
+          "blood": 0.9707880624999999,
+          "foodDebt": 1.01,
+          "waterDebt": 1.51,
+          "temperatureF": 85.14103966504238,
+          "range": 22,
+          "lastMove": "撤离",
+          "rest": false,
+          "sleep": false,
+          "conditions": {
+            "11": {
+              "duration": 0,
+              "name": "寒冷",
+              "count": 1
+            },
+            "53": {
+              "duration": 0,
+              "name": "精通医学",
+              "count": 1
+            }
+          },
+          "wounds": {
+            "102": {
+              "pain": 0.13880187703547853,
+              "infection": 0.045543225599832024,
+              "blunt": 0,
+              "name": "左下臂",
+              "bleeding": 0,
+              "cut": 0.0932586514356465,
+              "staunched": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "label": "craft.before",
+      "data": {
+        "weather": {
+          "cloud": true,
+          "temperatureF": 82.088776757475,
+          "precipitation": true
+        },
+        "date": 2988597600000,
+        "hour": 6,
+        "inputs": {
+          "13": {
+            "durability": 1,
+            "type": "86.6",
+            "slot": 205,
+            "count": 1
+          },
+          "14": {
+            "durability": 1,
+            "type": "89.0",
+            "slot": 205,
+            "count": 1
+          }
+        },
+        "recipe": 46,
+        "ground": {
+          "11": {
+            "durability": 1,
+            "type": "86.6",
+            "slot": 200,
+            "count": 1
+          },
+          "12": {
+            "durability": 1,
+            "type": "86.1",
+            "slot": 200,
+            "count": 1
+          }
+        },
+        "player": {
+          "x": 20,
+          "y": 163,
+          "ap": 5,
+          "blood": 1,
+          "foodDebt": 0,
+          "waterDebt": 0,
+          "temperatureF": 98.6,
+          "rest": false,
+          "sleep": false,
+          "conditions": {
+            "53": {
+              "duration": 0,
+              "name": "精通医学",
+              "count": 1
+            }
+          },
+          "wounds": {
+            "111": {
+              "pain": 0.1,
+              "infection": 0.022955138795077802,
+              "blunt": 0,
+              "name": "右上臂",
+              "bleeding": 0.1,
+              "cut": 0.1,
+              "staunched": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "label": "craft.after",
+      "data": {
+        "weather": {
+          "cloud": true,
+          "temperatureF": 82.088776757475,
+          "precipitation": true
+        },
+        "date": 2988597600000,
+        "hour": 6,
+        "ground": {
+          "12": {
+            "durability": 1,
+            "type": "86.1",
+            "slot": 200,
+            "count": 1
+          },
+          "15": {
+            "durability": 1,
+            "type": "21.0",
+            "slot": 200,
+            "count": 1
+          }
+        },
+        "player": {
+          "x": 20,
+          "y": 163,
+          "ap": 4.95,
+          "blood": 1,
+          "foodDebt": 0,
+          "waterDebt": 0,
+          "temperatureF": 98.6,
+          "rest": false,
+          "sleep": false,
+          "conditions": {
+            "53": {
+              "duration": 0,
+              "name": "精通医学",
+              "count": 1
+            }
+          },
+          "wounds": {
+            "111": {
+              "pain": 0.1,
+              "infection": 0.022955138795077802,
+              "blunt": 0,
+              "name": "右上臂",
+              "bleeding": 0.1,
+              "cut": 0.1,
+              "staunched": false
+            }
+          }
+        }
+      }
+    }
+  ]
+}

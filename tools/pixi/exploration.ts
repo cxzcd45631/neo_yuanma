@@ -1,6 +1,6 @@
 import { distance, fieldOfView, trackingState } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
-import { medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
+import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, sky, weatherTick } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
@@ -45,6 +45,7 @@ export async function initWorld(
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
         [
+            '89.0',
             '86.6',
             '86.8',
             '13.2', '13.1',
@@ -163,7 +164,7 @@ export function freshWorld() {
     return {
         x: 20,
         y: 164,
-        turn: 1,
+        turn: 1, combatSeconds: 0,
         core: 98.6, front: 58, cloud: 1, precipChance: 35, cloudChance: 35,
         fires: {} as Record<string, number>,
         ap: 5, movesPerTurn: 4,
@@ -522,17 +523,24 @@ export function shelter(s: World) {
     const options = campOptions(s);
     return options.find((c) => +c.id === s.shelters[location(s)]) ?? options[0];
 }
+// Condition 106 applies once after wounds tick. Rest (185) reduces both rates.
+export function metabolism(s: World, hours: number, out: boolean, resting: boolean) {
+    const rate = (out ? 0.5 : 1) - (resting ? 0.25 : 0);
+    const bleeding = s.wounds.some(w => !w.dressed && w.bleed > 0);
+    s.food = Math.max(0, s.food - hours * rate * 100 / 168);
+    s.water = Math.max(0, s.water - hours * (rate + (bleeding ? 0.5 : 0)) * 100 / 72);
+}
+
 export type Activity = 'wait' | 'rest' | 'sleep';
-export function advance(s: World, activity: Activity) {
+export function advance(s: World, activity: Activity, skills: string[] = []) {
     const camp = shelter(s);
     const sleeping = activity === 'sleep',
         resting = activity === 'rest';
     const before = s.health;
+    const healingRates = healing(s, skills, resting);
     const out = unconscious(s);
     s.reserve = Math.min(1, s.reserve + Math.max(0, s.ap));
     s.turn++;
-    s.food = Math.max(0, s.food - (out ? 50 : 100) / 168);
-    s.water = Math.max(0, s.water - (out ? 50 : 100) / 72);
     const effects: string[] = [];
     const previous = sky(s).weather;
     weatherTick(s);
@@ -552,7 +560,8 @@ export function advance(s: World, activity: Activity) {
     }
     if (spoiled) effects.push('食物变质 ×' + spoiled);
     illness(s, effects);
-    recover(s, (out ? 0.15 : 0.1) + Number(camp.m_fHealPerHourMod), effects);
+    recover(s, healingRates.rate + Number(camp.m_fHealPerHourMod), effects, healingRates.blood);
+    metabolism(s, 1, out, resting);
     const impaired = painStage(pain(s)) + Number(s.blood < 33) + legPenalty(s);
     if (out && !unconscious(s)) effects.push('恢复意识');
     if (legPenalty(s)) s.reserve = 0;

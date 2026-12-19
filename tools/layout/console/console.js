@@ -68,6 +68,9 @@
             .map((x) => ({ ...x, name: x.alias }));
         catalog.spawn = npcs.map((x) => ({ id: x.id, name: x.strName, alias: x.strNamePublic }));
         catalog.battle = catalog.spawn;
+        // Prefer loose scrap over bags and clothing when several items fit a rule.
+        const materials = [...catalog.give].sort((a,b) =>
+            Number(b.id.startsWith('86.')) - Number(a.id.startsWith('86.')));
         catalog.recipe = recipes.map((r) => {
             const out = loot.find((t) => t.id === r.nTreasureID)?.aTreasures.split('x')[0];
             const ids = [],
@@ -81,7 +84,7 @@
                 const rule = rules.find((x) => x.nID === id);
                 const match =
                     rule &&
-                    catalog.give.find(
+                    materials.find(
                         (x) =>
                             x.id !== out &&
                             rule.strRequiredProps

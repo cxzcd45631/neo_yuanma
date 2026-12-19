@@ -1,5 +1,5 @@
-import { injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { tileLight, useGear, wear, ground, insert, location, type World } from './exploration';
+import { healing, restoreBlood, tickWound, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
+import { metabolism, tileLight, useGear, wear, ground, insert, location, type World } from './exploration';
 export type Fight = {
     origin: [number, number];
     home?: string;
@@ -107,6 +107,20 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const dog = s.dogs.find(d => d.home === f.home);
     const move = f.choice;
     if (!moves(f, s, skills).includes(move)) return;
+    // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
+    s.combatSeconds = (s.combatSeconds ?? 0) + 36;
+    if (s.combatSeconds >= 3600) {
+        s.combatSeconds -= 3600;
+        s.turn++;
+    }
+    const out = unconscious(s);
+    const { rate, blood } = healing(s, skills);
+    for (const wound of s.wounds) {
+        const loss = tickWound(wound, rate, roll, 0.01);
+        s.blood = Math.max(0, s.blood - loss * 100 * 0.01);
+    }
+    restoreBlood(s, blood * 0.01);
+    metabolism(s, 0.01, out, false);
     const log: string[] = [];
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';

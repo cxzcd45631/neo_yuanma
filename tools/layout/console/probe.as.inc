@@ -46,12 +46,14 @@
             if(a && a.m_tilCurrentHex) data.actors[labId(a)]=labActor(a,true);
          return data;
       }
-      public function labStage(label:String):void {
+      public function labStage(label:String,recipe:int=0,inputs:Vector.<ItemInstance> = null):void {
          if(!labStarted || !labTrace) return;
          try {
             var full:Boolean=label=="before"||label=="after"||label.indexOf(".")>0;
             if(!full && !labBusy)return;
-            ExternalInterface.call("neoStage",label,JSON.stringify(full?labState():{player:labActor(sprPlayer,false)}));
+            var state:Object=full?labState():{player:labActor(sprPlayer,false)};
+            if(inputs){state.recipe=recipe;state.inputs=labItems(inputs);}
+            ExternalInterface.call("neoStage",label,JSON.stringify(state));
          } catch(e:Error) {ExternalInterface.call("neoStage","error",JSON.stringify({message:e.message}));}
       }
       private function labRun(q:Object):Object {

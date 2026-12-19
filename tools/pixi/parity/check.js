@@ -1,3 +1,4 @@
+import { replay } from "./replay";
 import {initData} from '../story';
 import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, drawLoot, siteTable, search, sites, advance} from '../exploration';
 import {weaponMorale, moraleMargin, strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
@@ -6,7 +7,7 @@ import {slots,bone,fracture,painStage,painMorale,unconscious,updateShock,injure,
 import {cooking, consume, decay, illness} from '../provisions';
 import {patrol, takeStep, arrivalScent, fieldAction, inspect, movementCost, canDetect, visibility, fieldOfView, distance, key} from '../tracking';
 
-window.compare = async r => {
+window.compare = async (r, stages) => {
     await initData();
     const checks = [];
     function check(name, actual, expected) {
@@ -302,6 +303,11 @@ window.compare = async r => {
         const visited=new Set();
         patrol(state,(x,y)=>{visited.add(key({x,y})); return true},false,[]);
         check(k,[distance({x,y},d),visited.has(key(d))],[distance({x,y},{x:nx,y:ny}),allowed]);
+    }
+    if(stages) {
+        const original = Math.random;
+        Math.random = () => 0.5;
+        try { replay(stages,check); } finally { Math.random = original; }
     }
     return checks;
 };

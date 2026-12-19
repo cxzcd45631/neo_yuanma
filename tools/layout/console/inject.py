@@ -61,7 +61,7 @@ patch(
 patch(
     "GUIInventory",
     "_loc8_ = this.objCurrentRecipe.Validate(_loc4_,true,_loc5_,_loc6_);",
-    'this.objPlayState.labStage("craft.before");',
+    'this.objPlayState.labStage("craft.before",this.objCurrentRecipe.m_nID,_loc4_);',
 )
 patch(
     "GUIInventory",

@@ -101,9 +101,10 @@ export function treat(s: World, id: string) {
 }
 
 // GUIInventoryWound.EndTurn updates infection before healing and staunching.
-export function tickWound(w: Wound, rate: number, roll = Math.random) {
+export function tickWound(w: Wound, rate: number, roll = Math.random, hours = 1) {
+    rate *= hours;
     const bluntRate = fracture(w) && !w.splinted ? rate * (2*roll()-1)**3 / 2 : rate;
-    w.infection *= 1 + w.cut * 0.1;
+    w.infection *= 1 + hours * w.cut * 0.1;
     w.cut *= 1 - rate * (1 - w.infection) * 0.5;
     w.blunt = Math.min(1,(w.blunt ?? 0) * (1 - bluntRate * (1 - w.infection) * 0.5));
     if (w.blunt < 0.01) w.blunt = 0;
@@ -113,7 +114,21 @@ export function tickWound(w: Wound, rate: number, roll = Math.random) {
     return w.dressed ? 0 : w.bleed;
 }
 
-export function recover(s: World, rate: number, effects: string[]) {
+// Conditions 10/11 (hypothermia), 53 (medicine) and 185 (rest).
+export function healing(s: World, skills: string[], resting = false) {
+    const cold = s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0;
+    return {
+        rate: (unconscious(s) ? 0.15 : 0.1) + (skills.includes('91.1') ? 0.04 : 0)
+            + (resting ? 0.025 : 0) - cold * 0.005,
+        blood: 0.078125 + (resting ? 0.01 : 0) - cold * 0.01,
+    };
+}
+
+export function restoreBlood(s: World, rate: number) {
+    s.blood = Math.min(100, s.blood + rate * Math.max(1, (100 - s.blood) / 10));
+}
+
+export function recover(s: World, rate: number, effects: string[], bloodRate = 0.078125) {
     for (const w of s.wounds) {
         const loss = tickWound(w, rate);
         if (loss) {
@@ -125,7 +140,7 @@ export function recover(s: World, rate: number, effects: string[]) {
     }
     s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt);
     if (s.blood < 10) s.health = 0;
-    s.blood = Math.min(100, s.blood + 0.078125 * Math.max(1, (100 - s.blood) / 10));
+    restoreBlood(s, bloodRate);
     const restore = 0.6 + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0);
     s.immunity = Math.max(0, Math.min(100, s.immunity + restore));
     if (!s.immunity) s.health -= 5;

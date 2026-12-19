@@ -535,7 +535,7 @@ function endTurn(activity: Activity = 'wait') {
     const s = game.world;
     if (activity !== 'wait' && scene !== 'camp') return go('camp');
     if (s.fight) return;
-    advance(s, activity);
+    advance(s, activity, game.skills);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
@@ -1370,7 +1370,7 @@ async function world() {
         hurt ? 0xff5d37 : 0xffffff,
     ).camera = 1;
     const { hour, air, weather } = sky(s);
-    const warmth = label(hour + ':00  ' + weather + ' ' + Math.round((air - 32) / 1.8) +
+    const warmth = label(hour + ':' + String(Math.floor((s.combatSeconds ?? 0) / 60)).padStart(2,'0') + '  ' + weather + ' ' + Math.round((air - 32) / 1.8) +
         '℃   体温 ' + ((s.core - 32) / 1.8).toFixed(1) + '℃   ' + thermalState(s.core) +
         (s.fires[tileKey(s)] ? '   营火 ' + (s.fires[tileKey(s)] < 0.1 ? '5 分钟' : s.fires[tileKey(s)] + ' 小时') : ''), 68, 627, 850, 30, 0xffcc77);
     warmth.camera = 1;

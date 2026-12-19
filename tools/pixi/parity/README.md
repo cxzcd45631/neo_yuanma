@@ -78,3 +78,22 @@ PROBE_OUT=/tmp/visual.swf python tools/pixi/parity/screens.py
 INJURY=1 PROBE_OUT=/tmp/visual.swf python tools/pixi/parity/screens.py
 python tools/pixi/parity/port_screens.py
 ```
+
+## 用控制台导出记录做回归检查
+
+在仓库根目录执行。需要 tools/pixi 的 npm 依赖、Python Playwright 和 /usr/bin/chromium。
+
+```bash
+python3 tools/pixi/parity/check.py --report /tmp/parity.json
+python3 tools/pixi/parity/check.py --lab ~/Downloads/neo-lab.json --report /tmp/live.json
+```
+
+默认同时检查 reference.json 和 actions.json。后者为原版调试 SWF 的实际操作记录，保留回放所需字段。传入 --lab 后使用指定采样替换 actions.json。报告中的 lab/序号/操作/字段 列出实际值 actual 和原版值 expected。发现差异、缺失完整采样或探针报错会以非零状态退出。
+
+用[调试控制台](../../layout/console/README.md)运行 trace on，完成一次操作后用 export 导出。合成采样需要重新构建带有 recipe 和 inputs 字段的探针。只处理 stages 中配对成功的采样点，历史窗口两端可能只有半个操作。
+
+- 普通回合使用 advance，按原始负债小时换算饱腹和水分，比较行动点、时间、食物、水分、血量、割伤和出血。
+- 战斗使用 resolve 的等待动作，比较每轮时间和代谢、旧伤等变化。随机命中、新伤及不同动作的附加效果会引入差异。未逐招复现 AI 决策。
+- 合成使用 planRecipe 和 craft，核对行动点消耗和地面产物数量。只支持快捷合成表中的标准配方，缺少材料定义或配方会单列失败。烹饪等特殊配方仍由 reference.json 检查。
+
+回放采用固定随机值和默认装备、营地，仅恢复已映射的玩家字段及医务技能。报告适合定位差异，未涵盖所有状态和 NPC。比较其他存档时需留意技能、环境和负重差异。
