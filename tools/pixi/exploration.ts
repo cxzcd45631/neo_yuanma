@@ -1,3 +1,4 @@
+import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
 import { identifyFinds, checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
@@ -25,7 +26,7 @@ export type AttackModeData = { ammo: ReturnType<typeof requirements>; name: stri
 export const attackModes = new Map<number, AttackModeData>();
 export const itemAttackModes = new Map<string, number[]>();
 let map: number[][], terrain: Row[];
-let camps: Row[] = [];
+
 export const searchText = new Map<number,string>();
 const places = new Map<string, Row>();
 const searchEncounters = new Map<string, Row>();
@@ -42,6 +43,7 @@ export async function initWorld(
     campTypes: Row[],
     story: Row[],
     modes: Row[] = [],
+    conditions: Row[] = [],
 ) {
     for (const r of modes)
         attackModes.set(+r.id, { ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
@@ -59,7 +61,7 @@ export async function initWorld(
         .split(/\r?\n/)
         .map((line) => line.split(',').map(Number));
     terrain = [];
-    camps = campTypes;
+    initCamps(campTypes, types, conditions);
     for (const row of ingredients) searchIngredients.set(row.nID, row);
     for (const row of story) {
         searchEncounters.set(row.id, row);
@@ -163,6 +165,7 @@ export function freshWorld() {
         defeated: [] as string[],
         health: 100,
         energy: 90,
+        ...campState(),
         shelters: {} as Record<string, number>,
     };
 }
@@ -680,8 +683,8 @@ export function siteTable(site: string) {
 
 export function searchResultText(s: World) {
     const warning = s.searchNoise ? '\n\n你的行动可能警醒了附近的生物！' : '';
-    if (s.found.length) return '你发现了一些东西！' +
-        (s.found.length > 1 ? '\n(查看物品菜单去看看它是什么)' : '') + warning;
+    if (s.foundCamp || s.found.length) return '你发现了一些东西！' +
+        (s.found.length > 1 ? '\n(查看物品菜单去看看它是什么)' : '') + (s.foundCamp ? '\n\n你找到了一个露营地！' : '') + warning;
     const event = s.searchEvent && searchText.get(s.searchEvent);
     return (event ? event + '\n\n' : '') + '这次什么也没找到。' + warning;
 }
@@ -703,15 +706,17 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     const hazards = (row?.vAccidents ?? '1').split(',').map(Number);
     const accident = !guaranteed && hazards[0] !== 1 && roll() < stats.accidentChance;
     const drops: Stack[] = [];
+    const campIds: number[] = [];
     const lootWon = !!table && !accident && (guaranteed || roll() < stats.lootChance);
     if (lootWon && table) {
-        drops.push(...generateFinds(table, roll, guaranteed));
-        for (const bonus of effects.loot) drops.push(...generateFinds(bonus, roll, guaranteed));
+        drops.push(...generateFinds(table, roll, guaranteed, 0, true, false, campIds));
+        for (const bonus of effects.loot) drops.push(...generateFinds(bonus, roll, guaranteed, 0, true, false, campIds));
     }
     identifyFinds(drops, skills, s.searchConditions);
     const next = structuredClone(ground(s));
     for (const a of drops) if (!insert(next, a.id, a.n, false, undefined, undefined, a)) return '地面空间不足。';
     s.ground[location(s)] = next;
+    s.foundCamp = !!campIds.length && discover(campOptions(s, roll), campIds, +terrain[terrainCode(s)].nCampItems, roll);
     useSearchTools(s, skills);
     const current = s.searchLocations[location(s)];
     current.splice(selected.index,1);
@@ -727,7 +732,7 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     if (guaranteed) s.searchRewardClock = now;
     else if (accident || !lootWon) s.searchRewardClock -= 30000;
     s.ap = Math.max(0, s.ap - 1);
-    s.message = drops.length ? '搜寻完成，按 Q 查看地面物品。' : '没有找到可用物品。';
+    s.message = s.foundCamp ? '发现营地，按 R 查看。' : drops.length ? '搜寻完成，按 Q 查看地面物品。' : '没有找到可用物品。';
     if (accident) {
         const pool = hazards.concat(effects.accidents).filter(id => id > 1);
         const event = pool[Math.floor(roll()*pool.length)];
@@ -767,18 +772,26 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     }
 }
 
-export function campOptions(s: World) {
-    const group = terrain[map[s.y][s.x]].nDefaultCampID;
-    const options: Record<string, number[]> = {
-        '519': [1, 3, 4],
-        '521': [1, 2, 3, 6],
-        '523': [1, 2, 5, 7],
-    };
-    return (options[group] ?? [1]).map((id) => camps.find((c) => +c.id === id)!);
+export function campOptions(s: World, roll = Math.random) {
+    return visitCamp(s, terrain[terrainCode(s)].nDefaultCampID, roll);
+}
+// Return to cryo: encounter 237 -> 238 -> 244. The corridor awards table 157.
+export function exploreLab(s: World) {
+    if (location(s) !== '20,164' || !s.returnedToCryo || s.labDiscovered) return false;
+    const tile = campOptions(s);
+    const table = searchEncounters.get('238')?.nTreasureID;
+    if (!table || tile.sites.length >= +terrain[terrainCode(s)].nCampItems) return false;
+    const lab = drawCamps(table).find(c => c.id === 8);
+    if (!lab) return false;
+    tile.selected = tile.sites.push(lab) - 1;
+    s.shelters[location(s)] = lab.id;
+    s.labDiscovered = true;
+    s.message = '你找到了一个露营地！' + campStats(lab).strDesc;
+    return true;
 }
 export function shelter(s: World) {
-    const options = campOptions(s);
-    return options.find((c) => +c.id === s.shelters[location(s)]) ?? options[0];
+    const tile = campOptions(s);
+    return campStats(tile.sites[tile.selected]);
 }
 // Condition 106 applies once after wounds tick. Rest (185) reduces both rates.
 export function metabolism(s: World, hours: number, out: boolean, resting: boolean) {
@@ -789,7 +802,7 @@ export function metabolism(s: World, hours: number, out: boolean, resting: boole
 }
 
 export type Activity = 'wait' | 'rest' | 'sleep';
-export function advance(s: World, activity: Activity, skills: string[] = []) {
+export function advance(s: World, activity: Activity, skills: string[] = [], sleepHour = 1) {
     const camp = shelter(s);
     const sleeping = activity === 'sleep',
         resting = activity === 'rest';
@@ -802,14 +815,14 @@ export function advance(s: World, activity: Activity, skills: string[] = []) {
     const previous = sky(s).weather;
     weatherTick(s);
     if (sky(s).weather !== previous) effects.push('转' + sky(s).weather);
-    exposure(s, Number(camp.WetTempAdjustMod), location(s), effects);
-    s.energy = Math.max(
-        0,
-        Math.min(
-            100,
-            s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality) - (s.searchAllergy ? 0.35 : 0))) : resting ? 4 : -7),
-        ),
-    );
+    exposure(s, Number(camp.WetTempAdjustMod), location(s), effects, camp.thermal);
+    // Creature.fSleepDebt is represented by the missing portion of the energy bar.
+    const quality = Math.max(0, 1 + camp.fSleepQuality - (s.searchAllergy ? 0.35 : 0));
+    s.energy = sleeping
+        ? 100 - (100 - s.energy) * Math.max(0, 1 - sleepHour * quality / 7)
+        : Math.max(0, Math.min(100, s.energy + (resting ? 4 : -7)));
+    for (const tile of Object.values(s.camps))
+        for (const site of tile.sites) decay(site.items, kinds);
     tickEquipment(s);
     if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15);
     let spoiled = decay(s.pack, kinds);

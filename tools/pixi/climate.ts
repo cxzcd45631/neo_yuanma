@@ -41,7 +41,7 @@ const layers: Record<string, number[]> = {
     '78.0': [42, 15, 2.5], '78.7': [12, 9, 1.5], '78.2': [42, 15, 2.5],
 };
 
-export function exposure(s: World, cover: number, key: string, effects: string[]) {
+export function exposure(s: World, cover: number, key: string, effects: string[], camp?: Record<string, number>) {
     const { air } = sky(s);
     const wet = s.cloud === 2 ? Math.max(0, 15 + cover) : 0;
     let min = 82 + wet, max = 110 + wet, rate = 4;
@@ -52,7 +52,10 @@ export function exposure(s: World, cover: number, key: string, effects: string[]
         max -= high;
         rate -= insulation;
     }
-    if (s.fires[key]) min -= s.fires[key] < 0.1 ? 10 : 40;
+    const fire = s.fires[key] ? (s.fires[key] < 0.1 ? 10 : 40) : 0;
+    min += (camp?.MinSafeTemp ?? 0) - fire;
+    max += camp?.MaxSafeTemp ?? 0;
+    rate += camp?.BodyInsulation ?? 0;
     if (s.core < 96.1) min -= 5;
     // Creature.Exposure, one hour per turn.
     const limit = Math.min(min, s.core);

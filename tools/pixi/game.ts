@@ -1,3 +1,4 @@
+import { campStats, transferCamp, wakeReason } from './camp';
 import { identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
 import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
@@ -15,7 +16,7 @@ import {
     removeGear, unloadWeapon,
     advance,
     type Activity,
-    campOptions,
+    campOptions, exploreLab,
     shelter,
     location as tileKey,
     book,
@@ -217,9 +218,19 @@ function syncSearch() {
     if (craftLab || ['new2','cryo','menu2','options','pause'].includes(scene)) return;
     const s = game.world;
     refreshVisibleSearch(s, game.skills);
+    if (scene === 'camp') identifyFinds(shelter(s).site.items, game.skills, s.searchConditions);
     identifyFinds([...ground(s), ...s.pack, ...(s.foundDetails ?? [])], game.skills, s.searchConditions);
 }
+let arranging = false;
+let sleepHours = 0;
+let wakeTimer = 0;
+function stopSleep() {
+    clearTimeout(wakeTimer);
+    sleepHours = 0;
+}
 function go(id: string) {
+    arranging = false;
+    stopSleep();
     openBag = undefined;
     if (id === 'craft') {
         chosen = [];
@@ -237,7 +248,8 @@ function go(id: string) {
     audio();
     refresh();
 }
-function changed() {
+function changed(continuing = false) {
+    if (!continuing) stopSleep();
     syncSearch();
     if (scene === 'bag') {
         checkPower(game.world.pack);
@@ -553,11 +565,12 @@ function waitForRecovery() {
         endTurn();
     }
 }
-function endTurn(activity: Activity = 'wait') {
+function endTurn(activity: Activity = 'wait', hour = 0) {
     const s = game.world;
     if (activity !== 'wait' && scene !== 'camp') return go('camp');
     if (s.fight) return;
-    advance(s, activity, game.skills);
+    stopSleep();
+    advance(s, activity, game.skills, hour || 1);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
@@ -586,7 +599,20 @@ function endTurn(activity: Activity = 'wait') {
         s.message = species[kind === 2 ? 2 : 1].name + '追上了你，近距离伏击！';
         return go('battle');
     }
-    changed();
+    if (hour) {
+        const reason = wakeReason(s, hour, shelter(s).awareness);
+        if (reason) s.message += ' · ' + reason;
+        else {
+            sleepHours = hour;
+            const next = () => {
+                if (scene !== 'camp' || s !== game.world || !sleepHours) return;
+                if (busy || dialog.open) wakeTimer = window.setTimeout(next, 200);
+                else endTurn('sleep', hour + 1);
+            };
+            wakeTimer = window.setTimeout(next, 1200);
+        }
+    }
+    changed(!!sleepHours);
 }
 function survival() {
     const s = game.world;
@@ -630,7 +656,94 @@ function survival() {
         action(add('btn_main_sleep.png', 0, 270, 63, 20), '睡眠恢复精神', () => endTurn('sleep'));
     }
     if (scene !== 'camp') return;
+    const tile = campOptions(s);
     const current = shelter(s);
+    const toggle = label(arranging ? '完成布置' : '布置营地', 1010, 4, 167, 38, 0xffcc77);
+    toggle.text!.size = 26;
+    toggle.solid = true;
+    toggle.background = '#343e41';
+    action(toggle, '点击左侧物品放入营地，点击营地物品取回地面', () => {
+        arranging = !arranging;
+        changed();
+    });
+    for (const e of frame.elements) {
+        if (e.order === 74 && e.image) {
+            e.image = 'x2_' + current.vImageList;
+            e.scaleImage = true;
+        }
+        if (e.height === 8 && e.screen[4] === 680)
+            e.width = Math.max(1, Math.round(59 * (1 + current.fSleepQuality)));
+        if (e.height === 8 && e.screen[4] === 760)
+            e.width = Math.max(1, Math.round(590 * current.m_fHealPerHourMod));
+    }
+    const title = label(current.strDesc, 840, 46, 330, 46);
+    title.text!.size = 23;
+    const info = (c: typeof current) => c.strDesc + ' · ' + c.size.join('×') +
+        ' · 物品 ' + c.site.items.length + ' 叠\n睡眠 ' + Math.round(100 * (1 + c.fSleepQuality)) +
+        '% · 遮雨 ' + Math.min(100, Math.round(-c.WetTempAdjustMod / 15 * 100)) +
+        '% · 警觉 ' + Math.round((0.1 + c.awareness) * 100) + '%';
+    action(title, info(current), () => {});
+    let y = 110;
+    for (const [index, site] of tile.sites.entries()) {
+        if (index === tile.selected) continue;
+        const c = campStats(site);
+        const e = add('x2_' + c.vImageList, 1240, y, 60, 60);
+        e.scaleImage = e.solid = true;
+        action(e, info(c), () => {
+            tile.selected = index;
+            s.shelters[tileKey(s)] = site.id;
+            changed();
+        });
+        y += 85;
+    }
+    if (arranging) {
+        const [w, h] = current.size;
+        // Preserve the original camp grid and mask cells outside the site's capacity.
+        if (w < 34) label('', 488 + w * 20, 102, (34 - w) * 20, 520).background = '#202425';
+        if (h < 26) label('', 488, 102 + h * 20, w * 20, (26 - h) * 20).background = '#202425';
+        for (const list of [ground(s), current.site.items]) {
+            const floor = list === ground(s);
+            for (const item of list) {
+                const kind = kinds[item.id];
+                const x = (floor ? 65 : 488) + item.x * 20, top = (floor ? 39 : 102) + item.y * 20;
+                const icon = add(kind.image, x, top, kind.w * 20, kind.h * 20);
+                icon.scaleImage = icon.solid = true;
+                if (item.n > 1) label(String(item.n), x, top, 40, 22).text!.size = 18;
+                action(icon, itemName(item) + (floor ? ' · 放进营地' : ' · 取回地面'), () => {
+                    if (!transferCamp(s, current.site, item)) return notify('无法放置，请检查剩余空间。');
+                    changed();
+                });
+            }
+        }
+        return;
+    }
+    if (tileKey(s) === '20,164' && s.returnedToCryo && !s.labDiscovered) {
+        const corridor = label('探索走廊', 1000, 110, 164, 38, 0xffcc77);
+        corridor.background = '#343e41';
+        corridor.text!.size = 26;
+        corridor.solid = true;
+        action(corridor, '返回冷冻室，前往走廊进行探索', () => {
+            stopSleep();
+            modal(searchText.get(237) + '\n\n前往走廊进行探索？', () => {
+                if (!exploreLab(s)) return notify('这里没有更多营地空位。');
+                changed();
+                modal(searchText.get(238) + '\n\n' + searchText.get(244));
+            });
+        });
+    }
+    const long = label(sleepHours ? '醒来 · ' + sleepHours + ' 小时' : '连续睡眠', 976, 348, 192, 40, 0xffcc77);
+    long.text!.size = 26;
+    long.background = '#343e41';
+    long.solid = true;
+    action(long, '逐小时睡眠，点击醒来或离开营地可停止', () => {
+        if (sleepHours) {
+            s.message = '主动醒来';
+            changed();
+        } else if (s.energy >= 100) notify('精神充足。');
+        else endTurn('sleep', 1);
+    });
+    label('精神 ' + Math.round(s.energy) + '%   睡眠质量 ' + Math.round((1 + current.fSleepQuality) * 100) +
+        '%   营地物品 ' + current.site.items.length + ' 叠', 514, 292, 655, 38).text!.size = 23;
     const tend = (small: boolean) => {
         const error = tendFire(s, small);
         if (error) return notify(error);
@@ -658,29 +771,7 @@ function survival() {
             changed();
         });
     }
-    label(detail + '  遮雨 ' + Math.round(-Number(current.WetTempAdjustMod) / 15 * 100) + '%', 514, 548, 760, 50);
-    for (const e of frame.elements) {
-        if (e.order === 74 && e.image) {
-            e.image = 'x2_' + current.vImageList;
-            e.scaleImage = true;
-        }
-        if (e.height === 8 && e.screen[4] === 680)
-            e.width = Math.round(59 * (1 + Number(current.fSleepQuality)));
-        if (e.height === 8 && e.screen[4] === 760)
-            e.width = Math.max(1, Math.round(590 * Number(current.m_fHealPerHourMod)));
-    }
-    label(current.strDesc, 840, 46, 325, 46);
-    let y = 110;
-    for (const c of campOptions(s)) {
-        if (c === current) continue;
-        const e = add('x2_' + c.vImageList, 1240, y, 60, 60);
-        e.scaleImage = e.solid = true;
-        action(e, c.strDesc, () => {
-            s.shelters[tileKey(s)] = +c.id;
-            changed();
-        });
-        y += 85;
-    }
+    label(detail + '  遮雨 ' + Math.min(100, Math.round(-current.WetTempAdjustMod / 15 * 100)) + '%', 514, 548, 760, 50);
     const canPrepare = cooking.some(recipe => quantity(s, recipe.ids[0]));
     for (const [i, recipe] of cooking.entries()) {
         if (!canPrepare) break;
@@ -952,7 +1043,9 @@ function landscape(mini: boolean) {
                         s.fight.visible ? '发现' + species[s.fight.kind === 2 ? 2 : 1].name + '。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
-                s.message = '到达' + type.strName + (actor ? ' · 发现' + species[actor.kind].name : '') + (ground(s).length ? '，地上有物品。' : '。');
+                s.message = tileKey(s) === '20,164' && s.returnedToCryo && !s.labDiscovered
+                    ? '回到冷冻室。按 R 打开营地，可探索走廊。'
+                    : '到达' + type.strName + (actor ? ' · 发现' + species[actor.kind].name : '') + (ground(s).length ? '，地上有物品。' : '。');
                 changed();
             },
         );
@@ -1545,7 +1638,7 @@ function battle() {
         62: '= ' + (shot?.name ?? weapon(s)),
         74: '目前所选的应对行动:\n' + title,
         85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + weapon(s),
-        86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + s.energy),
+        86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + Math.round(s.energy)),
         90: f.visible ? rival.name : '?',
         92: f.visible ? f.last + '\n\n\n无\n是\n' + attackName : '\n\n\n?\n否\n?',
         93: f.visible ? '状态: 健康 ' + f.hp + (f.morale === undefined ? '' : f.morale < 0 ? '  怯战' : '  好战') : '状态: ?',
@@ -1695,7 +1788,7 @@ async function world() {
             '   水分 ' +
             Math.round(s.water) +
             '   精神 ' +
-            s.energy +
+            Math.round(s.energy) +
             '   健康 ' +
             s.health +
             '   R 营地',

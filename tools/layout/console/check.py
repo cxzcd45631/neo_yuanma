@@ -40,6 +40,7 @@ mode.add_argument("--timeline", type=Path, help="恢复录制帧 JSON")
 parser.add_argument("--frame", type=int, help="恢复到指定逻辑帧，默认末帧")
 mode.add_argument("--catalog", type=Path, help="导出全部物品与配方的原版验证记录")
 mode.add_argument("--search-drops", type=Path, help="采集搜索掉落的原版耐久与容器内容")
+mode.add_argument("--camps", type=Path, help="采集原版营地候选与布置效果")
 mode.add_argument("--search-refresh", type=Path, help="采集原版搜索地点的消耗与再生")
 mode.add_argument("--search-preview", type=Path, help="批量采集原版搜索概率和奖励响应")
 args = parser.parse_args()
@@ -102,6 +103,15 @@ with sync_playwright() as pw:
         capture(page, args.catalog)
         raise SystemExit(0)
 
+    if args.camps:
+        import json
+        cases = [dict(camp=t, kit=['14.0', '14.1', '15.0', '2.1', '2.1'] if t == 517 else [])
+                 for t in (517, 519, 521, 523, 525, 527, 755)]
+        rows = page.evaluate("async rows => (await neoLab.request({op:'searchPreview',rows})).rows", cases)
+        if len(rows) != len(cases):
+            raise RuntimeError('Incomplete camp samples')
+        args.camps.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+        raise SystemExit(0)
     if args.search_refresh:
         from search_catalog import capture_refresh
         capture_refresh(page, args.search_refresh)

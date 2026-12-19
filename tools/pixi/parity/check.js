@@ -1,3 +1,4 @@
+import {checkCamps} from './camps';
 import {checkEquipment} from './equipment';
 import {checkCatalog} from "./catalog";
 import catalog from "./catalog.json";
@@ -28,6 +29,7 @@ window.compare = async (r, stages) => {
     const tile = '20,164';
     const world = () => ({...freshWorld(),front:45,cloud:0});
     checkSearch(world,check);
+    checkCamps(world,check);
     check('woundSlots',slots.map(([id,site,,prob])=>[id,prob,bone(site)?0.67:1]),r.woundSlots);
     const patient=world();
     const arm=injure(patient,'左臂',0,0.75);

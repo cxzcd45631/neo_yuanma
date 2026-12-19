@@ -151,6 +151,8 @@ export function movementCost(cost: number, hiding: boolean, running: boolean) {
 
 export function takeStep(s: World, to: Point, terrain: number, skills: string[]) {
     leaveTrail(s, to, skills);
+    // Encounter trigger 7 is a return to the starting hex, not character creation.
+    if (to.x === 20 && to.y === 164 && (s.x !== 20 || s.y !== 164)) s.returnedToCryo = true;
     s.ap = Math.max(0, s.ap - movementCost(terrain, s.hiding, s.running));
     if (s.running) {
         s.energy = Math.max(0, s.energy - terrain * 4);

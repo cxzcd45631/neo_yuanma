@@ -103,6 +103,21 @@
          var oldMinimum:Number=sprPlayer.MinLightLevel;
          try {
             for each(var spec:Object in q.rows){
+               if(spec.camp){
+                  var tile:FlxHexTile=new FlxHexTile(null,0,1,1,false,0,0);
+                  tile.nDefaultCampID=int(spec.camp);
+                  var camp:ItemCamp=tile.GetCampObject();
+                  var ids:Array=[];
+                  for each(var place:ItemCamp in tile.m_vCampItems)ids.push(place.IDString);
+                  var changes:Array=[];
+                  for each(var kit:String in spec.kit){
+                     var before:Array=[camp.fSleepQuality,camp.m_fHealPerHourMod,camp.WetTempAdjustMod,camp.m_fSleepAwareness,camp.m_fVisibility];
+                     camp.IncrementStackingStats(DataHandler.GetItem(kit),1);
+                     changes.push({id:kit,delta:[camp.fSleepQuality-before[0],camp.m_fHealPerHourMod-before[1],camp.WetTempAdjustMod-before[2],camp.m_fSleepAwareness-before[3],camp.m_fVisibility-before[4]]});
+                  }
+                  results.push({table:spec.camp,ids:ids,changes:changes});
+                  continue;
+               }
                if(spec.table){
                   var treasure:TreasureGroup=DataHandler.GetTreasure(int(spec.table));
                   results.push({table:spec.table,items:labFound(treasure.GenerateTreasure(true))});

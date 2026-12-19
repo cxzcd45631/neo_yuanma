@@ -134,6 +134,7 @@ export function generateFinds(
     depth = 0,
     worn = true,
     inheritedIdentify = false,
+    campIds?: number[],
 ): Stack[] {
     const items: Stack[] = [];
     const rules = treasureRules.get(table);
@@ -141,7 +142,9 @@ export function generateFinds(
     const identify = inheritedIdentify || rules.bIdentify === '1';
     for (const [id, n] of rollGroups(table, roll, reward)) {
         if (!id.includes('.')) {
-            for (let i = 0; i < n; i++) items.push(...generateFinds(id, roll, reward, depth + 1, worn, identify));
+            for (let i = 0; i < n; i++) items.push(...generateFinds(id, roll, reward, depth + 1, worn, identify, campIds));
+        } else if (campIds && id.startsWith('12.')) {
+            for (let i = 0; i < n; i++) campIds.push(+id.slice(3));
         } else if (kinds[id]) {
             const batch = foundItems(id, n, roll, depth, worn, rules.bSuppress === '1');
             if (identify) markIdentified(batch);
@@ -254,6 +257,8 @@ export function equipped(s: World, slot: string): Stack {
 }
 export function tickEquipment(s: World) {
     tickDevices(s.pack);
+    for (const tile of Object.values(s.camps))
+        for (const site of tile.sites) tickDevices(site.items);
     for (const list of Object.values(s.ground)) tickDevices(list);
     for (const slot of Object.keys(s.loaded)) {
         if (!s.gear[slot]) continue;

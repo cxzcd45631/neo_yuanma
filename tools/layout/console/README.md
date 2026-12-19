@@ -214,3 +214,7 @@ Pixi 另有程序级测试检查搜索技能的一次性条件、开锁技能、
 ### 搜寻地点刷新对照
 
 重新构建调试版后，运行 `python tools/layout/console/check.py --search-refresh /tmp/search-refresh.json`。探针在独立地块上用固定初始表 575 和小时表 69 调用原版 `UpdateScavengeItems`，不修改玩家所在地。13 步覆盖不可见、不可通行、搜空、跨小时、满 5 处暂停计时及移除后的补充。结果可与 `tools/pixi/parity/search-refresh.json` 比较。固定表用于验证时序，不能据此推算各地形的随机掉率。
+
+### 营地对照
+
+重新构建并启动 CONSOLE 调试版，运行 `python tools/layout/console/check.py --camps /tmp/camps.json`。探针用独立地块调用 GetCampObject，采集全部 7 张默认营地表的候选，再在表 517 的营地依次加入两种睡袋、油布帐篷和两个警报陷阱。记录的增量依次为睡眠质量、治疗、遮雨温度、警觉和可见度。对照快照在 tools/pixi/parity/camps.json。随机候选的次序和数量可能不同，测试按观测到的分支重放，不验证概率分布或完整睡眠过程。

@@ -51,7 +51,7 @@ export async function initData() {
     );
     initDevices(types, charges, headlines, recipes);
     initMeals(types, conditions);
-    await initWorld(types, maps, hex, recipes, ingredients, loot, camps, story, modes);
+    await initWorld(types, maps, hex, recipes, ingredients, loot, camps, story, modes, conditions);
     budget = Number(vars.find((r) => r.strName === 'nSkillPoints')?.strValue);
     if (!budget) throw Error('缺少天赋点数');
     for (const row of types) {

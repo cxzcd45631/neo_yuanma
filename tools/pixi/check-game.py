@@ -145,7 +145,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     before=saved()['world']['energy']
     click(30,280,'camp')
     click(30,280,'camp')
-    assert before < saved()['world']['energy'] <= 100
+    w=saved()['world']
+    tile=w['camps']['20,163']
+    quality=1+tile['sites'][tile['selected']]['base'][0]
+    # Cold exposure may offset the first hour of recovery.
+    adjusted=before-3 if w['core']<96.1 or w['core']>100 else before
+    assert abs(w['energy']-(100-(100-adjusted)*(1-quality/7)))<1e-6
     click(30,300,'camp')
     assert saved()['world']['turn']==4
     click(30,430,'map2')
@@ -466,6 +471,57 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     w=saved()['world']
     assert not w['loaded']['手持'] and ground_rounds(w)==before_unload+3
     assert w['loaded']['照明'][0]['inside'][0]['n']==4
+    assert not errors,errors
+    # Encounter 238 is available only after returning to the cryo tile.
+    page.evaluate("""localStorage.setItem('neo.story.v1', JSON.stringify({
+        scene:'map2',skills:[],event:2115,visited:[2],selected:[],
+        world:{x:20,y:163,ground:{'20,164':[]}}
+    }))""")
+    page.reload()
+    ready('menu2')
+    click(740,51,'map2')
+    click(680,320,'map2')
+    assert saved()['world']['returnedToCryo']
+    click(30,700,'camp')
+    click(1050,125)
+    page.locator('dialog button[value=ok]').click()
+    page.wait_for_function("JSON.parse(localStorage.getItem('neo.story.v1')).world.labDiscovered")
+    page.locator('dialog button[value=ok]').click()
+    lab_tile=saved()['world']['camps']['20,164']
+    room=lab_tile['sites'][lab_tile['selected']]
+    assert room['id']==8 and sorted(a['id'] for a in room['items'])==['26.2','26.3']
+    assert not errors,errors
+    # Same camp type, independent inventories. Reload before withdrawing.
+    def load_camp():
+        page.reload()
+        ready('menu2')
+        click(740,51,'camp')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'camp',skills:[],event:2115,visited:[2],selected:[],
+        world:{front:78,energy:25,cloud:0,
+            camps:{'20,164':{selected:0,sites:[1,1].map(id=>({id,base:[-0.15,0,0,0,0],items:[]}))}},
+            ground:{'20,164':[{id:'14.0',n:1,x:0,y:0}]}}
+    }))""")
+    load_camp()
+    click(1050,21,'camp')
+    click(75,49,'camp')
+    assert saved()['world']['camps']['20,164']['sites'][0]['items'][0]['id']=='14.0'
+    click(1260,130,'camp')
+    assert saved()['world']['camps']['20,164']['selected']==1
+    load_camp()
+    click(1260,130,'camp')
+    click(1050,21,'camp')
+    click(498,112,'camp')
+    assert saved()['world']['ground']['20,164'][0]['id']=='14.0'
+    click(1050,21,'camp')
+    click(1030,364,'camp')
+    page.wait_for_function("JSON.parse(localStorage.getItem('neo.story.v1')).world.turn >= 3")
+    page.wait_for_timeout(350)
+    click(1030,364,'camp')
+    stopped=saved()['world']
+    assert stopped['energy']>25 and '主动醒来' in stopped['message'],stopped['message']
+    page.wait_for_timeout(1500)
+    assert saved()['world']['turn']==stopped['turn']
     assert not errors,errors
     # Two identical houses must remain independently selectable across reloads.
     def reload_game(scene):
