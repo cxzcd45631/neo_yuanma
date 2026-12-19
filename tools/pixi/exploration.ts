@@ -5,6 +5,7 @@ import { exposure, sky, weatherTick } from './climate';
 import { load } from './engine';
 type Row = Record<string, string>;
 type Kind = {
+    value: number;
     decay: number;
     use: number;
     hour: number;
@@ -88,6 +89,7 @@ export async function initWorld(
                 h: Math.ceil(img.height / 20),
                 max: Math.max(1, +r.nStackLimit),
                 weight: +r.fWeight,
+                value: Number(r.fMonetaryValue) || 0,
                 use: +r.fDegradePerUse,
                 hour: +r.fEquipDegradePerHour,
                 capacity: r.aCapacities
@@ -309,6 +311,9 @@ export function sortGrid(list: Stack[], pack: Grid) {
 }
 export function tileLight(s: World) {
     return Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
+}
+export function terrainCost({x,y}: {x:number;y:number}) {
+    return Number(terrain[map[y][x]].nTerrainCost);
 }
 export function passable(x: number, y: number) {
     return terrain[map[y]?.[x]]?.bPassable === '1';

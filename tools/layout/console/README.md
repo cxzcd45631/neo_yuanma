@@ -52,3 +52,5 @@ console.table(neoLab.frames.at(-1).changes)
 python3 tools/layout/console/check.py
 CHECK_BATTLE=1 python3 tools/layout/console/check.py
 ```
+
+新构建的生物快照还记录 activity、home、movesPerTurn、trackingThreshold 和 situationalMorale。可用[操作回放](../../pixi/parity/README.md)核对部分地图 AI 参数。

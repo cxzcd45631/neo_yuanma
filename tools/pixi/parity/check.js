@@ -5,7 +5,7 @@ import {weaponMorale, moraleMargin, strike, meleeChance, defense, tactics, decid
 import {exposure, sky} from '../climate';
 import {slots,bone,fracture,painStage,painMorale,unconscious,updateShock,injure, pain, treat, tickWound, recover} from '../medicine';
 import {cooking, consume, decay, illness} from '../provisions';
-import {patrol, takeStep, arrivalScent, fieldAction, inspect, movementCost, canDetect, visibility, fieldOfView, distance, key} from '../tracking';
+import {heading, ring, species, patrol, takeStep, arrivalScent, fieldAction, inspect, movementCost, canDetect, visibility, fieldOfView, distance, key} from '../tracking';
 
 window.compare = async (r, stages) => {
     await initData();
@@ -291,6 +291,19 @@ window.compare = async (r, stages) => {
     check('distance',distance(v,{x:19,y:165}),r.distance);
     check('ambush/unseen',canDetect(0.5,1,0,0.5,5.5),r.ambush[0]);
     check('detected',canDetect(0.5,1,0,0.5,-4.5),r.detected);
+    for (const [id,profile] of Object.entries(species)) {
+        const sample=r['species/'+id];
+        // Condition 51 can lower the base threshold by three at spawn.
+        const threshold = profile.threshold - (sample[5] ? 3 : 0);
+        check('species/'+id,[profile.moves,threshold,profile.tracks,profile.loots],sample.slice(0,4));
+    }
+    for(let dir=1;dir<=6;dir++) for(const reverse of [0,1]) {
+        const name='heading/'+dir+'/'+reverse;
+        const [x,y,tx,ty,exits,ax,ay]=r[name];
+        const cells=[{x,y},...ring({x,y},1)];
+        const dest=heading({x,y},{x:tx,y:ty},(i,j)=>cells.some((p,k)=>p.x===i&&p.y===j&&exits[k]),!!reverse);
+        check(name,[dest.x,dest.y],[ax,ay]);
+    }
     const [x,y,tx,ty,ax,ay]=r.chase;
     const dog={x,y,home:key({x,y}),memory:2,target:{x:tx,y:ty}};
     const chase={...world(),x:tx,y:ty-2,dogs:[dog],hiding:true};

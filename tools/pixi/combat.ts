@@ -128,14 +128,20 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     f.morale = moraleMargin(s,skills,dog?.brave ?? false,roll);
     const retreat = f.morale < 0 && !f.ambush;
     f.stunned = false;
-    const response = retreat ? (f.range > 1 || roll() < 0.5 ? '29' : decide('defend',roll))
+    if (dog && retreat) {
+        dog.avoid = location(s);
+        dog.avoidTurns = 2;
+    }
+    // An opponent threatening a melee strike may force a defensive move.
+    const meleeReach = weapon(s) === '撬棍' ? 2 : 1;
+    const response = retreat ? (f.range > meleeReach || unconscious(s) || roll() < 0.5 ? '29' : decide('defend',roll))
         : f.range > 1 ? decide('approach',roll) : '33';
     const opposed = response === '43' || response === '44' ? defense[response] : 0;
     if (move === '37' || move === '31') {
         if (dog) {
             dog.hp = f.hp;
-            dog.target = { x: f.origin[0], y: f.origin[1] };
-            dog.memory = 3;
+            dog.target = retreat ? undefined : { x: f.origin[0], y: f.origin[1] };
+            dog.memory = retreat ? 0 : 3;
         }
         [s.x, s.y] = f.origin;
         s.fight = null;

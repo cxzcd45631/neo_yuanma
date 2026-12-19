@@ -1,17 +1,34 @@
-import type { World } from './exploration';
+import type { Stack, World } from './exploration';
 
 type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
-type Dog = Point & { home: string; hp: number; brave?: boolean; target?: Point; memory: number };
+type Dog = Point & {
+    home: string;
+    hp: number;
+    brave?: boolean;
+    tracker?: boolean;
+    avoid?: string;
+    avoidTurns?: number;
+    activity?: string;
+    target?: Point;
+    memory: number;
+};
 type Passable = (x: number, y: number) => boolean;
 export const key = (p: Point) => p.x + ',' + p.y;
-const point = ({x, y}: Point) => ({x, y});
+const point = ({ x, y }: Point) => ({ x, y });
 
 export function trackingState() {
     return {
-        dogs: [] as Dog[], spawned: [] as string[],
-        tracks: {} as Record<string, Trail>, scents: {} as Record<string, Trail>,
-        hiding: false, running: false, reserve: 1, aiming: false, inspected: '',
+        roamers: [] as Roamer[],
+        dogs: [] as Dog[],
+        spawned: [] as string[],
+        tracks: {} as Record<string, Trail>,
+        scents: {} as Record<string, Trail>,
+        hiding: false,
+        running: false,
+        reserve: 1,
+        aiming: false,
+        inspected: '',
     };
 }
 
@@ -21,31 +38,63 @@ export function distance(a: Point, b: Point) {
     return Math.max(dx, (dx + Math.abs(a.y - b.y)) / 2);
 }
 
-function neighbors({x, y}: Point, passable: Passable) {
+function neighbors({ x, y }: Point, passable: Passable) {
     const left = x + (y & 1) - 1;
-    return [{x, y:y-2}, {x:left, y:y-1}, {x:left+1, y:y-1},
-            {x, y:y+2}, {x:left, y:y+1}, {x:left+1, y:y+1}]
-        .filter(p => passable(p.x, p.y));
+    return [
+        { x, y: y - 2 },
+        { x: left, y: y - 1 },
+        { x: left + 1, y: y - 1 },
+        { x, y: y + 2 },
+        { x: left, y: y + 1 },
+        { x: left + 1, y: y + 1 },
+    ].filter((p) => passable(p.x, p.y));
 }
 
 export function populate(s: World, passable: Passable) {
+    s.roamers ??= [];
     const known = new Set([...s.spawned, ...s.defeated]);
     function spawn(x: number, y: number) {
-        const home = key({x,y});
-        if (known.has(home) || !passable(x,y) || home === '20,164') return;
+        const home = key({ x, y });
+        if (known.has(home) || !passable(x, y) || home === '20,164') return;
         known.add(home);
         s.spawned.push(home);
-        if (home !== key(s) && !s.dogs.some(d => key(d) === home))
-            s.dogs.push({ x, y, home, brave: Math.random() < 0.8, hp: 60, memory: 0 });
+        if (
+            home !== key(s) &&
+            !s.roamers.some((a) => key(a) === home) &&
+            !s.dogs.some((d) => key(d) === home)
+        )
+            s.dogs.push({
+                x,
+                y,
+                home,
+                tracker: Math.random() < 0.5,
+                brave: Math.random() < 0.8,
+                hp: 60,
+                memory: 0,
+            });
     }
     for (let y = s.y - 10; y <= s.y + 10; y++)
         for (let x = s.x - 5; x <= s.x + 5; x++)
-            if ((x === 19 && y === 165) || (x * 17 + y * 13) % 23 === 0) spawn(x,y);
+            if ((x === 19 && y === 165) || (x * 17 + y * 13) % 23 === 0) spawn(x, y);
     for (const tile of s.alerted) {
-        const [x,y] = tile.split(',').map(Number);
-        spawn(x,y);
+        const [x, y] = tile.split(',').map(Number);
+        spawn(x, y);
     }
     s.alerted = [];
+    for (let y = s.y - 8; y <= s.y + 8; y++)
+        for (let x = s.x - 4; x <= s.x + 4; x++) {
+            const pos = { x, y },
+                hash = (x * 31 + y * 17) % 59;
+            if (hash !== 0 && hash !== 23) continue;
+            if (!passable(x, y) || distance(s, pos) < 2 || key(pos) === '20,164' || known.has(key(pos)))
+                continue;
+            if (
+                s.roamers.some((a) => key(a.home) === key(pos) || key(a) === key(pos)) ||
+                s.dogs.some((d) => key(d) === key(pos))
+            )
+                continue;
+            s.roamers.push({ x, y, home: pos, kind: hash === 0 ? 2 : 8, activity: '观察' });
+        }
 }
 
 export function arrivalScent(scent: number, ap: number, moves: number) {
@@ -54,8 +103,11 @@ export function arrivalScent(scent: number, ap: number, moves: number) {
 
 export function leaveTrail(s: World, to: Point, skills: string[]) {
     // AlignCreatureToHex deposits scent on arrival, before paying terrain cost.
-    const scent = 4 + (s.running ? 3 : 0) - (skills.includes('91.5') ? 2 : 0)
-        + (s.wounds.some(w => !w.dressed && w.bleed > 0) ? 2 : 0);
+    const scent =
+        4 +
+        (s.running ? 3 : 0) -
+        (skills.includes('91.5') ? 2 : 0) +
+        (s.wounds.some((w) => !w.dressed && w.bleed > 0) ? 2 : 0);
     const strength = arrivalScent(scent, s.ap, s.movesPerTurn ?? 4);
     if (strength > (s.scents[key(to)]?.strength ?? 0))
         s.scents[key(to)] = { age: 0, strength, to: point(to) };
@@ -67,7 +119,13 @@ export function visibility(s: World, skills: string[]) {
     return 0.5 - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
 }
 
-export function canDetect(visible: number, light: number, source: number, minimum: number, threshold: number) {
+export function canDetect(
+    visible: number,
+    light: number,
+    source: number,
+    minimum: number,
+    threshold: number,
+) {
     return threshold < visible + light + source - minimum;
 }
 
@@ -121,11 +179,117 @@ export function inspect(s: World, tile: Point, name: string) {
     s.ap--;
     s.aiming = false;
     s.inspected = key(tile);
-    const dog = s.dogs.find(d => key(d) === s.inspected);
+    const dog = s.dogs.find((d) => key(d) === s.inspected);
+    const actor = s.roamers?.find((a) => key(a) === s.inspected);
+    if (actor) {
+        s.message = name + ' · ' + species[actor.kind].name + ' · ' + actor.activity;
+        return;
+    }
     s.message = '玩家侦测 ' + name + (dog ? ' · 狗人，健康 ' + dog.hp : '。');
 }
 
-export function patrol(s: World, passable: Passable, night: boolean, skills: string[]) {
+// AICreature.ApproachHex uses the sign of the projected displacement, then
+// tries the western fallback on that side of the ring before staying put.
+export function heading(from: Point, target: Point, allowed: Passable, flee = false) {
+    const sign = flee ? -1 : 1;
+    const dx = sign * (2 * (target.x - from.x) + (target.y & 1) - (from.y & 1));
+    const north = sign * (target.y - from.y) < 0;
+    const cells = ring(from, 1);
+    const preferred = north ? (dx === 0 ? 0 : dx > 0 ? 1 : 5) : dx === 0 ? 3 : dx > 0 ? 2 : 4;
+    for (const index of [preferred, north ? 5 : 4]) {
+        const p = cells[index];
+        if (allowed(p.x, p.y)) return p;
+    }
+    return point(from);
+}
+
+export const species = {
+    1: { name: '狗人', image: 'CreDogman.png', moves: 3, threshold: 1.5, tracks: true, loots: false },
+    2: { name: '掠夺者', image: 'CreHuman.png', moves: 4, threshold: 3, tracks: false, loots: true },
+    8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false },
+};
+
+type Roamer = Point & { kind: 2 | 8; home: Point; cargo?: Stack; activity: string };
+type Rules = {
+    cost: (p: Point) => number;
+    value: (item: Stack) => number;
+    deposit: (tile: Point, item: Stack) => boolean;
+    threat: number;
+};
+
+export function mapMorale(own: number, threat: number, range: number, allies: number, roll: number) {
+    const factor = 1 + Math.max(3 - range, 0) / 3;
+    const jitter = (2 * roll - 1) ** 3 * 0.0625;
+    return own + allies * 0.2 - 0.1 + jitter - threat * (1 + (threat < 0 ? -factor : factor));
+}
+
+function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: () => number) {
+    const actors = s.roamers ?? [];
+    const occupied = new Set([...s.dogs, ...actors, s].map(key));
+    for (const a of actors) {
+        if (distance(a, s) > 7) continue;
+        const profile = species[a.kind];
+        const allowed = (x: number, y: number) =>
+            passable(x, y) && !occupied.has(key({ x, y })) && key({ x, y }) !== '20,164';
+        for (let ap = profile.moves; ap > 0; ) {
+            const options = neighbors(a, allowed);
+            if (!options.length) break;
+            const range = distance(a, s);
+            const danger = range <= radius || range === 0;
+            let dest: Point | undefined;
+            if (danger) {
+                const flee = a.kind === 8 || mapMorale(0, rules.threat, range, 1, roll()) < 0;
+                a.activity = flee ? '逃跑' : '跟踪';
+                if (!flee && range === 1) break;
+                dest = heading(a, s, allowed, flee);
+            } else if (a.cargo) {
+                a.activity = '返回营地';
+                dest = heading(a, a.home, allowed);
+            } else if (profile.loots) {
+                let best = 0;
+                for (const tile of [a, ...options]) {
+                    if (key(tile) === key(a.home)) continue;
+                    const value = (s.ground[key(tile)] ?? []).reduce(
+                        (sum, item) => sum + rules.value(item),
+                        0,
+                    );
+                    if (value > best) {
+                        best = value;
+                        dest = tile;
+                    }
+                }
+                if (dest) a.activity = '搜寻物资';
+            }
+            if (!dest) a.activity = a.kind === 8 ? '觅食' : '巡逻';
+            if (!dest || (key(dest) === key(a) && danger))
+                dest = options[Math.floor(roll() * options.length)];
+            if (key(a) !== key(s)) occupied.delete(key(a));
+            Object.assign(a, point(dest));
+            occupied.add(key(a));
+            ap -= Math.max(1, rules.cost(a));
+            if (a.activity === '逃跑' && distance(a, s) > radius) break;
+            if (danger || !profile.loots) continue;
+            if (a.cargo && key(a) === key(a.home)) {
+                if (rules.deposit(a.home, a.cargo)) delete a.cargo;
+                break;
+            }
+            const loot = s.ground[key(a)];
+            if (!a.cargo && loot?.length && key(a) !== key(a.home) && s.scents[key(a)]) {
+                const best = loot.reduce((x, y) => (rules.value(x) > rules.value(y) ? x : y));
+                if (rules.value(best) > 0) a.cargo = loot.splice(loot.indexOf(best), 1)[0];
+            }
+        }
+    }
+}
+
+export function patrol(
+    s: World,
+    passable: Passable,
+    night: boolean,
+    skills: string[],
+    rules?: Rules,
+    roll = Math.random,
+) {
     for (const trails of [s.scents, s.tracks]) {
         for (const [tile, t] of Object.entries(trails)) {
             t.age++;
@@ -135,51 +299,118 @@ export function patrol(s: World, passable: Passable, night: boolean, skills: str
     }
     s.inspected = '';
     s.aiming = false;
-    const radius = s.fires[key(s)] || s.running ? 4 : s.hiding ?
-        (skills.includes('91.2') ? 0 : 1) : night || s.cloud === 2 ? 1 : 2;
+    const radius =
+        s.fires[key(s)] || s.running
+            ? 4
+            : s.hiding
+              ? skills.includes('91.2')
+                  ? 0
+                  : 1
+              : night || s.cloud === 2
+                ? 1
+                : 2;
     let attacker: Dog | undefined;
-    const occupied = new Set(s.dogs.map(key));
+    if (rules) roam(s, passable, radius, rules, roll);
+    const occupied = new Set([...s.dogs, ...(s.roamers ?? [])].map(key));
+    const safe = key(s) === '20,164' || (s.turn <= 4 && distance(s, { x: 20, y: 164 }) <= 1);
     for (const dog of s.dogs) {
-        const range = distance(s, dog);
-        if (range > 7) continue;
-        const next = neighbors(dog, passable).filter(p => !occupied.has(key(p)));
-        const trail = [dog, ...next].map(p => s.scents[key(p)]).filter(t => t && t.strength >= 1)
-            .sort((a,b) => a.age - b.age || b.strength - a.strength)[0];
-        if (range <= radius || trail) {
-            dog.target = range <= radius ? point(s) : point(trail.to);
-            dog.memory = 3;
-        } else if (dog.target && --dog.memory <= 0) dog.target = undefined;
-        // Allow a short start near the cryo facility before patrols close in.
-        const safe = key(s) === '20,164' || (s.turn <= 4 && distance(s, {x:20,y:164}) <= 1);
-        if (range === 1 && range <= radius && !safe) {
-            attacker ??= dog;
-            continue;
+        if (dog.avoid) {
+            dog.avoidTurns = (dog.avoidTurns ?? 0) - 1;
+            if (dog.avoidTurns < 0) dog.avoid = undefined;
         }
-        const choices = next.filter(p => key(p) !== key(s) && key(p) !== '20,164');
-        if (!choices.length) continue;
-        const target = dog.target;
-        const dest = target ? choices.sort((a,b) => distance(a,target) - distance(b,target))[0]
-            : choices[(s.turn + dog.x + dog.y) % choices.length];
-        if (target && distance(dest,target) >= distance(dog,target)) continue;
-        occupied.delete(key(dog));
-        s.tracks[key(dog)] = { age: 0, strength: 3, to: dest };
-        Object.assign(dog, dest);
-        occupied.add(key(dog));
-        if (distance(s,dog) === 1 && !s.message.includes('脚步声')) s.message += ' · 附近传来脚步声';
+        if (distance(s, dog) > 7) continue;
+        const allowed = (x: number, y: number) =>
+            passable(x, y) &&
+            !occupied.has(key({ x, y })) &&
+            key({ x, y }) !== dog.avoid &&
+            key({ x, y }) !== key(s) &&
+            key({ x, y }) !== '20,164';
+        for (let ap = rules ? species[1].moves : 1; ap > 0; ) {
+            const range = distance(s, dog);
+            const sees = range <= radius;
+            const next = neighbors(dog, allowed);
+            const allies = s.dogs.filter((other) => distance(other, dog) <= 2).length;
+            const flee =
+                sees &&
+                (dog.avoid === key(s) ||
+                    (rules &&
+                        mapMorale(
+                            0.5 + (dog.brave ? 0.3 : 0) - (dog.hp < 30 ? 0.3 : 0),
+                            rules.threat,
+                            range,
+                            allies,
+                            roll(),
+                        ) < 0));
+            if (sees) {
+                dog.target = point(s);
+                dog.memory = 3;
+                dog.activity = flee ? '逃跑' : '追击';
+                if (range <= 1 && !safe && !flee) {
+                    attacker ??= dog;
+                    break;
+                }
+            } else {
+                const threshold = species[1].threshold - (dog.tracker ? 3 : 0);
+                const trail = ring(dog, 1)
+                    .filter((p) => key(p) !== dog.avoid)
+                    .map((p) => s.scents[key(p)])
+                    .filter((t) => t && t.strength >= threshold && roll() < 0.85)
+                    .sort((a, b) => a.age - b.age || b.strength - a.strength)[0];
+                if (trail) {
+                    dog.target = point(trail.to);
+                    dog.memory = 3;
+                } else if (dog.target && --dog.memory <= 0) dog.target = undefined;
+                dog.activity = dog.target ? '追踪' : '巡逻';
+            }
+            if (!next.length) break;
+            const target = dog.target;
+            if (!flee && target && key(target) === key(dog)) {
+                dog.target = undefined;
+                break;
+            }
+            if (target && key(target) === key(s) && range === 1 && !flee) break;
+            let dest = target
+                ? heading(dog, target, allowed, !!flee)
+                : next[Math.floor(roll() * next.length)];
+            if (key(dest) === key(dog)) {
+                if (!flee) break;
+                dest = next[Math.floor(roll() * next.length)];
+            }
+            occupied.delete(key(dog));
+            s.tracks[key(dog)] = { age: 0, strength: 3, to: point(dest) };
+            Object.assign(dog, dest);
+            occupied.add(key(dog));
+            ap -= Math.max(1, rules?.cost(dest) ?? 1);
+            if (flee && distance(s, dog) > radius) {
+                dog.memory = 0;
+                dog.target = undefined;
+                break;
+            }
+            if (distance(s, dog) === 1 && !s.message.includes('脚步声')) s.message += ' · 附近传来脚步声';
+        }
     }
     return attacker;
 }
 
 export function escapeTile(s: World, dog: Dog, passable: Passable) {
-    return neighbors(s, passable).filter(p => !s.dogs.some(d => key(d) === key(p)))
-        .sort((a,b) => distance(b,dog) - distance(a,dog))[0];
+    return neighbors(s, passable)
+        .filter((p) => !s.dogs.some((d) => key(d) === key(p)))
+        .sort((a, b) => distance(b, dog) - distance(a, dog))[0];
 }
 
 // MapUtils.GetHexRing walks clockwise from north in doubled column coordinates.
-function ring(center: Point, radius: number) {
-    let col = 2 * center.x + (center.y & 1), y = center.y - 2 * radius;
+export function ring(center: Point, radius: number) {
+    let col = 2 * center.x + (center.y & 1),
+        y = center.y - 2 * radius;
     const cells: Point[] = [];
-    for (const [dx,dy] of [[1,1],[0,2],[-1,1],[-1,-1],[0,-2],[1,-1]]) {
+    for (const [dx, dy] of [
+        [1, 1],
+        [0, 2],
+        [-1, 1],
+        [-1, -1],
+        [0, -2],
+        [1, -1],
+    ]) {
         for (let step = 0; step < radius; step++) {
             cells.push({ x: Math.floor(col / 2), y });
             col += dx;
@@ -189,22 +420,28 @@ function ring(center: Point, radius: number) {
     return cells;
 }
 
-type Terrain = Record<string,string>;
-export function fieldOfView(center: Point, period: number, vision: number, minimum: number,
-    terrain: (p: Point) => Terrain | undefined) {
+type Terrain = Record<string, string>;
+export function fieldOfView(
+    center: Point,
+    period: number,
+    vision: number,
+    minimum: number,
+    terrain: (p: Point) => Terrain | undefined,
+) {
     const origin = terrain(center)!;
     const light = (tile: Terrain) => Number(tile.vLightLevels.split(',')[period]);
     const range = Math.floor(light(origin) * vision + Number(origin.nVizIncrease));
     const visible = new Set([key(center)]);
     // The first ring only requires light. Outer rings inherit terrain occlusion.
     let previous: Point[] = [];
-    for (let r = 1; r <= Math.max(1,range); r++) {
-        const cells = ring(center,r);
+    for (let r = 1; r <= Math.max(1, range); r++) {
+        const cells = ring(center, r);
         for (let i = 0; i < cells.length; i++) {
-            const p = cells[i], tile = terrain(p);
+            const p = cells[i],
+                tile = terrain(p);
             if (!tile || light(tile) < minimum) continue;
             if (r > 1) {
-                const parent = previous[i - Math.floor(i/r) - Number(i%r === r-1)];
+                const parent = previous[i - Math.floor(i / r) - Number(i % r === r - 1)];
                 if (!visible.has(key(parent)) || Number(terrain(parent)!.nVizLimiter)) continue;
             }
             visible.add(key(p));

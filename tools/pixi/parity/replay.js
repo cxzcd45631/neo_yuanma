@@ -2,6 +2,7 @@
 // Never infer a random hit, target or loot roll from the expected outcome.
 import { advance, book, craft, freshWorld, ground, insert, kinds, planRecipe } from '../exploration';
 import { encounter, resolve } from '../combat';
+import { species, distance, heading } from '../tracking';
 
 function load(before) {
     const p = before.player;
@@ -63,6 +64,30 @@ function crafting(s, before, after, test) {
 }
 
 function measure(action, before, after, test) {
+    for (const [id, npc] of Object.entries(before.actors ?? {})) {
+        const profile = species[npc.type];
+        if (!profile || npc.movesPerTurn === undefined) continue;
+        const prefix = 'actors/' + id + '/';
+        const conditions = npc.conditions;
+        test(prefix + 'moves', profile.moves, npc.movesPerTurn);
+        test(prefix + 'behaviour', [profile.tracks, profile.loots], [!!conditions[493], !!conditions[494]]);
+        const threshold = profile.threshold - (conditions[51] ? 3 : 0) + (conditions[123] ? 3 : 0);
+        test(prefix + 'tracking', threshold, npc.trackingThreshold);
+        // Compare the change in separation, not a random end tile. The probe
+        // gives us the initial intent and instance IDs for both snapshots.
+        const end = after.actors?.[id];
+        const flee = npc.activity === 'fleeing 你';
+        if (action === 'turn' && end && (flee || npc.activity === 'following 你')) {
+            const target = before.player;
+            const start = distance(npc, target);
+            const step = heading(npc, target, () => true, flee);
+            test(
+                prefix + 'direction',
+                Math.sign(distance(step, target) - start),
+                Math.sign(distance(end, target) - start),
+            );
+        }
+    }
     const s = load(before);
     if (action === 'craft') return crafting(s, before, after, test);
     const p = before.player,

@@ -24,6 +24,17 @@
             painReserve:c.m_fPainLeft,immune:c.m_fImmuneLeft,morale:c.m_fMorale,
             weight:c.Encumberance,moveCost:c.m_fMoveCost,rest:c.Resting,sleep:c.Asleep,
             conditions:{},wounds:{}};
+         if(c is AICreature){
+            var npc:AICreature=AICreature(c);
+            o.activity=npc.m_strActivity;
+            o.movesPerTurn=npc.m_nMovesPerTurn;
+            o.trackingThreshold=npc.m_fTrackingThreshold;
+            o.situationalMorale=npc.m_fMoraleSituHidden;
+            if(npc.m_tilHome){
+               var home:FlxPoint=npc.m_tilHome.GetHexCoords();
+               o.home={x:home.x,y:home.y};
+            }
+         }
          o.cover=c.m_fCover; o.defense=c.m_fDefense;
          if(c.m_objPair)o.range=c.m_objPair.nRange;
          if(c.m_objMoveLast)o.lastMove=c.m_objMoveLast.m_strName;

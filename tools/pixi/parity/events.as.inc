@@ -219,6 +219,16 @@
             var seen:Boolean = ai.CanSeeCreature(p);
             if(samples==0) {
                var ring:Vector.<FlxHexTile> = Vector.<FlxHexTile>([tile]).concat(MapUtils.GetHexRing(tile.GetHexCoords(),1));
+               var exits:Array=[];
+               for each(var exitTile:FlxHexTile in ring) exits.push(ai.CanEnterHex(exitTile));
+               for(var direction:int=1;direction<=6;direction++){
+                  if(!ring[direction]) continue;
+                  for(var reverse:int=0;reverse<=1;reverse++){
+                     var goal:FlxHexTile=ring[direction];
+                     var stepTile:FlxHexTile=ai.ApproachHex(new FlxPoint(goal.x,goal.y),ring,reverse==1);
+                     recordEvent("heading/"+direction+"/"+reverse,[start.x,start.y,goal.GetHexCoords().x,goal.GetHexCoords().y,exits,stepTile.GetHexCoords().x,stepTile.GetHexCoords().y]);
+                  }
+               }
                for each(var adjacent:FlxHexTile in ring) {
                   if(!adjacent || adjacent==tile || !ai.CanEnterHex(adjacent)) continue;
                   var approached:FlxHexTile = ai.ApproachHex(new FlxPoint(adjacent.x,adjacent.y),ring);
@@ -335,6 +345,10 @@
             p.UpdateStatus();
             recordEvent("shock/"+remaining,[p.HasCondition(178),p.HasCondition(179),p.HasCondition(180),
                 p.HasCondition(18),p.Asleep,p.m_fMorale+p.m_fMoraleHidden-moraleBase]);
+         }
+         for each(var species:int in [1,2,8]){
+            var specimen:AICreature=DataHandler.GetCreature(species);
+            recordEvent("species/"+species,[specimen.m_nMovesPerTurn,specimen.m_fTrackingThreshold,specimen.HasCondition(493),specimen.HasCondition(494),specimen.m_fMorale,specimen.HasCondition(51)]);
          }
          recordEvent("done",true);
       }

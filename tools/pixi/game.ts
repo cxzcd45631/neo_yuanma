@@ -1,13 +1,13 @@
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
-import { visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
-import { encounter as startFight, moves, weapon, resolve } from './combat';
+import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
+import { encounter as startFight, moves, weapon, weaponMorale, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites,
     searchStats,
-    terrainCode, tileLight, searchText,
+    terrainCost, terrainCode, tileLight, searchText,
     slotsByItem,
     equip,
     removeGear,
@@ -543,7 +543,17 @@ function endTurn(activity: Activity = 'wait') {
         return;
     }
     populate(s, passable);
-    const dog = patrol(s, passable, sky(s).phase === 'Night', game.skills);
+    const dog = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
+        cost: terrainCost,
+        threat: weaponMorale[weapon(s)] + (game.skills.includes('91.3') ? 0.3 : 0),
+        value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
+        deposit: (home, item) => {
+            const floor = structuredClone(s.ground[key(home)] ?? []);
+            if (!insert(floor, item.id, item.n, false, undefined, undefined, item)) return false;
+            s.ground[key(home)] = floor;
+            return true;
+        },
+    });
     if (dog) {
         const retreat = escapeTile(s, dog, passable) ?? s;
         s.fight = { ...startFight([retreat.x, retreat.y]), home: dog.home, hp: dog.hp,
@@ -848,6 +858,7 @@ function landscape(mini: boolean) {
             y: dy,
         });
         const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
+        const actor = s.roamers.find(a => key(a) === key(t));
         const scouted = s.inspected === key(t);
         const spotted = dog && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'));
         const trail = s.tracks[key(t)];
@@ -862,6 +873,13 @@ function landscape(mini: boolean) {
         const cost = movementCost(Number(type.nTerrainCost), s.hiding, s.running);
         if (!mini && t.visible && s.fires[t.x + ',' + t.y])
             add('ItmCampfireOn.png', 755 + dx, 272 + dy, 38, 38).scaleImage = true;
+        if (!mini && actor && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'))) {
+            const profile = species[actor.kind];
+            const icon = add(profile.image, 710 + dx, 253 + dy, 100, 77);
+            const info = profile.name + ' · ' + actor.activity;
+            if (distance > 1) action(icon, info, () => notify(info));
+            else hint = info;
+        }
         if (!mini && spotted) {
             const icon = add('CreDogman.png', 710 + dx, 253 + dy, 100, 77);
             if (scouted || s.hiding) add('CurSpy.png', 767 + dx, 273 + dy, 22, 22).scaleImage = true;
@@ -899,7 +917,7 @@ function landscape(mini: boolean) {
                         s.fight.visible ? '发现狗人。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
-                s.message = '到达' + type.strName + (ground(s).length ? '，地上有物品。' : '。');
+                s.message = '到达' + type.strName + (actor ? ' · 发现' + species[actor.kind].name : '') + (ground(s).length ? '，地上有物品。' : '。');
                 changed();
             },
         );
