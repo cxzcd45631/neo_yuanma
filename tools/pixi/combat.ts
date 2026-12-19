@@ -1,5 +1,5 @@
 import { injure } from './medicine';
-import { useGear, wear, ground, insert, location, type World } from './exploration';
+import { tileLight, useGear, wear, ground, insert, location, type World } from './exploration';
 export type Fight = {
     origin: [number, number];
     home?: string;
@@ -36,10 +36,20 @@ export function weapon(s: World) {
         return '弹弓';
     return s.gear['手持'] === '21.0' ? '玻璃小刀' : s.gear['手持'] === '23.0' ? '撬棍' : '拳头';
 }
-export function moves(f: Fight, s: World) {
+// CombatPair.EffectiveRange, InRange and CheckAttack, attack mode 34.
+export function slingShot(range: number, trained: boolean, light: number, wet: boolean,
+                          defense = 0, cover = 0) {
+    const effective = range * (trained ? 1 : 2);
+    const fraction = effective / 26;
+    const accuracy = (1 - defense + (light - (wet ? 0.15 : 0)) * fraction)
+        * (1 - fraction) * (1 - cover);
+    return { allowed: effective <= 25, chance: Math.max(0.05, Math.min(1, accuracy)) };
+}
+
+export function moves(f: Fight, s: World, skills: string[] = []) {
     if (!f.visible) return ['37', '32', '34', 'wait'];
     return [
-        ...(weapon(s) === '弹弓' ? ['41'] : []),
+        ...(weapon(s) === '弹弓' && slingShot(f.range, skills.includes('91.16'), 0, false).allowed ? ['41'] : []),
         ...(f.range <= 1 ? ['33', '44', '43'] : ['28', '30']),
         '29',
         '32',
@@ -47,11 +57,11 @@ export function moves(f: Fight, s: World) {
         'wait',
     ];
 }
-export function resolve(s: World, skills: string[]) {
+export function resolve(s: World, skills: string[], roll = Math.random) {
     const f = s.fight!;
     const dog = s.dogs.find(d => d.home === f.home);
     const move = f.choice;
-    if (!moves(f, s).includes(move)) return;
+    if (!moves(f, s, skills).includes(move)) return;
     const log: string[] = [];
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
@@ -81,13 +91,16 @@ export function resolve(s: World, skills: string[]) {
             (skills.includes(move === '41' ? '91.16' : '91.3') ? 6 : 0) +
             (skills.includes('91.8') ? 4 : 0) +
             (f.opening && !f.ambush ? 15 : 0);
+        const trained = skills.includes(move === '41' ? '91.16' : '91.3');
+        const landed = move !== '41' || f.ambush || roll() <= slingShot(f.range, trained,
+            tileLight(s) - (skills.includes('91.10') ? 0.1 : 0.5), s.cloud === 2).chance;
         f.ambush = false;
-        f.hp -= hit;
+        if (landed) f.hp -= hit;
         if (equipped !== '拳头') {
-            const broken = useGear(s, '手持');
+            const broken = useGear(s, '手持', trained ? 1 : 2);
             if (broken) log.push(broken);
         }
-        log.push('击中狗人，造成 ' + hit + ' 点伤害');
+        log.push(landed ? '击中狗人，造成 ' + hit + ' 点伤害' : '石子没有击中狗人');
         f.opening = false;
     }
     if (f.hp <= 0) {

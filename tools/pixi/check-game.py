@@ -237,7 +237,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     move(90)
     move(90)
     w=saved()['world']
-    assert abs(w['condition']['手持']-.8)<1e-6 and w['condition']['护甲']<1
+    assert abs(w['condition']['手持']-.6)<1e-6 and w['condition']['护甲']<1
     page.reload()
     ready('menu2')
     w['fight']=None

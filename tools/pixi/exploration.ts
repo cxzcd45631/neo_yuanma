@@ -1,4 +1,4 @@
-import { fieldOfView, trackingState } from './tracking';
+import { distance, fieldOfView, trackingState } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { medicalState, recover, pain } from './medicine';
 import { exposure, sky, weatherTick } from './climate';
@@ -97,7 +97,7 @@ export async function initWorld(
 
 export type Stack = { condition?: number; inside?: Stack[]; id: string; n: number; x: number; y: number };
 type Part = { count: number; ids: string[] };
-type Recipe = { name: string; output: string; cost: number; parts: Part[] };
+type Recipe = { id?: string; degrade?: boolean; name: string; output: string; cost: number; parts: Part[] };
 export const book: Recipe[] = [];
 
 // Only single-output, tool-free recipes whose ingredients use simple conjunctions.
@@ -125,31 +125,31 @@ function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row
             if (!ids.length) throw Error('缺少材料 ' + spec.strName);
             return { count: +count, ids };
         });
-        book.push({ name: r.strName, output, cost: +r.fHours, parts });
+        book.push({ id, degrade: r.bDegradeOutput === '1', name: r.strName, output, cost: +r.fHours, parts });
     }
 }
 export function quantity(s: World, id: string) {
     return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
 }
-export function craft(s: World, r: Recipe, ids: string[]) {
+export function craft(s: World, r: Recipe, groups: string[][]) {
     if (s.ap < r.cost) return '行动点不足。';
     const floor = structuredClone(ground(s));
     const pack = structuredClone(s.pack);
     const next = [...floor, ...pack];
+    let condition = 1;
     for (const [i, part] of r.parts.entries()) {
-        const id = ids[i];
-        if (!part.ids.includes(id)) return '材料不符合配方。';
-        let need = part.count;
-        for (const a of next) {
-            if (a.id !== id) continue;
-            const used = Math.min(need, a.n);
-            a.n -= used;
-            need -= used;
+        const group = groups[i];
+        if (!group || group.length !== part.count) return '材料不足。';
+        for (const id of group) {
+            if (!part.ids.includes(id)) return '材料不符合配方。';
+            const stack = next.find(a => a.id === id && a.n > 0);
+            if (!stack) return '材料不足：' + kinds[id].name;
+            condition = Math.min(condition, stack.condition ?? 1);
+            stack.n--;
         }
-        if (need) return '材料不足：' + kinds[id].name;
     }
     const output = floor.filter((a) => a.n);
-    if (!insert(output, r.output, 1, false)) return '地面空间不足，请先整理。';
+    if (!insert(output, r.output, 1, false, undefined, undefined, r.degrade ? {condition} : {})) return '地面空间不足，请先整理。';
     s.ground[location(s)] = output;
     s.pack = pack.filter((a) => a.n);
     s.ap = Math.round((s.ap - r.cost) * 100) / 100;
@@ -213,13 +213,22 @@ export function wear(s: World, slot: string, loss: number) {
         s.condition[slot] = left;
         return '';
     }
+    if (slot === '背包') {
+        const floor = structuredClone(ground(s));
+        for (const a of s.pack) {
+            if (!insert(floor, a.id, a.n, false, undefined, undefined, a))
+                return '地面空间不足，请先清空破损背包。';
+        }
+        s.ground[location(s)] = floor;
+        s.pack = [];
+    }
     delete s.gear[slot];
     delete s.condition[slot];
     return kinds[id].name + '已损坏。';
 }
-export function useGear(s: World, slot: string) {
+export function useGear(s: World, slot: string, uses = 1) {
     const id = s.gear[slot];
-    return id ? wear(s, slot, kinds[id].use) : '';
+    return id ? wear(s, slot, kinds[id].use * uses) : '';
 }
 export type Grid = boolean | [number, number];
 export function insert(
@@ -395,16 +404,23 @@ export function sites(s: World) {
         .filter((k) => !s.searched.includes(location(s)) && !s.searched.includes(location(s) + '/' + k))
         .map((key) => ({ key, name: candidates[key] }));
 }
-export function searchStats(s: World) {
-    const pry = s.tools.some((id) => id.startsWith('23.'));
-    const optics = s.tools.some((id) => id.startsWith('100.'));
+// Encounter.HandleScavengeResponse scales base chances before applying tools.
+export function searchStats(s: World, skills: string[] = [], light = tileLight(s),
+                            minimum = skills.includes('91.10') ? 0.1 : 0.5,
+                            proximity = terrainCode(s) === 13 ? 1 : Math.min(1, distance(s, {x:57,y:192}) / 20) ** 2) {
     const row = places.get(s.site);
+    const visibility = Math.min(1, light / minimum);
+    const pry = row?.aResponses.includes('52x1=49x') && s.tools.some(id => id.startsWith('23.'));
+    const botany = s.site === 'Forest01' && skills.includes('91.12');
     const percent = (value: number) => Math.min(100, Math.max(0, Math.round(value * 100)));
+    const loot = Number(row?.fLootChance ?? 0.25) * visibility + (pry ? 0.2 : 0) + (botany ? 0.25 : 0);
+    const accident = Number(row?.fAccidentChance ?? 0) * (2 - visibility) + (pry ? 0.1 : 0);
+    const noise = Number(row?.fCreatureChance ?? 0) * (2 - visibility) + (pry ? 0.1 : 0);
     return {
         description: row?.strDesc,
-        loot: percent(Number(row?.fLootChance ?? 0.25) + (pry ? 0.2 : 0) + (optics ? 0.1 : 0)),
-        safe: percent(1 - Number(row?.fAccidentChance ?? 0) + (optics ? 0.2 : 0) - (pry ? 0.1 : 0)),
-        quiet: percent(1 - Number(row?.fCreatureChance ?? 0) - (pry ? 0.1 : 0)),
+        loot: percent(loot * proximity),
+        safe: percent(1 - accident),
+        quiet: percent(1 - noise * proximity),
     };
 }
 // Supported entries of treasuretable.xml 153, 45 and the botany bonus (52).
@@ -453,7 +469,7 @@ export function search(s: World, skills: string[] = []) {
     if (s.site === 'Grass01') drops.push(['98.2', 2]);
     if (s.site === 'Cryo01' || s.site === 'Garage01') drops.push(['39.0', 1], ['32.0', 1]);
     if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.2', 2]);
-    const stats = searchStats(s);
+    const stats = searchStats(s, skills);
     if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
     if (s.site !== 'Forest01' && stats.loot >= 50) drops.push(['98.1', 1]);
     const next = structuredClone(ground(s));
@@ -547,7 +563,6 @@ export function advance(s: World, activity: Activity) {
     s.ap = s.health ? Math.max(0, (s.energy < 20 ? 2 : s.energy < 40 ? 3 : 4) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
     s.movesPerTurn = s.ap;
     for (const [slot, id] of Object.entries(s.gear)) {
-        if (slot === '背包') continue;
         const broken = wear(s, slot, kinds[id].hour);
         if (broken) effects.push(broken);
     }
@@ -558,16 +573,18 @@ export function advance(s: World, activity: Activity) {
 // A stack may satisfy more than one ingredient group. Reserve each unit only once.
 export function planRecipe(s: World, r: Recipe) {
     const available = new Map(Object.keys(kinds).map((id) => [id, quantity(s, id)]));
-    const plan: string[] = [];
+    const plan: string[][] = r.parts.map(() => []);
     function assign(i: number): boolean {
         if (i === r.parts.length) return true;
         const part = r.parts[i];
+        if (plan[i].length === part.count) return assign(i + 1);
         for (const id of part.ids) {
             const count = available.get(id)!;
-            if (count < part.count) continue;
-            available.set(id, count - part.count);
-            plan[i] = id;
-            if (assign(i + 1)) return true;
+            if (!count) continue;
+            available.set(id, count - 1);
+            plan[i].push(id);
+            if (assign(i)) return true;
+            plan[i].pop();
             available.set(id, count);
         }
         return false;
@@ -598,7 +615,7 @@ export function cook(s: World, recipe: typeof cooking[number]) {
     if (recipe.tool && !s.fires[location(s)]) return '请先在这里生火。';
     if (recipe.tool && !quantity(s, recipe.tool)) return '缺少工具：' + kinds[recipe.tool].name;
     const parts = recipe.ids.map(id => ({ count: 1, ids: [id] }));
-    return craft(s, { ...recipe, parts }, recipe.ids);
+    return craft(s, { ...recipe, parts }, recipe.ids.map(id => [id]));
 }
 
 export function butcher(s: World, trapping: boolean) {

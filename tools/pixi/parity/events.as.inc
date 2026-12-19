@@ -43,23 +43,63 @@
             item.TimeDegrade(new Date(dt.time+3600000));
             recordEvent("decay/"+id,item.fDurability);
          }
-         for each (var spec:Array in [[2,"39.0","13.2"],[33,"97.1","13.0"],[6,"101.9","97.0","13.0"],[61,"16.1","21.0","91.11"],[60,"16.1","21.0"],[33,"97.0","13.0"],[1,"39.0","13.2","13.0"],[1,"13.2","13.0"],
+         for each (var spec:Array in [
+            [35,"86.1","86.1","86.1"],[35,"86.1","86.1"],[19,"13.0","4.0"],
+            [26,"13.0","86.1","86.1"],[20,"13.0","4.0","13.2","13.2"],
+            [20,"13.0","13.2","13.2","4.0"],[20,"13.0","4.0","4.0","4.0"],[26,"13.0","86.1","4.0"],
+            [46,"86.6","86.1"],[51,"86.2","86.2","4.0"],[36,"86.2","23.0"],
+            [37,"86.2","100.0"],[39,"86.2","100.1"],[2,"39.0","13.2"],[33,"97.1","13.0"],[6,"101.9","97.0","13.0"],[61,"16.1","21.0","91.11"],[60,"16.1","21.0"],[33,"97.0","13.0"],[1,"39.0","13.2","13.0"],[1,"13.2","13.0"],
             [3,"98.2","55.2"],[4,"98.2","32.0","97.0"],[4,"98.2","97.0"],
             [63,"101.6","97.0","13.0"],[63,"101.6","97.0"],[76,"98.10","32.0","97.0"]]) {
             var inputs:Vector.<ItemInstance> = new Vector.<ItemInstance>();
             for(var j:int=1;j<spec.length;j++) {
                item = DataHandler.GetItem(spec[j]);
+               if(spec[0]==46) item.fDurability=0.6;
                if(spec[j]=="39.0") item.vItems.push(DataHandler.GetItem("98.3"));
                var copy:ItemInstance = item.Clone(false);
                copy.m_objProxy = item;
                inputs.push(copy);
             }
             var r:Recipe = DataHandler.GetRecipe(spec[0]);
-            var result:Vector.<ItemInstance> = r.Validate(inputs,true);
+            var result:Vector.<ItemInstance> = r.Validate(Recipe.PreSortItems(inputs),true);
+            if(spec[0]==46 && result.length) recordEvent("craftedWear",result[0].fDurability);
             var ids:Array = [];
             for each (item in result) ids.push(item.IDString);
             recordEvent("recipe/"+spec.join("/"),[r.m_fHours,ids]);
          }
+         for each (id in ["21.0","23.0","29.0","78.4","78.7","78.2","5.5"]) {
+            item = DataHandler.GetItem(id);
+            item.fDurability = 1;
+            item.UseDegrade();
+            var used:Number = item.fDurability;
+            item.EquipDegrade(1);
+            recordEvent("gear/"+id,[item.Weight,used,item.fDurability]);
+         }
+         item = DataHandler.GetItem("5.5");
+         item.vItems.push(DataHandler.GetItem("23.0"));
+         recordEvent("pack",item.WeightPlusContents);
+         for each (var locationID:int in [50,53,55,58]) {
+            for each (var period:int in [2,5]) {
+               nTimeOfDay = period;
+               for each (id in ["none","23.0","100.0","23.0+100.0"]) {
+                  var enc:Encounter = DataHandler.GetEncounter(locationID).Clone();
+                  inputs = new Vector.<ItemInstance>();
+                  if (id!="none") {
+                     for each (var tool:String in id.split("+")) {
+                        item = DataHandler.GetItem(tool);
+                        copy = item.Clone(false);
+                        copy.m_objProxy = item;
+                        inputs.push(copy);
+                     }
+                  }
+                  enc.HandleScavengeResponse(inputs,false);
+                  recordEvent("search/"+locationID+"/"+period+"/"+id,
+                     [tilCurrentHex.m_vLightLevels[period],p.MinLightLevel,tilCurrentHex.m_fDMCCoeff,
+                      enc.m_fLootChanceTemp,enc.m_fAccidentChanceTemp,enc.m_fCreatureChanceTemp]);
+               }
+            }
+         }
+         nTimeOfDay = prevTime;
          for each (var tableID:int in [45,52,153,396]) {
             var loot:Object = {};
             for(var attempt:int=0;attempt<20;attempt++) {
@@ -172,6 +212,34 @@
                recordEvent("ambush",[pair.UsSpotted,pair.CheckAttack(AttackMode.ATTACK_TYPE_MELEE,0)]);
                ai.m_fDetectionLevel = -5;
                recordEvent("detected",ai.CanSeeCreature(p));
+               var mode:AttackMode = p.CurrentAttackMode;
+               var savedCover:Number = ai.m_fCover;
+               ai.m_fCover = 0;
+               p.m_vAttackModes[p.m_nAttackMode] = DataHandler.GetAttackMode(34);
+               for each (var dist:int in [1,2,12,13,25,26]) {
+                  pair.nRange = dist;
+                  var hits:int = 0;
+                  for (var trial:int=0;trial<2000;trial++)
+                     if(pair.CheckAttack(AttackMode.ATTACK_TYPE_RANGED,1)) hits++;
+                  recordEvent("sling/"+dist,[pair.InRange(),hits/2000,ai.m_fDefense,
+                     ai.m_tilCurrentHex.m_vLightLevels[nTimeOfDay]+ai.LightLevel-p.MinLightLevel,
+                     ai.m_fCover,grpWeatherNode.objWeatherLast.bPrecip,p.HasCondition(87),pair.UsSpotted]);
+               }
+               item = DataHandler.GetItem("29.0");
+               item.fDurability = 1;
+               var previousItem:ItemInstance = p.CurrentAttackMode.m_objItem;
+               p.CurrentAttackMode.m_objItem = item;
+               pair.Discharge = 1;
+               recordEvent("discharge",item.fDurability);
+               p.AddCondition(p.GetCondition(87));
+               pair.nRange = 25;
+               pair.Discharge = 1;
+               recordEvent("trained",[pair.InRange(),item.fDurability]);
+               p.RemoveCondition(p.GetCondition(87));
+               p.CurrentAttackMode.m_objItem = previousItem;
+               ai.m_fCover = savedCover;
+               p.m_vAttackModes[p.m_nAttackMode] = mode;
+               pair.nRange = 1;
                delete ai.m_dictCombatPairs[p];
             }
             ai.Move();

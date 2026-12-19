@@ -1,6 +1,6 @@
 import {initData} from '../story';
-import {freshWorld, kinds, tendFire, ground, insert, cook, butcher, forestResources, search, sites, advance} from '../exploration';
-import {encounter, resolve} from '../combat';
+import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, forestResources, search, sites, advance} from '../exploration';
+import {slingShot, encounter, resolve} from '../combat';
 import {exposure, sky} from '../climate';
 import {injure, pain, treat, tickWound, recover} from '../medicine';
 import {cooking, consume, decay, illness} from '../provisions';
@@ -16,7 +16,7 @@ window.compare = async r => {
     }
     check('complete',r.done,true);
     // A truncated capture must not silently reduce the number of comparisons.
-    for (const [group,count] of [['recipe',14],['decay',5],['move',1]]) {
+    for (const [group,count] of [['recipe',27],['gear',7],['search',32],['sling',6],['decay',5],['move',1]]) {
         if (Object.keys(r).filter(k=>k.startsWith(group+'/')).length<count)
             throw Error('Missing reference events: '+group);
     }
@@ -50,6 +50,30 @@ window.compare = async r => {
     for(const [name,expected] of Object.entries(r)) {
         const [group,id,...ids]=name.split('/');
         const s=world();
+        if(group==='sling') {
+            const [allowed,frequency,defense,light,cover,wet,trained,seen]=expected;
+            const shot=slingShot(+id,trained,light,wet,defense,cover);
+            check(name+'/range',shot.allowed,allowed);
+            const chance=seen?shot.chance:1;
+            checks.push({name:name+'/accuracy',actual:chance,expected:frequency,
+                ok:Number.isFinite(cover) && Math.abs(chance-frequency)<0.05});
+        }
+        if(group==='gear') {
+            const slot=slotsByItem[id];
+            s.gear[slot]=id;
+            useGear(s,slot);
+            const used=s.condition[slot]??1;
+            wear(s,slot,kinds[id].hour);
+            check(name,[mass({id,n:1}),used,s.condition[slot]??1],expected);
+        }
+        if(group==='search') {
+            s.site=({50:'Apt02',53:'Office01',55:'Forest01',58:'Garage01'})[id];
+            s.tools=ids[1]==='none'?[]:ids[1].split('+');
+            const [light,min,coeff,loot,accident,noise]=expected;
+            const stats=searchStats(s,[],light,min,coeff);
+            const percent=n=>Math.min(100,Math.max(0,Math.round(n*100)));
+            check(name,[stats.loot,stats.safe,stats.quiet],[loot,1-accident,1-noise].map(percent));
+        }
         if(group==='decay') {
             if(id==='97.0') {
                 s.fires[tile]=2.5;
@@ -68,15 +92,36 @@ window.compare = async r => {
             else if(input!=='91.11' && !insert(ground(s),input,1,false)) throw Error(input);
         }
         const before = JSON.stringify([s.ap,s.fires,ground(s)]);
+        if(id==='46') for (const a of ground(s)) a.condition=0.6;
         const recipe=cooking.find(x=>x.ids[0]===ids[0] && x.tool===({4:'32.0',76:'32.0',63:'13.0',6:'13.0',3:''})[id]);
         const fire=['1','2','33'].includes(id);
-        const error = fire ? tendFire(s,id==='2') : recipe ? cook(s,recipe) : butcher(s,ids.includes('91.11'));
+        const standard=book.find(entry=>entry.id===id);
+        const plan=standard && planRecipe(s,standard);
+        const error = standard ? (plan ? craft(s,standard,plan) : 'missing') : fire ? tendFire(s,id==='2') : recipe ? cook(s,recipe) : butcher(s,ids.includes('91.11'));
         if (error && JSON.stringify([s.ap,s.fires,ground(s)])!==before)
             throw Error('Rejected recipe changed resources: '+name);
+        if(id==='46') check('craftedWear',ground(s).find(a=>a.id==='21.0')?.condition,r.craftedWear);
         const outputs=error?[]:fire?[s.fires[tile]<0.1?'97.1':'97.0']:
             ground(s).filter(a=>!ids.includes(a.id)).flatMap(a=>Array(a.n).fill(a.id));
         check(name,[!error,5-s.ap,outputs.sort()],[!!expected[1].length,expected[1].length?expected[0]:0,expected[1].sort()]);
     }
+    const shooter=world();
+    shooter.gear['手持']='29.0';
+    shooter.pack=[{id:'86.8',n:2,x:0,y:0}];
+    shooter.fight={...encounter([20,164]),visible:true,range:12,choice:'41'};
+    resolve(shooter,[],()=>0.999);
+    check('discharge',shooter.condition['手持'],r.discharge);
+    if (shooter.fight.hp!==60 || shooter.pack[0].n!==1) throw Error('Miss should still consume ammo');
+    shooter.fight.range=25;
+    shooter.fight.choice='41';
+    resolve(shooter,['91.16'],()=>0);
+    check('trained',[shooter.fight.hp<60,shooter.condition['手持']],r.trained);
+    const bag=world();
+    bag.pack=[{id:'23.0',n:1,x:0,y:0}];
+    check('pack',mass({id:bag.gear['背包'],n:1,inside:bag.pack}),r.pack);
+    wear(bag,'背包',1);
+    if (bag.pack.length || bag.gear['背包'] || ground(bag)[0]?.id!=='23.0')
+        throw Error('Broken pack should leave its contents on the ground');
     const s=world();
     injure(s,'胸部');
     const w=s.wounds[0];
@@ -111,10 +156,14 @@ window.compare = async r => {
     }
     check('condition/48',s.enteritis,r['condition/48'][4]);
     check('condition/77',s.poison,r['condition/77'][4]);
+    // The SWF rolls a second gut infection independently when untreated water expires.
+    const infected=structuredClone(s);
     for(let i=0;i<24;i++) {
         illness(s,[],()=>0.99);
         recover(s,0.1,[]);
-        if (i===1) check('afterHour',[s.exposures,s.dirtyWater],r.afterHour);
+        if (i<2) illness(infected,[],()=>0.1);
+        if (i===1) check('afterHour',[s.exposures,infected.exposures].includes(r.afterHour[0])
+            && s.dirtyWater===r.afterHour[1] && infected.dirtyWater===r.afterHour[1],true);
     }
     check('poison24',[!!s.poison,!!s.poisonLate,!!s.diarrhea,pain(s)>=30],r.poison24);
 

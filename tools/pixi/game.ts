@@ -681,7 +681,7 @@ async function searchPanel() {
     survival();
     const pick = scene === 'forest',
         result = scene === 'forestResult';
-    const stats = searchStats(s);
+    const stats = searchStats(s, game.skills);
     const site = sites(s).find((a) => a.key === s.site);
     const confirm = () => {
         if (result) return go('map2');
@@ -723,7 +723,7 @@ async function searchPanel() {
             ? s.message
             : pick
               ? '选择搜寻地点，确认后准备工具。'
-              : '撬棍提高收获但会制造噪声，望远镜提高安全性。',
+              : '光线不足会降低收获并增加风险。在建筑内使用撬棍会提高收获，也会增加噪声和事故风险。',
         68,
         656,
         860,
@@ -1047,7 +1047,7 @@ function inventory() {
 }
 let recipeIndex = -1,
     recipeTab = false;
-let chosen: string[] = [];
+let chosen: string[][] = [];
 async function crafting() {
     const s = game.world;
     const recipe = book[recipeIndex];
@@ -1136,7 +1136,8 @@ async function crafting() {
                     if (index < 0) return notify('当前配方暂不使用该素材。');
                     if (index !== recipeIndex) chosen = [];
                     recipeIndex = index;
-                    chosen[book[index].parts.findIndex((p) => p.ids.includes(id))] = id;
+                    const slot = book[index].parts.findIndex(p => p.ids.includes(id));
+                    chosen[slot] = Array(book[index].parts[slot].count).fill(id);
                     refresh();
                 });
                 break;
@@ -1148,16 +1149,23 @@ async function crafting() {
     const reserved = new Map<string, number>();
     recipe.parts.forEach((part, i) => {
         const x = 660 + i * 218;
-        const id = (chosen[i] ??= part.ids.find((key) => quantity(s, key) >= part.count) ?? part.ids[0]);
-        const used = reserved.get(id) ?? 0;
-        const n = Math.max(0, quantity(s, id) - used);
-        reserved.set(id, used + part.count);
-        icon(id, left, 25, () => {
-            chosen[i] = part.ids[(part.ids.indexOf(id) + 1) % part.ids.length];
-            refresh();
-        });
-        left += kinds[id].w * 20;
-        label(kinds[id].name, x, 166, 215, 36);
+        const fallback = part.ids.find(key => quantity(s, key) >= part.count) ?? part.ids[0];
+        const group = (chosen[i] ??= Array(part.count).fill(fallback));
+        const unique = [...new Set(group)];
+        let n = 0;
+        for (const id of unique) {
+            const used = reserved.get(id) ?? 0;
+            const needed = group.filter(key => key === id).length;
+            const stock = Math.max(0, quantity(s, id) - used);
+            n += unique.length === 1 ? stock : Math.min(stock, needed);
+            reserved.set(id, used + needed);
+            icon(id, left, 25, () => {
+                chosen[i] = Array(part.count).fill(part.ids[(part.ids.indexOf(id) + 1) % part.ids.length]);
+                refresh();
+            });
+            left += kinds[id].w * 20;
+        }
+        label(unique.map(id => kinds[id].name).join('+'), x, 166, 215, 36);
         label(
             '可用 ' + n + ' / 需要 ' + part.count,
             x,
@@ -1194,7 +1202,7 @@ function battle() {
     const s = game.world,
         f = s.fight!;
     survival();
-    const options = moves(f, s);
+    const options = moves(f, s, game.skills);
     const info = (id: string) =>
         id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
     const title = f.choice ? info(f.choice).name : '战斗';
