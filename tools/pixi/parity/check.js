@@ -1,7 +1,7 @@
 import { replay } from "./replay";
 import {initData} from '../story';
 import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, drawLoot, siteTable, search, sites, advance} from '../exploration';
-import {weaponMorale, moraleMargin, strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
+import {weaponMorale, moraleMargin, adversaries, foeAttack, strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
 import {exposure, sky} from '../climate';
 import {slots,bone,fracture,painStage,painMorale,unconscious,updateShock,injure, pain, treat, tickWound, recover} from '../medicine';
 import {cooking, consume, decay, illness} from '../provisions';
@@ -49,6 +49,10 @@ window.compare = async (r, stages) => {
     duelState.fight={...encounter([20,164]),range:1,hp:20};
     if (moraleMargin(duelState,[],false,()=>0.5)>=0 || moraleMargin(duelState,[],true,()=>0.5)<=0)
         throw Error('Courage should affect a close duel');
+    const looterDuel=world();
+    looterDuel.fight={...encounter([20,164],2),visible:true,range:1};
+    if (moraleMargin(looterDuel,[],false,()=>0.5)<0 || moraleMargin(looterDuel,[],false,()=>0.5,true)>=0)
+        throw Error('Timidity should affect a looter duel');
     check('clock',r.clock.map((_,i)=>sky({...world(),turn:i+19}).period),r.clock);
     for(const hour of [6,12,22]) {
         const [vision,min,coords]=r['sight/'+hour];
@@ -297,6 +301,31 @@ window.compare = async (r, stages) => {
         const threshold = profile.threshold - (sample[5] ? 3 : 0);
         check('species/'+id,[profile.moves,threshold,profile.tracks,profile.loots],sample.slice(0,4));
     }
+    for (const [id,rival] of Object.entries(adversaries)) {
+        const [nid,mode,range,cut,blunt,morale,smart,treasure,corpseId,body]=r['combatant/'+id];
+        const avg=strike(rival.attack,0.5,()=>0.5);
+        check('combatant/'+id,[rival.attack,avg.reach,avg.cut>0,avg.blunt>0,weaponMorale[rival.attack],rival.corpse],
+            [mode,range,cut>0,blunt>0,morale,body]);
+    }
+    const rout=world();
+    rout.roamers=[{x:20,y:164,kind:2,home:{x:20,y:164},activity:'跟踪',hp:1}];
+    rout.fight={...encounter([20,164],2),home:'20,164',visible:true,range:1,opening:true,ambush:true,choice:'33',hp:1};
+    resolve(rout,[],()=>0.5);
+    check('looter/corpse',[rout.fight===null,rout.roamers.length,...ground(rout).map(a=>a.id)],
+        [true,0,...Object.keys(r['loot/402'])]);
+    check('looter/defeat',rout.message.startsWith('掠夺者倒下了') && rout.defeated.includes('20,164'),true);
+    const spoils=world();
+    spoils.roamers=[{x:20,y:164,kind:2,home:{x:20,y:164},activity:'跟踪',hp:1,
+        pack:[{id:'86.1',n:2}],cargo:{id:'86.2',n:1,x:0,y:0}}];
+    spoils.fight={...encounter([20,164],2),home:'20,164',visible:true,range:1,opening:true,ambush:true,choice:'33',hp:1};
+    resolve(spoils,[],()=>0.5);
+    check('looter/drops',ground(spoils).map(a=>a.id).sort(),['16.2','86.1','86.2']);
+    const bare=foeAttack(2);
+    check('looter/bare',[bare.name,bare.range,bare.morale,Math.abs(bare.blunt*0.25-r['strike/1'][3])<0.015],
+        ['拳头',r['strike/1'][0],r['morale/1'],true]);
+    const armed=foeAttack(2,[{id:'23.0',n:1}]);
+    check('looter/weapon',[armed.name,armed.range,armed.morale,Math.abs(armed.blunt*0.25-r['strike/11'][3])<0.015],
+        ['撬棍',r['strike/11'][0],r['morale/11'],true]);
     for(let dir=1;dir<=6;dir++) for(const reverse of [0,1]) {
         const name='heading/'+dir+'/'+reverse;
         const [x,y,tx,ty,exits,ax,ay]=r[name];

@@ -1,8 +1,13 @@
 import type { Stack, World } from './exploration';
+// Set by exploration so node --experimental-strip-types can load this module alone.
+export let looterPack: () => { id: string; n: number }[] = () => [];
+export function setLooterPack(factory: () => { id: string; n: number }[]) {
+    looterPack = factory;
+}
 
 type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
-type Dog = Point & {
+export type Dog = Point & {
     home: string;
     hp: number;
     brave?: boolean;
@@ -93,7 +98,17 @@ export function populate(s: World, passable: Passable) {
                 s.dogs.some((d) => key(d) === key(pos))
             )
                 continue;
-            s.roamers.push({ x, y, home: pos, kind: hash === 0 ? 2 : 8, activity: '观察' });
+            if (hash === 0) {
+                // Base conditions 52/61/150: mood from 运动健将/虚弱, timidity, weak damage.
+                const strong = Math.random() < 0.5;
+                const weak = Math.random() < 0.5;
+                const timid = Math.random() < 0.5;
+                s.roamers.push({ x, y, home: pos, kind: 2, activity: '观察', hp: 60, timid, weak,
+                    mood: (strong ? 0.15 : 0) + (weak ? -0.3 : 0),
+                    pack: looterPack() });
+            } else {
+                s.roamers.push({ x, y, home: pos, kind: 8, activity: '观察' });
+            }
         }
 }
 
@@ -204,12 +219,12 @@ export function heading(from: Point, target: Point, allowed: Passable, flee = fa
 }
 
 export const species = {
-    1: { name: '狗人', image: 'CreDogman.png', moves: 3, threshold: 1.5, tracks: true, loots: false },
-    2: { name: '掠夺者', image: 'CreHuman.png', moves: 4, threshold: 3, tracks: false, loots: true },
-    8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false },
-};
+    1: { name: '狗人', image: 'CreDogman.png', moves: 3, threshold: 1.5, tracks: true, loots: false, attack: '爪子', wield: '利爪', corpse: '16.1' },
+    2: { name: '掠夺者', image: 'CreHuman.png', moves: 4, threshold: 3, tracks: false, loots: true, attack: '拳头', wield: '拳头', corpse: '16.2' },
+    8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
+} as const;
 
-type Roamer = Point & { kind: 2 | 8; home: Point; cargo?: Stack; activity: string };
+export type Roamer = Point & { kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: { id: string; n: number }[]; avoid?: string; avoidTurns?: number };
 type Rules = {
     cost: (p: Point) => number;
     value: (item: Stack) => number;
@@ -226,11 +241,16 @@ export function mapMorale(own: number, threat: number, range: number, allies: nu
 function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: () => number) {
     const actors = s.roamers ?? [];
     const occupied = new Set([...s.dogs, ...actors, s].map(key));
+    let attacker: Roamer | undefined;
     for (const a of actors) {
         if (distance(a, s) > 7) continue;
         const profile = species[a.kind];
+        if (a.avoid) {
+            a.avoidTurns = (a.avoidTurns ?? 0) - 1;
+            if (a.avoidTurns < 0) a.avoid = undefined;
+        }
         const allowed = (x: number, y: number) =>
-            passable(x, y) && !occupied.has(key({ x, y })) && key({ x, y }) !== '20,164';
+            passable(x, y) && !occupied.has(key({ x, y })) && key({ x, y }) !== '20,164' && key({ x, y }) !== a.avoid;
         for (let ap = profile.moves; ap > 0; ) {
             const options = neighbors(a, allowed);
             if (!options.length) break;
@@ -238,10 +258,20 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             const danger = range <= radius || range === 0;
             let dest: Point | undefined;
             if (danger) {
-                const flee = a.kind === 8 || mapMorale(0, rules.threat, range, 1, roll()) < 0;
+                const flee = a.kind === 8 || a.avoid === key(s) || mapMorale(0, rules.threat, range, 1, roll()) < 0;
                 a.activity = flee ? '逃跑' : '跟踪';
-                if (!flee && range === 1) break;
-                dest = heading(a, s, allowed, flee);
+                if (!flee) {
+                    if (range === 0) {
+                        attacker = a;
+                        break;
+                    }
+                    // AICreature.Move follows the player and only engages on the same hex.
+                    dest = heading(a, s, (x, y) => allowed(x, y) || key({ x, y }) === key(s), false);
+                    if (key(dest) === key(s)) {
+                        attacker = a;
+                        break;
+                    }
+                } else dest = heading(a, s, allowed, true);
             } else if (a.cargo) {
                 a.activity = '返回营地';
                 dest = heading(a, a.home, allowed);
@@ -279,7 +309,9 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                 if (rules.value(best) > 0) a.cargo = loot.splice(loot.indexOf(best), 1)[0];
             }
         }
+        if (attacker) break;
     }
+    return attacker;
 }
 
 export function patrol(
@@ -309,8 +341,8 @@ export function patrol(
               : night || s.cloud === 2
                 ? 1
                 : 2;
-    let attacker: Dog | undefined;
-    if (rules) roam(s, passable, radius, rules, roll);
+    let attacker: Dog | Roamer | undefined;
+    if (rules) attacker = roam(s, passable, radius, rules, roll);
     const occupied = new Set([...s.dogs, ...(s.roamers ?? [])].map(key));
     const safe = key(s) === '20,164' || (s.turn <= 4 && distance(s, { x: 20, y: 164 }) <= 1);
     for (const dog of s.dogs) {
@@ -392,7 +424,7 @@ export function patrol(
     return attacker;
 }
 
-export function escapeTile(s: World, dog: Dog, passable: Passable) {
+export function escapeTile(s: World, dog: Point, passable: Passable) {
     return neighbors(s, passable)
         .filter((p) => !s.dogs.some((d) => key(d) === key(p)))
         .sort((a, b) => distance(b, dog) - distance(a, dog))[0];

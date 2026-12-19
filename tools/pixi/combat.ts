@@ -1,8 +1,10 @@
 import { healing, restoreBlood, tickWound, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { metabolism, tileLight, useGear, wear, ground, insert, location, type World } from './exploration';
+import { metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
+import { key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
     origin: [number, number];
     home?: string;
+    kind?: number;
     ambush?: boolean;
     hp: number;
     range: number;
@@ -15,9 +17,10 @@ export type Fight = {
     morale?: number;
     stunned?: boolean;
 };
-export function encounter(origin: [number, number]): Fight {
+export function encounter(origin: [number, number], kind = 1): Fight {
     return {
         origin,
+        kind,
         hp: 60,
         range: 3,
         round: 1,
@@ -50,12 +53,34 @@ export function slingShot(range: number, trained: boolean, light: number, wet: b
 
 // AttackMode.GetWoundLevel: independent RAND_MID samples for cuts and blunt trauma.
 const strikes = {
-    拳头: [1,0,0.6], 爪子: [1,1,0.2], 撬棍: [2,0,1.1], 玻璃小刀: [1,0.4,0],
+    拳头: [1,0,0.6], 爪子: [1,1,0.2], 撬棍: [2,0,1.1], 玻璃小刀: [1,0.4,0], 脚踢: [1,0,0.7],
 };
+export function woundLevel(cut: number, blunt: number, multiplier: number, roll = Math.random) {
+    const middle = () => (1 + (2 * roll() - 1) ** 3) / 2;
+    return {cut: middle()*cut*multiplier, blunt: middle()*blunt*multiplier};
+}
 export function strike(name: keyof typeof strikes, multiplier: number, roll = Math.random) {
     const [reach,cut,blunt] = strikes[name];
-    const middle = () => (1 + (2 * roll() - 1) ** 3) / 2;
-    return {reach, cut: middle()*cut*multiplier, blunt: middle()*blunt*multiplier};
+    return {reach, ...woundLevel(cut, blunt, multiplier, roll)};
+}
+export type FoeAttack = { name: string; range: number; cut: number; blunt: number; morale: number };
+// EquipBestWeapon: carried melee attack modes win by cut + blunt. Ranged modes
+// (sling, throws) need their charge profile and never beat the fist here.
+export function foeAttack(kind: number, pack?: { id: string; n: number }[]): FoeAttack {
+    if (kind !== 2) return { name: species[1].attack, range: 1, cut: 1, blunt: 0.2, morale: weaponMorale.爪子 };
+    let best: FoeAttack = { name: '拳头', range: 1, cut: 0, blunt: 0.6, morale: weaponMorale.拳头 };
+    for (const item of pack ?? []) for (const id of itemAttackModes.get(item.id) ?? []) {
+        const mode = attackModes.get(id);
+        if (!mode || mode.type !== 0) continue;
+        if (mode.cut + mode.blunt > best.cut + best.blunt)
+            best = { name: mode.name, range: mode.range, cut: mode.cut, blunt: mode.blunt, morale: mode.morale };
+    }
+    return best;
+}
+export function opponent(s: World, f: Fight): Dog | Roamer | undefined {
+    return (f.kind ?? 1) === 2
+        ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home)
+        : s.dogs.find(d => d.home === f.home);
 }
 
 export function meleeChance(defense: number, light: number) {
@@ -75,13 +100,22 @@ export function decide(pair: 'approach' | 'defend', roll = Math.random) {
     return 1 - roll() ** 2 >= split ? b : a;
 }
 
-// AttackMode.fMorale. The single-opponent model uses the target's weapon
+// AttackMode.fMorale. The single-opponent model uses each species' attack mode
 // and distance, with pain and stun penalties instead of a fixed HP cutoff.
-export const weaponMorale = {拳头:0.05, 爪子:0.5, 撬棍:0.25, 玻璃小刀:0.3, 弹弓:0.2};
-export function moraleMargin(s: World, skills: string[], brave: boolean, roll = Math.random) {
+// Dogmen roll condition 149 (brave, +0.3 hidden); looters condition 150 (timid, -0.3).
+export const weaponMorale = {拳头:0.05, 爪子:0.5, 撬棍:0.25, 玻璃小刀:0.3, 弹弓:0.2, 脚踢:0};
+export const adversaries = {
+    1: { attack: species[1].attack, corpse: species[1].corpse },
+    2: { attack: species[2].attack, corpse: species[2].corpse },
+};
+export function moraleMargin(s: World, skills: string[], brave: boolean, roll = Math.random, timid = false) {
     const f=s.fight!;
+    const kind=f.kind ?? 1;
+    const foe = kind === 2 ? opponent(s, f) as Roamer | undefined : undefined;
+    const attack = foeAttack(kind, foe?.pack);
     const jitter=(2*roll()-1)**3 * 0.0625;
-    const own=weaponMorale.爪子 + (brave ? 0.3 : 0) + jitter
+    const courage=(kind === 2 ? ((timid || foe?.timid) ? -0.3 : 0) + (foe?.mood ?? 0) : (brave ? 0.3 : 0));
+    const own=attack.morale + courage + jitter
         + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
     const threat=weaponMorale[weapon(s)] + (skills.includes('91.3') ? 0.3 : 0)
         + painMorale(pain(s)) - (f.ambush ? 1 : 0);
@@ -104,7 +138,12 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
 }
 export function resolve(s: World, skills: string[], roll = Math.random) {
     const f = s.fight!;
-    const dog = s.dogs.find(d => d.home === f.home);
+    const kind = f.kind ?? 1;
+    const rival = species[kind === 2 ? 2 : 1];
+    const dog = kind === 1 ? s.dogs.find(d => d.home === f.home) : undefined;
+    const looter = kind === 2 ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home) : undefined;
+    const foe = dog ?? looter;
+    const foeAtk = foeAttack(kind, looter?.pack);
     const move = f.choice;
     if (!moves(f, s, skills).includes(move)) return;
     // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
@@ -125,12 +164,12 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
     const light = tileLight(s);
-    f.morale = moraleMargin(s,skills,dog?.brave ?? false,roll);
+    f.morale = moraleMargin(s, skills, dog?.brave ?? false, roll, looter?.timid ?? false);
     const retreat = f.morale < 0 && !f.ambush;
     f.stunned = false;
-    if (dog && retreat) {
-        dog.avoid = location(s);
-        dog.avoidTurns = 2;
+    if (foe && retreat) {
+        foe.avoid = location(s);
+        foe.avoidTurns = 2;
     }
     // An opponent threatening a melee strike may force a defensive move.
     const meleeReach = weapon(s) === '撬棍' ? 2 : 1;
@@ -142,10 +181,10 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
             dog.hp = f.hp;
             dog.target = retreat ? undefined : { x: f.origin[0], y: f.origin[1] };
             dog.memory = retreat ? 0 : 3;
-        }
+        } else if (looter) looter.hp = f.hp;
         [s.x, s.y] = f.origin;
         s.fight = null;
-        s.message = '你脱离了战斗，狗人可能继续追击。';
+        s.message = '你脱离了战斗，' + rival.name + '可能继续追击。';
         return;
     }
     if (move === '32') f.cover = true;
@@ -176,33 +215,41 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
             const broken = useGear(s, '手持', trained ? 1 : 2);
             if (broken) log.push(broken);
         }
-        log.push(landed ? '击中狗人，造成 ' + hit + ' 点伤害' : '没有击中狗人');
+        log.push(landed ? '击中' + rival.name + '，造成 ' + hit + ' 点伤害' : '没有击中' + rival.name);
         f.opening = false;
     }
     if (f.hp <= 0) {
         const home = f.home ?? location(s);
         s.defeated.push(home);
-        s.dogs = s.dogs.filter(d => d.home !== home);
+        if (dog) s.dogs = s.dogs.filter(d => d.home !== home);
+        if (looter && s.roamers) s.roamers = s.roamers.filter(a => a !== looter);
         s.fight = null;
-        const loot = insert(ground(s), '16.1', 1, false);
-        s.message = '狗人倒下了。' + (loot ? '可以在营地用小刀分割尸体。' : '地面已满。');
+        const loot = insert(ground(s), rival.corpse, 1, false);
+        if (looter) {
+            // AICreature.KillCreature drops the corpse and everything the creature carried.
+            for (const item of looter.pack ?? []) insert(ground(s), item.id, item.n, false);
+            if (looter.cargo) insert(ground(s), looter.cargo.id, looter.cargo.n, false, undefined, undefined, looter.cargo);
+        }
+        s.message = rival.name + '倒下了。' + (loot ? '可以在营地用小刀分割尸体。' : '地面已满。');
         return;
     }
     if (response === '33') f.visible = true;
     if (response === '28' || response === '30') {
         f.range = Math.max(1, f.range - (response === '30' ? 2 : 1));
         f.last = response === '30' ? '冲锋' : '前进';
-        log.push('狗人' + f.last);
+        log.push(rival.name + f.last);
     } else if (response !== '33') {
         if (response === '29') f.range++;
         f.last = response === '29' ? '后退' : response === '44' ? '格挡' : '躲闪';
-        log.push('狗人' + f.last);
+        log.push(rival.name + f.last);
     } else {
         f.last = '攻击';
         const protection = (guard ? defense[move] : 0) + (skills.includes('91.3') ? 0.2 : 0);
-        const landed = f.range <= 1 && roll() <= meleeChance(protection, light - 0.1);
+        const landed = f.range <= foeAtk.range && roll() <= meleeChance(protection, light - 0.1);
         if (landed) {
-            const wound = strike('爪子',unconscious(s) ? 1.5 : 0.5,roll);
+            // AttDmgMult is 0.5; condition 61 虚弱 subtracts 0.25 (halves it here).
+            const mult = (unconscious(s) ? 1.5 : 0.5) * (looter?.weak ? 0.5 : 1);
+            const wound = woundLevel(foeAtk.cut, foeAtk.blunt, mult, roll);
             const trauma = Math.round(100 * (wound.cut + wound.blunt));
             const loss = Math.max(0, trauma - (s.gear['护甲'] ? 5 : 0) -
                 (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0));
@@ -217,8 +264,8 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
                 const broken = wear(s,'护甲',0.05);
                 if (broken) log.push(broken);
             }
-            log.push('狗人扑击，健康 -' + loss);
-        } else log.push('狗人的攻击落空');
+            log.push(rival.name + '扑击，健康 -' + loss);
+        } else log.push(rival.name + '的攻击落空');
         if (move === '43' && roll() < (s.movesPerTurn - 3) * 0.1) f.range++;
         f.cover = false;
     }

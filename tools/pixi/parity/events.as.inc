@@ -119,7 +119,7 @@
             }
             recordEvent("strike/"+arm,[weaponMode.m_nRange,p.AttDmgMult,cutTotal/3000,bluntTotal/3000]);
          }
-         for each (var tableID:int in [45,52,153,396]) {
+         for each (var tableID:int in [45,52,153,396,402]) {
             var loot:Object = {};
             for(var attempt:int=0;attempt<20;attempt++) {
                for each(item in DataHandler.GetTreasure(tableID).GenerateTreasure()) loot[item.IDString]=true;
@@ -349,6 +349,15 @@
          for each(var species:int in [1,2,8]){
             var specimen:AICreature=DataHandler.GetCreature(species);
             recordEvent("species/"+species,[specimen.m_nMovesPerTurn,specimen.m_fTrackingThreshold,specimen.HasCondition(493),specimen.HasCondition(494),specimen.m_fMorale,specimen.HasCondition(51)]);
+         }
+         for each(species in [1,2]){
+            var combatant:AICreature=DataHandler.GetCreature(species);
+            var baseMode:AttackMode=combatant.CurrentAttackMode;
+            var bodyItems:Array=[];
+            for each(item in DataHandler.GetTreasure(combatant.m_nCorpseID).GenerateTreasure()) bodyItems.push(item.IDString);
+            recordEvent("combatant/"+species,[combatant.m_nID,baseMode.m_strName,baseMode.m_nRange,
+               baseMode.m_fDamageCut,baseMode.m_fDamageBlunt,baseMode.m_fMorale,
+               combatant.HasCondition(151),combatant.m_nTreasureID,combatant.m_nCorpseID,bodyItems.join(",")]);
          }
          recordEvent("done",true);
       }

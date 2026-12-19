@@ -1,4 +1,4 @@
-import { distance, fieldOfView, trackingState } from './tracking';
+import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, sky, weatherTick } from './climate';
@@ -18,6 +18,9 @@ type Kind = {
     weight: number;
 };
 export const kinds: Record<string, Kind> = {};
+export type AttackModeData = { name: string; range: number; cut: number; blunt: number; morale: number; type: number };
+export const attackModes = new Map<number, AttackModeData>();
+export const itemAttackModes = new Map<string, number[]>();
 let map: number[][], terrain: Row[];
 let camps: Row[] = [];
 export const searchText = new Map<number,string>();
@@ -31,7 +34,15 @@ export async function initWorld(
     loot: Row[],
     campTypes: Row[],
     story: Row[],
+    modes: Row[] = [],
 ) {
+    for (const r of modes)
+        attackModes.set(+r.id, { name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
+            blunt: +r.fDamageBlunt, morale: +r.fMorale, type: +r.nType });
+    for (const r of types) {
+        const ids = (r.aAttackModes ?? '').split(',').filter(Boolean).map((s) => +s.split('=')[1]);
+        if (ids.length) itemAttackModes.set(r.nGroupID + '.' + r.nSubgroupID, ids);
+    }
     map = maps
         .find((r) => r.id === '2')!
         .strDef.trim()
@@ -60,6 +71,8 @@ export async function initWorld(
             '18.0',
             '18.1',
             '16.1',
+            '16.2',
+            '101.19', '101.21', '101.24', '101.25',
             '21.0',
             '29.0',
             '23.0',
@@ -458,6 +471,9 @@ export function drawLoot(table: string, roll = Math.random, depth = 0): Drops {
     return drops;
 }
 
+// Treasure 70 is a looter's random equipment; only supported kinds survive drawLoot.
+setLooterPack(() => drawLoot('70').map(([id, n]) => ({ id, n })));
+
 export function siteTable(site: string) {
     return places.get(site)?.vLoot.split(',')[0];
 }
@@ -650,12 +666,18 @@ export function butcher(s: World, trapping: boolean) {
     if (s.ap < 1) return '行动点不足。';
     if (!quantity(s, '21.0') && s.gear['手持'] !== '21.0') return '需要玻璃小刀。';
     const floor = structuredClone(ground(s));
-    const index = floor.findIndex(a => a.id === '16.1');
-    if (index < 0) return '请把狗人尸体放在地上。';
+    const index = floor.findIndex(a => a.id === '16.1' || a.id === '16.2');
+    if (index < 0) return '请把狗人尸体或人形尸体放在地上。';
+    const dog = floor[index].id === '16.1';
     floor.splice(index, 1);
-    if (!insert(floor, '101.9', 8, false) || !insert(floor, '101.6', 7, false) ||
-        (trapping && !insert(floor, '78.0', 1, false))) return '地面空间不足。';
+    // Recipes 61 and 70: dogman meat and pelt (treasure 400) or human meat (treasure 470).
+    if (dog) {
+        if (!insert(floor, '101.9', 8, false) || !insert(floor, '101.6', 7, false) ||
+            (trapping && !insert(floor, '78.0', 1, false))) return '地面空间不足。';
+    } else if (!insert(floor, '101.24', 8, false) || !insert(floor, '101.19', 7, false)) return '地面空间不足。';
     s.ground[location(s)] = floor;
     s.ap--;
-    s.message = '分割完成，获得 8 份肉条、7 份肉块' + (trapping ? '和狗人毛皮大衣。' : '。');
+    s.message = dog
+        ? '分割完成，获得 8 份肉条、7 份肉块' + (trapping ? '和狗人毛皮大衣。' : '。')
+        : '分割完成，获得 8 份人肉条、7 份人肉块。';
 }

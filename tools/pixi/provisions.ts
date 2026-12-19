@@ -53,6 +53,12 @@ export function decay(list: Stack[], rates: Record<string, { decay: number }>) {
         } else if (a.id === '101.9' || a.id === '101.11') {
             a.id = '101.10';
             delete a.condition;
+        } else if (a.id === '101.19') {
+            a.id = '101.21';
+            delete a.condition;
+        } else if (a.id === '101.24') {
+            a.id = '101.25';
+            delete a.condition;
         } else list.splice(i, 1);
     }
     return count;

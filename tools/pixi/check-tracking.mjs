@@ -115,6 +115,21 @@ patrol(herd, open, false, [], { ...rules, cost: () => 5 }, fixed);
 assert.equal(deer.y, 14);
 assert.equal(deer.activity, '逃跑');
 
+// An adjacent looter that wins its morale check engages instead of fleeing.
+const bravo = world();
+bravo.dogs = [];
+const thug = { x: 10, y: 12, kind: 2, home: { x: 10, y: 12 }, hp: 60 };
+bravo.roamers = [thug];
+assert.equal(patrol(bravo, open, false, [], rules, () => 0.95), thug);
+assert.equal(thug.activity, '跟踪');
+const coward = world();
+coward.dogs = [];
+const runner = { x: 10, y: 12, kind: 2, home: { x: 10, y: 12 }, hp: 60 };
+coward.roamers = [runner];
+assert.equal(patrol(coward, open, false, [], rules, () => 0.5), undefined);
+assert.equal(runner.activity, '逃跑');
+assert.ok(distance(coward, runner) > 1);
+
 const camp = world();
 camp.dogs = [];
 const npc = { x: 10, y: 18, kind: 2, home: { x: 10, y: 18 } };

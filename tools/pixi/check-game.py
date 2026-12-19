@@ -38,6 +38,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     Thread(target=server.serve_forever,daemon=True).start()
     browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(reduced_motion='reduce',viewport={'width':1360,'height':768})
+    # Deterministic randomness so wandering looters cannot derail scripted scenarios.
+    page.add_init_script('Math.random = () => 0.5')
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.on('console',lambda m:print(m.text,flush=True) if m.type=='error' else None)
@@ -397,8 +399,25 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert not w['running'] and not w['reserve'] and w['scents']['20,163']['strength']==6 and w['energy']==90-8*(4-w['ap'])
     w.update(turn=5,dogs=[dict(x=20,y=164,home='19,165',memory=0,hp=45)])
     load_map(w)
+    page.evaluate('Math.random = () => 0.5')
     click(30,260,'battle')
     assert saved()['world']['fight']['hp']==45 and saved()['world']['fight']['range']==1
+    # A looter met on its tile fights with its own attack mode and leaves a human corpse.
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'battle',skills:[],event:2115,visited:[2],selected:[],
+        world:{x:19,y:165,spawned:['19,165'],defeated:['20,164'],hiding:false,running:false,
+            roamers:[{x:19,y:165,kind:2,home:{x:19,y:165},activity:'跟踪',hp:1}],
+            fight:{origin:[20,164],home:'19,165',kind:2,hp:1,range:1,round:1,visible:true,cover:false,opening:true,ambush:true,choice:'',last:''}}}))""")
+    click(740,51,'battle')
+    page.evaluate('Math.random = () => 0.49')
+    click(90,390,'battle')
+    click(1150,435,'map2')
+    w=saved()['world']
+    assert w['fight'] is None and w['roamers']==[] and '19,165' in w['defeated']
+    assert any(a['id']=='16.2' for a in w['ground']['19,165'])
+    assert w['message'].startswith('掠夺者倒下了')
     assert not errors,errors
     browser.close()
     server.shutdown()

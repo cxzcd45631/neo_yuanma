@@ -2,7 +2,7 @@ import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
-import { encounter as startFight, moves, weapon, weaponMorale, resolve } from './combat';
+import { encounter as startFight, moves, weapon, weaponMorale, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites,
@@ -543,7 +543,7 @@ function endTurn(activity: Activity = 'wait') {
         return;
     }
     populate(s, passable);
-    const dog = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
+    const foe = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
         cost: terrainCost,
         threat: weaponMorale[weapon(s)] + (game.skills.includes('91.3') ? 0.3 : 0),
         value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
@@ -554,12 +554,14 @@ function endTurn(activity: Activity = 'wait') {
             return true;
         },
     });
-    if (dog) {
-        const retreat = escapeTile(s, dog, passable) ?? s;
-        s.fight = { ...startFight([retreat.x, retreat.y]), home: dog.home, hp: dog.hp,
+    if (foe) {
+        const kind = 'kind' in foe ? foe.kind : 1;
+        const retreat = escapeTile(s, foe, passable) ?? s;
+        s.fight = { ...startFight([retreat.x, retreat.y], kind),
+            home: 'kind' in foe ? key(foe.home) : foe.home, hp: foe.hp ?? 60,
             range: 1, visible: true, last: '伏击' };
         s.hiding = s.running = false;
-        s.message = '狗人追上了你，近距离伏击！';
+        s.message = species[kind === 2 ? 2 : 1].name + '追上了你，近距离伏击！';
         return go('battle');
     }
     changed();
@@ -623,8 +625,9 @@ function survival() {
     action(button, prompt, tend);
     label(fire ? (fire < 0.1 ? '加入中型树枝可升为营火' : '可以煮水和烤肉') :
         '打火机 + 树皮细枝，营火另需中型树枝', 628, 482, 560, 45).text!.size = 25;
-    if (ground(s).some(a => a.id === '16.1')) {
-        const row = label('分割狗人尸体 · 1 行动点', 514, 110, 480, 39, 0xffcc77);
+    const corpse = ground(s).find(a => a.id === '16.1' || a.id === '16.2');
+    if (corpse) {
+        const row = label((corpse.id === '16.1' ? '分割狗人尸体' : '分割人形尸体') + ' · 1 行动点', 514, 110, 480, 39, 0xffcc77);
         row.solid = true;
         row.background = '#333333';
         action(row, '需要玻璃小刀，陷阱技能可额外获得毛皮大衣', () => {
@@ -904,17 +907,20 @@ function landscape(mini: boolean) {
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
                 if (burden(s) === 3) return notify('负重过高不能移动。');
                 s.energy = Math.max(0, s.energy - Math.ceil((Number(type.nTerrainCost) * burden(s)) / 2));
-                if (dog) {
+                const looter = actor?.kind === 2 ? actor : undefined;
+                if (dog || looter) {
                     const ambush = s.hiding && !canDetect(visibility(s, game.skills), tileLight(s),
                         s.fires[tileKey(s)] ? 0.8 : 0, 0.5, 0.75) && (scouted || game.skills.includes('91.2'));
-                    s.fight = { ...startFight([s.x,s.y]), home: dog.home, hp: dog.hp,
+                    s.fight = { ...startFight([s.x,s.y], looter ? 2 : 1),
+                        home: dog ? dog.home : key(looter!.home),
+                        hp: dog ? dog.hp : looter!.hp ?? 60,
                         visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3 };
                 }
                 takeStep(s, t, Number(type.nTerrainCost), game.skills);
                 if (s.fight) {
                     s.hiding = s.running = false;
                     s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
-                        s.fight.visible ? '发现狗人。' : '附近有动静，侦查或逃跑。';
+                        s.fight.visible ? '发现' + species[s.fight.kind === 2 ? 2 : 1].name + '。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
                 s.message = '到达' + type.strName + (actor ? ' · 发现' + species[actor.kind].name : '') + (ground(s).length ? '，地上有物品。' : '。');
@@ -1232,11 +1238,12 @@ async function crafting() {
 function fightTurn() {
     const s = game.world;
     if (!s.fight?.choice) return notify('请先选择行动。');
+    const kind = s.fight.kind === 2 ? 2 : 1;
     resolve(s, game.skills);
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
-        modal('你在与狗人的战斗中死亡。');
+        modal('你在与' + species[kind].name + '的战斗中死亡。');
         return;
     }
     if (!s.fight) return go('map2');
@@ -1245,6 +1252,9 @@ function fightTurn() {
 function battle() {
     const s = game.world,
         f = s.fight!;
+    const rival = species[f.kind === 2 ? 2 : 1];
+    const actor = f.kind === 2 ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home) : undefined;
+    const attackName = f.kind === 2 ? foeAttack(2, actor?.pack).name : rival.wield;
     survival();
     const options = moves(f, s, game.skills);
     const info = (id: string) =>
@@ -1256,8 +1266,8 @@ function battle() {
         74: '目前所选的应对行动:\n' + title,
         85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + weapon(s),
         86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + s.energy),
-        90: f.visible ? '狗人' : '?',
-        92: f.visible ? f.last + '\n\n\n无\n是\n利爪' : '\n\n\n?\n否\n?',
+        90: f.visible ? rival.name : '?',
+        92: f.visible ? f.last + '\n\n\n无\n是\n' + attackName : '\n\n\n?\n否\n?',
         93: f.visible ? '状态: 健康 ' + f.hp + (f.morale === undefined ? '' : f.morale < 0 ? '  怯战' : '  好战') : '状态: ?',
         98: (f.visible ? f.range : '?') + '\n\n低\n艰难',
     };
@@ -1265,7 +1275,7 @@ function battle() {
         if (e.order === 96) e.tile = terrainCode(s);
         if (e.text && fields[e.order] !== undefined) e.text.value = fields[e.order];
         if (e.order === 89 && f.visible) {
-            e.image = 'CreDogman.png';
+            e.image = rival.image;
             e.scaleImage = true;
         }
         if (e.order === 77) action(e, '确认行动', fightTurn);
