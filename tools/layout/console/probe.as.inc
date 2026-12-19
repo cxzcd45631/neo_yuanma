@@ -72,7 +72,7 @@
          var rows:Array=[];
          for each(var a:ItemInstance in list){
             rows.push({id:a.IDString,n:a.StackCount,condition:a.fDurability,
-               wears:a.m_bDegrades,inside:labFound(a.vItems)});
+               identified:a.Identified,description:a.strDesc,wears:a.m_bDegrades,inside:labFound(a.vItems)});
          }
          return rows;
       }

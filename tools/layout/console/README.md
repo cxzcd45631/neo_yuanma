@@ -203,7 +203,7 @@ python tools/layout/console/check.py --search-drops /tmp/search-drops.json
 
 第一条调用原版 HandleScavengeResponse，覆盖 14 类直接搜索遭遇、2 个时段和 15 组工具或技能，共 420 组。为开启的设备装入一格电量。夜视场景把角色最低亮度临时设为 0.1，采集后恢复，技能作为响应输入传入。没有走穿戴和选技能界面。上锁仓库先进入普通遭遇，不计入预览。
 
-第二条调用原版 GenerateTreasure(true)，检查 6 组固定满装物品和 12 次随机容器。随机耐久每次不同。快照保存在 tools/pixi/parity 下的同名文件。更新快照前请检查差异。search-catalog.json 包含递归引用及可生成的容器内容表，共 109 张。
+第二条调用原版 GenerateTreasure(true)，检查 6 组固定满装物品、12 次随机容器和 7 组强制鉴定掉落。每件物品记录原版 Identified 与 strDesc，读取时不调用会触发技能鉴定的 Description()。随机耐久每次不同。快照保存在 tools/pixi/parity 下的同名文件。更新快照前请检查差异。search-catalog.json 包含递归引用及可生成的容器内容表，共 109 张。
 
 Pixi 另有程序级测试检查搜索技能的一次性条件、开锁技能、工具耐久、鼻敏感事故、地点再生以及概率精度。这些测试使用固定随机数，验证实现的预期行为，并非原版完整搜索过程的实测。搜索保底计时、生物生成和部分设备充能也仍需进一步对照。
 

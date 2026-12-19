@@ -62,7 +62,7 @@ def build_catalog():
 
 
 def capture_drops(page, out):
-    cases = [dict(table=t) for t in ['179', '196', '505', '506', '507', '508'] + ['412'] * 12]
+    cases = [dict(table=t) for t in ['179', '196', '505', '506', '507', '508'] + ['412'] * 12 + ['20', '32', '33', '62', '63', '64', '65']]
     result = page.evaluate("async rows => (await neoLab.request({op:'searchPreview',rows})).rows", cases)
     if [r['table'] for r in result] != [r['table'] for r in cases]:
         raise RuntimeError('Incomplete search drops')

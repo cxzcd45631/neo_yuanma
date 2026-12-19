@@ -2,9 +2,21 @@ import timeline from './search-refresh.json';
 import { refreshPool, refreshVisibleSearch, drawLoot, sites } from '../exploration';
 import searchCatalog from './search-catalog.json';
 import searchDrops from './search-drops.json';
-import { generateFinds, minimumLight } from '../devices';
+import { identifyFinds, itemName, generateFinds, minimumLight } from '../devices';
 import searchPreview from './search-preview.json';
-import { kinds, searchEffects, treasureRules, searchStats, insert, search } from '../exploration';
+import {
+    equip,
+    removeGear,
+    searchResultText,
+    rollGroups,
+    moveStack,
+    kinds,
+    searchEffects,
+    treasureRules,
+    searchStats,
+    insert,
+    search,
+} from '../exploration';
 
 export function checkSearch(world, check) {
     const pool = { sites: [] };
@@ -134,13 +146,13 @@ export function checkSearch(world, check) {
     function contents(items) {
         return items.map((a) => [a.id, a.n, contents(a.inside ?? [])]);
     }
-    if (searchDrops.length !== 18) throw Error('Incomplete search drop samples');
+    if (searchDrops.length !== 25) throw Error('Incomplete search drop samples');
     // Replay the native choice and wear draw without assuming matching RNG seeds.
     const choices = treasureRules
         .get('412')
         .aTreasures.split('|')
         .map((r) => r.split('x'));
-    for (const [i, row] of searchDrops.slice(6).entries()) {
+    for (const [i, row] of searchDrops.slice(6, 18).entries()) {
         const original = row.items[0];
         let ticket = 0;
         for (const [id, chance] of choices) {
@@ -161,7 +173,83 @@ export function checkSearch(world, check) {
     for (const row of searchDrops.slice(0, 6)) {
         const generated = generateFinds(row.table, () => 0.5);
         check('found/' + row.table, contents(generated), contents(row.items));
+        check(
+            'identify/contents/' + row.table,
+            generated.flatMap((a) => a.inside?.map(itemName) ?? []),
+            row.items.flatMap((a) => a.inside.map((b) => b.description)),
+        );
     }
+    for (const row of searchDrops.slice(18)) {
+        const items = generateFinds(row.table, () => 0.5);
+        check(
+            'identify/table/' + row.table,
+            items.map((a) => [a.id, !!a.identified, itemName(a)]),
+            row.items.map((a) => [a.id, a.identified, a.description]),
+        );
+    }
+    const unknown = generateFinds('45', () => 0);
+    const fungus = unknown.find((a) => a.id === '101.7');
+    const pill = { id: '55.4', n: 1, x: 0, y: 0 };
+    const bottle = { id: '11.5', inside: [pill] };
+    identifyFinds([...unknown, bottle], ['91.1']);
+    check(
+        'identify/medical',
+        [itemName(fungus), itemName(pill), !!bottle.identified],
+        ['蘑菇', '阿莫西林(抗生素)', true],
+    );
+    identifyFinds(unknown, ['91.12']);
+    check('identify/botany', [!!fungus.identified, itemName(unknown[0])], [true, '水']);
+    const moved = [{ id: '55.4', n: 1, x: 0, y: 0 }];
+    moveStack(pill, bottle.inside, moved, true);
+    check('identify/move', JSON.parse(JSON.stringify(moved)).map(itemName), ['白色药片', '阿莫西林(抗生素)']);
+    const shooter = world();
+    const floor = (shooter.ground[origin] = [{ id: '60.1', n: 1, x: 0, y: 0 }]);
+    identifyFinds(floor, ['91.16']);
+    check(
+        'identify/equip',
+        [
+            equip(shooter, floor[0]),
+            removeGear(shooter, '手持', false),
+            !!shooter.ground[origin][0]?.identified,
+        ],
+        [true, true, true],
+    );
+    const group = (id, ticket, reward) => [...rollGroups(id, () => ticket, reward)].map((a) => a[0]);
+    check(
+        'rare/house',
+        [false, true].map((reward) => group('40', 0.025, reward).includes('414')),
+        [false, true],
+    );
+    check('rare/alternative', group('411', 0.07, true), ['101.1']);
+    check('rare/boundary', group('16', 0.15, false), []);
+    const incident = world();
+    incident.site = 'House01';
+    incident.searchLocations[origin] = ['103.0'];
+    const before = incident.searchRewardClock;
+    search(incident, [], () => 0);
+    const text = searchResultText(incident);
+    check(
+        'event/accident',
+        [
+            incident.searchEvent,
+            before - incident.searchRewardClock,
+            text.includes('指节受伤'),
+            text.includes('这次什么也没找到'),
+            text.includes('警醒'),
+        ],
+        [100, 30000, true, true, true],
+    );
+    const reward = world();
+    reward.site = 'House01';
+    reward.searchLocations[origin] = ['103.0'];
+    reward.searchRewardClock = Date.now() - 3600000;
+    const started = Date.now();
+    search(reward, [], () => 0.5);
+    check(
+        'rare/reward-clock',
+        [reward.searchEvent, reward.searchRewardClock >= started, reward.found.length > 0],
+        [0, true, true],
+    );
     // Exercise all referenced tables with low, middle and high RNG draws.
     function valid(a) {
         return (

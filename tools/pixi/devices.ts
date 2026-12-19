@@ -18,6 +18,33 @@ export function initDevices(types: Row[], charges: Row[], headlines: Row[], reci
     for (const c of charges) profiles.set(c.nID, c);
 }
 
+// ItemInstance.Description checks possession conditions, while treasure tables
+// can identify the entire contents of a container independently of skills.
+export function identifyFinds(items: Stack[], skills: string[], conditions: number[] = []) {
+    const known = new Set(conditions.map(String));
+    for (const skill of skills) {
+        for (const entry of (definitions.get(skill)?.aPossessConditions ?? '').split(',')) {
+            const [slot, condition] = entry.split('=');
+            if (slot === '214') known.add(condition);
+        }
+    }
+    markIdentified(items, known);
+}
+
+function markIdentified(items: Stack[], known?: Set<string>) {
+    for (const item of items) {
+        const row = definitions.get(item.id);
+        if (row?.strDescAlt && (!known || known.has(row.nCondID))) item.identified = true;
+        if (item.inside) markIdentified(item.inside, known);
+    }
+}
+
+export function itemName(item: Stack) {
+    const row = definitions.get(item.id);
+    if (!row?.strDescAlt) return kinds[item.id].name;
+    return item.identified ? row.strDescAlt : row.strDesc;
+}
+
 function profile(id: string) {
     const p = profiles.get(definitions.get(id)?.strChargeProfiles ?? '');
     return p?.strItemID === '10.3' ? p : undefined;
@@ -106,14 +133,20 @@ export function generateFinds(
     reward = false,
     depth = 0,
     worn = true,
+    inheritedIdentify = false,
 ): Stack[] {
     const items: Stack[] = [];
     const rules = treasureRules.get(table);
     if (!rules || depth > 12) return items;
+    const identify = inheritedIdentify || rules.bIdentify === '1';
     for (const [id, n] of rollGroups(table, roll, reward)) {
         if (!id.includes('.')) {
-            for (let i = 0; i < n; i++) items.push(...generateFinds(id, roll, reward, depth + 1, worn));
-        } else if (kinds[id]) items.push(...foundItems(id, n, roll, depth, worn, rules.bSuppress === '1'));
+            for (let i = 0; i < n; i++) items.push(...generateFinds(id, roll, reward, depth + 1, worn, identify));
+        } else if (kinds[id]) {
+            const batch = foundItems(id, n, roll, depth, worn, rules.bSuppress === '1');
+            if (identify) markIdentified(batch);
+            items.push(...batch);
+        }
     }
     // TreasureGroup.GenerateTreasure tries earlier compatible containers in reverse order.
     if (rules.bNested === '1') {
@@ -217,7 +250,7 @@ export function prepareTester(a: Stack) {
 
 // Equipped containers retain their own inventory when moved between slots.
 export function equipped(s: World, slot: string): Stack {
-    return { id: s.gear[slot], inside: s.loaded?.[slot], x: 0, y: 0, n: 1 };
+    return { id: s.gear[slot], identified: s.identifiedGear?.[slot], inside: s.loaded?.[slot], x: 0, y: 0, n: 1 };
 }
 export function tickEquipment(s: World) {
     tickDevices(s.pack);

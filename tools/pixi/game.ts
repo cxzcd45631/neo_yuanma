@@ -1,4 +1,4 @@
-import { navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
+import { identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
 import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
@@ -8,7 +8,7 @@ import { encounter as startFight, moves, weapon, threatOf, rangedMode, foeAttack
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
-    searchStats,
+    searchResultText, searchStats,
     terrainCost, terrainCode, tileLight, limitDarkTravel, searchText,
     slotsByItem,
     equip,
@@ -214,8 +214,10 @@ function audio() {
     else music.pause();
 }
 function syncSearch() {
-    if(!craftLab && !['new2','cryo','menu2','options','pause'].includes(scene))
-        refreshVisibleSearch(game.world,game.skills);
+    if (craftLab || ['new2','cryo','menu2','options','pause'].includes(scene)) return;
+    const s = game.world;
+    refreshVisibleSearch(s, game.skills);
+    identifyFinds([...ground(s), ...s.pack, ...(s.foundDetails ?? [])], game.skills, s.searchConditions);
 }
 function go(id: string) {
     openBag = undefined;
@@ -756,8 +758,7 @@ async function searchPanel() {
         if (e.text && e.x === 593) {
             e.height = 350;
             if (tutorial) e.text.value = searchText.get(69) ?? e.text.value;
-            if (result) e.text.value = searchText.get(s.searchEvent) ??
-                (s.found.length ? '你发现了一些东西！' : '没有找到可用物品。');
+            if (result) e.text.value = searchResultText(s);
         }
         if (e.height === 8 && e.screen[5] === 334)
             e.width = Math.max(
@@ -806,9 +807,9 @@ async function searchPanel() {
             const icon = add(k.image, x, y, k.w * 20, k.h * 20);
             icon.solid = true;
             const item = s.foundDetails?.[index];
-            const contents = item?.inside?.map(a => kinds[a.id].name + ' × ' + a.n).join('、');
+            const contents = item?.inside?.map(a => itemName(a) + ' × ' + a.n).join('、');
             const details = item ? freshness(item) + powerInfo(item) : '';
-            action(icon, k.name + ' × ' + n + details + (contents ? '\n内含 ' + contents : ''), () => go('bag'));
+            action(icon, (item ? itemName(item) : k.name) + ' × ' + n + details + (contents ? '\n内含 ' + contents : ''), () => go('bag'));
             if (n > 1) label(String(n), x, y, 40, 24).text!.size = 18;
             x += k.w * 20;
             row = Math.max(row, k.h * 20);
@@ -983,7 +984,7 @@ function freshness(a: Stack) {
 function eat(a: Stack, list: Stack[]) {
     const s = game.world;
     if (!consume(s, a, list)) return notify(a.id === '55.2' ? '在营地用净水片处理生水。' : '无法食用。');
-    s.message = '已使用' + kinds[a.id].name + (s.poison ? ' · 食物中毒' : s.enteritis ? ' · 肠胃炎' : '');
+    s.message = '已使用' + itemName(a) + (s.poison ? ' · 食物中毒' : s.enteritis ? ' · 肠胃炎' : '');
     changed();
 }
 
@@ -1013,7 +1014,7 @@ function inventory() {
         const name = kinds[id].image.replace('Stored', '');
         const tall = id === '78.4' || id === '78.2';
         const e = add(name, 418, tall ? 30 : 48, 484, tall ? 600 : 564);
-        action(e, kinds[id].name + ' · 点击卸下', (shift) => unload(slot, shift));
+        action(e, itemName(equipped(s,slot)) + ' · 点击卸下', (shift) => unload(slot, shift));
     }
     if (s.gear['肩背']) add('x2_ItmCrowbarSlingWorn.png', 418, 30, 484, 600);
     if (s.gear['颈部'] === '100.2') add('x2_ItmBinocularsStrapWorn.png', 620, 95, 80, 166);
@@ -1035,7 +1036,7 @@ function inventory() {
     if (pocket) {
         const parent = parentOf(s.pack, pocket);
         const back = label(parent ? ' 返回上层' : ' 返回背包', size[0] <= 4 ? 1010 : 1140, 46, 120, 34);
-        label(kinds[pocket.id].name + powerInfo(pocket), 1135, 90, 220, 98).text!.size = 23;
+        label(itemName(pocket) + powerInfo(pocket), 1135, 90, 220, 98).text!.size = 23;
         if (switchTarget(pocket.id)) {
             const key = label('切换开关', 1140, 190, 160, 38);
             key.solid = true;
@@ -1060,7 +1061,7 @@ function inventory() {
         });
     }
     if (s.loaded['手持']?.length) {
-        const text=s.loaded['手持'].map(a=>kinds[a.id].name+' ×'+a.n).join('、');
+        const text=s.loaded['手持'].map(a=>itemName(a)+' ×'+a.n).join('、');
         const button=label('卸弹',1155,277,138,26);
         button.text!.size=23;
         button.solid=true;
@@ -1078,7 +1079,7 @@ function inventory() {
         icon.scaleImage = icon.solid = true;
         const percent = Math.ceil((s.condition[slot] ?? 1) * 100);
         label(percent + '%', x, y + 32, 75, 25, percent <= 25 ? 0xff7540 : 0xc5d5c9).text!.size = 23;
-        action(icon, k.name + powerInfo(equipped(s,slot)) + ' · 点击卸到地上，Shift 点击放回背包', (shift) => unload(slot, shift));
+        action(icon, itemName(equipped(s,slot)) + powerInfo(equipped(s,slot)) + ' · 点击卸到地上，Shift 点击放回背包', (shift) => unload(slot, shift));
     }
     for (const pack of [false, true]) {
         const list = pack ? carried : ground(s);
@@ -1099,7 +1100,7 @@ function inventory() {
             }
             action(
                 e,
-                k.name + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a),
+                itemName(a) + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a),
                 (shift) => {
                     if (shift && pack && capacity(a) && (!slotsByItem[a.id] || !!switchTarget(a.id) || !!pocket) && !remedies[a.id]) {
                         openBag = a;

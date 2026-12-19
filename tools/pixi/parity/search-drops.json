@@ -3,17 +3,21 @@
     "items": [
       {
         "wears": false,
+        "description": "美味大厨\"酥粒块\"罐头",
         "condition": 1,
-        "id": "32.1",
         "inside": [
           {
             "wears": false,
+            "description": "美味大厨\"酥粒块\"浓缩汤",
             "condition": 1,
-            "id": "101.0",
             "inside": [],
+            "id": "101.0",
+            "identified": true,
             "n": 1
           }
         ],
+        "id": "32.1",
+        "identified": true,
         "n": 1
       }
     ],
@@ -23,17 +27,21 @@
     "items": [
       {
         "wears": false,
+        "description": "\"艾利\"牌塑料矿泉水瓶",
         "condition": 1,
-        "id": "11.4",
         "inside": [
           {
             "wears": false,
+            "description": "水(煮沸)",
             "condition": 1,
-            "id": "98.1",
             "inside": [],
+            "id": "98.1",
+            "identified": true,
             "n": 2
           }
         ],
+        "id": "11.4",
+        "identified": true,
         "n": 1
       }
     ],
@@ -43,17 +51,21 @@
     "items": [
       {
         "wears": false,
+        "description": "\"米口可乐\"塑料瓶",
         "condition": 1,
-        "id": "11.1",
         "inside": [
           {
             "wears": false,
+            "description": "米口可乐",
             "condition": 1,
-            "id": "98.6",
             "inside": [],
+            "id": "98.6",
+            "identified": true,
             "n": 2
           }
         ],
+        "id": "11.1",
+        "identified": true,
         "n": 1
       }
     ],
@@ -63,24 +75,30 @@
     "items": [
       {
         "wears": false,
+        "description": "塑料药瓶-标签:药品\"尅沃罗\"镇痛剂",
         "condition": 1,
-        "id": "11.7",
         "inside": [
           {
             "wears": false,
+            "description": "\"尅沃罗\"非处方止痛药",
             "condition": 1,
-            "id": "55.3",
             "inside": [],
+            "id": "55.3",
+            "identified": true,
             "n": 10
           },
           {
             "wears": false,
+            "description": "\"尅沃罗\"非处方止痛药",
             "condition": 1,
-            "id": "55.3",
             "inside": [],
+            "id": "55.3",
+            "identified": true,
             "n": 10
           }
         ],
+        "id": "11.7",
+        "identified": true,
         "n": 1
       }
     ],
@@ -90,17 +108,21 @@
     "items": [
       {
         "wears": false,
+        "description": "\"黑狼\"威士忌瓶",
         "condition": 1,
-        "id": "11.2",
         "inside": [
           {
             "wears": false,
+            "description": "\"黑狼\"威士忌",
             "condition": 1,
-            "id": "98.8",
             "inside": [],
+            "id": "98.8",
+            "identified": true,
             "n": 12
           }
         ],
+        "id": "11.2",
+        "identified": true,
         "n": 1
       }
     ],
@@ -110,17 +132,21 @@
     "items": [
       {
         "wears": false,
+        "description": "AA电池",
         "condition": 1,
-        "id": "33.1",
         "inside": [
           {
             "wears": false,
+            "description": "充电器",
             "condition": 1,
-            "id": "10.3",
             "inside": [],
+            "id": "10.3",
+            "identified": true,
             "n": 20
           }
         ],
+        "id": "33.1",
+        "identified": true,
         "n": 1
       }
     ],
@@ -130,69 +156,11 @@
     "items": [
       {
         "wears": true,
-        "condition": 0.6961640599183738,
-        "id": "5.4",
+        "description": "\"便便乐\"儿童背包",
+        "condition": 0.5362224569544196,
         "inside": [],
-        "n": 1
-      }
-    ],
-    "table": "412"
-  },
-  {
-    "items": [
-      {
-        "wears": false,
-        "condition": 1,
-        "id": "32.1",
-        "inside": [],
-        "n": 1
-      }
-    ],
-    "table": "412"
-  },
-  {
-    "items": [
-      {
-        "wears": true,
-        "condition": 0.7086910852231085,
-        "id": "5.1",
-        "inside": [],
-        "n": 1
-      }
-    ],
-    "table": "412"
-  },
-  {
-    "items": [
-      {
-        "wears": true,
-        "condition": 0.0891240849159658,
-        "id": "5.4",
-        "inside": [],
-        "n": 1
-      }
-    ],
-    "table": "412"
-  },
-  {
-    "items": [
-      {
-        "wears": true,
-        "condition": 0.6083727488294244,
-        "id": "5.3",
-        "inside": [],
-        "n": 1
-      }
-    ],
-    "table": "412"
-  },
-  {
-    "items": [
-      {
-        "wears": true,
-        "condition": 0.6693178750574589,
         "id": "5.2",
-        "inside": [],
+        "identified": true,
         "n": 1
       }
     ],
@@ -202,9 +170,53 @@
     "items": [
       {
         "wears": true,
-        "condition": 0.2668205313384533,
-        "id": "5.3",
+        "description": "纸板箱",
+        "condition": 0.15085770143195987,
         "inside": [],
+        "id": "27.0",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "纸板箱",
+        "condition": 0.08982419176027179,
+        "inside": [],
+        "id": "27.0",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "一次性塑料购物袋",
+        "condition": 0.8056592233479023,
+        "inside": [],
+        "id": "5.3",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "\"味事\"薯片袋",
+        "condition": 0.05130835762247443,
+        "inside": [],
+        "id": "5.4",
+        "identified": true,
         "n": 1
       }
     ],
@@ -214,9 +226,11 @@
     "items": [
       {
         "wears": false,
+        "description": "美味大厨\"酥粒块\"罐头",
         "condition": 1,
+        "inside": [],
         "id": "32.1",
-        "inside": [],
+        "identified": true,
         "n": 1
       }
     ],
@@ -226,9 +240,11 @@
     "items": [
       {
         "wears": true,
-        "condition": 0.1522504761815071,
-        "id": "5.5",
+        "description": "一次性塑料购物袋",
+        "condition": 0.24070899933576584,
         "inside": [],
+        "id": "5.3",
+        "identified": true,
         "n": 1
       }
     ],
@@ -238,9 +254,67 @@
     "items": [
       {
         "wears": true,
-        "condition": 0.2770470166578889,
+        "description": "自制布袋",
+        "condition": 0.4438091176562011,
+        "inside": [],
+        "id": "5.6",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "\"便便乐\"儿童背包",
+        "condition": 0.634900233708322,
+        "inside": [],
+        "id": "5.2",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "急救医疗箱",
+        "condition": 0.6593431541696191,
+        "inside": [],
+        "id": "94.2",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "一次性塑料购物袋",
+        "condition": 0.6538689071312547,
+        "inside": [],
+        "id": "5.3",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "412"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "\"味事\"薯片袋",
+        "condition": 0.5017019635997713,
+        "inside": [],
         "id": "5.4",
-        "inside": [],
+        "identified": true,
         "n": 1
       }
     ],
@@ -249,25 +323,99 @@
   {
     "items": [
       {
-        "wears": true,
-        "condition": 0.6379123833030462,
-        "id": "27.0",
+        "wears": false,
+        "description": "水(煮沸)",
+        "condition": 1,
         "inside": [],
+        "id": "98.1",
+        "identified": true,
         "n": 1
       }
     ],
-    "table": "412"
+    "table": "20"
   },
   {
     "items": [
       {
         "wears": true,
-        "condition": 0.24560619797557592,
-        "id": "5.4",
+        "description": "mushrooms (agaricus bisporus, edible)",
+        "condition": 0.40484828408807516,
         "inside": [],
+        "id": "101.5",
+        "identified": true,
         "n": 1
       }
     ],
-    "table": "412"
+    "table": "32"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "mushrooms (Amanita phalloides, poisonous \"Death Cap\")",
+        "condition": 0.8283814056776464,
+        "inside": [],
+        "id": "101.7",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "33"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "handful of edible berries (black/blue)",
+        "condition": 0.6828168947249651,
+        "inside": [],
+        "id": "101.12",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "62"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "handful of edible berries (red)",
+        "condition": 0.580856894608587,
+        "inside": [],
+        "id": "101.14",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "63"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "handful of poison berries (red)",
+        "condition": 0.5435382099822164,
+        "inside": [],
+        "id": "101.16",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "64"
+  },
+  {
+    "items": [
+      {
+        "wears": true,
+        "description": "handful of poison berries (white/yellow)",
+        "condition": 0.15014709159731865,
+        "inside": [],
+        "id": "101.18",
+        "identified": true,
+        "n": 1
+      }
+    ],
+    "table": "65"
   }
 ]

@@ -1,4 +1,4 @@
-import { checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { identifyFinds, checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
@@ -108,6 +108,7 @@ export async function initWorld(
 }
 
 export type Stack = {
+    identified?: boolean;
     notes?: string[];
     condition?: number;
     inside?: Stack[];
@@ -149,12 +150,13 @@ export function freshWorld() {
         fight: null as import('./combat').Fight | null,
         loaded: {} as Record<string,Stack[]>,
         components: {} as Record<string,Stack[]>,
+        identifiedGear: {} as Record<string, boolean>,
         condition: {} as Record<string, number>,
         gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
         site: '',
         alerted: [] as string[],
         tools: [] as string[],
-        searchEvent: 0,
+        searchEvent: 0, searchNoise: false,
         searchRewardClock: Date.now(),
         found: [] as [string, number][],
         foundDetails: [] as Stack[],
@@ -212,6 +214,7 @@ export function wear(s: World, slot: string, loss: number) {
     delete s.components[slot];
     delete s.gear[slot];
     delete s.condition[slot];
+    delete s.identifiedGear[slot];
     return kinds[id].name + '已损坏。';
 }
 export function useGear(s: World, slot: string, uses = 1) {
@@ -226,7 +229,7 @@ export function insert(
     pack: Grid,
     x?: number,
     y?: number,
-    meta: Pick<Stack, 'notes' | 'condition' | 'inside' | 'components'> = {},
+    meta: Pick<Stack, 'identified' | 'notes' | 'condition' | 'inside' | 'components'> = {},
 ) {
     const originalCount = n;
     const { w, h, max } = kinds[id],
@@ -234,6 +237,7 @@ export function insert(
         rows = Array.isArray(pack) ? pack[1] : pack ? 10 : 29;
     for (const a of list) {
         if (
+            !!a.identified !== !!meta.identified ||
             !!a.notes !== !!meta.notes ||
             a.components ||
             meta.components ||
@@ -272,6 +276,7 @@ export function insert(
             x: left,
             y: top,
             notes: meta.notes?.slice(originalCount - n, originalCount - n + count),
+            identified: meta.identified,
             condition: meta.condition,
             inside: meta.inside,
             components: meta.components,
@@ -372,7 +377,7 @@ export function equip(s: World, a: Stack) {
     const old = s.gear[slot];
     if (
         old &&
-        !insert(next, old, 1, from === s.pack, undefined, undefined, { condition: s.condition[slot], components: s.components[slot], inside: s.loaded[slot] })
+        !insert(next, old, 1, from === s.pack, undefined, undefined, { identified: s.identifiedGear[slot], condition: s.condition[slot], components: s.components[slot], inside: s.loaded[slot] })
     )
         return false;
     from.splice(0, from.length, ...next);
@@ -381,6 +386,7 @@ export function equip(s: World, a: Stack) {
     if(slot !== '背包' && kinds[a.id].capacity) s.loaded[slot]=a.inside??[];
     else delete s.loaded[slot];
     s.gear[slot] = a.id;
+    s.identifiedGear[slot] = !!a.identified;
     s.condition[slot] = a.condition ?? 1;
     if (slot === '背包') s.pack = a.inside ?? [];
     return true;
@@ -400,6 +406,7 @@ export function removeGear(s: World, slot: string, toPack: boolean) {
     const contents = slot === '背包' ? s.pack : s.loaded[slot];
     if (
         !insert(toPack ? s.pack : ground(s), id, 1, toPack, undefined, undefined, {
+            identified: s.identifiedGear[slot],
             condition: s.condition[slot],
             components: s.components[slot],
             inside: contents,
@@ -411,6 +418,7 @@ export function removeGear(s: World, slot: string, toPack: boolean) {
     delete s.components[slot];
     delete s.gear[slot];
     delete s.condition[slot];
+    delete s.identifiedGear[slot];
     return true;
 }
 export function terrainCode(s: World) {
@@ -601,12 +609,14 @@ export const treasureRules = new Map<string,Row>();
 // separated by | share one cumulative roll, including unsupported items.
 export function* rollGroups(table: string, roll: () => number, reward: boolean): Generator<[string, number]> {
     for (const group of (treasureRules.get(table)?.aTreasures ?? '').split(',')) {
-        let ticket = roll();
+        const ticket = roll();
+        let cumulative = 0;
         const alternatives = group.split('|');
         for (const rule of alternatives) {
             const [id, chance, amount] = rule.split('x');
-            if (!amount || (ticket -= Number(chance) * (reward && alternatives.length === 1 ? 1.5 : 1)) >= 0)
-                continue;
+            if (!amount) continue;
+            cumulative += Number(chance) * (reward && alternatives.length === 1 ? 1.5 : 1);
+            if (ticket >= cumulative) continue;
             const [low, high = low] = amount.split('-').map(Number);
             const n = low + Math.round(roll() * (high - low));
             if (n > 0) yield [id, n];
@@ -668,6 +678,14 @@ export function siteTable(site: string) {
     return places.get(site)?.vLoot.split(',')[0];
 }
 
+export function searchResultText(s: World) {
+    const warning = s.searchNoise ? '\n\n你的行动可能警醒了附近的生物！' : '';
+    if (s.found.length) return '你发现了一些东西！' +
+        (s.found.length > 1 ? '\n(查看物品菜单去看看它是什么)' : '') + warning;
+    const event = s.searchEvent && searchText.get(s.searchEvent);
+    return (event ? event + '\n\n' : '') + '这次什么也没找到。' + warning;
+}
+
 export function search(s: World, skills: string[] = [], roll = Math.random) {
     const selected=sites(s).find(a=>a.key===s.site && (s.siteIndex<0 || a.index===s.siteIndex));
     if(!selected)return '请选择地点。';
@@ -690,6 +708,7 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
         drops.push(...generateFinds(table, roll, guaranteed));
         for (const bonus of effects.loot) drops.push(...generateFinds(bonus, roll, guaranteed));
     }
+    identifyFinds(drops, skills, s.searchConditions);
     const next = structuredClone(ground(s));
     for (const a of drops) if (!insert(next, a.id, a.n, false, undefined, undefined, a)) return '地面空间不足。';
     s.ground[location(s)] = next;
@@ -725,7 +744,8 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
         }
         s.message += ' 搜寻时发生意外。';
     }
-    if (roll() < stats.creatureChance) {
+    s.searchNoise = roll() < stats.creatureChance;
+    if (s.searchNoise) {
         const dogs = s.dogs.filter(d => distance(d, s) <= 4);
         const looters = s.roamers.filter(a => a.kind === 2 && distance(a, s) <= 4 && !a.timid);
         for (const dog of dogs) {
