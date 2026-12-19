@@ -123,7 +123,7 @@ export function moraleMargin(s: World, skills: string[], brave: boolean, roll = 
     const own=attack.morale + courage + jitter
         + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
     const threat=threatOf(s) + (skills.includes('91.3') ? 0.3 : 0)
-        + painMorale(pain(s)) - (f.ambush ? 1 : 0);
+        + painMorale(pain(s)) - (s.searchAllergy ? 0.15 : 0) - (f.ambush ? 1 : 0);
     return own - threat/Math.max(1,f.range);
 }
 
@@ -261,7 +261,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         log.push(rival.name + f.last);
     } else {
         f.last = '攻击';
-        const protection = (guard ? defense[move] : 0) + (skills.includes('91.3') ? 0.2 : 0);
+        const protection = (guard ? defense[move] : 0) + (skills.includes('91.3') ? 0.2 : 0) - (s.searchAllergy ? 0.06 : 0);
         const landed = f.range <= foeAtk.range && roll() <= meleeChance(protection, light - 0.1);
         if (landed) {
             // AttDmgMult is 0.5; condition 61 虚弱 subtracts 0.25 (halves it here).

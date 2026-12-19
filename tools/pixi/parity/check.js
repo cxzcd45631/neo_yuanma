@@ -34,6 +34,7 @@ window.compare = async (r, stages) => {
         const sample = world();
         sample.site = site;
         sample.tools = row.items;
+        sample.pack = row.items.map((id, x) => ({id, n:1, x, y:0}));
         const stats = searchStats(sample, [], row.light, row.minimum, row.coefficient);
         const percent = n => Math.min(100, Math.max(0, Math.round(n * 100)));
         check(`search-preview/${row.encounter}/${row.period}/${row.items.join('+') || 'none'}`,
@@ -117,6 +118,7 @@ window.compare = async (r, stages) => {
         if(group==='search') {
             s.site=({50:'Apt02',53:'Office01',55:'Forest01',58:'Garage01'})[id];
             s.tools=ids[1]==='none'?[]:ids[1].split('+');
+            s.pack=s.tools.map((id,x)=>({id,n:1,x,y:0}));
             const [light,min,coeff,loot,accident,noise]=expected;
             const stats=searchStats(s,[],light,min,coeff);
             const percent=n=>Math.min(100,Math.max(0,Math.round(n*100)));
@@ -259,6 +261,10 @@ window.compare = async (r, stages) => {
     const searchError=search(forest,['91.12'],()=>0.99);
     if(searchError) throw Error(searchError);
     check('forest search empty on missed roll',forest.found.length,0);
+    const precision=world();
+    precision.site='Garage01';
+    const probability=searchStats(precision,[],1,0.5,0.333);
+    check('search/probability-precision',probability.lootChance * 100 === probability.loot,false);
     const repeat=world();
     repeat.site='Cryo01';
     repeat.searchLocations[tile]=['103.11','103.11'];
@@ -271,6 +277,7 @@ window.compare = async (r, stages) => {
     locked.searchLocations[tile]=['103.10'];
     check('search/locked',!!search(locked,[],()=>0.5),true);
     locked.tools=['23.0'];
+    locked.pack=[{id:'23.0',n:1,x:0,y:0}];
     check('search/open-crowbar',openLockedSearch(locked,[]),'');
     locked.tools=[];
     check('search/locked-again',!!openLockedSearch(locked,[]),true);
@@ -279,6 +286,56 @@ window.compare = async (r, stages) => {
     const before=JSON.stringify(ground(initialGround));
     initializeTerrainGround(initialGround);
     check('search/terrain-once',JSON.stringify(ground(initialGround)),before);
+    const refresh=world();
+    refresh.y=forest.y;
+    const refreshTile=refresh.x+','+refresh.y;
+    refresh.searchLocations[refreshTile]=[];
+    refresh.searchUpdated[refreshTile]=refresh.turn;
+    refresh.turn+=300;
+    const originalRandom=Math.random;
+    Math.random=()=>0;
+    try { sites(refresh); } finally { Math.random=originalRandom; }
+    check('search/hourly-locations',sites(refresh).length>0,true);
+    const skilled=world();
+    skilled.site='Cryo01';
+    skilled.searchLocations[tile]=['103.11','103.11'];
+    search(skilled,['91.1','91.4'],()=>0.5);
+    check('search/skill-conditions',skilled.searchConditions.sort((a,b)=>a-b),[16,23]);
+    const skilledAgain=world();
+    skilledAgain.site='Cryo01';
+    skilledAgain.searchLocations[tile]=['103.11'];
+    skilledAgain.searchConditions=[16,23];
+    search(skilledAgain,['91.1','91.4'],()=>0.5);
+    check('search/skill-once',skilledAgain.found,repeat.found);
+    const toolWear=world();
+    toolWear.site='Garage01';
+    toolWear.searchLocations[tile]=['103.9'];
+    toolWear.tools=['23.0'];
+    toolWear.pack=[{id:'23.0',n:1,x:0,y:0}];
+    search(toolWear,[],()=>0.99);
+    check('search/tool-wear',toolWear.pack[0].condition,0.999);
+    const absent=world();
+    absent.site='Garage01';
+    absent.tools=['23.0'];
+    const absentStats=searchStats(absent,[],1,0.5,1);
+    absent.tools=[];
+    check('search/missing-tool',searchStats(absent,[],1,0.5,1).loot,absentStats.loot);
+    const lockpick=world();
+    lockpick.site='Office01';
+    lockpick.tools=['41.0'];
+    lockpick.pack=[{id:'41.0',n:1,x:0,y:0}];
+    const withoutSkill=searchStats(lockpick,[],1,0.5,1).loot;
+    check('search/lockpicking-skill',searchStats(lockpick,['91.13'],1,0.5,1).loot-withoutSkill,40);
+    const allergy=world();
+    allergy.site='Garage01';
+    allergy.searchLocations[tile]=['103.9'];
+    allergy.tools=['23.0'];
+    allergy.pack=[{id:'23.0',n:1,x:0,y:0}];
+    const randoms=[0,0.99,0.99];
+    search(allergy,[],()=>randoms.shift() ?? 0.99);
+    check('search/allergy',[allergy.searchEvent,allergy.searchAllergy,pain(allergy),allergy.immunity],[1724,1,15,85]);
+    advance(allergy,'wait');
+    check('search/allergy-expiry',allergy.searchAllergy,0);
 
     // Integration checks for the modeled duel. Both guards can fail, neither
     // grants a damage bonus, and the same roll can beat dodge but not block.

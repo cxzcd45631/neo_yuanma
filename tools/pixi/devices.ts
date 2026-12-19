@@ -205,9 +205,21 @@ export function requirements(ids = '') {
         });
 }
 export function enough(a: Stack, id: string, count: number) {
+    if (a.id === id) return count <= (a.condition ?? 1) * a.n;
     return id === '10.3'
         ? units(a) >= count
         : (a.inside ?? []).reduce((v, b) => v + (b.id === id ? b.n : 0), 0) >= count;
+}
+export function searchChargeRequirements(id: string, uses: number, hours: number, hexes: number) {
+    return (definitions.get(id)?.strChargeProfiles ?? '').split(',').filter(Boolean).map(id => {
+        const p = profiles.get(id)!;
+        return { id: p.strItemID, count: Math.max(0, +p.fPerUse * uses +
+            (+p.fPerHour + +p.fPerHourEquipped) * hours + +p.fPerHex * hexes) };
+    });
+}
+export function spendSearchCharge(a: Stack, id: string, count: number) {
+    if (a.id === id) a.condition = Math.max(0, (a.condition ?? 1) - count);
+    else spend(a, id, count);
 }
 export function spend(a: Stack, id: string, count: number) {
     if (id === '10.3') return drain(a, count);

@@ -1,4 +1,4 @@
-import { tickEquipment, insertFound, lighting, minimumLight, requirements } from './devices';
+import { tickEquipment, insertFound, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
@@ -125,6 +125,9 @@ export function freshWorld() {
         seen: [] as string[],
         searched: [] as string[],
         searchLocations: {} as Record<string, string[]>,
+        searchUpdated: {} as Record<string, number>,
+        searchConditions: [] as number[],
+        searchAllergy: 0,
         message: '',
         enteritis: 0, poison: 0, enteritisLate: 0, poisonLate: 0, cholera: 0,
         dirtyWater: false, toxicWater: false, diarrhea: 0, exposures: 0,
@@ -382,14 +385,31 @@ export function terrainCode(s: World) {
 export function sites(s: World) {
     s.searchLocations ??= {};
     const tile = location(s);
+    s.searchUpdated ??= {};
     if (!s.searchLocations[tile]) {
-        const table = terrain[terrainCode(s)]?.nScavengeInitialID;
-        s.searchLocations[tile] = table && Math.random() <= searchCoefficient(s)
-            ? drawLoot(table).flatMap(([id, n]) => Array(n).fill(id)) : [];
+        s.searchLocations[tile] = [];
+    } else if (s.searchUpdated[tile] === undefined) {
+        // Saves made before the update already have a generated location list.
+        if (s.searchLocations[tile].length) s.searchUpdated[tile] = s.turn;
+    }
+    const current = s.searchLocations[tile];
+    const now = s.turn;
+    if (current.length < 5 && (s.searchUpdated[tile] === undefined || now > s.searchUpdated[tile]) &&
+        Math.random() <= searchCoefficient(s)) {
+        const last = s.searchUpdated[tile];
+        const table = last === undefined ? terrain[terrainCode(s)]?.nScavengeInitialID :
+            terrain[terrainCode(s)]?.nScavengeItemsIDPerHour;
+        const hours = last === undefined ? 1 : Math.min(300, Math.max(0, now - last));
+        for (let i = 0; table && i < hours && current.length < 5; i++) {
+            if (last === undefined || Math.random() <= searchCoefficient(s))
+                current.push(...drawLoot(table).flatMap(([id, n]) => Array(n).fill(id)));
+        }
+        if (last === undefined || hours >= 1) s.searchUpdated[tile] = now;
         // Existing saves recorded a completed location by its image name.
-        s.searchLocations[tile] = s.searchLocations[tile].filter(id => {
+        s.searchLocations[tile] = current.filter(id => {
             const site = searchSites.get(id);
-            return site && !s.searched.includes(tile) && !s.searched.includes(tile + '/' + site.key);
+            return site && (last !== undefined ||
+                (!s.searched.includes(tile) && !s.searched.includes(tile + '/' + site.key)));
         });
     }
     return s.searchLocations[tile].map(id => ({ ...searchSites.get(id)!, id }));
@@ -403,18 +423,18 @@ export function searchCoefficient(s: World) {
 }
 export function openLockedSearch(s: World, skills: string[]) {
     if (s.site !== 'LockedGarage') return '';
-    if (s.tools.some(id => searchProperties.get(id)?.has('52'))) {
+    if (s.tools.some(id => searchProperties.get(id)?.has('52') && selectedSearchTool(s, id))) {
         return '';
     }
-    if (s.tools.includes('41.0')) {
+    if (s.tools.includes('41.0') && selectedSearchTool(s, '41.0')) {
         return '';
     }
     return '这个仓库上了锁，需要撬棍或合适的钥匙。';
 }
 function searchRow(s: World) {
     if (s.site === 'LockedGarage') {
-        if (s.tools.some(id => searchProperties.get(id)?.has('52'))) return searchEncounters.get('63');
-        if (s.tools.includes('41.0')) return searchEncounters.get('60');
+        if (s.tools.some(id => searchProperties.get(id)?.has('52') && selectedSearchTool(s, id))) return searchEncounters.get('63');
+        if (s.tools.includes('41.0') && selectedSearchTool(s, '41.0')) return searchEncounters.get('60');
     }
     return places.get(s.site);
 }
@@ -429,30 +449,52 @@ export function searchToolApplies(s: World, item: string) {
             !rule.strForbidProps.split('&').filter(Boolean).some(p => props.has(p));
     });
 }
+type SearchTool = { item: Stack; slot?: string; list?: Stack[] };
+function selectedSearchTool(s: World, id: string): SearchTool | undefined {
+    const slot = Object.keys(s.gear).find(slot => s.gear[slot] === id);
+    if (slot) return { item: { ...equipped(s, slot), condition: s.condition[slot] ?? 1 }, slot };
+    for (const list of [s.pack, ground(s)]) {
+        const item = list.find(item => item.id === id);
+        if (item) return {item, list};
+    }
+}
+function applicableSearchEffects(s: World, skills: string[]) {
+    const selected = [...s.tools, ...skills];
+    return (searchRow(s)?.aResponses ?? '').split(',').flatMap(response => {
+        const [condition, target] = response.split('=');
+        if (!condition || !target) return [];
+        const [id, amount] = condition.split('x');
+        if (Number(amount) !== 1) return [];
+        const rule = searchIngredients.get(id);
+        const [, , uses = '0', hours = '0', hexes = '0'] = target.split('x');
+        const matched = selected.filter(item => {
+            const props = searchProperties.get(item) ?? new Set<string>();
+            const matches = id.includes('.') ? item === id : !!rule &&
+                rule.strRequiredProps.split('&').filter(Boolean).every(p => props.has(p)) &&
+                !rule.strForbidProps.split('&').filter(Boolean).some(p => props.has(p));
+            if (!matches || skills.includes(item)) return matches;
+            const tool = selectedSearchTool(s, item);
+            return !!tool && searchChargeRequirements(item, +uses, +hours, +hexes)
+                .every(charge => enough(tool.item, charge.id, charge.count));
+        });
+        const effect = searchEncounters.get(target.split('x')[0]);
+        const conditions = [...(s.searchConditions ?? []), ...(skills.includes('91.13') ? [419] : [])];
+        const preconditions = (effect?.aPreConditions ?? '').split(',').filter(Boolean).every(value => {
+            const id = Number(value);
+            return id < 0 ? !conditions.includes(-id) : conditions.includes(id);
+        });
+        return matched.length && effect?.nType === '1' && preconditions
+            ? [{ effect, matched, uses: +uses, hours: +hours, hexes: +hexes }] : [];
+    });
+}
 // Encounter.HandleScavengeResponse scales base chances before applying tools.
 export function searchStats(s: World, skills: string[] = [], light = tileLight(s),
                             minimum = minimumLight(s,skills),
                             proximity = searchCoefficient(s)) {
     const row = searchRow(s);
     const visibility = Math.min(1, light / minimum);
-    const selected = [...s.tools, ...skills];
     let lootBonus = 0, accidentBonus = 0, noiseBonus = 0;
-    for (const response of (row?.aResponses ?? '').split(',')) {
-        const [condition, target] = response.split('=');
-        if (!condition || !target) continue;
-        const [id, amount] = condition.split('x');
-        if (Number(amount) !== 1) continue;
-        const rule = searchIngredients.get(id);
-        const matches = selected.some(item => {
-            if (id.includes('.')) return item === id;
-            if (!rule) return false;
-            const props = searchProperties.get(item) ?? new Set<string>();
-            return rule.strRequiredProps.split('&').filter(Boolean).every(prop => props.has(prop)) &&
-                !rule.strForbidProps.split('&').filter(Boolean).some(prop => props.has(prop));
-        });
-        const effect = searchEncounters.get(target.split('x')[0]);
-        // Preconditions and charge requirements need the full inventory state.
-        if (!matches || !effect || effect.nType !== '1' || effect.aPreConditions) continue;
+    for (const {effect} of applicableSearchEffects(s, skills)) {
         lootBonus += Number(effect.fLootChance);
         accidentBonus += Number(effect.fAccidentChance);
         noiseBonus += Number(effect.fCreatureChance);
@@ -466,6 +508,9 @@ export function searchStats(s: World, skills: string[] = [], light = tileLight(s
         loot: percent(loot * proximity),
         safe: percent(1 - accident),
         quiet: percent(1 - noise * proximity),
+        lootChance: loot * proximity,
+        accidentChance: accident,
+        creatureChance: noise * proximity,
     };
 }
 type Drops = [string, number][];
@@ -494,27 +539,38 @@ export function drawLoot(table: string, roll = Math.random, depth = 0, reward = 
 }
 
 function searchEffects(s: World, skills: string[]) {
-    const row = searchRow(s);
-    const selected = [...s.tools, ...skills];
-    const loot: string[] = [], accidents: number[] = [];
-    for (const response of (row?.aResponses ?? '').split(',')) {
-        const [condition, target] = response.split('=');
-        if (!condition || !target) continue;
-        const [id, amount] = condition.split('x');
-        if (+amount !== 1) continue;
-        const rule = searchIngredients.get(id);
-        const matched = selected.some(item => {
-            if (id.includes('.')) return item === id;
-            const props = searchProperties.get(item) ?? new Set<string>();
-            return !!rule && rule.strRequiredProps.split('&').filter(Boolean).every(p => props.has(p)) &&
-                !rule.strForbidProps.split('&').filter(Boolean).some(p => props.has(p));
-        });
-        const effect = searchEncounters.get(target.split('x')[0]);
-        if (!matched || !effect || effect.nType !== '1' || effect.aPreConditions) continue;
+    const loot: string[] = [], accidents: number[] = [], conditions: number[] = [];
+    for (const {effect} of applicableSearchEffects(s, skills)) {
         loot.push(...effect.vLoot.split(',').filter(id => id !== '3' && id !== '0'));
         accidents.push(...effect.vAccidents.split(',').map(Number).filter(id => id > 1));
+        conditions.push(...effect.aConditions.split(',').map(Number).filter(id => id > 1));
     }
-    return {loot, accidents};
+    return {loot, accidents, conditions};
+}
+function useSearchTools(s: World, skills: string[]) {
+    const used = new Map<string, { uses: number; hours: number; hexes: number }>();
+    for (const response of applicableSearchEffects(s, skills))
+        for (const id of response.matched)
+            if (!skills.includes(id)) used.set(id, response);
+    if (s.site === 'LockedGarage') {
+        const id = s.tools.find(id => searchProperties.get(id)?.has('52')) ??
+            s.tools.find(id => id === '41.0');
+        if (id) used.set(id, {uses: 1, hours: 0, hexes: 0});
+    }
+    for (const [id, duration] of used) {
+        const tool = selectedSearchTool(s, id);
+        if (!tool) continue;
+        for (const charge of searchChargeRequirements(id, duration.uses, duration.hours, duration.hexes))
+            spendSearchCharge(tool.item, charge.id, charge.count);
+        const loss = kinds[id].use * duration.uses + kinds[id].hour * duration.hours;
+        if (tool.slot) {
+            s.condition[tool.slot] = tool.item.condition ?? 1;
+            if (loss) wear(s, tool.slot, loss);
+        } else {
+            tool.item.condition = (tool.item.condition ?? 1) - loss;
+            if (tool.item.condition <= 0 && tool.list) tool.list.splice(tool.list.indexOf(tool.item), 1);
+        }
+    }
 }
 
 // Treasure 70 is a looter's random equipment; only supported kinds survive drawLoot.
@@ -528,7 +584,6 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     if (!sites(s).some((a) => a.key === s.site)) return '请选择地点。';
     const locked = openLockedSearch(s, skills);
     if (locked) return locked;
-    if (s.searched.includes(location(s))) return '这里已经搜过了。';
     if (s.ap <= 0) return '行动点不足，按空格结束回合。';
     const stats = searchStats(s, skills);
     const row = searchRow(s);
@@ -539,9 +594,9 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     s.searchRewardClock ??= now;
     const guaranteed = coefficient > 0 && (now - s.searchRewardClock) * coefficient > 240000;
     const hazards = (row?.vAccidents ?? '1').split(',').map(Number);
-    const accident = !guaranteed && hazards[0] !== 1 && roll()*100 >= stats.safe;
+    const accident = !guaranteed && hazards[0] !== 1 && roll() < stats.accidentChance;
     const drops: Drops = [];
-    const lootWon = !!table && !accident && (guaranteed || roll()*100 < stats.loot);
+    const lootWon = !!table && !accident && (guaranteed || roll() < stats.lootChance);
     if (lootWon && table) {
         drops.push(...drawLoot(table,roll,0,guaranteed));
         for (const bonus of effects.loot) drops.push(...drawLoot(bonus, roll,0,guaranteed));
@@ -549,12 +604,16 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
     const next = structuredClone(ground(s));
     for (const [id, n] of drops) if (!insertFound(next, id, n, roll)) return '地面空间不足。';
     s.ground[location(s)] = next;
+    useSearchTools(s, skills);
     const current = s.searchLocations[location(s)];
     const index = current.findIndex(id => searchSites.get(id)?.key === s.site);
     if (index >= 0) current.splice(index, 1);
     s.searched.push(location(s) + '/' + s.site);
     s.found = drops;
     s.searchEvent = 0;
+    s.searchConditions ??= [];
+    for (const condition of effects.conditions)
+        if (!s.searchConditions.includes(condition)) s.searchConditions.push(condition);
     if (guaranteed) s.searchRewardClock = now;
     else if (accident || !lootWon) s.searchRewardClock -= 30000;
     s.ap = Math.max(0, s.ap - 1);
@@ -565,13 +624,17 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
         const encounter = searchEncounters.get(String(event));
         s.searchEvent = event || 0;
         for (const condition of (encounter?.aConditions ?? '').split(',')) {
-            const cut = condition === '67' ? 0.1 : 0;
+            const cut = condition === '67' ? 0.1 : condition === '69' ? 0.3 : 0;
             const blunt = condition === '68' ? 0.1 : condition === '75' ? 0.3 : 0;
             if (cut || blunt) injure(s, hitSite(cut, blunt, roll), cut, blunt);
+            if (condition === '621' && !s.searchAllergy) {
+                s.searchAllergy = 1;
+                s.immunity = Math.max(0, s.immunity - 15);
+            }
         }
         s.message += ' 搜寻时发生意外。';
     }
-    if (roll() * 100 >= stats.quiet) {
+    if (roll() < stats.creatureChance) {
         const dogs = s.dogs.filter(d => distance(d, s) <= 4);
         const looters = s.roamers.filter(a => a.kind === 2 && distance(a, s) <= 4 && !a.timid);
         for (const dog of dogs) {
@@ -633,10 +696,11 @@ export function advance(s: World, activity: Activity, skills: string[] = []) {
         0,
         Math.min(
             100,
-            s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
+            s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality) - (s.searchAllergy ? 0.35 : 0))) : resting ? 4 : -7),
         ),
     );
     tickEquipment(s);
+    if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15);
     let spoiled = decay(s.pack, kinds);
     for (const [tile, list] of Object.entries(s.ground)) {
         const count = decay(list, kinds);

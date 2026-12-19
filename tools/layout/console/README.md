@@ -194,7 +194,9 @@ PORT=8765 python tools/layout/console/check.py --catalog /tmp/catalog.json
 
 在控制台执行 `loot 45 100` 可调用原版掉落表 45 一百次，结果包括每轮物品数量。也可使用 `check.py --script 'loot 45 100' --out /tmp/search-sample` 自动进入地图并保存实验结果。此命令单独抽取掉落表，不执行完整搜索流程，也不模拟搜索保底、光照、工具或危险判定，不能将抽样频率视为完整搜索概率。原版使用随机数，样本存在波动。
 
-重新构建 CONSOLE 调试版后，`python tools/layout/console/check.py --search-preview /tmp/search-preview.json` 批量调用原版搜索预览，采集 14 类直接搜索遭遇在当前地块上白天和夜间、空手和工具组合的 112 组概率及附加奖励。样本保存在 `tools/pixi/parity/search-preview.json`，目前对 Pixi 已实现的四类地点进行回归比较。上锁仓库先进入普通遭遇，需先选择工具才能进入搜索，不包含在这批预览中。预览不执行搜索结果和物品生成，也不改变玩家已获得技能。采样使用开场技能和地块系数，不能代表所有技能及地区。
+重新构建 CONSOLE 调试版后，`python tools/layout/console/check.py --search-preview /tmp/search-preview.json` 批量调用原版搜索预览，采集 14 类直接搜索遭遇在当前地块上白天和夜间、空手和工具组合的 112 组概率及附加奖励。样本保存在 `tools/pixi/parity/search-preview.json`，Pixi 回归测试比较全部 112 组的三项概率。上锁仓库先进入普通遭遇，需先选择工具才能进入搜索，不包含在这批预览中。预览不执行搜索结果和物品生成，也不改变玩家已获得技能。采样使用开场技能和地块系数，不能代表所有技能及地区。
+
+Pixi 另有程序级测试检查搜索技能的一次性条件、开锁技能、工具耐久、鼻敏感事故、地点再生以及概率精度。这些测试使用固定随机数，验证实现的预期行为，并非原版完整搜索过程的实测。地点更新按当前地块被访问的时间近似计算，尚未复现原版对视野内地块的全部更新时机。搜索保底计时、生物生成和部分设备充能也仍需进一步对照。
 
 运行 `python -m unittest discover -s tools/layout/console -p 'test_search_catalog.py'` 检查地点映射和依赖表。修改 XML 后重新生成快照并检查差异。
 

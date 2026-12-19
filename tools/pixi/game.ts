@@ -582,7 +582,7 @@ function survival() {
     const { phase, hour, air, weather } = sky(s);
     const status = thermalState(s.core);
     const celsius = (f: number) => ((f - 32) / 1.8).toFixed(1) + '℃';
-    const detail = hour + ':00 ' + weather + ' ' + celsius(air) + '  体温 ' + celsius(s.core);
+    const detail = hour + ':00 ' + weather + ' ' + celsius(air) + '  体温 ' + celsius(s.core) + (s.searchAllergy ? '  鼻敏感' : '');
     const fire = s.fires[tileKey(s)] ?? 0;
     const skyIcon = frame.elements.find(e => e.image?.startsWith('x2_Sky'));
     if (skyIcon) {
