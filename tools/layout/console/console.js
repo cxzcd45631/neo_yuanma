@@ -197,10 +197,64 @@ spawn 狗人 2 | battle 狗人 | teleport 20 164 | move x y
 time 22:00 | weather rain | health 50 | heal
 turn 1 | rest 1 | sleep 1 | save quick | load quick
 inspect [玩家/生物名/实例号] | snapshot [名称] | diff [名称]
+fields player | get player.fFoodDebt | set player.fFoodDebt 2
+detail on/off/show/clear | rng record/replay/status/dump/off
+condition add/remove 171 | loot 70 20 | strike 11 100 | batch 5 rest 1
 trace on/off | last | export | clear | help`;
     const inspect = () => request({ op: 'inspect' });
+    const experiments = [];
+    async function batch(count, script, paths = []) {
+        if (!Number.isInteger(count) || count < 1 || count > 100 || !script.trim())
+            throw Error('需要 1–100 次和非空脚本');
+        if (/(^|[;\n])\s*(batch|export)\b/.test(script)) throw Error('不能嵌套实验或导出');
+        const report = { script, count, paths, rows: [], stats: {} };
+        experiments.push(report);
+        if (experiments.length > 20) experiments.shift();
+        for (let i = 0; i < count; i++) {
+            const row = { iteration: i + 1, values: {}, results: [] };
+            report.rows.push(row);
+            try {
+                for (const line of script.split(/[;\n]/).map(s => s.trim()).filter(Boolean))
+                    row.results.push(await step(line));
+                for (const path of paths)
+                    row.values[path] = (await request({ op: 'get', path })).value;
+                if (row.results.at(-1)?.samples) {
+                    const { meanCut, meanBlunt } = row.results.at(-1);
+                    Object.assign(row.values, { meanCut, meanBlunt });
+                }
+                for (const [key, value] of Object.entries(row.values)) {
+                    if (!Number.isFinite(value)) continue;
+                    const stat = report.stats[key] ??= { n: 0, mean: 0, min: value, max: value };
+                    stat.mean += (value - stat.mean) / ++stat.n;
+                    stat.min = Math.min(value, stat.min);
+                    stat.max = Math.max(value, stat.max);
+                }
+            } catch (e) {
+                row.error = e.message;
+                report.interrupted = true;
+                break;
+            }
+        }
+        return report;
+    }
+    async function capture() {
+        const detail = await request({ op: 'detail', action: 'show' });
+        const random = await request({ op: 'rng', action: 'dump' });
+        return { frames, stages, snapshots: Object.fromEntries(snapshots), detail, random, experiments };
+    }
     async function step(line) {
         const [op, a, b, ...extra] = line.split(/\s+/);
+        if (['strike', 'loot', 'condition', 'rng', 'detail'].includes(op) &&
+            (extra.length || (b && ['rng', 'detail'].includes(op)))) throw Error('参数过多');
+        if (op === 'batch') return batch(Number(a), [b, ...extra].join(' '));
+        if (['fields','get','set'].includes(op)) {
+            if (!a || (op !== 'set' && b)) throw Error('请指定字段路径');
+            return request({ op, path: a, value: op === 'set' ? JSON.parse([b,...extra].join(' ')) : undefined });
+        }
+        if (op === 'detail' || op === 'rng') return request({ op, action: a });
+        if (op === 'condition') return request({ op, action: a, id: integer(b, 10000) });
+        if (op === 'loot') return request({ op, id: integer(a, 10000), n: integer(b ?? 1, 500) });
+        if (op === 'strike') return request({ op, id: integer(a, 10000), n: integer(b ?? 1, 3000) });
         if (op === 'help') return help;
         if (op === 'clear') {
             out.textContent = '';
@@ -211,7 +265,7 @@ trace on/off | last | export | clear | help`;
             const link = document.createElement('a');
             link.href = URL.createObjectURL(
                 new Blob(
-                    [JSON.stringify({ frames, stages, snapshots: Object.fromEntries(snapshots) })],
+                    [JSON.stringify(await capture())],
                     { type: 'application/json' },
                 ),
             );
@@ -383,7 +437,7 @@ trace on/off | last | export | clear | help`;
                 await ready;
                 const options =
                     q === undefined
-                        ? 'help find give recipe skill spawn battle move teleport time weather health heal turn rest sleep inspect snapshot diff trace save load last clear export'
+                        ? 'help fields get set condition detail rng loot strike batch find give recipe skill spawn battle move teleport time weather health heal turn rest sleep inspect snapshot diff trace save load last clear export'
                               .split(' ')
                               .filter((x) => x.startsWith(op))
                         : Object.hasOwn(catalog, op)
@@ -402,6 +456,14 @@ trace on/off | last | export | clear | help`;
     );
     window.neoLab = {
         run,
+        capture,
+        experiments,
+        async experiment(count, script, paths = []) {
+            if (running) throw Error('命令执行中');
+            running = true;
+            try { return await batch(count, script, paths); }
+            finally { running = false; }
+        },
         compare,
         request,
         frames,

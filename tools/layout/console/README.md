@@ -54,3 +54,45 @@ CHECK_BATTLE=1 python3 tools/layout/console/check.py
 ```
 
 新构建的生物快照还记录 activity、home、movesPerTurn、trackingThreshold 和 situationalMorale。可用[操作回放](../../pixi/parity/README.md)核对部分地图 AI 参数。
+
+## 原版实验平台
+
+重新构建 CONSOLE 版。先用临时存档测试，直接写字段会跳过游戏联动校验，可能导致当前存档不可用。
+
+| 命令 | 说明 |
+|---|---|
+| `fields player`、`fields weather`、`fields tile`、`fields actors.12` | 枚举公开变量与类型。12 换成 inspect 返回的实例号。可沿对象字段逐层展开，最多六层 |
+| `get player.fCoreTemp`、`set player.fFoodDebt 2` | 读取或写入公开标量。写入只允许在空闲地图执行，值用 JSON 表示。不支持私有字段、访问器、数组索引或函数调用 |
+| `condition add 171`、`condition remove 171` | 调原版玩家状态方法一次，叠加和持续时间遵循原版，count 表示操作后是否存在 |
+| `detail clear;detail on;turn;detail show` | 追踪数值和 AI。遇到交互后单独执行 detail show。detail off 停止记录，最多 4000 条，lost 为超限数量 |
+| `strike 11 100` | 用当前玩家调用攻击模式 11 的 GetWoundLevel 100 次，返回每次切割与钝击值和均值。最多 3000 次，不含命中和护甲 |
+| `loot 70 20` | 调用原版掉落表 70 共 20 次，按顶层物品 ID 汇总堆叠数量并保留各轮结果。最多 500 次，不放入背包 |
+| `batch 5 rest 1` | 重复单条命令。最近 20 组实验随 export 导出，报错保留已完成的数据 |
+
+detail 默认关闭。change 记录 Creature.as 内对体温、饥渴、睡眠负债、血量的直接赋值及伤口失血，含实例、函数、源码位置、前后值和差。exposure 给出原版使用的温度阈值、保暖和复温输入。未拆分衣物各自的贡献，也不能覆盖其他类或动态属性写入。move 记录 AI 实际移动分支的起终点、活动、目标和士气差，没有目标时不要解读威胁值。combat 只记录经过 GetRandomMove 的候选动作、权重、抽样值和选择。
+
+### 重放随机数
+
+```text
+rng record
+strike 11 32
+rng dump
+rng replay
+strike 11 32
+rng status
+rng off
+```
+
+记录 src 根目录游戏类中的 Math.random() 调用位置及数值，最多 10000 次。首个调用点不符或耗尽时标记 failed，随后使用实时随机数。只在 failure 为空且 cursor 等于 size 时判定序列已完整消费。相同调用点不保证游戏状态相同。重放不会恢复存档、帧时序、引擎内部随机源或用户操作。跨会话需使用同一构建和相同初始条件，执行 `await neoLab.request({op:'rng',action:'replay',tape:data.random.tape})`，其中 data 为解析后的导出文件。抽样也消耗随机数。
+
+### 无人值守实验
+
+启动上方服务后，在仓库根目录另开终端运行。输出目录中的同名文件会被覆盖。
+
+```bash
+python tools/layout/console/check.py --setup 'rng record' \
+  --script 'loot 70 10;strike 11 20' --repeat 3 \
+  --watch player.fCoreTemp --out /tmp/neo-sample
+```
+
+脚本从原版新游戏开场进入地图，保存 before.png、after.png 和 neo-lab.json。浏览器内也可调用 `await neoLab.experiment(3,'turn',['player.fCoreTemp','player.fFoodDebt'])`。每轮沿用上轮状态，最多 100 轮，需要独立试验可在准备阶段 save 并在每轮开头 load。rows 保留每条命令的 results，stats 统计监测值和末条 strike 均值。遇到交互或命令错误停止，查看 interrupted 和末行 error。批量实验不会扩大原有 stages 滚动窗口，长序列请分段导出。

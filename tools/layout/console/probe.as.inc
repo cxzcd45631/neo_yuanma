@@ -127,6 +127,12 @@
             if(q.kind=="rain")met.fTemp=Math.max(34,met.fTemp);
             if(q.temp!=null)met.fTemp=q.temp;
             UpdateVisibility(tilCurrentHex);
+         }else if(op=="condition"){
+            if(!DataHandler.GetDataSet(DataHandler.m_strBasePrefix).m_aConditions[int(q.id)-1])throw new Error("状态不存在");
+            if(q.action=="add")p.AddCondition(p.GetCondition(q.id));
+            else if(q.action=="remove"){if(p.HasCondition(q.id))p.RemoveCondition(p.GetCondition(q.id));}
+            else throw new Error("请选择 add 或 remove");
+            count=int(p.HasCondition(q.id));
          }else if(op=="health"){p.m_fBloodLeft=n/100;
          }else if(op=="heal"){
             p.m_fBloodLeft=p.m_fPainLeft=p.m_fImmuneLeft=1;
