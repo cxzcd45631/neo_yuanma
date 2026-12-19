@@ -1,3 +1,4 @@
+import {checkMedical} from './medical';
 import {checkCamps} from './camps';
 import {checkEquipment} from './equipment';
 import {checkCatalog} from "./catalog";
@@ -21,6 +22,7 @@ window.compare = async (r, stages) => {
         checks.push({name,actual,expected,ok:expected!==undefined && equal(actual,expected)});
     }
     check('complete',r.done,true);
+    checkMedical(check);
     // A truncated capture must not silently reduce the number of comparisons.
     for (const [group,count] of [['strike',4],['guard',2],['decision',2],['drops',4],['recipe',27],['gear',7],['search',32],['sling',6],['decay',5],['move',1]]) {
         if (Object.keys(r).filter(k=>k.startsWith(group+'/')).length<count)

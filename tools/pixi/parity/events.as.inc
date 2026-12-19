@@ -9,6 +9,30 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "medical") {
+            for each (var slot:GUIInventoryWound in p.m_vAllWoundSlots) {
+               if (slot.m_fCutSeverity <= 0) continue;
+               for each (var medicalMode:String in ["untreated","washed","dressed"]) {
+                  slot.m_fCutSeverity = slot.m_fBleedRate = 0.2;
+                  slot.m_fInfectRate = 0.1;
+                  slot.m_fBluntSeverity = 0;
+                  p.m_fBloodLeft = p.m_fImmuneLeft = 1;
+                  if (medicalMode=="washed") slot.UseItem(DataHandler.GetItem("98.1"));
+                  if (medicalMode=="dressed") slot.SocketItem(DataHandler.GetItem("4.2"));
+                  var series:Array = [];
+                  for (var hourIndex:int=0;hourIndex<=6;hourIndex++) {
+                     var healRate:Number = p.HealPerHour;
+                     if (hourIndex) slot.EndTurn(1,new Date(2020,8,1,hourIndex));
+                     series.push([healRate,slot.m_fCutSeverity,slot.m_fBleedRate,slot.m_fInfectRate,
+                        slot.m_bStaunched,p.m_fBloodLeft,p.m_fImmuneLeft]);
+                  }
+                  recordEvent(medicalMode,series);
+               }
+               break;
+            }
+            recordEvent("done",true);
+            return;
+         }
          var phases:Array = [];
          for (var h:int=0; h<24; h++) {
             dt.hours = h;

@@ -144,6 +144,7 @@ export function freshWorld() {
         searchAllergy: 0,
         message: '',
         enteritis: 0, poison: 0, enteritisLate: 0, poisonLate: 0, cholera: 0,
+        choleraLate: 0, choleraSevere: 0, vomiting: 0, poisonSevere: 0, abdominalPain: 0, severePain: 0,
         dirtyWater: false, toxicWater: false, diarrhea: 0, exposures: 0,
         food: 80,
         water: 80,
@@ -798,7 +799,9 @@ export function metabolism(s: World, hours: number, out: boolean, resting: boole
     const rate = (out ? 0.5 : 1) - (resting ? 0.25 : 0);
     const bleeding = s.wounds.some(w => !w.dressed && w.bleed > 0);
     s.food = Math.max(0, s.food - hours * rate * 100 / 168);
-    s.water = Math.max(0, s.water - hours * (rate + (bleeding ? 0.5 : 0)) * 100 / 72);
+    const dehydration = (s.diarrhea ? 1.5 : 0) + (s.vomiting ? 1.5 : 0)
+        + (s.choleraLate ? 2.5 : 0) + (s.choleraSevere ? 5 : 0);
+    s.water = Math.max(0, s.water - hours * (rate + dehydration + (bleeding ? 0.5 : 0)) * 100 / 72);
 }
 
 export type Activity = 'wait' | 'rest' | 'sleep';

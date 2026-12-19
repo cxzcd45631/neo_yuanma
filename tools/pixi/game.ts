@@ -162,6 +162,7 @@ function resume() {
         data.world.gear = { ...freshWorld().gear, ...data.world.gear };
     const legacy = data.world;
     data.world = { ...freshWorld(), ...legacy };
+    if (legacy?.poisonLate && legacy.abdominalPain == null) data.world.abdominalPain = legacy.poisonLate;
     if (!legacy?.wounds && data.visited.includes(12) && !(legacy?.recovery >= 6)) {
         injure(data.world, '胸部');
         const chest = data.world.wounds[0];
@@ -1730,6 +1731,13 @@ function medicalPanel() {
     if (s.enteritis) line('肠胃炎 ' + s.enteritis + 'h', 0xffad45);
     if (s.poison) line('食物中毒 ' + s.poison + 'h', 0xff764c);
     if (s.antibiotic) line('增强免疫力 ' + s.antibiotic + 'h', 0x98cf84);
+    if (s.vomiting) line('呕吐 ' + s.vomiting + 'h', 0xffad45);
+    if (s.choleraLate) line('霍乱Ⅱ ' + s.choleraLate + 'h', 0xffad45);
+    if (s.choleraSevere) line('霍乱Ⅲ ' + s.choleraSevere + 'h', 0xffad45);
+    if (s.poisonSevere) line('中毒Ⅲ ' + s.poisonSevere + 'h', 0xffad45);
+    if (s.severePain) line('剧烈腹痛 ' + s.severePain + 'h', 0xffad45);
+    if (s.abdominalPain) line('腹痛 ' + s.abdominalPain + 'h', 0xffad45);
+    if (s.fading) line('止痛药效消退 ' + s.fading + 'h', 0xffad45);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
     if (painStage(pain(s)) || s.blood < 33) line(unconscious(s) ? '休克，失去意识' : '行动受限', 0xff764c);
     const treatment = s.wounds.length ? { ...remedies, '98.1': '清洗伤口' } : remedies;

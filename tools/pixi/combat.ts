@@ -1,5 +1,6 @@
+import { illness } from './provisions';
 import {enough, equipped, spend, minimumLight, tickEquipment, lighting} from './devices';
-import { healing, restoreBlood, tickWound, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
+import { healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
 import { metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
 import { key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
@@ -157,20 +158,18 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     if (!moves(f, s, skills).includes(move)) return;
     // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
     s.combatSeconds = (s.combatSeconds ?? 0) + 36;
-    if (s.combatSeconds >= 3600) {
+    const hourElapsed = s.combatSeconds >= 3600;
+    if (hourElapsed) {
         s.combatSeconds -= 3600;
         s.turn++;
         tickEquipment(s);
     }
     const out = unconscious(s);
     const { rate, blood } = healing(s, skills);
-    for (const wound of s.wounds) {
-        const loss = tickWound(wound, rate, roll, 0.01);
-        s.blood = Math.max(0, s.blood - loss * 100 * 0.01);
-    }
-    restoreBlood(s, blood * 0.01);
-    metabolism(s, 0.01, out, false);
     const log: string[] = [];
+    if (hourElapsed) illness(s, log, roll);
+    recover(s, rate, log, blood, 0.01, roll, hourElapsed);
+    metabolism(s, 0.01, out, false);
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
     const light = tileLight(s);

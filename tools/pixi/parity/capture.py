@@ -53,8 +53,11 @@ with sync_playwright() as pw:
     click(760,293)
     wait(800)
     page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
+    medical = os.getenv("MEDICAL") == "1"
+    if medical:
+        page.evaluate("window.probeReady=()=>window.startProbe?'medical':false")
     page.evaluate('window.startProbe=true')
     page.wait_for_function('window.events.done',timeout=30000)
     data=page.evaluate('window.events')
-    Path(__file__).with_name('reference.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
+    Path(__file__).with_name('medical.json' if medical else 'reference.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
     browser.close()

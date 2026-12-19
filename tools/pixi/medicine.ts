@@ -42,7 +42,7 @@ export function updateShock(s: World, amount = pain(s), elapsed = false) {
 }
 
 export function medicalState() {
-    return { knockedOut: false, wounds: [] as Wound[], blood: 100, immunity: 100, antibiotic: 0, analgesic: 0 };
+    return { knockedOut: false, wounds: [] as Wound[], blood: 100, immunity: 100, antibiotic: 0, analgesic: 0, fading: 0 };
 }
 
 export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2, blunt = 0) {
@@ -62,8 +62,8 @@ export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2
 }
 
 export function pain(s: World) {
-    const total = s.wounds.reduce((n, w) => n + Math.min(1,w.cut + (w.blunt ?? 0) + w.infection) * 33, s.poisonLate ? 30 : 0);
-    return Math.max(0, total + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : 0));
+    const total = s.wounds.reduce((n, w) => n + Math.min(1,w.cut + (w.blunt ?? 0) + w.infection) * 33, (s.abdominalPain ? 30 : 0) + (s.severePain ? 76 : 0));
+    return Math.max(0, total + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0));
 }
 
 export const remedies: Record<string, string> = {
@@ -88,12 +88,14 @@ export function treat(s: World, id: string) {
         wound.infection *= 0.5;
         s.message = '用净化水清洗了' + wound.site + '伤口。';
     } else if (id === '55.3') {
-        if (!s.wounds.length) return '目前没有疼痛。';
+        if (!s.wounds.length && !s.abdominalPain && !s.severePain) return '目前没有疼痛。';
         s.analgesic = 4;
+        s.fading = 0;
         s.message = '使用止痛药，四小时内减轻疼痛。';
     } else if (id === '55.4') {
         s.antibiotic = 12;
-        s.enteritisLate = s.cholera = 0;
+        s.immunity = Math.min(100, s.immunity + Number(!!s.enteritisLate) + Number(!!s.choleraLate) + Number(!!s.choleraSevere));
+        s.enteritisLate = s.cholera = s.choleraLate = s.choleraSevere = 0;
         s.exposures = Math.max(0, s.exposures - 1);
         if (!s.exposures) s.enteritis = 0;
         s.message = '服用抗生素，十二小时内增强免疫力。';
@@ -128,23 +130,33 @@ export function restoreBlood(s: World, rate: number) {
     s.blood = Math.min(100, s.blood + rate * Math.max(1, (100 - s.blood) / 10));
 }
 
-export function recover(s: World, rate: number, effects: string[], bloodRate = 0.078125) {
+export function settleWounds(s: World, rate: number, effects: string[], hours = 1, roll = Math.random) {
     for (const w of s.wounds) {
-        const loss = tickWound(w, rate);
+        const loss = tickWound(w, rate, roll, hours);
         if (loss) {
-            s.blood = Math.max(0, s.blood - 100 * loss);
+            s.blood = Math.max(0, s.blood - 100 * loss * hours);
             effects.push(w.site + '出血');
         }
-        s.immunity -= w.infection * w.cut * 100;
+        s.immunity -= w.infection * w.cut * 100 * hours;
         if (!w.cut && !w.blunt) effects.push(w.site + '伤口愈合');
     }
     s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt);
+}
+
+export function recover(s: World, rate: number, effects: string[], bloodRate = 0.078125,
+    hours = 1, roll = Math.random, hourElapsed = true) {
+    // Creature.EndTurn expires conditions before applying restoration.
+    if (hourElapsed) {
+        if (s.antibiotic) s.antibiotic--;
+        if (s.fading) s.fading--;
+        if (s.analgesic && !--s.analgesic) s.fading = 1;
+    }
+    settleWounds(s, rate, effects, hours, roll);
     if (s.blood < 10) s.health = 0;
-    restoreBlood(s, bloodRate);
-    const restore = 0.6 + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0);
-    s.immunity = Math.max(0, Math.min(100, s.immunity + restore));
-    if (!s.immunity) s.health -= 5;
-    if (s.antibiotic) s.antibiotic--;
-    if (s.analgesic) s.analgesic--;
-    updateShock(s,pain(s),true);
+    restoreBlood(s, bloodRate * hours);
+    const restore = 0.6 + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0)
+        - (s.poisonSevere ? 3 : 0) - (s.choleraLate ? 5 : 0) - (s.choleraSevere ? 15 : 0);
+    s.immunity = Math.max(0, Math.min(100, s.immunity + hours * restore));
+    if (!s.immunity) s.health -= 5 * hours;
+    updateShock(s,pain(s),hourElapsed);
 }

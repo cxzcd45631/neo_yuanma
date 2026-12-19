@@ -82,24 +82,42 @@ export function decay(list: Stack[], rates: Record<string, { decay: number }>) {
 
 // PlayerCondition.Update rolls each successor independently on expiration.
 export function illness(s: World, effects: string[], roll = Math.random) {
-    if (s.diarrhea) {
-        s.water = Math.max(0, s.water - 1.5 * 100 / 72);
-        s.diarrhea--;
-    }
+    // Reversible immune modifiers from conditions 41/42, 49, 78/79 and 607/608.
+    const penalty = () => Number(!!s.choleraLate) + Number(!!s.choleraSevere) + Number(!!s.enteritisLate)
+        + Number(!!s.poisonLate) + Number(!!s.poisonSevere) + (s.abdominalPain ? 30 : 0) + (s.severePain ? 60 : 0);
+    const before = penalty();
+    if (s.diarrhea) s.diarrhea--;
+    if (s.vomiting) s.vomiting--;
     if (s.enteritisLate) s.enteritisLate--;
-    if (s.cholera && !--s.cholera) s.diarrhea = 4;
+    if (s.choleraSevere) s.choleraSevere--;
+    if (s.choleraLate && !--s.choleraLate) {
+        if (roll() < 0.8) s.choleraSevere = 3;
+        if (roll() < 0.8) s.diarrhea = 4;
+        if (roll() < 0.8) s.vomiting = 4;
+    }
+    if (s.cholera && !--s.cholera) {
+        s.choleraLate = 3;
+        s.diarrhea = s.vomiting = 4;
+    }
     if (s.enteritis && !--s.enteritis) {
         s.exposures = 0;
         if (roll() < 0.5) s.enteritisLate = 72;
         if (roll() < 0.5) s.diarrhea = 4;
     }
-    if (s.poisonLate) s.poisonLate--;
+    if (s.abdominalPain) s.abdominalPain--;
+    if (s.severePain) s.severePain--;
+    if (s.poisonSevere) s.poisonSevere--;
+    if (s.poisonLate && !--s.poisonLate) {
+        if (roll() < 0.7) s.poisonSevere = 24;
+        if (roll() < 0.7) s.diarrhea = 4;
+        if (roll() < 0.7) s.severePain = 24;
+    }
     if (s.poison && !--s.poison) {
-        s.poisonLate = 24;
+        s.poisonLate = s.abdominalPain = 24;
         s.diarrhea = 4;
-        s.immunity = Math.max(0, s.immunity - 31);
         effects.push('中毒加重，腹痛');
     }
+    s.immunity = Math.max(0, Math.min(100, s.immunity + before - penalty()));
     if (s.dirtyWater) {
         if (roll() < 0.05) s.cholera ||= 48;
         if (roll() < 0.2) { s.enteritis ||= 48; s.exposures++; }
