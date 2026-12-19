@@ -6,6 +6,8 @@
          var root:String=parts.shift();
          var obj:Object;
          if(root=="player")obj=sprPlayer;
+         else if(root=="game")obj=this;
+         else if(root=="encounter")obj=grpInventoryUI.objEncounter;
          else if(root=="tile")obj=tilCurrentHex;
          else if(root=="weather")obj=grpWeatherNode.objWeatherLast;
          else if(root=="actors"){
@@ -20,6 +22,10 @@
          while(true){
             fields={};
             var desc:XML=flash.utils.describeType(obj);
+            for each(var prop:XML in desc.accessor)if(String(prop.@access)!="writeonly")fields[String(prop.@name)]=String(prop.@type);
+            if(obj is Array || String(desc.@name).indexOf("Vector.<")>=0){
+               for(var j:int=0;j<obj.length;j++)fields[j]=obj[j]===null?"null":flash.utils.getQualifiedClassName(obj[j]);
+            }
             for each(var field:XML in desc.variable)fields[String(field.@name)]=String(field.@type);
             if(!parts.length){
                if(q.op!="fields")throw new Error("请指定字段");
@@ -44,10 +50,59 @@
          return {path:q.path,type:type,before:old,value:obj[name]};
       }
       private function labExperiment(q:Object):Object {
+         if(q.op=="calls"){
+            LabTrace.calls=q.action!="off";
+            LabTrace.filter=q.action=="on"?"":q.action;
+            return {calls:LabTrace.calls,filter:LabTrace.filter};
+         }
+         if(q.op=="decision"){
+            var ai:AICreature;
+            for each(var candidate:AICreature in m_aCreatures)
+               if(candidate && (!q.actor || labActorKey(candidate)==q.actor)){ai=candidate;break;}
+            if(!ai)throw new Error("没有指定的 AI");
+            var options:Vector.<BattleMove>=new Vector.<BattleMove>();
+            for each(var code:String in q.ids){
+               var move:BattleMove=DataHandler.GetBattleMove(code);
+               if(!move)throw new Error("无效战斗动作 "+code);
+               options.push(move);
+            }
+            if(!options.length || !(q.n>=1 && q.n<=1000))throw new Error("请选择候选动作和 1-1000 次采样");
+            var frequency:Object={};
+            for(var k:int=0;k<q.n;k++){
+               var selected:BattleMove=ai.GetRandomMove(options);
+               var label:String=selected?q.ids[options.indexOf(selected)]:"none";
+               frequency[label]=int(frequency[label])+1;
+            }
+            return {actor:labActorKey(ai),counts:frequency};
+         }
+         if(q.op=="map"){
+            var tiles:Array=tmapHexes.getTiles();
+            var rows:Array=[];
+            var offset:int=Math.max(0,int(q.offset));
+            var stop:int=Math.min(tiles.length,offset+512);
+            for(var t:int=offset;t<stop;t++){
+               var hex:FlxHexTile=tiles[t];
+               if(!hex)continue;
+               var pt:FlxPoint=hex.GetHexCoords();
+               var occupants:Array=[];
+               if(hex.m_vOccupants)for each(var owner:Creature in hex.m_vOccupants)if(owner)occupants.push(labActorKey(owner));
+               var camps:Array=[];
+               if(hex.m_vCampItems)for each(var camp:ItemCamp in hex.m_vCampItems)if(camp)camps.push({instance:labId(camp),type:camp.IDString,sleep:camp.fSleepQuality,visibility:camp.m_fVisibility,healing:camp.m_fHealPerHourMod});
+               rows.push({x:pt.x,y:pt.y,id:hex.index,name:hex.strName,cost:hex.nTerrainCost,
+                  passable:hex.bPassable,seen:hex.nExploredState,visited:hex.bVisited,searched:hex.bScavenged,
+                  scent:hex.Scent,treasure:hex.nTreasureID,occupants:occupants,camps:camps,
+                  ground:hex.HasGroundItems?labItems(hex.GroundObject.GetItems()):null});
+            }
+            return {next:stop,total:tiles.length,tiles:rows,date:objDate.time};
+         }
          if(q.op=="rng")return LabTrace.control(q.action,q.tape);
          if(q.op=="detail"){
             if(q.action=="on")LabTrace.enabled=true;
             else if(q.action=="off")LabTrace.enabled=false;
+            else if(q.action=="drain"){
+               var previous:Object={enabled:LabTrace.enabled,lost:LabTrace.lost,events:LabTrace.events};
+               LabTrace.events=[];LabTrace.lost=0;return previous;
+            }
             else if(q.action=="clear"){LabTrace.events=[];LabTrace.lost=0;}
             else if(q.action!="show")throw new Error("未知记录操作");
             return {enabled:LabTrace.enabled,lost:LabTrace.lost,events:LabTrace.events};

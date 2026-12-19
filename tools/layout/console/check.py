@@ -1,9 +1,10 @@
 """Smoke test the running console build using the original new-game UI."""
 
 import argparse
-import json
 import os
 from pathlib import Path
+
+from scenario import execute
 
 from playwright.sync_api import sync_playwright
 
@@ -31,8 +32,13 @@ parser.add_argument("--setup", help="仅执行一次的准备命令")
 parser.add_argument("--repeat", type=int, default=1, choices=range(1, 101), metavar="N")
 parser.add_argument("--watch", action="append", default=[], help="每次读取一个公开字段，可重复")
 parser.add_argument("--out", type=Path, help="输出目录")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--record", action="store_true", help="从原版存档重新加载并记录随机序列")
+mode.add_argument("--replay", type=Path, help="恢复实验 JSON 中的存档并验证结果")
 args = parser.parse_args()
-if bool(args.script) != bool(args.out):
+if (args.replay and (args.script or args.setup)) or (args.record and not args.script):
+    parser.error("录制需要 --script，回放自动读取原实验脚本")
+if bool(args.script or args.replay) != bool(args.out):
     parser.error("--script 与 --out 需要同时指定")
 
 with sync_playwright() as pw:
@@ -80,33 +86,28 @@ with sync_playwright() as pw:
         print(command, flush=True)
         return page.evaluate("cmd=>neoLab.run(cmd)", command)
 
-    if args.script:
-        args.out.mkdir(parents=True, exist_ok=True)
-        run("detail clear;detail on")
-        if args.setup:
-            run(args.setup)
-        run("snapshot start")
-        page.screenshot(path=str(args.out / "before.png"))
-        report = page.evaluate(
-            "a=>neoLab.experiment(a.repeat,a.script,a.watch)",
-            dict(repeat=args.repeat, script=args.script, watch=args.watch),
-        )
-        wait(350)
-        page.screenshot(path=str(args.out / "after.png"))
-        run("snapshot end")
-        data = page.evaluate("neoLab.capture()")
-        (args.out / "neo-lab.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        print(report["stats"])
-        if report.get("interrupted"):
-            raise SystemExit(report["rows"][-1]["error"])
-        if data["random"]["failure"]:
-            raise SystemExit(data["random"]["failure"])
+    if args.script or args.replay:
+        execute(page, args, run)
         raise SystemExit(0)
 
     run("snapshot")
+    money = run("get player.lab_Player_m_fMoney")["value"]
+    assert run("set player.lab_Player_m_fMoney 5")["value"] == 5
+    run(f"set player.lab_Player_m_fMoney {money}")
+    assert "m_fPain" in run("fields player.m_vAllWoundSlots.0")
+    run("detail clear;detail on;calls AICreature.GetRandomMove")
+    result = run("decision 90.28,90.30 20")
+    assert sum(result["counts"].values()) == 20
+    run("calls off")
+    events = run("detail show")["events"]
+    assert len([e for e in events if e["kind"]=="combat"]) == 20
+    assert len([e for e in events if e["kind"]=="call"]) == 20
+    assert run("map")["tiles"] > 10000
+    run("wait map;assert player.fCoreTemp > 0")
     assert len(run("loot 70 20")["rolls"]) == 20
     assert run("condition add 171")["count"] == 1
     run("condition remove 171")
+    assert any(e["kind"] == "modifier" for e in run("detail show")["events"])
     fields = run("fields player")
     assert fields["fFoodDebt"] == "Number", fields
     debt = run("get player.fFoodDebt")["value"]
@@ -140,12 +141,21 @@ with sync_playwright() as pw:
         assert run("battle 狗人")["count"] == 1
         page.wait_for_function("neoLab.mode===6")
         assert run("inspect 狗人")
+        opts = run("options")
+        choice = "90.34" if "90.34" in opts["available"] else opts["available"][0]
+        assert choice in run("select " + choice)["selected"]
+        assert choice in run("unselect " + choice)["available"]
+        run("detail clear;select " + choice + ";confirm")
+        wait(1300)
+        assert any(e["kind"] == "response" for e in run("detail show")["events"])
         print("战斗已触发")
         raise SystemExit(0)
     run("save")
     assert run("spawn 狗人")["count"] == 1
+    run("detail off")
     run("load")
     page.wait_for_function("neoLab.mode===3 && !neoLab.busy")
+    run("detail clear;detail on")
     try:
         run("turn")
     except Exception as exc:
@@ -157,4 +167,4 @@ with sync_playwright() as pw:
     detail = run("detail show")
     kinds = {e["kind"] for e in detail["events"]}
     print("events", kinds, len(detail["events"]))
-    assert "change" in kinds and "move" in kinds, detail
+    assert "change" in kinds and "move" in kinds, kinds

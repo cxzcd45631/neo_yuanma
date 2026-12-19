@@ -26,6 +26,7 @@
     };
     window.neoStage = (label, raw) => {
         const data = JSON.parse(raw);
+        if (journaling) archive.stages.push({ label, data });
         stages.push({ label, data });
         stage(label, data);
         if (stages.length > 50) stages.shift();
@@ -177,6 +178,7 @@
     function record(action, from, to) {
         const changes = compare(from, to);
         frames.push({ action, date: to.date, changes });
+        if (journaling) archive.frames.push(frames.at(-1));
         if (frames.length > 100) frames.shift();
         return changes;
     }
@@ -200,8 +202,48 @@ inspect [玩家/生物名/实例号] | snapshot [名称] | diff [名称]
 fields player | get player.fFoodDebt | set player.fFoodDebt 2
 detail on/off/show/clear | rng record/replay/status/dump/off
 condition add/remove 171 | loot 70 20 | strike 11 100 | batch 5 rest 1
+wait map/interaction | assert player.fCoreTemp > 90
+journal on/off/flush | options select unselect confirm | calls Creature.EndTurn/off | map | decision 90.28,90.30 50
 trace on/off | last | export | clear | help`;
     const inspect = () => request({ op: 'inspect' });
+    const archive = { events: [], lost: 0, stages: [], frames: [] };
+    let journaling = false;
+    async function flush() {
+        const part = await request({op:'detail',action:'drain'});
+        archive.events.push(...part.events);
+        archive.lost += part.lost;
+    }
+    async function checkpoint(slot, data) {
+        if (!/^[a-zA-Z0-9_-]{1,32}$/.test(slot) || slot === 'auto') throw Error('无效实验存档名');
+        const key = location.hostname + '/NEOScavenger_Debug.swf/neoLab_' + slot;
+        if (data !== undefined) {
+            if (typeof data !== 'string' || !data.length) throw Error('空实验存档');
+            localStorage.setItem(key, data);
+        } else await step('save ' + slot);
+        const saved = localStorage.getItem(key);
+        if (!saved) throw Error('找不到 Ruffle 实验存档');
+        await request({op:'rng',action:'seed'});
+        try { await step('load ' + slot); }
+        finally { await request({op:'rng',action:'off'}); }
+        return saved;
+    }
+    let world;
+    async function scanMap() {
+        const start = await inspect();
+        if (mode !== 3 || busy) throw Error('请等待地图空闲');
+        const tiles = [];
+        let offset = 0;
+        for (;;) {
+            const page = await request({ op: 'map', offset });
+            if (page.date !== start.date || busy || mode !== 3) throw Error('扫描时世界已变化');
+            tiles.push(...page.tiles);
+            if (page.next >= page.total) break;
+            if (page.next <= offset) throw Error('地图分页失败');
+            offset = page.next;
+        }
+        world = { date: start.date, tiles, actors: start.actors, player: start.player };
+        return { date: start.date, tiles: tiles.length };
+    }
     const experiments = [];
     async function batch(count, script, paths = []) {
         if (!Number.isInteger(count) || count < 1 || count > 100 || !script.trim())
@@ -229,6 +271,7 @@ trace on/off | last | export | clear | help`;
                     stat.min = Math.min(value, stat.min);
                     stat.max = Math.max(value, stat.max);
                 }
+                if (journaling) await flush();
             } catch (e) {
                 row.error = e.message;
                 report.interrupted = true;
@@ -240,12 +283,48 @@ trace on/off | last | export | clear | help`;
     async function capture() {
         const detail = await request({ op: 'detail', action: 'show' });
         const random = await request({ op: 'rng', action: 'dump' });
-        return { frames, stages, snapshots: Object.fromEntries(snapshots), detail, random, experiments };
+        if (journaling) {
+            detail.events = archive.events.concat(detail.events);
+            detail.lost += archive.lost;
+        }
+        return { world, frames: journaling ? archive.frames : frames, stages: journaling ? archive.stages : stages, snapshots: Object.fromEntries(snapshots), detail, random, experiments };
     }
     async function step(line) {
         const [op, a, b, ...extra] = line.split(/\s+/);
+        if (op === 'wait') {
+            if (a === 'map' || a === 'interaction') {
+                const end = Date.now() + integer(b ?? 30000, 120000);
+                while (mode !== (a === 'map' ? 3 : 6) || (a === 'map' && busy)) {
+                    if (Date.now() > end) throw Error('等待超时 ' + a);
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+            } else await new Promise(resolve => setTimeout(resolve, integer(a, 120000)));
+            return { mode, busy };
+        }
+        if (op === 'assert') {
+            const { value } = await request({op:'get',path:a});
+            const target = JSON.parse(extra.join(' '));
+            const ok = { '==': value === target, '!=': value !== target, '>': value > target,
+                '<': value < target, '>=': value >= target, '<=': value <= target };
+            if (!Object.hasOwn(ok,b) || !ok[b]) throw Error(line + ' 实际值 ' + JSON.stringify(value));
+            return { path:a,value };
+        }
         if (['strike', 'loot', 'condition', 'rng', 'detail'].includes(op) &&
             (extra.length || (b && ['rng', 'detail'].includes(op)))) throw Error('参数过多');
+        if (op === 'journal') {
+            if (a === 'on') {
+                archive.events = []; archive.stages = []; archive.frames = []; archive.lost = 0;
+                await request({op:'detail', action:'clear'});
+                journaling = true;
+            } else if (a === 'off') journaling = false;
+            else if (a === 'flush' && journaling) await flush();
+            else throw Error('journal on/off/flush');
+            return {journaling, count:archive.events.length};
+        }
+        if (['options','select','unselect','confirm'].includes(op)) return request({op,code:a});
+        if (op === 'map') return scanMap();
+        if (op === 'calls') return request({op, action: a || 'off'});
+        if (op === 'decision' && a) return request({op, ids: a.split(','), n: integer(b ?? 1,1000), actor: extra[0]});
         if (op === 'batch') return batch(Number(a), [b, ...extra].join(' '));
         if (['fields','get','set'].includes(op)) {
             if (!a || (op !== 'set' && b)) throw Error('请指定字段路径');
@@ -437,7 +516,7 @@ trace on/off | last | export | clear | help`;
                 await ready;
                 const options =
                     q === undefined
-                        ? 'help fields get set condition detail rng loot strike batch find give recipe skill spawn battle move teleport time weather health heal turn rest sleep inspect snapshot diff trace save load last clear export'
+                        ? 'help wait assert journal options map calls decision fields get set condition detail rng loot strike batch find give recipe skill spawn battle move teleport time weather health heal turn rest sleep inspect snapshot diff trace save load last clear export'
                               .split(' ')
                               .filter((x) => x.startsWith(op))
                         : Object.hasOwn(catalog, op)
@@ -457,6 +536,7 @@ trace on/off | last | export | clear | help`;
     window.neoLab = {
         run,
         capture,
+        checkpoint,
         experiments,
         async experiment(count, script, paths = []) {
             if (running) throw Error('命令执行中');

@@ -1,5 +1,10 @@
 package {
    public class LabTrace {
+      public static var calls:Boolean=false;
+      public static var filter:String="";
+      public static function enter(method:String,line:int):void {
+         if(method.indexOf(filter)==0)add(null,"call",{method:method,line:line});
+      }
       public static var enabled:Boolean = false;
       public static var events:Array = [];
       public static var lost:int = 0;
@@ -8,7 +13,19 @@ package {
       public static var cursor:int = 0;
       public static var failure:String = "";
 
+      // Per-site streams isolate map initialization from frame-dependent calls.
+      private static var seeds:Object={};
       public static function random(site:String):Number {
+         if(mode=="seed"){
+            var state:uint=seeds[site];
+            if(!state){
+               state=123456789;
+               for(var i:int=0;i<site.length;i++)state=uint(state*31+site.charCodeAt(i));
+            }
+            state^=state<<13;state^=state>>>17;state^=state<<5;
+            seeds[site]=state;
+            return state/4294967296;
+         }
          if(mode=="replay"){
             if(cursor<tape.length && tape[cursor][0]==site) return tape[cursor++][1];
             failure="随机序列分叉或已耗尽 #"+cursor+" actual="+site;
@@ -32,6 +49,8 @@ package {
                tape=source;
             }else tape=[];
             cursor=0;failure="";mode=action;
+         }else if(action=="seed"){
+            seeds={};cursor=0;failure="";tape=[];mode="seed";
          }else if(action=="off")mode="off";
          else if(action!="status" && action!="dump")throw new Error("未知随机操作");
          var result:Object={mode:mode,size:tape.length,cursor:cursor,failure:failure};
@@ -39,9 +58,10 @@ package {
          return result;
       }
       public static function add(actor:Creature,kind:String,data:Object):void {
-         if(!enabled || !PlayState.m_objInstance)return;
+         if((!enabled && kind!="call") || !PlayState.m_objInstance)return;
          if(events.length>=4000){lost++;return;}
-         data.actor=PlayState.m_objInstance.labActorKey(actor);
+         if(PlayState.m_objInstance.objDate)data.date=PlayState.m_objInstance.objDate.time;
+         data.actor=actor ? PlayState.m_objInstance.labActorKey(actor) : null;
          data.kind=kind;
          data.draw=mode=="record"?tape.length:cursor;
          events.push(data);

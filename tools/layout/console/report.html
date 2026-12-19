@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>原版实验记录</title>
+<style>
+body{background:#101b21;color:#e0ecec;font:15px/1.6 system-ui;margin:3vw auto;padding:0 3vw;max-width:1300px}
+h1{font-size:26px;margin:0}small,summary,output{color:#85e2c4}nav{position:sticky;top:0;background:#101b21;padding:12px 0;display:flex;flex-wrap:wrap;gap:8px}
+input,select,button{color:inherit;background:#20333e;border:1px solid #44606e;padding:9px;border-radius:6px}input{flex:1}
+article,pre{background:#182930;padding:12px;border-radius:6px;margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+article{border-left:3px solid #4cb196;font-family:monospace}button,summary{cursor:pointer}img{width:49%}
+a{color:#97d7ff}#status{color:#f7b074}
+</style>
+<small>NEO · 原版实验室</small>
+<h1>实验记录</h1>
+<p id="status"></p>
+<details><summary>开始与结束画面</summary>
+<a href="before.png"><img loading="lazy" src="before.png" alt="开始"></a>
+<a href="after.png"><img loading="lazy" src="after.png" alt="结束"></a></details>
+<details><summary>实验参数与统计</summary><pre id="stats"></pre></details>
+<nav><select aria-label="数据集"></select><input placeholder="搜索角色、字段、函数、坐标或物品 ID">
+<button id="prev">上一页</button><button id="next">下一页</button><output></output></nav>
+<main></main>
+<script type="application/json" id="payload">__PAYLOAD__</script>
+<script>
+const $=s=>document.querySelector(s), data=JSON.parse($('#payload').textContent);
+const report=data.experiments.at(-1), events=data.detail.events;
+const sets={
+ '回放差异':data.differences||[], '数值变化':events.filter(e=>['change','modifier','exposure'].includes(e.kind)),
+ 'AI 与遭遇':events.filter(e=>['combat','move','encounter','response'].includes(e.kind)),
+ '函数调用':events.filter(e=>e.kind==='call'), '全部追踪':events,
+ '实验结果':report?.rows||[], '操作差异':data.frames.flatMap(f=>f.changes.map(c=>({action:f.action,...c}))),
+ '阶段快照':data.stages, '地图':data.world?.tiles||[], '随机序列':data.random.tape,
+ '命名快照':Object.entries(data.snapshots)
+};
+$('#status').textContent=[data.scenario?.script,...(data.errors||[]),'记录丢失 '+data.detail.lost].filter(Boolean).join('  ·  ');
+$('#stats').textContent=JSON.stringify({scenario:data.scenario,stats:report?.stats,random:data.random.mode},null,2);
+for(const [k,rows] of Object.entries(sets))if(rows.length)$('select').add(new Option(k+' · '+rows.length,k));
+let page=0,rows=[];
+function render(){
+ const base=page*40;
+ $('main').replaceChildren(...rows.slice(base,base+40).map(text=>{
+   const line=document.createElement('article');line.textContent=text;return line;
+ }));
+ $('output').value=(rows.length?base+1:0)+' – '+Math.min(base+40,rows.length)+' / '+rows.length;
+ $('#prev').disabled=!page;$('#next').disabled=base+40>=rows.length;
+}
+function filter(){
+ page=0;const q=$('input').value.toLowerCase();
+ rows=(sets[$('select').value]||[]).map((r,i)=>'#'+(i+1)+'   '+JSON.stringify(r)).filter(s=>s.toLowerCase().includes(q));
+ render();
+}
+$('select').onchange=$('input').oninput=filter;
+$('#prev').onclick=()=>{page--;render()};$('#next').onclick=()=>{page++;render()};filter();
+</script>
+</html>

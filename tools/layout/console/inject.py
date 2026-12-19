@@ -1,7 +1,10 @@
 """Patch only the temporary debug tree, checking each injection point."""
 
+import re
 import sys
 from pathlib import Path
+
+from instrument import generate
 
 root = Path(sys.argv[1]).resolve()
 if root == Path(__file__).resolve().parents[3] / "src":
@@ -82,14 +85,13 @@ patch(
 )
 
 # Source coordinates refer to the unmodified game files.
-import re
 
 here = Path(__file__).parent
 (root / "LabTrace.as").write_text((here / "LabTrace.as").read_text())
 play("private var labStarted:Boolean = false;", (here / "experiment.as.inc").read_text())
 play("var op:String=q.op;", """
          if(op=="set" && (labBusy || m_nGameState!=GAMESTATE_GAMEREADY))throw new Error("请先返回地图");
-         if(["fields","get","set","rng","detail","strike","loot"].indexOf(op)>=0)return labExperiment(q);""")
+         if(["fields","get","set","rng","detail","strike","loot","map","decision","calls"].indexOf(op)>=0)return labExperiment(q);""")
 patch("AICreature", "return param1[_loc3_];",
       "LabTrace.choice(this,param1,param1[_loc3_],_loc4_); return param1[_loc3_];", True)
 patch("AICreature", "m_fMovesLeft -= _loc13_.nTerrainCost;", """
@@ -108,30 +110,15 @@ for path in root.glob("*.as"):
         continue
     source = original.read_text().splitlines()
     sites = iter(i for i, line in enumerate(source, 1) for _ in re.finditer(r"Math\.random\(\)", line))
-    for index, line in enumerate(lines):
-        lines[index] = re.sub(r"Math\.random\(\)", lambda _: f'LabTrace.random("{path.name}:{next(sites)}")', line)
-    path.write_text("".join(lines))
+    def random_call(_):
+        site = next(sites)
+        if path.stem == "WeatherNode" and 570 <= site <= 665:
+            # Do not replay frame-dependent rain/snow sprite positions.
+            return "Math.random()"
+        return f'LabTrace.random("{path.name}:{site}")'
 
-# Wrap the original statement as a block to preserve if/else semantics.
-fields = "fCoreTemp|fSleepDebt|fFoodDebt|fWaterDebt|m_fBloodLeft"
-path = root / "Creature.as"
-lines = path.read_text().splitlines(True)
-source = (here.parents[2] / "src/Creature.as").read_text().splitlines()
-function = ""
-for index, line in enumerate(lines):
-    method = re.search(r"function (\w+)\(", line)
-    if method:
-        function = method[1]
-    match = re.fullmatch(rf"\s*this\.({fields}) (?:[+*/-]?=) [^;]+;\s*", line)
-    if match:
-        key = match[1]
-        site = source.index(line.rstrip(), max(0, index-3))+1
-        lines[index] = f'''{{var prior{site}:Number=this.{key};
-{line}
-if(LabTrace.enabled && prior{site}!=this.{key})LabTrace.add(this,"change",
-{{field:"{key}",method:"{function}",site:"Creature.as:{site}",before:prior{site},after:this.{key},delta:this.{key}-prior{site}}});}}
-'''
-path.write_text("".join(lines))
+    lines = [re.sub(r"Math\.random\(\)", random_call, line) for line in lines]
+    path.write_text("".join(lines))
 
 patch("GUIInventoryWound", "m_sprOwner.m_fBloodLeft -= this.m_fBleedRate * param1;", """
             var previousBlood:Number=m_sprOwner.m_fBloodLeft;
@@ -142,3 +129,34 @@ patch("GUIInventoryWound", "m_sprOwner.m_fBloodLeft -= this.m_fBleedRate * param
 patch("Creature", "var _loc3_:Number = Math.min(this.fAdjMinSafeTemp,this.fCoreTemp);", """
          if(LabTrace.enabled)LabTrace.add(this,"exposure",{hours:param1,ambientF:param2.fTemp,
             thresholdF:_loc3_,insulation:this.fBodyInsulation,rewarm:this.fPassiveRewarmPerHour});""")
+
+patch("AICreature", "private function GetRandomMove", "public function GetRandomMove", True)
+patch("PlayerCondition", "if(param1[_loc5_] is Boolean)",
+      "var labPrevious:* =param1[_loc5_]; if(param1[_loc5_] is Boolean)", True)
+patch("PlayerCondition", "param1[_loc5_] += _loc3_ * _loc6_;\n               }", """
+               if(LabTrace.enabled && param1 is Creature)LabTrace.add(Creature(param1),"modifier",
+                  {condition:m_nID,applying:param2,field:_loc5_,before:labPrevious,after:param1[_loc5_],
+                   delta:Number(param1[_loc5_])-Number(labPrevious)});""")
+patch("GUIInventory", 'this.objPlayState.labStage(labAction + ".before");', """
+         if(LabTrace.enabled)LabTrace.add(this.objPlayState.sprPlayer,"encounter",
+            {id:objEncounter.m_nID,name:objEncounter.m_strName,type:objEncounter.m_nType,
+             options:objEncounter.m_aResponses.length});""")
+generate(root)
+
+patch("GUIInventory", "var _loc3_:Encounter = this.objEncounter.HandleResponse(this.sprPlayer,_loc1_,_loc2_);", """
+         if(LabTrace.enabled)LabTrace.add(this.sprPlayer,"response",{id:this.objEncounter.m_nID,
+            chosen:labOptionIds(_loc1_),next:_loc3_?_loc3_.m_nID:null});""")
+patch("GUIInventory", "public function ConfirmResponse() : void",
+      (here / "encounter.as.inc").read_text() + "      public function ConfirmResponse() : void", True)
+play('if(op=="inspect")return labState();', """
+         if(op=="options" || op=="select" || op=="unselect" || op=="confirm"){
+            if(m_nGameState!=GAMESTATE_INVENTORY)throw new Error("尚未进入交互");
+            var current:Object=grpInventoryUI.labOptions();
+            if(op=="options")return current;
+            if(op=="confirm"){
+               if(current.type==Encounter.TYPE_COMBAT && !current.selected.length)throw new Error("请先选择战斗动作");
+               grpInventoryUI.ConfirmResponse();
+               return current;
+            }
+            return grpInventoryUI.labSelect(q.code,op=="unselect");
+         }""")
