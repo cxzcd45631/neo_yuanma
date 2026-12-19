@@ -38,6 +38,7 @@ mode.add_argument("--replay", type=Path, help="恢复实验 JSON 中的存档并
 mode.add_argument("--film", action="store_true", help="按逻辑帧录制脚本")
 mode.add_argument("--timeline", type=Path, help="恢复录制帧 JSON")
 parser.add_argument("--frame", type=int, help="恢复到指定逻辑帧，默认末帧")
+mode.add_argument("--catalog", type=Path, help="导出全部物品与配方的原版验证记录")
 args = parser.parse_args()
 if args.timeline and (args.script or args.setup) or args.film and not args.script:
     parser.error("--film 需要脚本，--timeline 使用文件内记录")
@@ -92,6 +93,11 @@ with sync_playwright() as pw:
     def run(command):
         print(command, flush=True)
         return page.evaluate("cmd=>neoLab.run(cmd)", command)
+
+    if args.catalog:
+        from catalog import capture
+        capture(page, args.catalog)
+        raise SystemExit(0)
 
     if args.film or args.timeline:
         frame_experiment(page,args,run)

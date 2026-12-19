@@ -1,3 +1,4 @@
+import { stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
@@ -64,7 +65,9 @@ const slots = LAYOUTS.new2.elements.filter((e) => e.image?.match(/^x2_Itm(Skill|
 const roster = new Map<string, Draw>();
 const screen = document.querySelector('output')!;
 const dialog = document.querySelector('dialog')!;
-const saveKey = 'neo.story.v1',
+const craftLab = new URLSearchParams(location.search).get('craftLab') === '1';
+const samples = new Map<string, string[]>();
+const saveKey = craftLab ? 'neo.craft.lab.v1' : 'neo.story.v1',
     preferences = 'neo.options.v1';
 const defaults = {
     size: 'auto',
@@ -211,6 +214,8 @@ function go(id: string) {
         chosen = [];
         recipeIndex = -1;
         recipeTab = false;
+        recipePage = category = materialPage = 0;
+        filter = '';
     }
     scene = id;
     if (!['menu2', 'pause', 'options'].includes(id)) {
@@ -1096,55 +1101,174 @@ function inventory() {
     }
 }
 let recipeIndex = -1,
-    recipeTab = false;
+    recipeTab = false,
+    recipePage = 0,
+    category = 0,
+    filter = '',
+    materialPage = 0;
 let chosen: string[][] = [];
+const categories = ['全部', '可制作', '工具', '武器', '食物', '医务', '载具', '杂项', '其他', '拆解'];
 async function crafting() {
     const s = game.world;
-    const recipe = book[recipeIndex];
+    const skills = game.skills;
+    const counts = stock(s, skills);
+    const recipes = [...book];
+    for (const a of [...ground(s), ...s.pack]) {
+        const undo = reverseRecipe(a);
+        if (undo && !recipes.some((r) => r.id === undo.id && r.preview === undo.preview)) recipes.push(undo);
+    }
+    const recipe = recipes[recipeIndex];
     function select(index: number) {
         recipeIndex = index;
-        chosen = planRecipe(s, book[index]) ?? [];
+        chosen = planRecipe(s, recipes[index], skills) ?? [];
         refresh();
     }
-    function icon(id: string, x: number, y: number, run: () => void) {
-        const k = kinds[id];
-        const e = add(k.image, x, y, k.w * 20, k.h * 20);
+    function button(
+        text: string,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        tip: string,
+        run: () => void,
+        active = false,
+        color = 0xe3e7e4,
+    ) {
+        const e = label(text, x, y, w, h, color);
+        e.text!.size = 29;
+        e.text!.align = 'center';
+        e.background = active ? '#425c50' : '#303636';
         e.solid = true;
-        action(e, k.name, run);
+        action(e, tip, run);
+        return e;
+    }
+    function icon(id: string, x: number, y: number, w: number, h: number) {
+        const k = kinds[id];
+        if (!k) return;
+        const scale = Math.min(w / k.w, h / k.h, 20);
+        const e = add(
+            k.image,
+            x + (w - k.w * scale) / 2,
+            y + (h - k.h * scale) / 2,
+            k.w * scale,
+            k.h * scale,
+        );
+        e.scaleImage = true;
+        return e;
+    }
+    function pageControls(n: number, current: number, set: (p: number) => void, y: number) {
+        button('◀ 上页', 73, y, 118, 32, '上一页', () => set((current + n - 1) % n));
+        button(current + 1 + ' / ' + n, 194, y, 154, 32, '返回第一页', () => set(0));
+        button('下页 ▶', 351, y, 122, 32, '下一页', () => set((current + 1) % n));
     }
     for (const e of frame.elements) {
-        if (recipe && e.order === 78 && e.text) e.text.value = '所需材料（点击图标切换同类材料）';
+        if (recipe && e.order === 78 && e.text) e.text.value = '所需材料和工具（点击切换）';
         if (recipe && e.order === 79 && e.text) e.text.value = '制作结果';
-        if (e.order === 82) action(e, '下一配方', () => select((recipeIndex + 1) % book.length));
+        if (e.order === 82) action(e, '下一配方', () => select((recipeIndex + 1) % recipes.length));
         if (e.order === 83 || e.order === 84) {
-            const recipes = e.order === 83;
+            const tab = e.order === 83;
             e.image =
-                'x2_btn_craft_' +
-                (recipes ? 'recipes' : 'avail') +
-                (recipes === recipeTab ? '_on' : '') +
-                '.png';
-            action(e, recipes ? '合成表' : '素材栏', () => {
-                recipeTab = recipes;
+                'x2_btn_craft_' + (tab ? 'recipes' : 'avail') + (tab === recipeTab ? '_on' : '') + '.png';
+            action(e, tab ? '合成表' : '素材栏', () => {
+                recipeTab = tab;
                 refresh();
             });
         }
     }
     if (recipeTab) {
-        book.forEach((r, i) => {
-            const ready = planRecipe(s, r);
-            const row = label(' ' + r.name, 73, 39 + i * 29, 400, 28, ready ? 0xafff91 : 0xeeeeee);
-            row.background = i === recipeIndex ? '#526453' : '#333333';
-            row.solid = true;
-            const needs = r.parts
-                .map((p) => p.ids.map((id) => kinds[id].name).join(' / ') + ' × ' + p.count)
-                .join('\n');
-            action(row, needs + '\n消耗 ' + r.cost + ' 行动点', () => select(i));
+        const rows = recipes
+            .map((r, i) => ({ r, i, ready: s.ap >= r.cost && !!planRecipe(s, r, skills) }))
+            .filter(({ r, ready }) => {
+                const type = categories[category];
+                if (type === '可制作' && !ready) return false;
+                if (category >= 2 && (r.id?.startsWith('undo/') ? '拆解' : r.category) !== type) return false;
+                if (!filter) return true;
+                if (/^\d+$/.test(filter)) return r.id === filter;
+                return (
+                    r.id === filter ||
+                    r.name.includes(filter) ||
+                    productList(r).some((n) => n.includes(filter)) ||
+                    r.parts.some(
+                        (p) =>
+                            p.name?.includes(filter) ||
+                            p.ids.some((k) => k === filter || kinds[k].name.includes(filter)),
+                    )
+                );
+            });
+        const pages = Math.max(1, Math.ceil(rows.length / 17));
+        recipePage = Math.min(pages - 1, recipePage);
+        rows.slice(recipePage * 17, recipePage * 17 + 17).forEach(({ r, i, ready }, index) => {
+            const needs = r.parts.map((p) => (p.tool ? '工具 ' : '') + p.name + ' ×' + p.count).join('\n');
+            const title = r.name.length > 20 ? r.name.slice(0, 19) + '…' : r.name;
+            const row = button(
+                ' ' + (r.id?.startsWith('undo/') ? '' : '#' + r.id + ' ') + title,
+                73,
+                39 + 29 * index,
+                400,
+                28,
+                '#' +
+                    r.id +
+                    ' ' +
+                    r.name +
+                    '\n' +
+                    needs +
+                    '\n→ ' +
+                    productList(r).join('、') +
+                    '\n消耗 ' +
+                    r.cost +
+                    ' 行动点',
+                () => select(i),
+                i === recipeIndex,
+                ready ? 0xafff91 : 0xeeeeee,
+            );
+            row.text!.align = 'left';
+        });
+        if (!rows.length) label('没有匹配的配方', 95, 65, 360, 40);
+        pageControls(
+            pages,
+            recipePage,
+            (p) => {
+                recipePage = p;
+                refresh();
+            },
+            540,
+        );
+        button(
+            categories[category] + ' · ' + rows.length,
+            73,
+            578,
+            156,
+            36,
+            '切换分类，依次查看可制作、工具、武器、食物等',
+            () => {
+                category = (category + 1) % categories.length;
+                recipePage = 0;
+                refresh();
+            },
+        );
+        button(
+            filter ? '清除筛选' : '搜索',
+            232,
+            578,
+            119,
+            36,
+            filter || '按名称、材料、物品或配方 ID 查找',
+            () => {
+                filter = filter ? '' : (prompt('输入配方、材料名称或 ID') ?? '').trim();
+                recipePage = 0;
+                refresh();
+            },
+        );
+        button('重置', 354, 578, 119, 36, '恢复全部配方', () => {
+            filter = '';
+            category = recipePage = 0;
+            refresh();
         });
     } else {
-        const materials = game.skills
+        const materials = skills
             .filter((id) => id.startsWith('91.'))
             .map((id) => {
-                const { name, image } = items.get(id)!;
+                const { name, image } = items.get(id) ?? kinds[id];
                 return { name, image, id };
             });
         for (const id of [s.gear['上衣'], s.gear['外套'], s.gear['护甲']].filter(Boolean))
@@ -1152,88 +1276,174 @@ async function crafting() {
         for (const [image, name] of [
             ['Talisman', '护身符'],
             ['HospitalWristStrap', '医院腕带'],
-        ]) {
+        ])
             materials.push({ name, image: 'x2_Itm' + image + 'Stored.png', id: '' });
-        }
-        for (const id of new Set([...s.pack, ...ground(s)].map((a) => a.id))) {
-            materials.push({
-                id,
-                image: kinds[id].image,
-                name: kinds[id].name + ' × ' + quantity(s, id),
-            });
-        }
-        // Fill the first free rectangle, including gaps below short items.
-        const occupied = new Set<number>();
+        for (const [id, n] of counts)
+            if (!skills.includes(id))
+                materials.push({ id, image: kinds[id].image, name: kinds[id].name + ' × ' + n });
+        const pages = [new Set<number>()];
+        const placements = [];
         for (const { image, id, name } of materials) {
-            const { width, height } = await load(image);
-            const w = Math.ceil(width / 20),
-                h = Math.ceil(height / 20);
-            for (let cell = 0; cell < 580; cell++) {
+            const img = await load(image);
+            const w = Math.min(20, Math.ceil(img.width / 20)),
+                h = Math.min(27, Math.ceil(img.height / 20));
+            let occupied = pages[pages.length - 1];
+            for (let cell = 0; ; cell++) {
+                if (cell === 540) {
+                    occupied = new Set();
+                    pages.push(occupied);
+                    cell = 0;
+                }
                 const col = cell % 20,
                     row = Math.floor(cell / 20);
-                if (col + w > 20 || row + h > 29) continue;
-                const area = Array.from(
-                    { length: w * h },
-                    (_, i) => cell + (i % w) + 20 * Math.floor(i / w),
-                );
+                if (col + w > 20 || row + h > 27) continue;
+                const area = Array.from({ length: w * h }, (_, i) => cell + (i % w) + 20 * Math.floor(i / w));
                 if (area.some((c) => occupied.has(c))) continue;
                 area.forEach((c) => occupied.add(c));
-                const e = add(image, 73 + 20 * col, 39 + 20 * row, width, height);
-                e.solid = true;
-                action(e, name, () => {
-                    const fits = (r: typeof recipe) => r.parts.some((p) => p.ids.includes(id));
-                    const index = recipe && fits(recipe) ? recipeIndex : book.findIndex(fits);
-                    if (index < 0) return notify('当前配方暂不使用该素材。');
-                    if (index !== recipeIndex) chosen = [];
-                    recipeIndex = index;
-                    const slot = book[index].parts.findIndex(p => p.ids.includes(id));
-                    chosen[slot] = Array(book[index].parts[slot].count).fill(id);
-                    refresh();
-                });
+                placements.push({ image, id, name, col, row, page: pages.length - 1, w, h });
                 break;
             }
         }
+        materialPage = Math.min(materialPage, pages.length - 1);
+        for (const { image, id, name, col, row, page, w, h } of placements) {
+            if (page !== materialPage) continue;
+            const e = add(image, 73 + 20 * col, 39 + 20 * row, w * 20, h * 20);
+            e.solid = e.scaleImage = true;
+            action(e, name, () => {
+                const fits = (r: typeof recipe) => r.parts.some((p) => p.ids.includes(id));
+                const index = recipe && fits(recipe) ? recipeIndex : recipes.findIndex(fits);
+                if (index < 0) return notify('当前配方暂不使用该素材。');
+                if (index !== recipeIndex) chosen = planRecipe(s, recipes[index], skills) ?? [];
+                recipeIndex = index;
+                const slot = recipes[index].parts.findIndex((p) => p.ids.includes(id));
+                chosen[slot] = Array(recipes[index].parts[slot].count).fill(id);
+                refresh();
+            });
+        }
+        if (pages.length > 1)
+            pageControls(
+                pages.length,
+                materialPage,
+                (p) => {
+                    materialPage = p;
+                    refresh();
+                },
+                582,
+            );
+    }
+    if (craftLab) {
+        function grant(id: string) {
+            if (id.startsWith('91.')) {
+                if (!skills.includes(id)) skills.push(id);
+                return true;
+            }
+            return insert(ground(s), id, 1, false);
+        }
+        button('实验取物', 485, 455, 156, 36, '仅实验存档 · 按编号或完整名称添加一件物品', () => {
+            const q = prompt('输入物品编号（如 46.0）或完整名称')?.trim();
+            if (!q) return;
+            const id = Object.keys(kinds).find((id) => id === q || kinds[id].name === q);
+            if (!id) return notify('未找到物品');
+            if (!grant(id)) return notify('地面已满');
+            changed();
+        });
+        if (recipe && samples.has(recipe.id!))
+            button('一键备料', 485, 499, 156, 36, '替换实验物品和技能，使用原版验证时的组合', () => {
+                const ids = samples.get(recipe.id!)!;
+                Object.assign(s, freshWorld(), { gear: {}, ap: 10 });
+                skills.length = 0;
+                for (const id of ids) grant(id);
+                if (ids.includes('19.4')) grant('10.3');
+                chosen = planRecipe(s, recipe, skills) ?? [];
+                changed();
+            });
     }
     if (!recipe) return;
-    let left = 656;
     const reserved = new Map<string, number>();
     recipe.parts.forEach((part, i) => {
-        const x = 660 + i * 218;
-        const fallback = part.ids.find(key => quantity(s, key) >= part.count) ?? part.ids[0];
+        const cols = recipe.parts.length <= 3 ? 3 : 4;
+        const w = Math.floor(656 / cols),
+            h = Math.floor(216 / Math.ceil(recipe.parts.length / cols));
+        const x = 657 + (i % cols) * w,
+            y = 26 + Math.floor(i / cols) * h;
+        const available = (id: string) =>
+            (counts.get(id) ?? 0) + (part.tool && Object.values(s.gear).includes(id) ? 1 : 0);
+        const options = part.ids;
+        const fallback = options.find((id) => available(id) >= part.count) ?? options[0];
+        if (!fallback) {
+            button('原版条件冲突', x, y, w - 3, h - 3, part.name + ' 同时要求和禁止属性 56', () => {});
+            return;
+        }
         const group = (chosen[i] ??= Array(part.count).fill(fallback));
         const unique = [...new Set(group)];
         let n = 0;
         for (const id of unique) {
-            const used = reserved.get(id) ?? 0;
-            const needed = group.filter(key => key === id).length;
-            const stock = Math.max(0, quantity(s, id) - used);
-            n += unique.length === 1 ? stock : Math.min(stock, needed);
-            reserved.set(id, used + needed);
-            icon(id, left, 25, () => {
-                chosen[i] = Array(part.count).fill(part.ids[(part.ids.indexOf(id) + 1) % part.ids.length]);
-                refresh();
-            });
-            left += kinds[id].w * 20;
+            const used = part.tool ? 0 : (reserved.get(id) ?? 0);
+            const needed = group.filter((k) => k === id).length;
+            const availableCount = Math.max(0, available(id) - used);
+            n += unique.length === 1 ? availableCount : Math.min(availableCount, needed);
+            if (!part.tool) reserved.set(id, used + needed);
         }
-        label(unique.map(id => kinds[id].name).join('+'), x, 166, 215, 36);
+        const id = group[0];
+        const tip =
+            (id === '19.4' ? '需要电池电量 ×1\n' : '') +
+            (part.tool ? '工具 · ' : '材料 · ') +
+            part.name +
+            '\n' +
+            unique.map((k) => kinds[k].name + ' ×' + group.filter((a) => a === k).length).join('、') +
+            '\n可替换为 ' +
+            options
+                .slice(0, 10)
+                .map((k) => kinds[k].name)
+                .join(' / ') +
+            (options.length > 10 ? '…' : '');
+        const cycle = () => {
+            chosen[i] = Array(part.count).fill(options[(options.indexOf(id) + 1) % options.length]);
+            refresh();
+        };
+        const cell = button('', x, y, w - 3, h - 3, tip, cycle);
+        cell.background = '#282e2b';
+        icon(id, x + 3, y + 3, h < 100 ? 48 : w - 6, h < 100 ? h - 9 : h - 56);
+        const tx = h < 100 ? x + 53 : x + 4,
+            ty = h < 100 ? y + 10 : y + h - 51;
+        const title =
+            (id === '19.4' && !counts.get('10.3') ? '缺电 ' : part.tool ? '工具 ' : '') +
+            (part.name ?? kinds[id].name);
+        label(title.slice(0, h < 100 ? 7 : 13), tx, ty, w - (tx - x) - 3, 24).text!.size = 24;
         label(
-            '可用 ' + n + ' / 需要 ' + part.count,
-            x,
-            203,
-            215,
-            36,
-            n >= part.count ? 0x8cec75 : 0xff8466,
-        );
+            n + ' / ' + part.count,
+            tx,
+            ty + 23,
+            w - (tx - x) - 3,
+            22,
+            n >= part.count ? 0x99e084 : 0xff8676,
+        ).text!.size = 25;
     });
-    label(recipe.name + '   消耗 ' + recipe.cost + ' 行动点', 670, 266, 500, 50);
+    label(recipe.name.slice(0, 21), 663, 260, 500, 29).text!.size = 30;
+    label('消耗 ' + recipe.cost + ' 行动点', 663, 291, 350, 28, 0xced7c7).text!.size = 26;
+    button('自动配料', 1015, 286, 130, 30, '重新匹配可用材料', () => select(recipeIndex));
     const make = () => {
-        const error = craft(s, recipe, chosen);
+        const error = craft(s, recipe, chosen, skills);
         if (error) return notify(error);
+        if (recipe.id?.startsWith('undo/')) recipeIndex = -1;
+        chosen = [];
         changed();
     };
     action(add('x2_btn_confirm.png', 1170, 258, 126, 52), '确认制作', make);
-    icon(recipe.output, 680, 424, make);
-    label(kinds[recipe.output].name + ' × 1', 825, 426, 475, 75);
+    const outputs = productList(recipe);
+    outputs.forEach((name, i) => {
+        const cols = outputs.length > 3 ? 2 : 1;
+        const w = 650 / cols,
+            h = Math.floor(215 / Math.ceil(outputs.length / cols));
+        const x = 660 + (i % cols) * w,
+            y = 394 + Math.floor(i / cols) * h;
+        const id = recipe.preview?.split(',')[i]?.split('x')[0] ?? recipe.output;
+        const item = icon(id, x + 4, y + 3, Math.min(140, h - 6), h - 6);
+        if (item) action(item, name, make);
+        const offset = Math.min(140, h - 6) + 10;
+        label(name, x + offset, y + Math.max(0, (h - 48) / 2), w - offset - 5, h - 3, 0xd6e5d0).text!.size =
+            27;
+    });
 }
 function fightTurn() {
     const s = game.world;
@@ -1534,6 +1744,12 @@ async function start() {
     document.addEventListener('fullscreenchange', () => {
         if (scene === 'options' && !busy) refresh();
     });
+    if (craftLab) {
+        const rows = await (await fetch('parity/catalog.json')).json();
+        for (const row of rows) if (row.recipe && row.outputs.length) samples.set(row.id, row.ids);
+        scene = game.scene = 'craft';
+        recipeTab = true;
+    }
     await refresh();
 }
 start().catch(fail);

@@ -2,6 +2,8 @@ import { distance, fieldOfView, trackingState, setLooterPack } from './tracking'
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, sky, weatherTick } from './climate';
+import { readRecipes, craft } from './crafting';
+export { book, planRecipe, craft } from './crafting';
 import { load } from './engine';
 type Row = Record<string, string>;
 type Kind = {
@@ -56,47 +58,13 @@ export async function initWorld(
         if (['69','43','105','106'].includes(row.id)) searchText.set(+row.id,row.strDesc);
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
-        [
-            '89.0',
-            '86.6',
-            '86.8',
-            '13.2', '13.1',
-            '101.12',
-            '98.11', '98.1', '98.2', '98.10', '55.2', '101.6', '101.8', '101.13',
-            '4.2',
-            '4.0',
-            '13.0',
-            '86.1',
-            '86.2',
-            '18.0',
-            '18.1',
-            '16.1',
-            '16.2',
-            '101.19', '101.21', '101.24', '101.25',
-            '21.0',
-            '29.0',
-            '23.0',
-            '23.1',
-            '100.0',
-            '100.1',
-            '100.2',
-            '100.4',
-            '22.0',
-            '78.4',
-            '78.1',
-            '78.7',
-            '78.2',
-            '5.3',
-            '5.5',
-            '55.3',
-            '55.4', '32.0', '39.0', '101.9', '101.10', '101.11', '78.0',
-        ].map(async (id) => {
-            const r = types.find((r) => r.nGroupID + '.' + r.nSubgroupID === id)!;
+        types.filter((r) => r.nGroupID).map(async (r) => {
+            const id = r.nGroupID + '.' + r.nSubgroupID;
             const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
             const img = await load(image);
             kinds[id] = {
                 image,
-                name: foodNames[id] ?? r.strDesc,
+                name: foodNames[id] || (id.startsWith("91.") ? r.strName : r.strDesc) || r.strName || id,
                 decay: id.startsWith('101.') ? Number(r.fDegradePerHour) : 0,
                 w: Math.ceil(img.width / 20),
                 h: Math.ceil(img.height / 20),
@@ -115,65 +83,10 @@ export async function initWorld(
     readRecipes(types, recipes, ingredients, loot);
 }
 
-export type Stack = { condition?: number; inside?: Stack[]; id: string; n: number; x: number; y: number };
-type Part = { count: number; ids: string[] };
-type Recipe = { id?: string; degrade?: boolean; name: string; output: string; cost: number; parts: Part[] };
-export const book: Recipe[] = [];
-
-// Only single-output, tool-free recipes whose ingredients use simple conjunctions.
-function readRecipes(types: Row[], recipes: Row[], ingredients: Row[], loot: Row[]) {
-    const props = new Map(
-        types.map((r) => [r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties ?? '').split(','))]),
-    );
-    for (const id of ['35', '19', '26', '20', '46', '51', '36', '37', '39']) {
-        const r = recipes.find((row) => row.nID === id)!;
-        const output = loot.find((row) => row.id === r.nTreasureID)!.aTreasures.split('x')[0];
-        const parts = r.strConsumed.split('+').map((rule) => {
-            const [count, group] = rule.split('x');
-            const spec = ingredients.find((row) => row.nID === group)!;
-            const ids = Object.keys(kinds)
-                .filter((id) => !id.startsWith('5.') && !id.startsWith('78.'))
-                .filter((key) => key !== output)
-                .sort()
-                .filter((key) => {
-                    const p = props.get(key)!;
-                    return (
-                        spec.strRequiredProps.split('&').every((v) => p.has(v)) &&
-                        !spec.strForbidProps.split('&').some((v) => v && p.has(v))
-                    );
-                });
-            if (!ids.length) throw Error('缺少材料 ' + spec.strName);
-            return { count: +count, ids };
-        });
-        book.push({ id, degrade: r.bDegradeOutput === '1', name: r.strName, output, cost: +r.fHours, parts });
-    }
-}
+export type Stack = { condition?: number; inside?: Stack[]; components?: Stack[]; id: string; n: number; x: number; y: number };
+export function terrainName(s:World) { return terrain[map[s.y][s.x]].strName; }
 export function quantity(s: World, id: string) {
     return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
-}
-export function craft(s: World, r: Recipe, groups: string[][]) {
-    if (s.ap < r.cost) return '行动点不足。';
-    const floor = structuredClone(ground(s));
-    const pack = structuredClone(s.pack);
-    const next = [...floor, ...pack];
-    let condition = 1;
-    for (const [i, part] of r.parts.entries()) {
-        const group = groups[i];
-        if (!group || group.length !== part.count) return '材料不足。';
-        for (const id of group) {
-            if (!part.ids.includes(id)) return '材料不符合配方。';
-            const stack = next.find(a => a.id === id && a.n > 0);
-            if (!stack) return '材料不足：' + kinds[id].name;
-            condition = Math.min(condition, stack.condition ?? 1);
-            stack.n--;
-        }
-    }
-    const output = floor.filter((a) => a.n);
-    if (!insert(output, r.output, 1, false, undefined, undefined, r.degrade ? {condition} : {})) return '地面空间不足，请先整理。';
-    s.ground[location(s)] = output;
-    s.pack = pack.filter((a) => a.n);
-    s.ap = Math.round((s.ap - r.cost) * 100) / 100;
-    s.message = '制作完成：' + r.name + '，已放在地上，按 Q 拾取。';
 }
 export function freshWorld() {
     return {
@@ -195,6 +108,7 @@ export function freshWorld() {
         ...medicalState(),
         ...trackingState(),
         fight: null as import('./combat').Fight | null,
+        components: {} as Record<string,Stack[]>,
         condition: {} as Record<string, number>,
         gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
         site: '',
@@ -243,6 +157,7 @@ export function wear(s: World, slot: string, loss: number) {
         s.ground[location(s)] = floor;
         s.pack = [];
     }
+    delete s.components[slot];
     delete s.gear[slot];
     delete s.condition[slot];
     return kinds[id].name + '已损坏。';
@@ -259,14 +174,14 @@ export function insert(
     pack: Grid,
     x?: number,
     y?: number,
-    meta: Pick<Stack, 'condition' | 'inside'> = {},
+    meta: Pick<Stack, 'condition' | 'inside' | 'components'> = {},
 ) {
     const { w, h, max } = kinds[id],
         cols = Array.isArray(pack) ? pack[0] : pack ? 10 : 20,
         rows = Array.isArray(pack) ? pack[1] : pack ? 10 : 29;
     for (const a of list) {
         if (
-            a.inside ||
+            a.components || meta.components || a.inside ||
             meta.inside ||
             (a.condition ?? 1) !== (meta.condition ?? 1) ||
             a.id !== id ||
@@ -294,7 +209,7 @@ export function insert(
         )
             continue;
         const count = Math.min(max, n);
-        list.push({ id, n: count, x: left, y: top, condition: meta.condition, inside: meta.inside });
+        list.push({ id, n: count, x: left, y: top, condition: meta.condition, inside: meta.inside, components: meta.components });
         n -= count;
         if (!n) return true;
     }
@@ -378,10 +293,12 @@ export function equip(s: World, a: Stack) {
     const old = s.gear[slot];
     if (
         old &&
-        !insert(next, old, 1, from === s.pack, undefined, undefined, { condition: s.condition[slot] })
+        !insert(next, old, 1, from === s.pack, undefined, undefined, { condition: s.condition[slot], components: s.components[slot] })
     )
         return false;
     from.splice(0, from.length, ...next);
+    if (a.components) s.components[slot] = a.components;
+    else delete s.components[slot];
     s.gear[slot] = a.id;
     s.condition[slot] = a.condition ?? 1;
     if (slot === '背包') s.pack = a.inside ?? [];
@@ -394,11 +311,13 @@ export function removeGear(s: World, slot: string, toPack: boolean) {
     if (
         !insert(toPack ? s.pack : ground(s), id, 1, toPack, undefined, undefined, {
             condition: s.condition[slot],
+            components: s.components[slot],
             inside: contents,
         })
     )
         return false;
     if (contents) s.pack = [];
+    delete s.components[slot];
     delete s.gear[slot];
     delete s.condition[slot];
     return true;
@@ -612,28 +531,6 @@ export function advance(s: World, activity: Activity, skills: string[] = []) {
     }
     if (s.health !== before) effects.push('健康 ' + (s.health > before ? '+' : '') + (s.health - before));
     s.message = [sleeping ? '睡眠一小时' : resting ? '休息一小时' : '新回合开始', ...effects].join(' · ');
-}
-
-// A stack may satisfy more than one ingredient group. Reserve each unit only once.
-export function planRecipe(s: World, r: Recipe) {
-    const available = new Map(Object.keys(kinds).map((id) => [id, quantity(s, id)]));
-    const plan: string[][] = r.parts.map(() => []);
-    function assign(i: number): boolean {
-        if (i === r.parts.length) return true;
-        const part = r.parts[i];
-        if (plan[i].length === part.count) return assign(i + 1);
-        for (const id of part.ids) {
-            const count = available.get(id)!;
-            if (!count) continue;
-            available.set(id, count - 1);
-            plan[i].push(id);
-            if (assign(i)) return true;
-            plan[i].pop();
-            available.set(id, count);
-        }
-        return false;
-    }
-    return assign(0) ? plan : null;
 }
 
 // Recipes 1, 2, 33. A small fire burns out within one hourly turn.

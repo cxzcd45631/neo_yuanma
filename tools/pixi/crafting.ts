@@ -1,0 +1,328 @@
+import { kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
+import { sky } from './climate';
+
+type Row = Record<string, string>;
+type Part = { count: number; ids: string[]; name?: string; tool?: boolean };
+type Recipe = {
+    id?: string;
+    name: string;
+    cost: number;
+    parts: Part[];
+    output: string;
+    category?: string;
+    table?: string;
+    preview?: string;
+    degrade?: boolean;
+    reverse?: number;
+    transfer?: boolean;
+    destroyed?: string[];
+};
+export const book: Recipe[] = [];
+const defaults = new Map<string, Stack[]>();
+const charged = new Set<string>();
+export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Row[]) {
+    book.length = 0;
+    charged.clear();
+    defaults.clear();
+    const groups = new Map<string, Part>();
+    const items = types
+        .filter((t) => t.nGroupID)
+        .map((t) => {
+            const id = t.nGroupID + '.' + t.nSubgroupID;
+            if (t.nComponentID && t.nComponentID !== '3') {
+                const table = loot.find((v) => v.id === t.nComponentID)?.aTreasures;
+                if (table)
+                    defaults.set(
+                        id,
+                        table
+                            .split(',')
+                            .map((entry) => {
+                                const [id, , qty] = entry.split('x');
+                                return { id, n: +qty.split('-')[0], x: 0, y: 0 };
+                            })
+                            .filter((v) => kinds[v.id] && v.n > 0),
+                    );
+            }
+            if (t.strChargeProfiles === '27') charged.add(id);
+            return { id, props: new Set((t.vProperties || '').split(',')) };
+        });
+    for (const rule of rules.filter((r) => r.nID)) {
+        const need = rule.strRequiredProps.split('&').filter(Boolean);
+        const reject = rule.strForbidProps.split('&').filter(Boolean);
+        const ids = items
+            .filter((t) => need.every((k) => t.props.has(k)) && !reject.some((k) => t.props.has(k)))
+            .map((t) => t.id)
+            .sort((a, b) => kinds[a].value - kinds[b].value);
+        groups.set(rule.nID, { count: 1, name: rule.strName, ids });
+    }
+    function parse(text: string, tool: boolean) {
+        return text
+            .split('+')
+            .filter(Boolean)
+            .map((pair) => {
+                const [n, key] = pair.split('x');
+                const part = groups.get(key);
+                if (!part) throw Error('未知材料 ' + key);
+                return { ...part, count: +n, tool };
+            });
+    }
+    for (const r of recipes.filter((r) => r.nID)) {
+        const preview = loot.find((t) => t.id === r.nTreasureID)!.aTreasures;
+        book.push({
+            id: r.nID,
+            name: r.strName,
+            category: r.strType || '其他',
+            cost: +r.fHours,
+            parts: [...parse(r.strConsumed, false), ...parse(r.strTools, true)],
+            output: preview.split('x')[0],
+            preview,
+            table: r.nTreasureID,
+            degrade: r.bDegradeOutput === '1',
+            reverse: +r.nReverse,
+            transfer: r.bTransferComponents === '1',
+            destroyed: r.strDestroyed
+                .split('+')
+                .filter(Boolean)
+                .flatMap((id) => groups.get(id)!.ids),
+        });
+    }
+    // Preserve the original nine quick slots, followed by the remaining XML rows.
+    const quick = ['35', '19', '26', '20', '46', '51', '36', '37', '39'];
+    const order = (r: Recipe) => (quick.includes(r.id!) ? quick.indexOf(r.id!) : 100 + Number(r.id));
+    book.sort((a, b) => order(a) - order(b));
+}
+
+export function surroundings(s: World, skills: string[]) {
+    const ids = [...skills];
+    const fire = s.fires[location(s)];
+    if (fire) ids.push(fire < 0.1 ? '97.1' : '97.0');
+    const terrain = terrainName(s);
+    if (/树林|森林|林中/.test(terrain)) ids.push('25.3');
+    if (/沼泽/.test(terrain)) ids.push('25.1');
+    else if (/水源|平原\(水\)/.test(terrain)) ids.push('25.0');
+    if (!s.cloud && [1, 2].includes(sky(s).period)) ids.push('25.5');
+    return ids;
+}
+
+function flatten(list: Stack[]): Stack[] {
+    return list.flatMap((item) => [item, ...flatten(item.inside ?? [])]);
+}
+export function stock(s: World, skills: string[] = []) {
+    const counts = new Map<string, number>();
+    function add(id: string, n: number) {
+        counts.set(id, (counts.get(id) ?? 0) + n);
+    }
+    for (const item of flatten([...(s.ground[location(s)] ?? []), ...s.pack])) add(item.id, item.n);
+    for (const id of surroundings(s, skills)) add(id, 1);
+    return counts;
+}
+
+// Augmenting paths let a scarce item move from a flexible slot to a strict one.
+// Tools may serve several different requirements, e.g. screwdriver and pliers.
+export function planRecipe(s: World, r: Recipe, skills: string[] = []) {
+    const counts = stock(s, skills);
+    const consumable = new Map(counts);
+    for (const item of flatten([...(s.ground[location(s)] ?? []), ...s.pack])) {
+        if (item.inside?.length) consumable.set(item.id, consumable.get(item.id)! - item.n);
+    }
+    const tools = new Set(Object.values(s.gear));
+    const plan: string[][] = r.parts.map(() => []);
+    const owners = new Map<string, number[]>();
+    function assign(i: number, seen: Set<string>): boolean {
+        for (const id of r.parts[i].ids) {
+            const count = consumable.get(id);
+            if (!count || seen.has(id)) continue;
+            seen.add(id);
+            const used = owners.get(id) ?? [];
+            owners.set(id, used);
+            if (used.length < count) {
+                used.push(i);
+                return true;
+            }
+            for (let j = 0; j < used.length; j++)
+                if (assign(used[j], seen)) {
+                    used[j] = i;
+                    return true;
+                }
+        }
+        return false;
+    }
+    for (const [i, p] of r.parts.entries()) {
+        if (!p.tool) for (let j = 0; j < p.count; j++) if (!assign(i, new Set())) return null;
+    }
+    for (const [i, p] of r.parts.entries()) {
+        if (p.tool) {
+            for (const id of p.ids) {
+                if (charged.has(id) && !counts.get('10.3')) continue;
+                const n = Math.min(
+                    p.count - plan[i].length,
+                    (counts.get(id) ?? 0) + Number(tools.has(id)) - (owners.get(id)?.length ?? 0),
+                );
+                for (let j = 0; j < n; j++) plan[i].push(id);
+                if (plan[i].length === p.count) break;
+            }
+            if (plan[i].length !== p.count) return null;
+        }
+    }
+    for (const [id, slots] of owners) for (const i of slots) plan[i].push(id);
+    return plan;
+}
+
+export function productList(r: Recipe) {
+    if (!r.preview) return [kinds[r.output].name];
+    return r.preview.split(',').map((group) => {
+        let remaining = 1;
+        return group
+            .split('|')
+            .map((entry) => {
+                const [id, chance, amount] = entry.split('x');
+                const probability = Math.min(remaining, +chance);
+                remaining -= probability;
+                const [lo, hi = lo] = amount.split('-');
+                return (
+                    (kinds[id]?.name ?? id) +
+                    ' ×' +
+                    (lo === hi ? lo : amount) +
+                    (probability < 1 ? ' (' + Math.round(probability * 100) + '%)' : '')
+                );
+            })
+            .join(' / ');
+    });
+}
+
+export function reverseRecipe(item: Stack): Recipe | undefined {
+    const original = book.find((r) => r.reverse && r.output === item.id);
+    const components = item.components ?? defaults.get(item.id);
+    if (!original || !components?.length) return;
+    const totals = new Map<string, number>();
+    for (const v of components) totals.set(v.id, (totals.get(v.id) ?? 0) + v.n);
+    return {
+        ...original,
+        name: '拆解 · ' + original.name,
+        parts: [
+            { count: 1, ids: [item.id], name: original.name },
+            ...original.parts.filter((p) => p.tool && original.reverse === 2),
+        ],
+        id: 'undo/' + original.id,
+        preview: [...totals].map(([id, n]) => id + 'x1x' + n).join(','),
+        output: components[0].id,
+        table: undefined,
+        reverse: 0,
+    };
+}
+
+// Work against copies so a missing tool or a full output grid cannot eat inputs.
+export function craft(s: World, r: Recipe, groups: string[][], skills: string[] = []) {
+    if (s.ap < r.cost) return '行动点不足。';
+    const key = location(s);
+    const floor = structuredClone(s.ground[key] ?? []);
+    const pack = structuredClone(s.pack);
+    const gear = { ...s.gear },
+        condition = { ...s.condition };
+    const virtual = surroundings(s, skills);
+    const inputs = flatten([...floor, ...pack]);
+    const used: Stack[] = [];
+    const tools = new Map<string, number>();
+    let fire = s.fires[key] ?? 0;
+    const undo = r.id?.startsWith('undo/');
+    const find = (id: string) => inputs.find((a) => a.id === id && a.n > 0 && !a.inside?.length);
+    for (const [i, part] of r.parts.entries()) {
+        const group = groups[i];
+        if (!group || group.length !== part.count) return '材料不足：' + part.name;
+        const counts = new Map<string, number>();
+        for (const id of group) {
+            if (!part.ids.includes(id)) return '材料不符合配方。';
+            if (part.tool) {
+                counts.set(id, (counts.get(id) ?? 0) + 1);
+                continue;
+            }
+            if (virtual.includes(id) && id.startsWith('97.') && fire) {
+                fire = 0;
+                virtual.splice(virtual.indexOf(id), 1);
+                continue;
+            }
+            const a = undo
+                ? inputs.find(
+                      (v) =>
+                          v.id === id && v.n && !v.inside?.length && reverseRecipe(v)?.preview === r.preview,
+                  )
+                : find(id);
+            if (!a) return '材料不足：' + kinds[id].name;
+            used.push({ ...a, n: 1, components: a.components ?? defaults.get(id) });
+            a.n--;
+        }
+        for (const [id, n] of counts) tools.set(id, Math.max(tools.get(id) ?? 0, n));
+    }
+    const worn: Stack[] = [];
+    for (const [id, n] of tools) {
+        if (n === 1 && virtual.includes(id)) continue;
+        const candidates = inputs.filter((a) => a.id === id && a.n > 0);
+        const slot = Object.keys(gear).find((k) => gear[k] === id);
+        let remaining = n;
+        for (const a of candidates) {
+            if (!remaining) break;
+            const count = Math.min(remaining, a.n);
+            if (kinds[id].use) {
+                const durability = (a.condition ?? 1) - kinds[id].use;
+                if (durability > 0 && a.n === count) a.condition = durability;
+                else {
+                    a.n -= count;
+                    if (durability > 0) worn.push({ ...a, n: count, condition: durability });
+                    else if (a.inside?.length) return '请先清空即将损坏的工具。';
+                }
+            }
+            remaining -= count;
+        }
+        if (remaining && slot) {
+            condition[slot] = (condition[slot] ?? 1) - kinds[id].use;
+            if (condition[slot] <= 0) {
+                delete gear[slot];
+                delete condition[slot];
+            }
+            remaining--;
+        }
+        if (remaining) return '缺少工具：' + kinds[id].name;
+        if (charged.has(id)) {
+            for (let i = 0; i < n; i++) {
+                const cell = find('10.3');
+                if (!cell) return '需要电池电量。';
+                cell.n--;
+            }
+        }
+    }
+    function clean(items: Stack[]): Stack[] {
+        for (const a of items) if (a.inside) a.inside = clean(a.inside);
+        return items.filter((a) => a.n > 0);
+    }
+    const output = clean(floor);
+    const durability = r.degrade ? Math.min(1, ...used.map((a) => a.condition ?? 1)) : undefined;
+    const parts = used
+        .flatMap((a) => (r.transfer && a.components ? a.components : [a]))
+        .filter((a) => !r.destroyed?.includes(a.id));
+    const drops: Stack[] = undo
+        ? used[0].components!
+        : (r.table ? drawLoot(r.table) : [[r.output, 1] as [string, number]]).map(([id, n]) => ({
+              id,
+              n,
+              x: 0,
+              y: 0,
+              condition: durability,
+              components: r.reverse ? parts : undefined,
+          }));
+    if (!drops.length) return '未获得产物。';
+    for (const item of [...worn, ...drops]) {
+        if (item.id === '97.0' || item.id === '97.1') {
+            fire = Math.max(fire, item.id === '97.0' ? 2.5 : 1 / 12);
+        } else if (!insert(output, item.id, item.n, false, undefined, undefined, item))
+            return '地面空间不足，请先整理。';
+    }
+    s.ground[key] = output;
+    s.pack = clean(pack);
+    for (const slot of Object.keys(s.gear)) if (!gear[slot]) delete s.components[slot];
+    s.gear = gear;
+    s.condition = condition;
+    if (fire) s.fires[key] = fire;
+    else delete s.fires[key];
+    s.ap = Math.round((s.ap - r.cost) * 10000) / 10000;
+    s.message = '制作完成：' + drops.map((a) => kinds[a.id].name + ' ×' + a.n).join('、');
+}

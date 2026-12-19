@@ -1,10 +1,12 @@
+import {checkCatalog} from "./catalog";
+import catalog from "./catalog.json";
 import { replay } from "./replay";
 import {initData} from '../story';
-import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, drawLoot, siteTable, search, sites, advance} from '../exploration';
+import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, ground, insert, drawLoot, siteTable, search, sites, advance} from '../exploration';
 import {weaponMorale, moraleMargin, adversaries, foeAttack, strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
 import {exposure, sky} from '../climate';
 import {slots,bone,fracture,painStage,painMorale,unconscious,updateShock,injure, pain, treat, tickWound, recover} from '../medicine';
-import {cooking, consume, decay, illness} from '../provisions';
+import {consume, decay, illness} from '../provisions';
 import {heading, ring, species, patrol, takeStep, arrivalScent, fieldAction, inspect, movementCost, canDetect, visibility, fieldOfView, distance, key} from '../tracking';
 
 window.compare = async (r, stages) => {
@@ -120,15 +122,15 @@ window.compare = async (r, stages) => {
         for(const input of ids) {
             if(input==='97.0') s.fires[tile]=2.5;
             else if(input==='97.1') s.fires[tile]=1/12;
-            else if(input!=='91.11' && !insert(ground(s),input,1,false)) throw Error(input);
+            else if(!input.startsWith('91.') && !insert(ground(s),input,1,false)) throw Error(input);
         }
         const before = JSON.stringify([s.ap,s.fires,ground(s)]);
         if(id==='46') for (const a of ground(s)) a.condition=0.6;
-        const recipe=cooking.find(x=>x.ids[0]===ids[0] && x.tool===({4:'32.0',76:'32.0',63:'13.0',6:'13.0',3:''})[id]);
         const fire=['1','2','33'].includes(id);
         const standard=book.find(entry=>entry.id===id);
-        const plan=standard && planRecipe(s,standard);
-        const error = standard ? (plan ? craft(s,standard,plan) : 'missing') : fire ? tendFire(s,id==='2') : recipe ? cook(s,recipe) : butcher(s,ids.includes('91.11'));
+        const skills=ids.filter(id=>id.startsWith('91.'));
+        const plan=planRecipe(s,standard,skills);
+        const error=plan ? craft(s,standard,plan,skills) : 'missing';
         if (error && JSON.stringify([s.ap,s.fires,ground(s)])!==before)
             throw Error('Rejected recipe changed resources: '+name);
         if(id==='46') check('craftedWear',ground(s).find(a=>a.id==='21.0')?.condition,r.craftedWear);
@@ -346,6 +348,7 @@ window.compare = async (r, stages) => {
         patrol(state,(x,y)=>{visited.add(key({x,y})); return true},false,[]);
         check(k,[distance({x,y},d),visited.has(key(d))],[distance({x,y},{x:nx,y:ny}),allowed]);
     }
+    checkCatalog(catalog,check);
     if(stages) {
         const original = Math.random;
         Math.random = () => 0.5;

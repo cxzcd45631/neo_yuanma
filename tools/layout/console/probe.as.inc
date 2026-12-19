@@ -67,6 +67,35 @@
             ExternalInterface.call("neoStage",label,JSON.stringify(state));
          } catch(e:Error) {ExternalInterface.call("neoStage","error",JSON.stringify({message:e.message}));}
       }
+      // Isolated item instances, never place test inputs on the player's tile.
+      private function labCatalog(q:Object):Object {
+         var rows:Array=[];
+         for each(var spec:Object in q.rows){
+            var row:Object={id:spec.id,outputs:[]};
+            rows.push(row);
+            try {
+               var items:Vector.<ItemInstance> = new Vector.<ItemInstance>();
+               for each(var code:String in spec.ids){
+                  var srcItem:ItemInstance=DataHandler.GetItem(code);
+                  if(!srcItem)throw new Error("missing "+code);
+                  if(!spec.recipe){row.type=srcItem.IDString;continue;}
+                  if(code=="39.0")srcItem.vItems.push(DataHandler.GetItem("98.3"));
+                  if(code=="19.4")srcItem.vItems.push(DataHandler.GetItem("10.3"));
+                  var proxy:ItemInstance=srcItem.Clone(false);
+                  proxy.m_objProxy=srcItem;
+                  items.push(proxy);
+               }
+               if(spec.recipe){
+                  var recipe:Recipe=DataHandler.GetRecipe(int(spec.id));
+                  row.hours=recipe.m_fHours;
+                  var result:Vector.<ItemInstance> = recipe.Validate(Recipe.PreSortItems(items),true);
+                  for each(var product:ItemInstance in result)
+                     row.outputs.push([product.IDString,product.StackCount]);
+               }
+            } catch(err:Error){row.failure=err.message;}
+         }
+         return {rows:rows};
+      }
       private function labRun(q:Object):Object {
          var p:Player=sprPlayer;
          var op:String=q.op;
@@ -79,6 +108,7 @@
          if(op=="inspect")return labState();
          if(op=="trace"){labTrace=q.on;return {trace:labTrace};}
          if(m_nGameState!=GAMESTATE_GAMEREADY || labBusy)throw new Error("请先返回世界地图并等待结算");
+         if(op=="catalog")return labCatalog(q);
          if(op=="turn"||op=="rest"||op=="sleep"){
             if(op=="rest"){labRest=true;p.Resting=true;}
             if(op=="sleep")p.Asleep=true;

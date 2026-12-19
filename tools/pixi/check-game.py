@@ -419,5 +419,25 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert any(a['id']=='16.2' for a in w['ground']['19,165'])
     assert w['message'].startswith('掠夺者倒下了')
     assert not errors,errors
+    original = saved()
+    page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html?craftLab=1')
+    ready('craft')
+    click(410,554,'craft')
+    page.once('dialog',lambda d:d.accept('90'))
+    click(280,596,'craft')
+    click(106,52,'craft')
+    click(550,518,'craft')
+    click(1230,282,'craft')
+    def lab():
+        return page.evaluate("JSON.parse(localStorage.getItem('neo.craft.lab.v1')).world")
+    def count(code):
+        return sum(a['n'] for a in lab()['ground']['20,164'] if a['id']==code)
+    assert count('60.10')==1 and lab()['ap']==9
+    tools=count('46.0')
+    page.once('dialog',lambda d:d.accept('46.0'))
+    click(550,470,'craft')
+    assert count('46.0')==tools+1 and saved()==original
+    click(400,596,'craft')
+    assert not errors,errors
     browser.close()
     server.shutdown()

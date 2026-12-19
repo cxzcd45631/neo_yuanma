@@ -175,3 +175,13 @@ CHECK_FRAMES=1 python tools/layout/console/check.py
 ```
 
 重演按帧核对场景、游戏时间、玩家位置与主要数值、天气、AI 位置与行动点等，以及可读的遭遇选项。首次检测到分叉时暂停并报告帧号。该机制依赖从基线重演，不保存虚拟机堆、调用栈、真实时钟、声音和异步资源状态。不能恢复未录制的历史、指令执行中间点或保证视觉效果逐像素一致。地图读档之前的菜单、开场和切出 PlayState 之后的其他场景不属于录制范围。
+
+## 批量验证物品和合成表
+
+按上方步骤重新构建并启动控制台版本，在仓库根目录的另一终端运行：
+
+```bash
+PORT=8765 python tools/layout/console/check.py --catalog /tmp/catalog.json
+```
+
+脚本自动进入地图，每批发送 12 条请求。物品记录包含请求的 id 和原版 DataHandler.GetItem 实际返回的 type。配方记录包含候选输入 ids、无候选的材料条件 missing、原版 Recipe.Validate 的 outputs 和耗时 hours。测试物品不放入玩家地图。旧报纸、配方纸条和随机产出可能每次不同。当前 537 个物品均能实例化，105 条配方中 103 条返回产物。更换数据后先检查 failure 和 missing，再决定是否更新 tools/pixi/parity/catalog.json。
