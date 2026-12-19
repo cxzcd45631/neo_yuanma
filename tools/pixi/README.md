@@ -1,6 +1,10 @@
 # PixiJS 游戏与界面回放
 
-在仓库根目录执行以下命令。需要 Node.js、npm 和 Python 3。
+Windows 安装 [Node.js LTS](https://nodejs.org/)（含 npm）后，双击仓库根目录的 [Start-Pixi.bat](../../Start-Pixi.bat)。首次启动会联网安装依赖，随后构建并自动打开游戏。玩游戏时保留命令行窗口，结束后按 Ctrl+C。重复双击会打开已运行的游戏。修改源码后先停止服务再重新启动。
+
+启动器固定使用 `127.0.0.1:8777`，便于继续使用原有浏览器存档。若端口被其他服务占用，请先停止该服务。启动器不依赖 Python、Flash 或 WSL。
+
+也可以在仓库根目录手动运行以下命令。手动方式需要 Node.js、npm 和 Python 3。
 
 ```sh
 npm --prefix tools/pixi ci
