@@ -4,7 +4,7 @@ import catalog from "./catalog.json";
 import searchPreview from './search-preview.json';
 import { replay } from "./replay";
 import {initData} from '../story';
-import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, ground, insert, drawLoot, siteTable, search, sites, advance} from '../exploration';
+import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, ground, insert, drawLoot, siteTable, search, sites, advance, openLockedSearch, initializeTerrainGround} from '../exploration';
 import {weaponMorale, moraleMargin, adversaries, foeAttack, strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
 import {exposure, sky} from '../climate';
 import {slots,bone,fracture,painStage,painMorale,unconscious,updateShock,injure, pain, treat, tickWound, recover} from '../medicine';
@@ -29,7 +29,7 @@ window.compare = async (r, stages) => {
     const world = () => ({...freshWorld(),front:45,cloud:0});
     if (searchPreview.length !== 112) throw Error('Incomplete search preview samples');
     for (const row of searchPreview) {
-        const site = {50:'Apt02',53:'Office01',55:'Forest01',58:'Garage01'}[row.encounter];
+        const site = {45:'Apt01',50:'Apt02',51:'House01',52:'House02',53:'Office01',54:'Office02',55:'Forest01',56:'Forest02',57:'Grass01',58:'Garage01',61:'Cryo01',1725:'GBS01',1726:'CrashForest',1727:'CrashSwamp'}[row.encounter];
         if (!site) continue;
         const sample = world();
         sample.site = site;
@@ -256,9 +256,29 @@ window.compare = async (r, stages) => {
     const forest=world();
     forest.site='Forest01';
     for (forest.y=160;forest.y<170;forest.y++) if(sites(forest).some(site=>site.key===forest.site)) break;
-    const searchError=search(forest,['91.12']);
+    const searchError=search(forest,['91.12'],()=>0.99);
     if(searchError) throw Error(searchError);
-    check('forest ground',ground(forest).map(a=>a.id).filter(id=>resources.includes(id)).filter((id,i,a)=>a.indexOf(id)===i).sort(),resources);
+    check('forest search empty on missed roll',forest.found.length,0);
+    const repeat=world();
+    repeat.site='Cryo01';
+    repeat.searchLocations[tile]=['103.11','103.11'];
+    const firstError=search(repeat,[],()=>0.99);
+    check('search/duplicate',[firstError === undefined,sites(repeat).length,repeat.ap],[true,1,4]);
+    search(repeat,[],()=>0.99);
+    check('search/exhausted',sites(repeat).length,0);
+    const locked=world();
+    locked.site='LockedGarage';
+    locked.searchLocations[tile]=['103.10'];
+    check('search/locked',!!search(locked,[],()=>0.5),true);
+    locked.tools=['23.0'];
+    check('search/open-crowbar',openLockedSearch(locked,[]),'');
+    locked.tools=[];
+    check('search/locked-again',!!openLockedSearch(locked,[]),true);
+    const initialGround=world();
+    initializeTerrainGround(initialGround);
+    const before=JSON.stringify(ground(initialGround));
+    initializeTerrainGround(initialGround);
+    check('search/terrain-once',JSON.stringify(ground(initialGround)),before);
 
     // Integration checks for the modeled duel. Both guards can fail, neither
     // grants a damage bonus, and the same roll can beat dodge but not block.

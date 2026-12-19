@@ -28,6 +28,10 @@ let map: number[][], terrain: Row[];
 let camps: Row[] = [];
 export const searchText = new Map<number,string>();
 const places = new Map<string, Row>();
+const searchEncounters = new Map<string, Row>();
+const searchProperties = new Map<string, Set<string>>();
+const searchIngredients = new Map<string, Row>();
+const searchSites = new Map<string, { key: string; name: string; image: string; encounter: string }>();
 export async function initWorld(
     types: Row[],
     maps: Row[],
@@ -43,6 +47,7 @@ export async function initWorld(
         attackModes.set(+r.id, { ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
             blunt: +r.fDamageBlunt, morale: +r.fMorale, type: +r.nType });
     for (const r of types) {
+        searchProperties.set(r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties || '').split(',')));
         const ids = (r.aAttackModes ?? '').split(',').filter(Boolean).map((s) => +s.split('=')[1]);
         if (['28','30','60'].includes(r.nGroupID) && ids.some(id=>attackModes.get(id)?.type===1))
             slotsByItem[r.nGroupID+'.'+r.nSubgroupID]='手持';
@@ -55,10 +60,26 @@ export async function initWorld(
         .map((line) => line.split(',').map(Number));
     terrain = [];
     camps = campTypes;
-    for (const row of story)
-        if (['50', '53', '55', '58'].includes(row.id)) places.set(row.strImg.slice(11, -4), row);
-    for (const row of story)
-        if (['69','43','105','106'].includes(row.id)) searchText.set(+row.id,row.strDesc);
+    for (const row of ingredients) searchIngredients.set(row.nID, row);
+    for (const row of story) {
+        searchEncounters.set(row.id, row);
+        if (row.nType === '1' && row.strImg.startsWith('ItmScavenge') && !places.has(row.strImg.slice(11, -4)))
+            places.set(row.strImg.slice(11, -4), row);
+    }
+    for (const response of (searchEncounters.get('42')?.aResponses ?? '').split(',')) {
+        const [requirement, output] = response.split('=');
+        const item = requirement?.split('x')[0];
+        if (!item?.startsWith('103.') || !output) continue;
+        const definition = types.find(r => r.nGroupID + '.' + r.nSubgroupID === item);
+        const encounter = searchEncounters.get(output.split('x')[0]);
+        if (!definition || !encounter) continue;
+        const key = item === '103.11' ? 'Cryo01' : item === '103.10' ? 'LockedGarage' :
+            definition.vImageList.split(',')[0].replace(/^ItmScavenge|\.png$/g, '');
+        if (encounter.nType === '1') places.set(key, encounter);
+        searchSites.set(item, { key, name: definition.strDesc || definition.strName,
+            image: 'x2_' + definition.vImageList.split(',')[0], encounter: encounter.id });
+    }
+    for (const row of story) searchText.set(+row.id,row.strDesc);
     for (const r of hex) terrain[+r.id - 1] = r;
     await Promise.all(
         types.filter((r) => r.nGroupID).map(async (r) => {
@@ -103,6 +124,7 @@ export function freshWorld() {
         ground: {} as Record<string, Stack[]>,
         seen: [] as string[],
         searched: [] as string[],
+        searchLocations: {} as Record<string, string[]>,
         message: '',
         enteritis: 0, poison: 0, enteritisLate: 0, poisonLate: 0, cholera: 0,
         dirtyWater: false, toxicWater: false, diarrhea: 0, exposures: 0,
@@ -119,6 +141,7 @@ export function freshWorld() {
         alerted: [] as string[],
         tools: [] as string[],
         searchEvent: 0,
+        searchRewardClock: Date.now(),
         found: [] as [string, number][],
         defeated: [] as string[],
         health: 100,
@@ -130,6 +153,12 @@ export type World = ReturnType<typeof freshWorld>;
 export const location = (s: World) => s.x + ',' + s.y;
 export function ground(s: World) {
     return (s.ground[location(s)] ??= []);
+}
+export function initializeTerrainGround(s: World) {
+    if (s.ground[location(s)]) return;
+    const list = ground(s);
+    for (const [id, n] of drawLoot(terrain[terrainCode(s)]?.nTreasureID ?? ''))
+        insertFound(list, id, n, Math.random);
 }
 export function mass(a: Stack): number {
     return kinds[a.id].weight * a.n + (a.inside ?? []).reduce((v, b) => v + mass(b), 0);
@@ -351,39 +380,87 @@ export function terrainCode(s: World) {
     return map[s.y][s.x];
 }
 export function sites(s: World) {
-    const code = terrainCode(s);
-    const candidates: Record<string, string> = {
-        Cryo01: '冷冻机构',
-        Forest01: '树林',
-        Grass01: '草地',
-        Office01: '废弃办公室',
-        Garage01: '车库',
-        Apt02: '公寓',
-    };
-    const keys =
-        code === 8
-            ? ['Cryo01']
-            : [4, 10, 26, 30].includes(code)
-              ? ['Forest01']
-              : [7, 9, 11, 15].includes(code)
-                ? ['Garage01', 'Apt02', 'Office01']
-                : ['Grass01'];
-    return keys
-        .filter((k) => !s.searched.includes(location(s)) && !s.searched.includes(location(s) + '/' + k))
-        .map((key) => ({ key, name: candidates[key] }));
+    s.searchLocations ??= {};
+    const tile = location(s);
+    if (!s.searchLocations[tile]) {
+        const table = terrain[terrainCode(s)]?.nScavengeInitialID;
+        s.searchLocations[tile] = table && Math.random() <= searchCoefficient(s)
+            ? drawLoot(table).flatMap(([id, n]) => Array(n).fill(id)) : [];
+        // Existing saves recorded a completed location by its image name.
+        s.searchLocations[tile] = s.searchLocations[tile].filter(id => {
+            const site = searchSites.get(id);
+            return site && !s.searched.includes(tile) && !s.searched.includes(tile + '/' + site.key);
+        });
+    }
+    return s.searchLocations[tile].map(id => ({ ...searchSites.get(id)!, id }));
+}
+export function searchCoefficient(s: World) {
+    if (terrainCode(s) === 13) return 1;
+    const dx = Math.abs(2 * (s.x - 57) + (s.y & 1));
+    const dy = Math.abs(s.y - 192);
+    const originalDistance = dx + Math.max(0, dy - dx) / 2;
+    return Math.min(1, originalDistance / 20) ** 2;
+}
+export function openLockedSearch(s: World, skills: string[]) {
+    if (s.site !== 'LockedGarage') return '';
+    if (s.tools.some(id => searchProperties.get(id)?.has('52'))) {
+        return '';
+    }
+    if (s.tools.includes('41.0')) {
+        return '';
+    }
+    return '这个仓库上了锁，需要撬棍或合适的钥匙。';
+}
+function searchRow(s: World) {
+    if (s.site === 'LockedGarage') {
+        if (s.tools.some(id => searchProperties.get(id)?.has('52'))) return searchEncounters.get('63');
+        if (s.tools.includes('41.0')) return searchEncounters.get('60');
+    }
+    return places.get(s.site);
+}
+export function searchToolApplies(s: World, item: string) {
+    if (s.site === 'LockedGarage' && (item === '41.0' || searchProperties.get(item)?.has('52'))) return true;
+    return (searchRow(s)?.aResponses ?? '').split(',').some(response => {
+        const id = response.split('=')[0].split('x')[0];
+        const rule = searchIngredients.get(id);
+        const props = searchProperties.get(item) ?? new Set<string>();
+        return id.includes('.') ? item === id : !!rule &&
+            rule.strRequiredProps.split('&').filter(Boolean).every(p => props.has(p)) &&
+            !rule.strForbidProps.split('&').filter(Boolean).some(p => props.has(p));
+    });
 }
 // Encounter.HandleScavengeResponse scales base chances before applying tools.
 export function searchStats(s: World, skills: string[] = [], light = tileLight(s),
                             minimum = minimumLight(s,skills),
-                            proximity = terrainCode(s) === 13 ? 1 : Math.min(1, distance(s, {x:57,y:192}) / 20) ** 2) {
-    const row = places.get(s.site);
+                            proximity = searchCoefficient(s)) {
+    const row = searchRow(s);
     const visibility = Math.min(1, light / minimum);
-    const pry = row?.aResponses.includes('52x1=49x') && s.tools.some(id => id.startsWith('23.'));
-    const botany = s.site === 'Forest01' && skills.includes('91.12');
+    const selected = [...s.tools, ...skills];
+    let lootBonus = 0, accidentBonus = 0, noiseBonus = 0;
+    for (const response of (row?.aResponses ?? '').split(',')) {
+        const [condition, target] = response.split('=');
+        if (!condition || !target) continue;
+        const [id, amount] = condition.split('x');
+        if (Number(amount) !== 1) continue;
+        const rule = searchIngredients.get(id);
+        const matches = selected.some(item => {
+            if (id.includes('.')) return item === id;
+            if (!rule) return false;
+            const props = searchProperties.get(item) ?? new Set<string>();
+            return rule.strRequiredProps.split('&').filter(Boolean).every(prop => props.has(prop)) &&
+                !rule.strForbidProps.split('&').filter(Boolean).some(prop => props.has(prop));
+        });
+        const effect = searchEncounters.get(target.split('x')[0]);
+        // Preconditions and charge requirements need the full inventory state.
+        if (!matches || !effect || effect.nType !== '1' || effect.aPreConditions) continue;
+        lootBonus += Number(effect.fLootChance);
+        accidentBonus += Number(effect.fAccidentChance);
+        noiseBonus += Number(effect.fCreatureChance);
+    }
     const percent = (value: number) => Math.min(100, Math.max(0, Math.round(value * 100)));
-    const loot = Number(row?.fLootChance ?? 0.25) * visibility + (pry ? 0.2 : 0) + (botany ? 0.25 : 0);
-    const accident = Number(row?.fAccidentChance ?? 0) * (2 - visibility) + (pry ? 0.1 : 0);
-    const noise = Number(row?.fCreatureChance ?? 0) * (2 - visibility) + (pry ? 0.1 : 0);
+    const loot = Number(row?.fLootChance ?? 0.25) * visibility + lootBonus;
+    const accident = Number(row?.fAccidentChance ?? 0) * (2 - visibility) + accidentBonus;
+    const noise = Number(row?.fCreatureChance ?? 0) * (2 - visibility) + noiseBonus;
     return {
         description: row?.strDesc,
         loot: percent(loot * proximity),
@@ -396,23 +473,48 @@ const tables = new Map<string, string>();
 
 // TreasureGroup.GenerateTreasure rolls comma groups independently. Alternatives
 // separated by | share one cumulative roll, including unsupported items.
-export function drawLoot(table: string, roll = Math.random, depth = 0): Drops {
+export function drawLoot(table: string, roll = Math.random, depth = 0, reward = false): Drops {
     const drops: Drops = [];
     if (depth > 12) return drops;
     for (const group of (tables.get(table) ?? '').split(',')) {
         let ticket = roll();
-        for (const rule of group.split('|')) {
+        const alternatives = group.split('|');
+        for (const rule of alternatives) {
             const [id,chance,amount] = rule.split('x');
-            if (!amount || (ticket -= Number(chance)) >= 0) continue;
+            if (!amount || (ticket -= Number(chance) * (reward && alternatives.length === 1 ? 1.5 : 1)) >= 0) continue;
             const [low,high=low] = amount.split('-').map(Number);
             const n = low + Math.round(roll() * (high-low));
             if (!id.includes('.')) {
-                for (let i=0;i<n;i++) drops.push(...drawLoot(id,roll,depth+1));
+                for (let i=0;i<n;i++) drops.push(...drawLoot(id,roll,depth+1,reward));
             } else if (kinds[id] && n > 0) drops.push([id,n]);
             break;
         }
     }
     return drops;
+}
+
+function searchEffects(s: World, skills: string[]) {
+    const row = searchRow(s);
+    const selected = [...s.tools, ...skills];
+    const loot: string[] = [], accidents: number[] = [];
+    for (const response of (row?.aResponses ?? '').split(',')) {
+        const [condition, target] = response.split('=');
+        if (!condition || !target) continue;
+        const [id, amount] = condition.split('x');
+        if (+amount !== 1) continue;
+        const rule = searchIngredients.get(id);
+        const matched = selected.some(item => {
+            if (id.includes('.')) return item === id;
+            const props = searchProperties.get(item) ?? new Set<string>();
+            return !!rule && rule.strRequiredProps.split('&').filter(Boolean).every(p => props.has(p)) &&
+                !rule.strForbidProps.split('&').filter(Boolean).some(p => props.has(p));
+        });
+        const effect = searchEncounters.get(target.split('x')[0]);
+        if (!matched || !effect || effect.nType !== '1' || effect.aPreConditions) continue;
+        loot.push(...effect.vLoot.split(',').filter(id => id !== '3' && id !== '0'));
+        accidents.push(...effect.vAccidents.split(',').map(Number).filter(id => id > 1));
+    }
+    return {loot, accidents};
 }
 
 // Treasure 70 is a looter's random equipment; only supported kinds survive drawLoot.
@@ -424,44 +526,60 @@ export function siteTable(site: string) {
 
 export function search(s: World, skills: string[] = [], roll = Math.random) {
     if (!sites(s).some((a) => a.key === s.site)) return '请选择地点。';
+    const locked = openLockedSearch(s, skills);
+    if (locked) return locked;
     if (s.searched.includes(location(s))) return '这里已经搜过了。';
     if (s.ap <= 0) return '行动点不足，按空格结束回合。';
     const stats = searchStats(s, skills);
-    const table = siteTable(s.site);
-    const accident = roll()*100 >= stats.safe;
+    const row = searchRow(s);
+    const table = row?.vLoot.split(',')[0];
+    const effects = searchEffects(s, skills);
+    const coefficient = searchCoefficient(s);
+    const now = Date.now();
+    s.searchRewardClock ??= now;
+    const guaranteed = coefficient > 0 && (now - s.searchRewardClock) * coefficient > 240000;
+    const hazards = (row?.vAccidents ?? '1').split(',').map(Number);
+    const accident = !guaranteed && hazards[0] !== 1 && roll()*100 >= stats.safe;
     const drops: Drops = [];
-    // Wood is a separate terrain resource. The opening and grassland still use
-    // their existing supplies until those encounters have reference captures.
-    if (s.site === 'Forest01') drops.push(...drawLoot('153',roll));
-    if (s.site === 'Cryo01') drops.push(['86.6',5],['98.1',2],['4.2',2],['86.1',3],['13.0',1],
-        ['23.0',1],['5.3',2],['78.1',1],['55.3',2],['55.4',1],['39.0',1],['32.0',1],['55.2',2]);
-    if (s.site === 'Grass01') drops.push(['86.8',3],['101.12',1],['100.1',1],['98.2',2]);
-    if (table && !accident && roll()*100 < stats.loot) {
-        drops.push(...drawLoot(table,roll));
-        if (s.site === 'Forest01' && skills.includes('91.12')) drops.push(...drawLoot('52',roll));
+    const lootWon = !!table && !accident && (guaranteed || roll()*100 < stats.loot);
+    if (lootWon && table) {
+        drops.push(...drawLoot(table,roll,0,guaranteed));
+        for (const bonus of effects.loot) drops.push(...drawLoot(bonus, roll,0,guaranteed));
     }
     const next = structuredClone(ground(s));
     for (const [id, n] of drops) if (!insertFound(next, id, n, roll)) return '地面空间不足。';
     s.ground[location(s)] = next;
+    const current = s.searchLocations[location(s)];
+    const index = current.findIndex(id => searchSites.get(id)?.key === s.site);
+    if (index >= 0) current.splice(index, 1);
     s.searched.push(location(s) + '/' + s.site);
     s.found = drops;
     s.searchEvent = 0;
+    if (guaranteed) s.searchRewardClock = now;
+    else if (accident || !lootWon) s.searchRewardClock -= 30000;
     s.ap = Math.max(0, s.ap - 1);
     s.message = drops.length ? '搜寻完成，按 Q 查看地面物品。' : '没有找到可用物品。';
     if (accident) {
-        if (s.site === 'Forest01') {
-            const event = [106,105,43][Math.floor(roll()*3)];
-            s.searchEvent = event;
-            if (event === 43) injure(s,hitSite(0.1,0,roll),0.1);
-            if (event !== 106) injure(s,hitSite(0,0.1,roll),0,0.1);
-            s.message += event === 43 ? ' 跌入峡谷。' : event === 105 ? ' 在岩石上滑倒。' : ' 滑下山坡。';
-        } else {
-            s.energy = Math.max(0, s.energy - 10);
-            s.message += ' 搜寻遇险，精神 -10。';
+        const pool = hazards.concat(effects.accidents).filter(id => id > 1);
+        const event = pool[Math.floor(roll()*pool.length)];
+        const encounter = searchEncounters.get(String(event));
+        s.searchEvent = event || 0;
+        for (const condition of (encounter?.aConditions ?? '').split(',')) {
+            const cut = condition === '67' ? 0.1 : 0;
+            const blunt = condition === '68' ? 0.1 : condition === '75' ? 0.3 : 0;
+            if (cut || blunt) injure(s, hitSite(cut, blunt, roll), cut, blunt);
         }
+        s.message += ' 搜寻时发生意外。';
     }
     if (roll() * 100 >= stats.quiet) {
-        const target = nearby(s, false).find(
+        const dogs = s.dogs.filter(d => distance(d, s) <= 4);
+        const looters = s.roamers.filter(a => a.kind === 2 && distance(a, s) <= 4 && !a.timid);
+        for (const dog of dogs) {
+            dog.target = {x:s.x,y:s.y};
+            dog.memory = Math.max(dog.memory, 4);
+        }
+        for (const looter of looters) looter.home = {x:s.x,y:s.y};
+        const target = !dogs.length && !looters.length && nearby(s, false).find(
             (t) =>
                 t.distance === 1 &&
                 t.type.bPassable === '1' &&
@@ -470,8 +588,8 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
         );
         if (target) {
             s.alerted.push(target.x + ',' + target.y);
-            s.message += ' 附近出现狗人。';
         }
+        s.message += ' 你的行动可能警醒了附近的生物！';
     }
 }
 

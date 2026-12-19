@@ -7,7 +7,7 @@ import { species, visibility, canDetect, inspect, movementCost, fieldAction, tak
 import { encounter as startFight, moves, weapon, threatOf, rangedMode, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
-    sites,
+    sites, openLockedSearch, searchToolApplies, initializeTerrainGround,
     searchStats,
     terrainCost, terrainCode, tileLight, limitDarkTravel, searchText,
     slotsByItem,
@@ -577,6 +577,7 @@ function endTurn(activity: Activity = 'wait') {
     changed();
 }
 function survival() {
+    initializeTerrainGround(game.world);
     const s = game.world;
     const { phase, hour, air, weather } = sky(s);
     const status = thermalState(s.core);
@@ -724,6 +725,8 @@ async function searchPanel() {
         if (result) return go('map2');
         if (!site) return notify('请选择搜寻地点。');
         if (pick) return go('forestPrep');
+        const locked = openLockedSearch(s, game.skills);
+        if (locked) return notify(locked);
         const error = search(s,game.skills);
         if (error) return notify(error);
         go('forestResult');
@@ -751,7 +754,7 @@ async function searchPanel() {
                 Math.round(0.59 * (e.x === 98 ? stats.loot : e.x === 289 ? stats.safe : stats.quiet)),
             );
         if (!e.image && !e.text && e.x === 296 && e.y >= 140 && e.y < 160) {
-            e.image = 'x2_ItmScavenge' + s.site + '.png';
+            e.image = site?.image ?? ('x2_ItmScavenge' + s.site + '.png');
             const img = await load(e.image);
             e.width = img.width;
             e.height = img.height;
@@ -821,7 +824,7 @@ async function searchPanel() {
     await option('x2_ItmEncExit.png', '停止搜寻', false, () => go('map2'));
     if (pick) {
         for (const a of sites(s))
-            await option('x2_ItmScavenge' + a.key + '.png', a.name, s.site === a.key, () => {
+            await option(a.image, a.name, s.site === a.key, () => {
                 s.site = s.site === a.key ? '' : a.key;
                 changed();
             });
@@ -832,9 +835,8 @@ async function searchPanel() {
             ...ground(s).map((a) => a.id),
         ]);
         for (const id of tools) {
-            if (!id.startsWith('23.') && !id.startsWith('100.')) continue;
+            if (!searchToolApplies(s, id)) continue;
             await option(kinds[id].image, kinds[id].name, s.tools.includes(id), () => {
-                s.tools = s.tools.filter((t) => t.split('.')[0] !== id.split('.')[0] || t === id);
                 toggle(s.tools, id);
                 changed();
             });
