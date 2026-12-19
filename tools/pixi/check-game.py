@@ -201,7 +201,9 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['world']['fight']['range']==1
     move(150)
     for i in range(3):
-        move(90,'map2' if i==2 else 'battle')
+        move(90,'cryo' if i==2 else 'battle')
+    assert saved()['event']==67
+    story(1)
     assert saved()['world']['defeated']==['19,165']
     assert any(a['id']=='16.1' for a in saved()['world']['ground']['19,165'])
     page.reload()
@@ -303,8 +305,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.evaluate("""w=>localStorage.setItem('neo.story.v1',JSON.stringify({
         scene:'map2',skills:[],event:2115,visited:[2],selected:[],world:w}))""",w)
     click(740,51,'map2')
-    click(30,260,'map2')
+    click(30,260,'cryo')
+    assert saved()['event']==23
+    story(1)
     w=saved()['world']
+    assert w['plot']['markers']['57,191']=='微光'
     assert w['turn']==17 and w['core']<96.1 and not w['fires']
     # Migrate a bleeding pre-medical save, then treat infection on the body panel.
     page.reload()
@@ -428,7 +433,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     ready('menu2')
     page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
         scene:'battle',skills:[],event:2115,visited:[2],selected:[],
-        world:{x:19,y:165,spawned:['19,165'],defeated:['20,164'],hiding:false,running:false,
+        world:{x:19,y:165,plot:{done:[12]},spawned:['19,165'],defeated:['20,164'],hiding:false,running:false,
             roamers:[{x:19,y:165,kind:2,home:{x:19,y:165},activity:'跟踪',hp:1}],
             fight:{origin:[20,164],home:'19,165',kind:2,hp:1,range:1,round:1,visible:true,cover:false,opening:true,ambush:true,choice:'',last:''}}}))""")
     click(740,51,'battle')
@@ -612,6 +617,30 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(905,190,'vehicle')
     cart=saved()['world']['ground']['20,164'][0]
     assert cart['id']=='3.0' and cart['inside'][0]['id']=='4.2'
+    assert not errors,errors
+    # Walk into Zom Zom's, leave, reload the token, then choose the queue.
+    load_map(dict(x=20,y=149,spawned=['20,148']))
+    click(680,280,'cryo')
+    assert saved()['event']==135
+    click(97,392,'cryo')
+    assert saved()['selected']==['90.10']
+    page.reload()
+    ready('menu2')
+    click(740,51,'cryo')
+    story(138)
+    story(134)
+    story(1)
+    assert saved()['world']['plot']['entrances']['20,148']==['26.7']
+    page.reload()
+    ready('menu2')
+    click(740,51,'map2')
+    click(555,587,'cryo')
+    assert saved()['event']==135
+    click(157,392,'cryo')
+    story(136)
+    click(157,392,'cryo')
+    story(141)
+    assert saved()['world']['plot']['flags']['130']==-1
     assert not errors,errors
     browser.close()
     server.shutdown()

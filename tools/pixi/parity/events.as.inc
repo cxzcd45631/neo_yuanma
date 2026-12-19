@@ -9,6 +9,22 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "story") {
+            for each (var trigSpec:Array in [[3,0,0,0,21],[3,0,0,0,22],[5,34,126,0,8],[9,40,108,0,20],[10,40,108,0,21],[15,40,108,0,6],[13,57,191,0,8],[17,20,148,0,8],[17,20,154,0,8],[18,19,187,31,8],[19,20,148,29,8],[114,14,163,30,8],[115,17,124,32,8],[124,0,0,28,8],[132,25,36,35,8]]) {
+               var tr:EncounterTrigger = DataHandler.GetEncounterTrigger(trigSpec[0]-1);
+               dt.hours=trigSpec[4];
+               recordEvent("trigger/"+trigSpec.join("/"),tr.Triggered(dt,new FlxPoint(trigSpec[1],trigSpec[2]),trigSpec[3]) ? tr.m_nEncounterID : 0);
+            }
+            for each(var route:Array in [[23],[27],[84,"90.10"],[98],[135,"90.12"],[136,"90.12"],[141,"90.19"],[135,"90.10"],[199],[200,"90.10"],[203],[766],[936],[933,"90.10"],[1190],[1549,"90.10"],[1553,"90.10"],[1907],[1908,"90.10"],[70],[2250],[65,"90.12"],[26]]) {
+               var responseItems:Vector.<ItemInstance>=new Vector.<ItemInstance>();
+               if(route.length>1) responseItems.push(DataHandler.GetItem(route[1]));
+               var nextScene:Encounter=DataHandler.GetEncounter(route[0]).Clone().HandleResponse(p,responseItems);
+               recordEvent("route/"+route.join("/"),[nextScene.m_nID,nextScene.m_nTreasureID]);
+            }
+            p.TriggerEncounter = 135;
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "survival") {
             for each (var packID:String in ["5.0","5.1","5.2","5.3","5.4","5.5","5.6","3.0","3.1","3.2","3.3","3.4"]) {
                var bagProbe:ItemInstance = DataHandler.GetItem(packID);

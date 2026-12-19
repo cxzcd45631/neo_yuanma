@@ -1,3 +1,4 @@
+import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -155,7 +156,7 @@ function resume() {
         !data.skills.every((id: string) => roster.has(id)) ||
         !Array.isArray(data.visited) ||
         !Array.isArray(data.selected) ||
-        !data.selected.every((id: string) => items.has(id)) ||
+        !data.selected.every((id: string) => items.has(id) || (data.world?.plot?.active && kinds[id])) ||
         !encounters.has(data.event)
     )
         return notify('存档格式无效。');
@@ -192,6 +193,8 @@ function resume() {
     if (data.savedAt && legacy?.searchRewardClock)
         data.world.searchRewardClock += Math.max(0, Date.now() - data.savedAt);
     else data.world.searchRewardClock = Date.now();
+    if (legacy?.plot) data.world.plot={...freshWorld().plot,...legacy.plot};
+    if (!legacy?.plot && !['new2','cryo'].includes(data.scene)) seedPlot(data.world,data.skills,data.visited);
     game = data;
     warned = false;
     go(game.scene);
@@ -467,7 +470,13 @@ function skillGrid() {
         });
     }
 }
+function showPlace(id:number) {
+    game.event=id;
+    game.selected=[];
+    go('cryo');
+}
 function available() {
+    if (game.world.plot.active) return placeChoices(game.world,game.event,game.skills);
     return choices(game.event, game.skills, game.visited);
 }
 function confirmChoice() {
@@ -480,12 +489,33 @@ function confirmChoice() {
         }
         go('cryo');
     } else if (scene === 'cryo') {
+        const s=game.world;
+        if (s.plot.active) {
+            const path=resolvePlace(placeChoices(s,game.event,game.skills),game.selected);
+            if (!path) return notify('请选择有效的行动或技能组合。');
+            if (!enterPlace(s,path.target,path)) return notify(path.target===238 ? '这里没有更多营地空位。' : '请先清空需要交出的容器。');
+            game.visited.push(game.event);
+            game.selected=[];
+            if (path.target!==1) return showPlace(path.target);
+            if (!s.health) {
+                if (settings.autosave) save();
+                go('menu2');
+                return modal(s.message);
+            }
+            const queued=nextPlace(s);
+            if (queued) return showPlace(queued);
+            s.message=s.plot.pending.length ? '地面已满。整理后点击领取剧情物品。' : '离开了'+encounters.get(game.event)!.title;
+            return go('map2');
+        }
         const path = match(available(), game.selected);
         if (!path) return notify('请选择有效的行动或技能组合。');
         if (game.event === 12) injure(game.world, '胸部');
         game.visited.push(game.event);
         game.selected = [];
-        if (path.target === 1) go('map2');
+        if (path.target === 1) {
+            seedPlot(s,game.skills,game.visited);
+            go('map2');
+        }
         else {
             game.event = path.target;
             go('cryo');
@@ -495,10 +525,11 @@ function confirmChoice() {
 async function encounter() {
     const event = encounters.get(game.event)!;
     add(event.image, 66, 2, 520, 360).scaleImage = true;
-    const description = label(event.description, 593, 1, 767, 358);
+    const text=event.description;
+    const description = label(text, 593, 1, 767, 358);
     // A few console logs include enough explicit line breaks to fill the panel.
     // Keep all paragraphs visible above the action slots.
-    const lines = event.description.split('\n');
+    const lines = text.split('\n');
     for (const size of [32, 30, 28, 26, 24, 22, 20]) {
         description.text!.size = size;
         const count = lines.reduce(
@@ -507,6 +538,10 @@ async function encounter() {
         );
         if ((count * size * 704) / 1024 <= 354) break;
     }
+    if (game.world.plot.active && game.world.plot.money) {
+        const balance=label('现金 $'+game.world.plot.money.toFixed(2),987,570,320,34,0xb3d29c);
+        balance.text!.size=23;
+    }
     const paths = available();
     const ids = [...new Set(paths.flatMap((p) => p.requires))];
     const chosen = match(paths, game.selected);
@@ -514,7 +549,7 @@ async function encounter() {
         ? chosen.target === 1
             ? '进入世界地图'
             : encounters.get(chosen.target)!.title
-        : '请选择行动';
+        : game.world.plot.active ? event.title : '请选择行动';
     label('目前所选的应对行动:\n' + prompt, 977, 363, 383, 116, 0xcccc00);
     const confirm = frame.elements.find((e) => e.image?.startsWith('x2_btn_confirm'))!;
     confirm.y = confirm.screen[5] = prompt.length > 15 ? 477 : 411;
@@ -524,16 +559,19 @@ async function encounter() {
             y = 362,
             h = 0;
         for (const id of ids.filter((k) => game.selected.includes(k) === selected)) {
-            const item = items.get(id)!;
+            const item = items.get(id) ?? {...kinds[id],info:''};
             const img = await load(item.image);
-            if (x + img.width > left + 440) {
+            const scale=game.world.plot.active ? Math.min(1, 90/img.width, 90/img.height) : 1;
+            const w=Math.round(img.width*scale), height=Math.round(img.height*scale);
+            if (x + w > left + 440) {
                 x = left;
                 y += h;
                 h = 0;
             }
-            const e = add(item.image, x, y, img.width, img.height);
-            x += img.width;
-            h = Math.max(h, img.height);
+            const e = add(item.image, x, y, w, height);
+            e.scaleImage=scale!==1;
+            x += w;
+            h = Math.max(h, height);
             const choose = () => {
                 if (
                     !selected &&
@@ -602,6 +640,8 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
         s.message = species[kind === 2 ? 2 : 1].name + '追上了你，近距离伏击！';
         return go('battle');
     }
+    const evening=beginPlace(s,true);
+    if (evening) return showPlace(evening);
     if (hour) {
         const reason = wakeReason(s, hour, shelter(s).awareness);
         if (reason) s.message += ' · ' + reason;
@@ -1049,6 +1089,8 @@ function landscape(mini: boolean) {
                         s.fight.visible ? '发现' + species[s.fight.kind === 2 ? 2 : 1].name + '。' : '附近有动静，侦查或逃跑。';
                     return go('battle');
                 }
+                const story=beginPlace(s);
+                if (story) return showPlace(story);
                 s.message = tileKey(s) === '20,164' && s.returnedToCryo && !s.labDiscovered
                     ? '回到冷冻室。按 R 打开营地，可探索走廊。'
                     : '到达' + type.strName + (actor ? ' · 发现' + species[actor.kind].name : '') + (ground(s).length ? '，地上有物品。' : '。');
@@ -1064,6 +1106,27 @@ function landscape(mini: boolean) {
     ]) {
         const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
         e.scaleImage = mini;
+    }
+    for (const [position,title] of Object.entries(s.plot.markers)) {
+        const [x,y]=position.split(',').map(Number);
+        const left=760+(2*(x-s.x)+(y&1)-(s.y&1))*80*scale;
+        const top=300+(y-s.y)*20*scale;
+        if (left<105 || left>1240 || top<60 || top>620 || (!mini && position!==tileKey(s))) continue;
+        const badge=label(title,left-65,top-56,200,30,0xffd079);
+        badge.text!.size=20;
+    }
+    const again=reentry(s);
+    if (!mini && (again || s.plot.pending.length)) {
+        const pending=!!s.plot.pending.length;
+        const caption=pending ? '领取剧情物品' : '进入 '+(s.plot.markers[tileKey(s)]||encounters.get(again)!.title);
+        const button=label(caption,490,570,420,43,0xffd079);
+        button.background='#253329';
+        button.solid=true;
+        button.text!.size=26;
+        action(button,caption,()=>{
+            if (pending) return collectPlotLoot(s) ? changed() : notify('地面空间不足。');
+            if (enterPlace(s,again)) showPlace(again);
+        });
     }
     if (!mini && s.aiming) add('CurSpy.png', 779, 298, 22, 22).scaleImage = true;
     if (!mini && (s.hiding || s.running)) {
@@ -1685,7 +1748,10 @@ function fightTurn() {
         modal('你在与' + species[kind].name + '的战斗中死亡。');
         return;
     }
-    if (!s.fight) return go('map2');
+    if (!s.fight) {
+        const story=beginPlace(s);
+        return story ? showPlace(story) : go('map2');
+    }
     changed();
 }
 function battle() {

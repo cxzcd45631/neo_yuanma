@@ -137,6 +137,11 @@ export function freshWorld() {
         pack: [] as Stack[],
         ground: {} as Record<string, Stack[]>,
         seen: [] as string[],
+        plot: {
+            active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
+            markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
+            claimed: [] as number[], pending: [] as Stack[],
+        },
         searched: [] as string[],
         searchLocations: {} as Record<string, string[]>,
         searchUpdated: {} as Record<string, number>,

@@ -53,14 +53,15 @@ with sync_playwright() as pw:
     click(760,293)
     wait(800)
     page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
-    medical = os.getenv("MEDICAL") == "1"
-    survival = os.getenv("SURVIVAL") == "1"
-    if survival:
-        page.evaluate("window.probeReady=()=>window.startProbe?'survival':false")
-    elif medical:
-        page.evaluate("window.probeReady=()=>window.startProbe?'medical':false")
+    suite = next((name for name in ('story','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
+    if suite != 'reference':
+        page.evaluate("name=>{window.probeReady=()=>window.startProbe?name:false}",suite)
     page.evaluate('window.startProbe=true')
     page.wait_for_function('window.events.done',timeout=30000)
     data=page.evaluate('window.events')
-    Path(__file__).with_name('survival.json' if survival else 'medical.json' if medical else 'reference.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
+    if suite=='story':
+        image('x2_ItmEncEnter.png')
+        wait(900)
+        page.screenshot(path='/tmp/as3-place.png')
+    Path(__file__).with_name(suite+'.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
     browser.close()
