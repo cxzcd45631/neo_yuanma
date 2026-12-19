@@ -171,6 +171,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
         click(1150,435,scene)
     move(90,'map2')
     click(680,320,'battle')
+    # Fix the combat rolls for a repeatable charge, block and four punches.
+    page.evaluate('Math.random = () => 0.49')
     move(210)
     move(90)
     assert saved()['world']['fight']['range']==1
@@ -233,8 +235,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['world']['pack'][0]['inside'][0]['n']==4
     click(30,430,'map2')
     click(680,320,'battle')
+    page.evaluate('Math.random = () => 0.49')
     move(210)
-    move(90)
     move(90)
     w=saved()['world']
     assert abs(w['condition']['手持']-.6)<1e-6 and w['condition']['护甲']<1

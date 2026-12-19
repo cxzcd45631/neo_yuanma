@@ -21,6 +21,7 @@ if [[ ${EVENTS:-0} == 1 ]]; then
     : "${PROBE_OUT:?Set an absolute temporary output path}"
     sed -i '/protected function Exposure/s/protected/public/' src/Creature.as
     sed -i '/private function ApproachHex/s/private/public/' src/AICreature.as
+    sed -i "/private function GetRandomMove/s/private/public/" src/AICreature.as
     sed -i '/private var aPrecips\|private var aOvercast:/s/private/public/' src/WeatherNode.as
     sed -i "2a\   import flash.external.ExternalInterface;" src/PlayState.as
     sed -i "/public static const GAMESTATE_LOADING:uint/r $root/tools/pixi/parity/events.as.inc" src/PlayState.as

@@ -100,6 +100,25 @@
             }
          }
          nTimeOfDay = prevTime;
+         for each (locationID in [50,53,55,58]) {
+            enc = DataHandler.GetEncounter(locationID).Clone();
+            var contents:Object = {};
+            for (var draw:int=0;draw<40;draw++) {
+               for each(item in DataHandler.GetTreasure(enc.m_vLoot[0]).GenerateTreasure(true))
+                  contents[item.IDString]=true;
+            }
+            recordEvent("drops/"+locationID,[enc.m_vLoot[0],contents]);
+         }
+         for each (var arm:int in [1,7,11,22]) {
+            var weaponMode:AttackMode = DataHandler.GetAttackMode(arm);
+            var cutTotal:Number=0, bluntTotal:Number=0;
+            for (var rep:int=0;rep<3000;rep++) {
+               var injury:FlxPoint = weaponMode.GetWoundLevel(p);
+               cutTotal+=injury.x;
+               bluntTotal+=injury.y;
+            }
+            recordEvent("strike/"+arm,[weaponMode.m_nRange,p.AttDmgMult,cutTotal/3000,bluntTotal/3000]);
+         }
          for each (var tableID:int in [45,52,153,396]) {
             var loot:Object = {};
             for(var attempt:int=0;attempt<20;attempt++) {
@@ -208,6 +227,7 @@
                }
                var pair:CombatPair = new CombatPair(p,ai,1,null);
                ai.m_dictCombatPairs[p] = pair.MakeInverse();
+               p.m_dictCombatPairs[ai] = pair;
                ai.m_fDetectionLevel = 5;
                recordEvent("ambush",[pair.UsSpotted,pair.CheckAttack(AttackMode.ATTACK_TYPE_MELEE,0)]);
                ai.m_fDetectionLevel = -5;
@@ -240,7 +260,26 @@
                ai.m_fCover = savedCover;
                p.m_vAttackModes[p.m_nAttackMode] = mode;
                pair.nRange = 1;
+               var baseDefense:Number=ai.m_fDefense;
+               for each (var block:int in [153,154]) {
+                  ai.AddCondition(ai.GetCondition(block));
+                  hits=0;
+                  for(trial=0;trial<2000;trial++)
+                     if(pair.CheckAttack(AttackMode.ATTACK_TYPE_MELEE,1)) hits++;
+                  recordEvent("guard/"+block,[ai.m_fDefense-baseDefense,baseDefense,
+                      ai.m_tilCurrentHex.m_vLightLevels[nTimeOfDay]+ai.LightLevel-p.MinLightLevel,hits/2000]);
+                  ai.RemoveCondition(ai.GetCondition(block));
+               }
+               for each (var choices:Array in [["90.28","90.30"],["90.43","90.44"]]) {
+                  var options:Vector.<BattleMove>=new Vector.<BattleMove>();
+                  for each(var choice:String in choices) options.push(DataHandler.GetBattleMove(choice));
+                  hits=0;
+                  for(trial=0;trial<2000;trial++) if(ai.GetRandomMove(options)==options[1]) hits++;
+                  recordEvent("decision/"+choices[0],[options[0].m_fPriority,options[1].m_fPriority,hits/2000,
+                      options[0].m_fFatigue,options[1].m_fFatigue]);
+               }
                delete ai.m_dictCombatPairs[p];
+               delete p.m_dictCombatPairs[ai];
             }
             ai.Move();
             recordEvent("move/"+samples,[start.x,start.y,ai.m_tilCurrentHex.GetHexCoords().x,ai.m_tilCurrentHex.GetHexCoords().y,seen,ai.m_tilCurrentHex.bPassable,ai.m_strActivity]);

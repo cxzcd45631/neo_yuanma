@@ -46,11 +46,40 @@ export function slingShot(range: number, trained: boolean, light: number, wet: b
     return { allowed: effective <= 25, chance: Math.max(0.05, Math.min(1, accuracy)) };
 }
 
+// AttackMode.GetWoundLevel: independent RAND_MID samples for cuts and blunt trauma.
+const strikes = {
+    拳头: [1,0,0.6], 爪子: [1,1,0.2], 撬棍: [2,0,1.1], 玻璃小刀: [1,0.4,0],
+};
+export function strike(name: keyof typeof strikes, multiplier: number, roll = Math.random) {
+    const [reach,cut,blunt] = strikes[name];
+    const middle = () => (1 + (2 * roll() - 1) ** 3) / 2;
+    return {reach, cut: middle()*cut*multiplier, blunt: middle()*blunt*multiplier};
+}
+
+export function meleeChance(defense: number, light: number) {
+    return Math.min(1, Math.max(0.05, 1 - defense + light * 0.25));
+}
+
+export const defense = { '43': 0.5, '44': 0.75 };
+export const tactics = {
+    '28': {priority:0.4, fatigue:1}, '30': {priority:0.6, fatigue:3},
+    '43': {priority:0.6, fatigue:3}, '44': {priority:0.8, fatigue:1},
+};
+
+// AICreature.GetRandomMove uses RAND_HIGH and the order of the candidate list.
+export function decide(pair: 'approach' | 'defend', roll = Math.random) {
+    const [a,b] = pair === 'approach' ? ['28','30'] as const : ['43','44'] as const;
+    const split = tactics[a].priority / (tactics[a].priority + tactics[b].priority);
+    return 1 - roll() ** 2 >= split ? b : a;
+}
+
 export function moves(f: Fight, s: World, skills: string[] = []) {
     if (!f.visible) return ['37', '32', '34', 'wait'];
     return [
         ...(weapon(s) === '弹弓' && slingShot(f.range, skills.includes('91.16'), 0, false).allowed ? ['41'] : []),
-        ...(f.range <= 1 ? ['33', '44', '43'] : ['28', '30']),
+        ...(f.range <= (weapon(s) === '撬棍' ? 2 : 1) ? ['33'] : []),
+        ...(f.range > 1 ? ['28','30'] : []),
+        ...(f.range <= 3 ? ['44'] : []), '43',
         '29',
         '32',
         '31',
@@ -65,6 +94,11 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const log: string[] = [];
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
+    const light = tileLight(s);
+    const retreat = f.hp < 30 && !f.ambush && f.range === 1;
+    const response = f.range > 1 ? decide('approach',roll) :
+        retreat ? (roll() < 0.5 ? '29' : decide('defend',roll)) : '33';
+    const opposed = response === '43' || response === '44' ? defense[response] : 0;
     if (move === '37' || move === '31') {
         if (dog) {
             dog.hp = f.hp;
@@ -86,21 +120,25 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
             const ammo = s.pack.find((a) => a.id === '86.8')!;
             if (--ammo.n === 0) s.pack.splice(s.pack.indexOf(ammo), 1);
         }
-        const hit =
-            (equipped === '撬棍' ? 26 : equipped === '玻璃小刀' ? 24 : equipped === '弹弓' ? 20 : 15) +
-            (skills.includes(move === '41' ? '91.16' : '91.3') ? 6 : 0) +
-            (skills.includes('91.8') ? 4 : 0) +
-            (f.opening && !f.ambush ? 15 : 0);
         const trained = skills.includes(move === '41' ? '91.16' : '91.3');
-        const landed = move !== '41' || f.ambush || roll() <= slingShot(f.range, trained,
-            tileLight(s) - (skills.includes('91.10') ? 0.1 : 0.5), s.cloud === 2).chance;
+        const delta = light - (skills.includes('91.10') ? 0.1 : 0.5);
+        const chance = move === '41' ? slingShot(f.range, trained, delta, s.cloud === 2).chance
+            : meleeChance(opposed, delta);
+        const landed = f.ambush || roll() <= chance;
+        let hit = 20 + (trained ? 6 : 0);
+        if (equipped !== '弹弓') {
+            const mult = 0.5 + (trained ? 0.5 : 0) + (skills.includes('91.8') ? 0.5 : 0);
+            const wound = strike(equipped, mult, roll);
+            hit = Math.round((wound.cut + wound.blunt) * 100);
+        }
+        if (f.ambush) hit *= 2;
         f.ambush = false;
         if (landed) f.hp -= hit;
         if (equipped !== '拳头') {
             const broken = useGear(s, '手持', trained ? 1 : 2);
             if (broken) log.push(broken);
         }
-        log.push(landed ? '击中狗人，造成 ' + hit + ' 点伤害' : '石子没有击中狗人');
+        log.push(landed ? '击中狗人，造成 ' + hit + ' 点伤害' : '没有击中狗人');
         f.opening = false;
     }
     if (f.hp <= 0) {
@@ -112,33 +150,40 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         s.message = '狗人倒下了。' + (loot ? '可以在营地用小刀分割尸体。' : '地面已满。');
         return;
     }
-    if (f.range > 1) {
-        f.range--;
-        f.last = '前进';
-        log.push('狗人逼近');
+    if (response === '33') f.visible = true;
+    if (response === '28' || response === '30') {
+        f.range = Math.max(1, f.range - (response === '30' ? 2 : 1));
+        f.last = response === '30' ? '冲锋' : '前进';
+        log.push('狗人' + f.last);
+    } else if (response !== '33') {
+        if (response === '29') f.range++;
+        f.last = response === '29' ? '后退' : response === '44' ? '格挡' : '躲闪';
+        log.push('狗人' + f.last);
     } else {
-        f.visible = true;
         f.last = '攻击';
-        const loss = guard
-            ? 0
-            : Math.max(
-                  1,
-                  11 - (s.gear['护甲'] ? 5 : 0) - (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0),
-              );
-        s.health = Math.max(0, s.health - loss);
-        if (loss >= 5) {
-            injure(s, '上臂');
-            log.push('上臂抓伤出血');
-        }
-        if (loss && s.gear['护甲']) {
-            const broken = wear(s, '护甲', 0.05);
-            if (broken) log.push(broken);
-        }
-        log.push(guard ? '挡住攻击，下次反击增强' : '狗人扑击，健康 -' + loss);
-        f.opening = guard;
+        const protection = (guard ? defense[move] : 0) + (skills.includes('91.3') ? 0.2 : 0);
+        const landed = f.range <= 1 && roll() <= meleeChance(protection, light - 0.1);
+        if (landed) {
+            const wound = strike('爪子',0.5,roll);
+            const trauma = Math.round(100 * (wound.cut + wound.blunt));
+            const loss = Math.max(0, trauma - (s.gear['护甲'] ? 5 : 0) -
+                (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0));
+            s.health = Math.max(0, s.health - loss);
+            if (loss >= 5) {
+                injure(s,'上臂');
+                log.push('上臂抓伤出血');
+            }
+            if (loss && s.gear['护甲']) {
+                const broken = wear(s,'护甲',0.05);
+                if (broken) log.push(broken);
+            }
+            log.push('狗人扑击，健康 -' + loss);
+        } else log.push('狗人的攻击落空');
+        if (move === '43' && roll() < (s.movesPerTurn - 3) * 0.1) f.range++;
         f.cover = false;
     }
-    s.energy = Math.max(0, s.energy - (move === '30' ? 5 : 1));
+    const fatigue = tactics[move as keyof typeof tactics]?.fatigue ?? (move === '33' ? 3 : 1);
+    s.energy = Math.max(0, s.energy - fatigue);
     s.message = log.join(' · ');
     f.choice = '';
     f.round++;

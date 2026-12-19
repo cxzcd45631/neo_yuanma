@@ -1211,7 +1211,7 @@ function battle() {
         62: '= ' + weapon(s),
         74: '目前所选的应对行动:\n' + title,
         85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + weapon(s),
-        86: '状态: 健康 ' + s.health + '\n' + (f.opening ? '反击机会' : '精神 ' + s.energy),
+        86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + s.energy),
         90: f.visible ? '狗人' : '?',
         92: f.visible ? f.last + '\n\n\n无\n是\n利爪' : '\n\n\n?\n否\n?',
         93: f.visible ? '状态: 健康 ' + f.hp : '状态: ?',

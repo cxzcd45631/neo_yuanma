@@ -92,6 +92,7 @@ export async function initWorld(
             };
         }),
     );
+    for (const row of loot) tables.set(row.id, row.aTreasures ?? '');
     readRecipes(types, recipes, ingredients, loot);
 }
 
@@ -423,67 +424,64 @@ export function searchStats(s: World, skills: string[] = [], light = tileLight(s
         quiet: percent(1 - noise * proximity),
     };
 }
-// Supported entries of treasuretable.xml 153, 45 and the botany bonus (52).
-export function forestResources(botany: boolean, roll = Math.random): [string, number][] {
-    const drops: [string, number][] = [['13.2', 10], ['13.0', 10], ['13.1', 1]];
-    if (roll() < 0.3) drops.push(['98.1', 1 + Math.floor(roll()*2)]);
-    if (roll() < 0.1) drops.push(['98.2', 1 + Math.floor(roll()*2)]);
-    if (botany && roll() < 0.6) drops.push(['101.12', 4 + Math.floor(roll()*7)]);
+type Drops = [string, number][];
+const tables = new Map<string, string>();
+
+// TreasureGroup.GenerateTreasure rolls comma groups independently. Alternatives
+// separated by | share one cumulative roll, including unsupported items.
+export function drawLoot(table: string, roll = Math.random, depth = 0): Drops {
+    const drops: Drops = [];
+    if (depth > 12) return drops;
+    for (const group of (tables.get(table) ?? '').split(',')) {
+        let ticket = roll();
+        for (const rule of group.split('|')) {
+            const [id,chance,amount] = rule.split('x');
+            if (!amount || (ticket -= Number(chance)) >= 0) continue;
+            const [low,high=low] = amount.split('-').map(Number);
+            const n = low + Math.round(roll() * (high-low));
+            if (!id.includes('.')) {
+                for (let i=0;i<n;i++) drops.push(...drawLoot(id,roll,depth+1));
+            } else if (kinds[id] && n > 0) drops.push([id,n]);
+            break;
+        }
+    }
     return drops;
 }
 
-export function search(s: World, skills: string[] = []) {
+export function siteTable(site: string) {
+    return places.get(site)?.vLoot.split(',')[0];
+}
+
+export function search(s: World, skills: string[] = [], roll = Math.random) {
     if (!sites(s).some((a) => a.key === s.site)) return '请选择地点。';
     if (s.searched.includes(location(s))) return '这里已经搜过了。';
     if (s.ap <= 0) return '行动点不足，按空格结束回合。';
-    const code = map[s.y][s.x];
-    const drops: [string, number][] =
-        code === 8
-            ? [
-                  ['86.6', 5],
-                  ['98.1', 2],
-                  ['4.2', 2],
-                  ['86.1', 3],
-                  ['13.0', 1],
-              ]
-            : [4, 10, 26, 30].includes(code)
-              ? forestResources(skills.includes('91.12'))
-              : [7, 9, 11, 15].includes(code)
-                ? [
-                      ['4.2', 2],
-                      ['86.1', 3],
-                      ['13.0', 1],
-                      ['86.6', 3],
-                  ]
-                : [
-                      ['86.8', 3],
-                      ['101.12', 1],
-                  ];
-    if (s.site === 'Cryo01' || s.site === 'Garage01') drops.push(['23.0', 1]);
-    if (s.site === 'Forest01' || s.site === 'Office01') drops.push(['100.0', 1]);
-    if (s.site === 'Apt02' || s.site === 'Grass01') drops.push(['100.1', 1]);
-    if (s.site === 'Cryo01') drops.push(['5.3', 2], ['78.1', 1]);
-    if (s.site === 'Forest01' || s.site === 'Apt02') drops.push(['78.7', 1]);
-    if (s.site === 'Office01' || s.site === 'Garage01') drops.push(['78.2', 1]);
-    if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.3', 2], ['55.4', 1]);
-    if (s.site === 'Grass01') drops.push(['98.2', 2]);
-    if (s.site === 'Cryo01' || s.site === 'Garage01') drops.push(['39.0', 1], ['32.0', 1]);
-    if (s.site === 'Cryo01' || s.site === 'Apt02') drops.push(['55.2', 2]);
     const stats = searchStats(s, skills);
-    if (Math.random() * 100 < stats.loot) drops.push(['86.8', 3]);
-    if (s.site !== 'Forest01' && stats.loot >= 50) drops.push(['98.1', 1]);
+    const table = siteTable(s.site);
+    const accident = roll()*100 >= stats.safe;
+    const drops: Drops = [];
+    // Wood is a separate terrain resource. The opening and grassland still use
+    // their existing supplies until those encounters have reference captures.
+    if (s.site === 'Forest01') drops.push(...drawLoot('153',roll));
+    if (s.site === 'Cryo01') drops.push(['86.6',5],['98.1',2],['4.2',2],['86.1',3],['13.0',1],
+        ['23.0',1],['5.3',2],['78.1',1],['55.3',2],['55.4',1],['39.0',1],['32.0',1],['55.2',2]);
+    if (s.site === 'Grass01') drops.push(['86.8',3],['101.12',1],['100.1',1],['98.2',2]);
+    if (table && !accident && roll()*100 < stats.loot) {
+        drops.push(...drawLoot(table,roll));
+        if (s.site === 'Forest01' && skills.includes('91.12')) drops.push(...drawLoot('52',roll));
+    }
     const next = structuredClone(ground(s));
     for (const [id, n] of drops) if (!insert(next, id, n, false)) return '地面空间不足。';
     s.ground[location(s)] = next;
     s.searched.push(location(s) + '/' + s.site);
     s.found = drops;
     s.ap = Math.max(0, s.ap - 1);
-    s.message = '搜寻完成，按 Q 查看地面物品。';
-    if (Math.random() * 100 >= stats.safe) {
+    s.message = drops.length ? '搜寻完成，按 Q 查看地面物品。' : '没有找到可用物品。';
+    if (accident) {
         s.energy = Math.max(0, s.energy - 10);
         s.message += ' 搜寻遇险，精神 -10。';
     }
-    if (Math.random() * 100 >= stats.quiet) {
+    if (roll() * 100 >= stats.quiet) {
         const target = nearby(s, false).find(
             (t) =>
                 t.distance === 1 &&

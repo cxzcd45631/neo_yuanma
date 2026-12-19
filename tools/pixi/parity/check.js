@@ -1,6 +1,6 @@
 import {initData} from '../story';
-import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, forestResources, search, sites, advance} from '../exploration';
-import {slingShot, encounter, resolve} from '../combat';
+import {book, craft, planRecipe, slotsByItem, wear, useGear, mass, searchStats, freshWorld, kinds, tendFire, ground, insert, cook, butcher, drawLoot, siteTable, search, sites, advance} from '../exploration';
+import {strike, meleeChance, defense, tactics, decide, slingShot, encounter, resolve} from '../combat';
 import {exposure, sky} from '../climate';
 import {injure, pain, treat, tickWound, recover} from '../medicine';
 import {cooking, consume, decay, illness} from '../provisions';
@@ -16,7 +16,7 @@ window.compare = async r => {
     }
     check('complete',r.done,true);
     // A truncated capture must not silently reduce the number of comparisons.
-    for (const [group,count] of [['recipe',27],['gear',7],['search',32],['sling',6],['decay',5],['move',1]]) {
+    for (const [group,count] of [['strike',4],['guard',2],['decision',2],['drops',4],['recipe',27],['gear',7],['search',32],['sling',6],['decay',5],['move',1]]) {
         if (Object.keys(r).filter(k=>k.startsWith(group+'/')).length<count)
             throw Error('Missing reference events: '+group);
     }
@@ -171,12 +171,40 @@ window.compare = async r => {
     advance(waiting,'wait');
     check('base/hour',[(80-waiting.food)*r.base[0]/100,(80-waiting.water)*r.base[1]/100],r.base.slice(2,4));
     const ids = drops => drops.map(([id])=>id).sort();
-    const resources = ids(forestResources(false,()=>0.99));
+    const resources = ids(drawLoot('153',()=>0));
     check('loot/153',resources,Object.keys(r['loot/153']).sort());
-    const normal = ids(forestResources(false,()=>0));
-    check('loot/45',normal.filter(id=>!resources.includes(id)),Object.keys(r['loot/45']).filter(id=>id.startsWith('98.')).sort());
-    check('loot/52',ids(forestResources(true,()=>0)).filter(id=>!normal.includes(id)),
-        Object.keys(r['loot/52']).filter(id=>id==='101.12'));
+    for (const id of ['45','52']) {
+        const supported=Object.keys(r['loot/'+id]).filter(id=>kinds[id]).sort();
+        check('loot/'+id,[...new Set(ids(drawLoot(id,()=>0)))],supported);
+    }
+    // Compare observed supported IDs with a reproducible sample from the same table.
+    let seed=17;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    for (const [id,site] of Object.entries({50:'Apt02',53:'Office01',55:'Forest01',58:'Garage01'})) {
+        const [table,observed]=r['drops/'+id];
+        const actual=siteTable(site);
+        const generated=new Set();
+        for(let i=0;i<3000;i++) for(const [item] of drawLoot(actual,random)) generated.add(item);
+        const supported=Object.keys(observed).filter(item=>kinds[item]);
+        check('drops/'+id,[Number(actual),supported.length>0,supported.filter(item=>!generated.has(item))],
+            [table,true,[]]);
+    }
+    for(const [id,name] of Object.entries({1:'拳头',7:'爪子',11:'撬棍',22:'玻璃小刀'})) {
+        const [reach,mult,cut,blunt]=r['strike/'+id];
+        const avg=strike(name,mult,()=>0.5);
+        check('strike/'+id,[avg.reach,Math.abs(avg.cut-cut)<0.015,Math.abs(avg.blunt-blunt)<0.015],[reach,true,true]);
+    }
+    for(const [condition,move] of [[153,'43'],[154,'44']]) {
+        const [delta,base,light,rate]=r['guard/'+condition];
+        check('guard/'+condition,[defense[move],Math.abs(meleeChance(base+defense[move],light)-rate)<0.05],[delta,true]);
+    }
+    for(const [group,a,b] of [['approach','28','30'],['defend','43','44']]) {
+        const [first,last,rate,costA,costB]=r['decision/90.'+a];
+        let count=0;
+        for(let i=0;i<2000;i++) if(decide(group,()=>(i+0.5)/2000)===b) count++;
+        check('decision/'+group,[tactics[a].priority,tactics[b].priority,Math.abs(count/2000-rate)<0.05,
+            tactics[a].fatigue,tactics[b].fatigue],[first,last,true,costA,costB]);
+    }
     const forest=world();
     forest.site='Forest01';
     for (forest.y=160;forest.y<170;forest.y++) if(sites(forest).some(site=>site.key===forest.site)) break;
@@ -184,9 +212,24 @@ window.compare = async r => {
     if(searchError) throw Error(searchError);
     check('forest ground',ground(forest).map(a=>a.id).filter(id=>resources.includes(id)).filter((id,i,a)=>a.indexOf(id)===i).sort(),resources);
 
+    // Integration checks for the modeled duel. Both guards can fail, neither
+    // grants a damage bonus, and the same roll can beat dodge but not block.
+    const duel=(choice,roll,ambush=false)=>{
+        const state=world();
+        state.fight={...encounter([20,164]),visible:true,range:1,choice,ambush,opening:ambush};
+        resolve(state,[],()=>roll);
+        return state;
+    };
+    const blocked=duel('44',0.5), dodged=duel('43',0.5);
+    if (blocked.health!==100 || dodged.health>=100 || blocked.fight.opening || dodged.fight.opening)
+        throw Error('Guard resolution');
+    if (duel('44',0.2).health>=100 || duel('43',0.8).health!==100)
+        throw Error('Guard should depend on the attack roll');
+    const base=duel('33',0.5), hidden=duel('33',0.5,true);
+    if (60-hidden.fight.hp!==2*(60-base.fight.hp)) throw Error('Ambush wound multiplier');
     const fight=world();
     fight.fight={...encounter([20,164]),visible:true,range:1,opening:true,ambush:true,choice:'33',hp:1};
-    resolve(fight,[]);
+    resolve(fight,[],()=>0.5);
     check('ambush/hit',fight.fight===null,r.ambush[1]);
     check('loot/396',ground(fight).map(a=>a.id),Object.keys(r['loot/396']));
     const u=world();
