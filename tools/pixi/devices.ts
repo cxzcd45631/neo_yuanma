@@ -1,4 +1,4 @@
-import { drawLoot, insert, kinds, moveStack, type Stack } from './exploration';
+import { drawLoot, insert, kinds, moveStack, type Stack, type World } from './exploration';
 
 type Row = Record<string, string>;
 const definitions = new Map<string, Row>();
@@ -42,32 +42,33 @@ export function storeInside(parent: Stack, item: Stack, from: Stack[], x?: numbe
 
 // Search rolls equipment contents separately from the outer site table.
 export function insertFound(list: Stack[], id: string, n: number, roll: () => number) {
-    if (!kinds[id].capacity || !(id.startsWith('33.') || switchTarget(id) || profile(id))) {
+    if (!kinds[id].capacity || !(/^(10|28|29|30|33|60)\./.test(id) || switchTarget(id) || profile(id))) {
         return insert(list, id, n, false);
     }
     const table = definitions.get(id)!.nTreasureID;
     while (n > 0) {
         const count = Math.min(n, kinds[id].max);
         const item: Stack = { id, n: count, x: 0, y: 0 };
-        fillPower(item, table, roll);
+        fillEquipment(item, table, roll);
         if (!insert(list, id, count, false, undefined, undefined, item)) return false;
         n -= count;
     }
     return true;
 }
 
-function fillPower(item: Stack, table: string, roll: () => number) {
+function fillEquipment(item: Stack, table: string, roll: () => number) {
     const size = capacity(item);
     if (!size || !table || table === '3') return;
     const inside: Stack[] = [];
     for (let i = 0; i < item.n; i++) {
         for (const [id, n] of drawLoot(table, roll)) {
-            if (id !== '10.3' && !(id.startsWith('33.') && !item.id.startsWith('33.'))) continue;
+            if (!/^(10|33|35)\./.test(id) && !['86.8', '86.9'].includes(id)) continue;
             if (accepts(item, { id, n, x: 0, y: 0 })) insert(inside, id, n, size);
         }
     }
     for (const a of inside) {
-        if (a.id.startsWith('33.')) fillPower(a, definitions.get(a.id)!.nTreasureID, roll);
+        if (a.id.startsWith('33.') || a.id === '10.2')
+            fillEquipment(a, definitions.get(a.id)!.nTreasureID, roll);
     }
     if (inside.length) item.inside = inside;
 }
@@ -155,4 +156,68 @@ export function powerInfo(a: Stack) {
 
 export function prepareTester(a: Stack) {
     a.inside = [{ id: '33.1', x: 0, y: 0, n: 1, inside: [{ id: '10.3', x: 0, y: 0, n: 1 }] }];
+}
+
+// Equipped containers retain their own inventory when moved between slots.
+export function equipped(s: World, slot: string): Stack {
+    return { id: s.gear[slot], inside: s.loaded?.[slot], x: 0, y: 0, n: 1 };
+}
+export function tickEquipment(s: World) {
+    tickDevices(s.pack);
+    for (const list of Object.values(s.ground)) tickDevices(list);
+    for (const slot of Object.keys(s.loaded)) {
+        if (!s.gear[slot]) continue;
+        const a = equipped(s, slot);
+        tickDevices([a]);
+        s.gear[slot] = a.id;
+    }
+}
+export function lighting(s: World) {
+    const id = s.gear['照明'];
+    return ['34.1', '8.18', '8.19'].includes(id) && units(equipped(s, '照明')) > 0 ? 0.8 : 0;
+}
+export function minimumLight(s: World, skills: string[]) {
+    return skills.includes('91.10') || (s.gear['眼部'] === '102.3' && units(equipped(s, '眼部'))) ? 0.1 : 0.5;
+}
+const apps: Record<string, string[]> = {
+    '8.9': ['35.4', '35.5', '8.18'],
+    '8.13': ['35.6', '35.7', '8.19'],
+};
+export function flashlightMode(a: Stack) {
+    const app = apps[a.id];
+    if (app && units(a) && a.inside?.some((b) => b.id === app[0])) return app[2];
+    return Object.keys(apps).find((id) => apps[id][2] === a.id);
+}
+export function navigation(s: World) {
+    return [...s.pack, equipped(s, '照明')].some((a) => {
+        const app = apps[a.id] ?? apps[flashlightMode(a) ?? ''];
+        return app && units(a) > 0 && a.inside?.some((b) => b.id === app[1]);
+    });
+}
+
+export function requirements(ids = '') {
+    return ids
+        .split(',')
+        .filter(Boolean)
+        .map((id) => {
+            const p = profiles.get(id)!;
+            return { id: p.strItemID, count: +p.fPerUse };
+        });
+}
+export function enough(a: Stack, id: string, count: number) {
+    return id === '10.3'
+        ? units(a) >= count
+        : (a.inside ?? []).reduce((v, b) => v + (b.id === id ? b.n : 0), 0) >= count;
+}
+export function spend(a: Stack, id: string, count: number) {
+    if (id === '10.3') return drain(a, count);
+    const list = a.inside ?? [];
+    for (const b of [...list]) {
+        if (b.id !== id) continue;
+        const n = Math.min(count, b.n);
+        b.n -= n;
+        count -= n;
+        if (!b.n) list.splice(list.indexOf(b), 1);
+        if (!count) break;
+    }
 }

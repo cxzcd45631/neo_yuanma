@@ -1,18 +1,18 @@
-import { capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
+import { navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
 import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
-import { encounter as startFight, moves, weapon, weaponMorale, foeAttack, resolve } from './combat';
+import { encounter as startFight, moves, weapon, threatOf, rangedMode, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites,
     searchStats,
-    terrainCost, terrainCode, tileLight, searchText,
+    terrainCost, terrainCode, tileLight, limitDarkTravel, searchText,
     slotsByItem,
     equip,
-    removeGear,
+    removeGear, unloadWeapon,
     advance,
     type Activity,
     campOptions,
@@ -555,7 +555,7 @@ function endTurn(activity: Activity = 'wait') {
     populate(s, passable);
     const foe = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
         cost: terrainCost,
-        threat: weaponMorale[weapon(s)] + (game.skills.includes('91.3') ? 0.3 : 0),
+        threat: threatOf(s) + (game.skills.includes('91.3') ? 0.3 : 0),
         value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
         deposit: (home, item) => {
             const floor = structuredClone(s.ground[key(home)] ?? []);
@@ -927,6 +927,7 @@ function landscape(mini: boolean) {
                         visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3 };
                 }
                 takeStep(s, t, Number(type.nTerrainCost), game.skills);
+                limitDarkTravel(s, game.skills);
                 if (s.fight) {
                     s.hiding = s.running = false;
                     s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
@@ -1011,8 +1012,8 @@ function inventory() {
         add(null, 925, 39, size[0] * 20, size[1] * 20);
     }
     const load = weight(s);
-    label('负重 ' + load.toFixed(2) + ' / 100 kg', 925, 243, 415, 40, load >= 25 ? 0xffab52 : 0xffffff);
-    if (!pocket) label('Shift + 点击\n装备或打开容器', 1135, 112, 218, 92);
+    if (!pocket || !flashlightMode(pocket)) label('负重 ' + load.toFixed(2) + ' / 100 kg', 925, 243, 415, 40, load >= 25 ? 0xffab52 : 0xffffff);
+    if (!pocket) label('Shift + 点击打开\n拖到人物上装备\n拖到武器上装弹', 1135, 100, 218, 118).text!.size=25;
     if (pocket) {
         const parent = parentOf(s.pack, pocket);
         const back = label(parent ? ' 返回上层' : ' 返回背包', size[0] <= 4 ? 1010 : 1140, 46, 120, 34);
@@ -1025,6 +1026,13 @@ function inventory() {
                 toggleDevice(pocket) ? changed() : notify('请装入电量充足的电池。'),
             );
         }
+        const mode=flashlightMode(pocket);
+        if(mode){
+            const app=label('手电应用',1140,239,160,35);
+            app.solid=true;
+            app.background='#354339';
+            action(app,'切换照明模式',()=>{ pocket.id=mode;changed(); });
+        }
         back.text!.size = 26;
         back.background = '#354339';
         back.solid = true;
@@ -1033,10 +1041,18 @@ function inventory() {
             refresh();
         });
     }
-    for (const [i, slot] of ['手持', '肩背', '颈部', '上衣', '外套', '护甲'].entries()) {
+    if (s.loaded['手持']?.length) {
+        const text=s.loaded['手持'].map(a=>kinds[a.id].name+' ×'+a.n).join('、');
+        const button=label('卸弹',1155,277,138,26);
+        button.text!.size=23;
+        button.solid=true;
+        button.background='#354339';
+        action(button,text+' · 卸到地面',()=>unloadWeapon(s)?changed():notify('地面空间不足。'));
+    }
+    for (const [i, slot] of ['手持', '肩背', '颈部', '上衣', '外套', '护甲','照明','眼部'].entries()) {
         const id = s.gear[slot],
-            y = 302 + (i % 3) * 92,
-            x = i < 3 ? 930 : 1155;
+            y = i>=6?565:302 + (i % 3) * 92,
+            x = i < 3 || i===6 ? 930 : i===7 ? 1210 : 1155;
         label(slot, x, y, 90, 34);
         if (!id) continue;
         const k = kinds[id],
@@ -1044,7 +1060,7 @@ function inventory() {
         icon.scaleImage = icon.solid = true;
         const percent = Math.ceil((s.condition[slot] ?? 1) * 100);
         label(percent + '%', x, y + 32, 75, 25, percent <= 25 ? 0xff7540 : 0xc5d5c9).text!.size = 23;
-        action(icon, k.name + ' · 点击卸到地上，Shift 点击放回背包', (shift) => unload(slot, shift));
+        action(icon, k.name + powerInfo(equipped(s,slot)) + ' · 点击卸到地上，Shift 点击放回背包', (shift) => unload(slot, shift));
     }
     for (const pack of [false, true]) {
         const list = pack ? carried : ground(s);
@@ -1067,7 +1083,7 @@ function inventory() {
                 e,
                 k.name + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a),
                 (shift) => {
-                    if (shift && pack && capacity(a) && !slotsByItem[a.id] && !remedies[a.id]) {
+                    if (shift && pack && capacity(a) && (!slotsByItem[a.id] || !!switchTarget(a.id) || !!pocket) && !remedies[a.id]) {
                         openBag = a;
                         refresh();
                         return;
@@ -1099,6 +1115,10 @@ function inventory() {
                     changed();
                 },
                 (px, py) => {
+                    if (px>=1004 && px<1144 && py>=302 && py<372 && s.loaded['手持']) {
+                        if (!storeInside(equipped(s,'手持'),a,list)) return notify('弹药不匹配或已装满。');
+                        return changed();
+                    }
                     if (slotsByItem[a.id] && px >= 480 && px < 925 && py < 620)
                         return equip(s, a) ? changed() : notify('无法换装，空间不足。');
                     const dest = px >= 925 && px < 1125 && py >= 39 && py < 239;
@@ -1499,10 +1519,11 @@ function battle() {
     const options = moves(f, s, game.skills);
     const info = (id: string) =>
         id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
-    const title = f.choice ? info(f.choice).name : '战斗';
+    const shot=rangedMode(s);
+    const title = f.choice==='41' && shot ? shot.name : f.choice ? info(f.choice).name : '战斗';
     const fields: Record<number, string> = {
         6: '行动点: ' + s.ap.toFixed(2) + '/4',
-        62: '= ' + weapon(s),
+        62: '= ' + (shot?.name ?? weapon(s)),
         74: '目前所选的应对行动:\n' + title,
         85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + weapon(s),
         86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + s.energy),
@@ -1531,7 +1552,7 @@ function battle() {
             f.choice = selected ? '' : id;
             changed();
         };
-        action(e, item.name, choose, (dx, dy) => {
+        action(e, id==='41' && shot ? shot.name + ' · 射程 ' + shot.range : item.name, choose, (dx, dy) => {
             if (dy >= 362 && dy < 602 && (selected ? dx >= 67 && dx < 507 : dx >= 529 && dx < 969))
                 choose();
         });
@@ -1624,8 +1645,12 @@ async function world() {
     for (const e of frame.elements)
         if (e.text?.value.startsWith('行动点:')) e.text.value = '行动点: ' + s.ap.toFixed(2) + '/4';
     if (scene === 'map2' || scene === 'minimap') landscape(scene === 'minimap');
+    if ((scene==='map2'||scene==='minimap') && navigation(s)) {
+        const gps=label('GPS  '+s.x+' / '+s.y,1100,20,232,38);
+        gps.background='#263e35';
+    }
     if (scene === 'bag') inventory();
-    for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + weapon(s);
+    for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + (rangedMode(s)?.name ?? weapon(s));
     if (scene === 'body') medicalPanel();
     if (scene === 'traits') skillGrid();
     if (scene === 'craft') await crafting();

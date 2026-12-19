@@ -318,7 +318,7 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
     }
     s.ground[key] = output;
     s.pack = clean(pack);
-    for (const slot of Object.keys(s.gear)) if (!gear[slot]) delete s.components[slot];
+    for (const slot of Object.keys(s.gear)) if (!gear[slot]) { delete s.components[slot]; delete s.loaded[slot]; }
     s.gear = gear;
     s.condition = condition;
     if (fire) s.fires[key] = fire;

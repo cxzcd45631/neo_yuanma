@@ -187,3 +187,5 @@ PORT=8765 python tools/layout/console/check.py --catalog /tmp/catalog.json
 脚本自动进入地图，每批发送 12 条请求。物品记录包含请求的 id 和原版 DataHandler.GetItem 实际返回的 type。配方记录包含候选输入 ids、无候选的材料条件 missing、原版 Recipe.Validate 的 outputs 和耗时 hours。测试物品不放入玩家地图。旧报纸、配方纸条和随机产出可能每次不同。当前 537 个物品均能实例化，105 条配方中 103 条返回产物。更换数据后先检查 failure 和 missing，再决定是否更新 tools/pixi/parity/catalog.json。
 
 批量验证还会用 33.1（AA 电池）和 10.3（电量）实测 19.4 水质检测器及 34.1 手电筒的装填限制、递归电量查询和放电，检查手电筒耗尽后是否切换为 34.0。若有 failure，先写出采集文件供排查，再以非零状态退出。
+
+同一命令还验证猎枪 60.1、左轮 30.0、高斯步枪 60.10。使用空武器运行 AttackMode.IsLoaded 和 Discharge，检查空仓、装填、射击扣除弹药，以及高斯步枪缺电和消耗 10 格电量的行为。

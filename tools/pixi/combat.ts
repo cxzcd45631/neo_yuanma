@@ -1,3 +1,4 @@
+import {enough, equipped, spend, minimumLight, tickEquipment, lighting} from './devices';
 import { healing, restoreBlood, tickWound, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
 import { metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
 import { key, species, type Dog, type Roamer } from './tracking';
@@ -31,24 +32,28 @@ export function encounter(origin: [number, number], kind = 1): Fight {
         last: '',
     };
 }
+export function rangedMode(s:World) {
+    const held=equipped(s,'手持');
+    for (const id of itemAttackModes.get(held.id)??[]) {
+        const mode=attackModes.get(id);
+        if(mode?.type===1 && mode.ammo.length && mode.ammo.every(p=>enough(held,p.id,p.count))) return mode;
+    }
+    // Legacy sling saves keep loose stones in the pack.
+    if(held.id==='29.0' && s.pack.some(a=>a.id==='86.8'))return attackModes.get(34);
+}
 export function weapon(s: World) {
-    if (
-        s.fight?.visible &&
-        s.fight.range > 1 &&
-        s.gear['手持'] === '29.0' &&
-        s.pack.some((a) => a.id === '86.8')
-    )
-        return '弹弓';
+    if(s.fight?.visible && s.fight.range>1 && rangedMode(s))
+        return s.gear['手持']==='29.0'?'弹弓':'远程武器';
     return s.gear['手持'] === '21.0' ? '玻璃小刀' : s.gear['手持'] === '23.0' ? '撬棍' : '拳头';
 }
 // CombatPair.EffectiveRange, InRange and CheckAttack, attack mode 34.
 export function slingShot(range: number, trained: boolean, light: number, wet: boolean,
-                          defense = 0, cover = 0) {
+                          defense = 0, cover = 0, reach = 25) {
     const effective = range * (trained ? 1 : 2);
-    const fraction = effective / 26;
+    const fraction = effective / (reach + 1);
     const accuracy = (1 - defense + (light - (wet ? 0.15 : 0)) * fraction)
         * (1 - fraction) * (1 - cover);
-    return { allowed: effective <= 25, chance: Math.max(0.05, Math.min(1, accuracy)) };
+    return { allowed: effective <= reach, chance: Math.max(0.05, Math.min(1, accuracy)) };
 }
 
 // AttackMode.GetWoundLevel: independent RAND_MID samples for cuts and blunt trauma.
@@ -103,7 +108,7 @@ export function decide(pair: 'approach' | 'defend', roll = Math.random) {
 // AttackMode.fMorale. The single-opponent model uses each species' attack mode
 // and distance, with pain and stun penalties instead of a fixed HP cutoff.
 // Dogmen roll condition 149 (brave, +0.3 hidden); looters condition 150 (timid, -0.3).
-export const weaponMorale = {拳头:0.05, 爪子:0.5, 撬棍:0.25, 玻璃小刀:0.3, 弹弓:0.2, 脚踢:0};
+export const weaponMorale = {拳头:0.05, 爪子:0.5, 撬棍:0.25, 玻璃小刀:0.3, 远程武器:0.2, 弹弓:0.2, 脚踢:0};
 export const adversaries = {
     1: { attack: species[1].attack, corpse: species[1].corpse },
     2: { attack: species[2].attack, corpse: species[2].corpse },
@@ -117,16 +122,20 @@ export function moraleMargin(s: World, skills: string[], brave: boolean, roll = 
     const courage=(kind === 2 ? ((timid || foe?.timid) ? -0.3 : 0) + (foe?.mood ?? 0) : (brave ? 0.3 : 0));
     const own=attack.morale + courage + jitter
         + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
-    const threat=weaponMorale[weapon(s)] + (skills.includes('91.3') ? 0.3 : 0)
+    const threat=threatOf(s) + (skills.includes('91.3') ? 0.3 : 0)
         + painMorale(pain(s)) - (f.ambush ? 1 : 0);
     return own - threat/Math.max(1,f.range);
 }
 
+export function threatOf(s: World) {
+    return weapon(s)==='远程武器' ? rangedMode(s)!.morale : weaponMorale[weapon(s)];
+}
 export function moves(f: Fight, s: World, skills: string[] = []) {
     if (unconscious(s)) return ['wait'];
+    const mode=rangedMode(s);
     if (!f.visible) return ['37', '32', '34', 'wait'];
     return [
-        ...(weapon(s) === '弹弓' && slingShot(f.range, skills.includes('91.16'), 0, false).allowed ? ['41'] : []),
+        ...(mode && f.range>1 && slingShot(f.range, skills.includes('91.16'), 0, false,0,0,mode.range).allowed ? ['41'] : []),
         ...(f.range <= (weapon(s) === '撬棍' ? 2 : 1) ? ['33'] : []),
         ...(f.range > 1 ? ['28','30'] : []),
         ...(f.range <= 3 ? ['44'] : []), '43',
@@ -151,6 +160,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     if (s.combatSeconds >= 3600) {
         s.combatSeconds -= 3600;
         s.turn++;
+        tickEquipment(s);
     }
     const out = unconscious(s);
     const { rate, blood } = healing(s, skills);
@@ -192,26 +202,33 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     if (move === '29') f.range++;
     if (move === '28' || move === '30') f.range = Math.max(1, f.range - (move === '30' ? 2 : 1));
     if (attack) {
-        const equipped = weapon(s);
-        if (move === '41') {
-            const ammo = s.pack.find((a) => a.id === '86.8')!;
-            if (--ammo.n === 0) s.pack.splice(s.pack.indexOf(ammo), 1);
+        const wielded = weapon(s);
+        const mode = move==='41' ? rangedMode(s) : undefined;
+        if(mode){
+            const held=equipped(s,'手持');
+            for(const cost of mode.ammo){
+                if(enough(held,cost.id,cost.count)) spend(held,cost.id,cost.count);
+                else spend({ ...held, inside:s.pack },cost.id,cost.count);
+            }
         }
         const trained = skills.includes(move === '41' ? '91.16' : '91.3');
-        const delta = light - (skills.includes('91.10') ? 0.1 : 0.5);
-        const chance = move === '41' ? slingShot(f.range, trained, delta, s.cloud === 2).chance
+        const delta = light - lighting(s) - minimumLight(s,skills);
+        const chance = move === '41' ? slingShot(f.range, trained, delta, s.cloud === 2,0,0,mode?.range).chance
             : meleeChance(opposed, delta);
         const landed = f.ambush || roll() <= chance;
         let hit = 20 + (trained ? 6 : 0);
-        if (equipped !== '弹弓') {
+        if (mode && wielded !== '弹弓') {
+            const wound=woundLevel(mode.cut,mode.blunt,1,roll);
+            hit=Math.round((wound.cut+wound.blunt)*100);
+        } else if (wielded !== '弹弓' && wielded !== '远程武器') {
             const mult = 0.5 + (trained ? 0.5 : 0) + (skills.includes('91.8') ? 0.5 : 0);
-            const wound = strike(equipped, mult, roll);
+            const wound = strike(wielded, mult, roll);
             hit = Math.round((wound.cut + wound.blunt) * 100);
         }
         if (f.ambush) hit *= 2;
         f.ambush = false;
         if (landed) { f.hp -= hit; f.stunned = hit >= 50; }
-        if (equipped !== '拳头') {
+        if (wielded !== '拳头') {
             const broken = useGear(s, '手持', trained ? 1 : 2);
             if (broken) log.push(broken);
         }

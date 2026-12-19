@@ -1,3 +1,4 @@
+import {checkEquipment} from './equipment';
 import {checkCatalog} from "./catalog";
 import catalog from "./catalog.json";
 import { replay } from "./replay";
@@ -349,6 +350,7 @@ window.compare = async (r, stages) => {
         check(k,[distance({x,y},d),visited.has(key(d))],[distance({x,y},{x:nx,y:ny}),allowed]);
     }
     checkCatalog(catalog,check);
+    checkEquipment(check);
     if(stages) {
         const original = Math.random;
         Math.random = () => 0.5;

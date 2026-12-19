@@ -433,6 +433,23 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(1060,60,'bag')
     click(1190,206,'bag')
     assert saved()['world']['pack'][0]['id']=='34.0'
+    page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({scene:'bag',skills:[],event:2115,visited:[2],selected:[],world:{pack:[{id:'30.0',x:0,y:0,n:1},{id:'10.7',x:6,y:0,n:3},{id:'34.1',x:0,y:4,n:1,inside:[{id:'33.1',x:0,y:0,n:1,inside:[{id:'10.3',x:0,y:0,n:4}]}]}]}}))""")
+    click(740,51,'bag')
+    shiftclick(935,49)
+    click(1055,49,'bag',drag=(1020,316))
+    click(935,129,'bag',drag=(665,310))
+    w=saved()['world']
+    assert w['loaded']['手持'][0]['n']==3 and w['gear']['照明']=='34.1'
+    page.reload()
+    ready('menu2')
+    click(740,51,'bag')
+    click(1190,288,'bag')
+    w=saved()['world']
+    assert not w['loaded']['手持'] and w['ground']['20,164'][0]['n']==3
+    assert w['loaded']['照明'][0]['inside'][0]['n']==4
+    assert not errors,errors
     original = saved()
     page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html?craftLab=1')
     ready('craft')

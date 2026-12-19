@@ -131,7 +131,8 @@ export function leaveTrail(s: World, to: Point, skills: string[]) {
 }
 
 export function visibility(s: World, skills: string[]) {
-    return 0.5 - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
+    const lamp=['34.1','8.18','8.19'].includes(s.gear?.['照明']);
+    return (lamp?1:0.5) - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
 }
 
 export function canDetect(

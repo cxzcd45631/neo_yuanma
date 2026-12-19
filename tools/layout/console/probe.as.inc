@@ -79,6 +79,25 @@
                   var srcItem:ItemInstance=DataHandler.GetItem(code,code!="19.4" && code!="34.1");
                   if(!srcItem)throw new Error("missing "+code);
                   if(!spec.recipe)row.type=srcItem.IDString;
+                  if(!spec.recipe && (code=="60.1" || code=="30.0" || code=="60.10")){
+                     var gun:ItemInstance=DataHandler.GetItem(code,false);
+                     var mode:AttackMode=DataHandler.GetAttackMode(code=="60.1"?2:(code=="30.0"?36:58));
+                     mode.Link(gun);
+                     if(mode.IsLoaded())throw new Error("empty weapon reported loaded");
+                     var roundItem:ItemInstance=DataHandler.GetItem(code=="60.1"?"10.0":(code=="30.0"?"10.7":"10.13"));
+                     if(!gun.AcceptsItem(roundItem))throw new Error("incompatible ammunition");
+                     gun.vItems.push(roundItem);
+                     if(code=="60.10"){
+                        var powerPack:ItemInstance=DataHandler.GetItem("33.7",false);
+                        if(mode.IsLoaded() || !gun.AcceptsItem(powerPack))throw new Error("gauss power check");
+                        gun.vItems.push(powerPack);
+                        for(var j:int=0;j<10;j++)powerPack.vItems.push(DataHandler.GetItem("10.3"));
+                     }
+                     if(!mode.IsLoaded())throw new Error("load failed");
+                     mode.Discharge();
+                     if(mode.IsLoaded() || gun.GetCharges("10.3").length || gun.GetCharges(roundItem.IDString).length)
+                        throw new Error("incorrect discharge");
+                  }
                   if(code=="19.4" || code=="34.1"){
                      var battery:ItemInstance=DataHandler.GetItem("33.1",false);
                      var unit:ItemInstance=DataHandler.GetItem("10.3");

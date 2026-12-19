@@ -1,4 +1,4 @@
-import { tickDevices, insertFound } from './devices';
+import { tickEquipment, insertFound, lighting, minimumLight, requirements } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
@@ -21,7 +21,7 @@ type Kind = {
     weight: number;
 };
 export const kinds: Record<string, Kind> = {};
-export type AttackModeData = { name: string; range: number; cut: number; blunt: number; morale: number; type: number };
+export type AttackModeData = { ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
 export const attackModes = new Map<number, AttackModeData>();
 export const itemAttackModes = new Map<string, number[]>();
 let map: number[][], terrain: Row[];
@@ -40,10 +40,12 @@ export async function initWorld(
     modes: Row[] = [],
 ) {
     for (const r of modes)
-        attackModes.set(+r.id, { name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
+        attackModes.set(+r.id, { ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
             blunt: +r.fDamageBlunt, morale: +r.fMorale, type: +r.nType });
     for (const r of types) {
         const ids = (r.aAttackModes ?? '').split(',').filter(Boolean).map((s) => +s.split('=')[1]);
+        if (['28','30','60'].includes(r.nGroupID) && ids.some(id=>attackModes.get(id)?.type===1))
+            slotsByItem[r.nGroupID+'.'+r.nSubgroupID]='手持';
         if (ids.length) itemAttackModes.set(r.nGroupID + '.' + r.nSubgroupID, ids);
     }
     map = maps
@@ -109,6 +111,7 @@ export function freshWorld() {
         ...medicalState(),
         ...trackingState(),
         fight: null as import('./combat').Fight | null,
+        loaded: {} as Record<string,Stack[]>,
         components: {} as Record<string,Stack[]>,
         condition: {} as Record<string, number>,
         gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
@@ -134,6 +137,7 @@ export function mass(a: Stack): number {
 export function weight(s: World) {
     return (
         Object.values(s.gear).reduce((v, id) => v + kinds[id].weight, 0) +
+        Object.values(s.loaded).flat().reduce((v,a)=>v+mass(a),0) +
         s.pack.reduce((v, a) => v + mass(a), 0)
     );
 }
@@ -149,15 +153,16 @@ export function wear(s: World, slot: string, loss: number) {
         s.condition[slot] = left;
         return '';
     }
-    if (slot === '背包') {
+    if (slot === '背包' || s.loaded[slot]?.length) {
         const floor = structuredClone(ground(s));
-        for (const a of s.pack) {
+        for (const a of slot === '背包' ? s.pack : s.loaded[slot]) {
             if (!insert(floor, a.id, a.n, false, undefined, undefined, a))
                 return '地面空间不足，请先清空破损背包。';
         }
         s.ground[location(s)] = floor;
-        s.pack = [];
+        if (slot === '背包') s.pack = [];
     }
+    delete s.loaded[slot];
     delete s.components[slot];
     delete s.gear[slot];
     delete s.condition[slot];
@@ -238,7 +243,11 @@ export function sortGrid(list: Stack[], pack: Grid) {
     return true;
 }
 export function tileLight(s: World) {
-    return Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
+    return lighting(s) + Number(terrain[map[s.y][s.x]].vLightLevels.split(',')[sky(s).period]);
+}
+// PlayState.UpdateVisibility limits movement in darkness, without lighting adjacent hexes.
+export function limitDarkTravel(s: World, skills: string[]) {
+    if (tileLight(s) < minimumLight(s,skills)) s.ap=Math.min(s.ap,1+terrainCost(s));
 }
 export function terrainCost({x,y}: {x:number;y:number}) {
     return Number(terrain[map[y][x]].nTerrainCost);
@@ -248,7 +257,7 @@ export function passable(x: number, y: number) {
 }
 export function nearby(s: World, mini: boolean, skills: string[] = []) {
     const sight = fieldOfView(s, sky(s).period, 2 + Number(!!s.gear['颈部']),
-        skills.includes('91.10') ? 0.1 : 0.5, p => terrain[map[p.y]?.[p.x]]);
+        minimumLight(s,skills), p => terrain[map[p.y]?.[p.x]]);
     const seen = new Set(s.seen);
     const result = [];
     for (let y = 0; y < map.length; y++) {
@@ -277,6 +286,9 @@ export const slotsByItem: Record<string, string> = {
     '16.1': '手持',
     '21.0': '手持',
     '29.0': '手持',
+    ...Object.fromEntries(['34.0','34.1','8.8','8.9','8.12','8.13','8.18','8.19'].map(id=>[id,'照明'])),
+    '102.0':'眼部','102.3':'眼部',
+
     '23.0': '手持',
     '23.1': '肩背',
     '100.2': '颈部',
@@ -285,7 +297,7 @@ export const slotsByItem: Record<string, string> = {
 export function equip(s: World, a: Stack) {
     const slot = slotsByItem[a.id];
     const from = s.pack.includes(a) ? s.pack : ground(s);
-    if (slot !== '背包' && a.inside?.length) return false;
+    if (slot !== '背包' && a.inside?.length && !['手持','眼部','照明'].includes(slot)) return false;
     if (!slot || !from.includes(a)) return false;
     if (slot === '背包' && (s.gear[slot] || from === s.pack)) return false;
     const next = structuredClone(from);
@@ -294,21 +306,32 @@ export function equip(s: World, a: Stack) {
     const old = s.gear[slot];
     if (
         old &&
-        !insert(next, old, 1, from === s.pack, undefined, undefined, { condition: s.condition[slot], components: s.components[slot] })
+        !insert(next, old, 1, from === s.pack, undefined, undefined, { condition: s.condition[slot], components: s.components[slot], inside: s.loaded[slot] })
     )
         return false;
     from.splice(0, from.length, ...next);
     if (a.components) s.components[slot] = a.components;
     else delete s.components[slot];
+    if(slot !== '背包' && kinds[a.id].capacity) s.loaded[slot]=a.inside??[];
+    else delete s.loaded[slot];
     s.gear[slot] = a.id;
     s.condition[slot] = a.condition ?? 1;
     if (slot === '背包') s.pack = a.inside ?? [];
     return true;
 }
+export function unloadWeapon(s: World) {
+    const ammo=s.loaded['手持'];
+    if(!ammo?.length)return false;
+    const floor=structuredClone(ground(s));
+    for(const a of ammo) if(!insert(floor,a.id,a.n,false,undefined,undefined,a))return false;
+    s.ground[location(s)]=floor;
+    s.loaded['手持']=[];
+    return true;
+}
 export function removeGear(s: World, slot: string, toPack: boolean) {
     const id = s.gear[slot];
     if (!id || (toPack && (!s.gear['背包'] || slot === '背包'))) return false;
-    const contents = slot === '背包' ? s.pack : undefined;
+    const contents = slot === '背包' ? s.pack : s.loaded[slot];
     if (
         !insert(toPack ? s.pack : ground(s), id, 1, toPack, undefined, undefined, {
             condition: s.condition[slot],
@@ -317,7 +340,8 @@ export function removeGear(s: World, slot: string, toPack: boolean) {
         })
     )
         return false;
-    if (contents) s.pack = [];
+    if (slot === '背包') s.pack = [];
+    delete s.loaded[slot];
     delete s.components[slot];
     delete s.gear[slot];
     delete s.condition[slot];
@@ -350,7 +374,7 @@ export function sites(s: World) {
 }
 // Encounter.HandleScavengeResponse scales base chances before applying tools.
 export function searchStats(s: World, skills: string[] = [], light = tileLight(s),
-                            minimum = skills.includes('91.10') ? 0.1 : 0.5,
+                            minimum = minimumLight(s,skills),
                             proximity = terrainCode(s) === 13 ? 1 : Math.min(1, distance(s, {x:57,y:192}) / 20) ** 2) {
     const row = places.get(s.site);
     const visibility = Math.min(1, light / minimum);
@@ -494,8 +518,7 @@ export function advance(s: World, activity: Activity, skills: string[] = []) {
             s.energy + (sleeping ? Math.round(30 * (1 + Number(camp.fSleepQuality))) : resting ? 4 : -7),
         ),
     );
-    tickDevices(s.pack);
-    for (const list of Object.values(s.ground)) tickDevices(list);
+    tickEquipment(s);
     let spoiled = decay(s.pack, kinds);
     for (const [tile, list] of Object.entries(s.ground)) {
         const count = decay(list, kinds);
