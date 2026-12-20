@@ -12,7 +12,7 @@ export const slots = [
     [110,'左腿','LF',0.1],[116,'右腿','LF',0.1],
 ] as const;
 type Site = typeof slots[number][1] | '胸部' | '上臂';
-type Wound = { embedded?: Stack[]; site: Site; dressed: boolean; cut: number; infection: number; bleed: number;
+type Wound = { dressing?:Stack; splint?:Stack; embedded?: Stack[]; site: Site; dressed: boolean; cut: number; infection: number; bleed: number;
     blunt?: number; splinted?: boolean };
 
 export function bone(site: Site) {
@@ -53,6 +53,7 @@ export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2
     w.blunt = Math.min(1,(w.blunt ?? 0) + blunt);
     if (cut > 0) {
         w.dressed = false;
+        delete w.dressing;
         w.cut = Math.min(1,w.cut + cut);
         w.bleed = Math.max(w.bleed,w.cut);
         w.infection = Math.min(1,w.infection + Math.random()*0.05);
@@ -73,22 +74,26 @@ export const remedies: Record<string, string> = {
 };
 
 // Conditions 171 and 82 reset their timers on another dose.
-export function treat(s: World, id: string) {
+export function treat(s: World, id: string, target?:World['wounds'][number]) {
+    if (target && !s.wounds.includes(target)) return '伤口已变化。';
+    const candidates=target?[target]:s.wounds;
     if (id === '22.0') {
-        const wound = s.wounds.find(w => fracture(w) && !w.splinted);
+        const wound = candidates.find(w => fracture(w) && !w.splinted);
         if (!wound) return '没有需要固定的骨折。';
         wound.splinted = true;
+        wound.splint={id,n:1,x:0,y:0};
         s.message = wound.site + '已用夹板固定。';
     } else if (id === '4.2') {
-        const wound = s.wounds.find(w => !w.dressed && (w.cut || w.bleed));
+        const wound = candidates.find(w => !w.dressed && (w.cut || w.bleed));
         if (!wound) return '没有需要包扎的伤口。';
         wound.dressed = true;
+        wound.dressing={id:'4.0',n:1,x:0,y:0};
         s.message = wound.site + '已包扎，出血停止。';
-    } else if (id === '98.1') {
-        const wound = s.wounds.find(w => w.infection > 0);
+    } else if (id === '98.1' || id==='98.8') {
+        const wound = candidates.find(w => w.infection > 0);
         if (!wound) return '没有需要清洗的伤口。';
-        wound.infection *= 0.5;
-        s.message = '用净化水清洗了' + wound.site + '伤口。';
+        wound.infection *= id==='98.8'?0.2:0.5;
+        s.message = (id==='98.8'?'用酒精消毒了':'用净化水清洗了') + wound.site + '伤口。';
     } else if (id === '55.3') {
         if (!s.wounds.length && !s.abdominalPain && !s.severePain) return '目前没有疼痛。';
         s.analgesic = 4;
@@ -142,9 +147,9 @@ export function settleWounds(s: World, rate: number, effects: string[], hours = 
             effects.push(w.site + '出血');
         }
         s.immunity -= w.infection * w.cut * 100 * hours / immuneScale(s);
-        if (!w.cut && !w.blunt) effects.push(w.site + '伤口愈合');
+        if (!w.cut && !w.blunt && !w.dressing && !w.splint) effects.push(w.site + '伤口愈合');
     }
-    s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt || !!w.embedded?.length);
+    s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt || !!w.embedded?.length || !!w.dressing || !!w.splint);
 }
 
 export function recover(s: World, rate: number, effects: string[], bloodRate = 0.078125,

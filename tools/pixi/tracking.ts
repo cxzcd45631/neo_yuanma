@@ -10,7 +10,7 @@ export function setLooterPack(factory: (table?:string) => { id: string; n: numbe
 export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
 type Injuries = {
-    injuries?: Record<string,{cut:number;blunt:number;bandaged?:boolean}>;
+    injuries?: Record<string,{cut:number;blunt:number;bandaged?:boolean;infection?:number;fractured?:boolean;splinted?:boolean}>;
 };
 export type Dog = Point & Injuries & {
     embedded?: Stack[];
@@ -336,7 +336,7 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & Injuries & { embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & Injuries & { awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
@@ -360,6 +360,8 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
     let attacker: Roamer | undefined;
     for (const a of actors) {
         if (a.hp===0 || distance(a, s) > 7) continue;
+        if (a.sleepLeft && distance(a,s)>1) {a.activity='睡眠';continue;}
+        if (a.sleepLeft) a.sleepLeft=0;
         if (a.cargo && key(a)===key(a.home) && rules.deposit(a.home,a.cargo)) delete a.cargo;
         const config = species[a.kind];
         const id=a.creature ?? a.kind;
@@ -373,7 +375,8 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
         }
         const allowed = (x: number, y: number) =>
             passable(x, y) && !occupied.has(key({ x, y })) && key({ x, y }) !== '20,164' && key({ x, y }) !== a.avoid;
-        for (let ap = a.moves ?? config.moves; ap > 0; ) {
+        const limp=Object.entries(a.injuries??{}).some(([site,w])=>site.endsWith('腿') && w.fractured && !w.splinted);
+        for (let ap = limp ? 1 : a.moves ?? config.moves; ap > 0; ) {
             const options = neighbors(a, allowed);
             if (!options.length) break;
             const range = distance(a, s);
@@ -432,7 +435,9 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             ap -= Math.max(1, rules.cost(a));
             if (a.activity === '逃跑' && distance(a, s) > radius) break;
             if (danger || rival || peaceful || !loots) continue;
-            if (a.cargo && key(a) === key(a.home)) {
+            if (a.sleepLeft && distance(a,s)>1) {a.activity='睡眠';continue;}
+        if (a.sleepLeft) a.sleepLeft=0;
+        if (a.cargo && key(a) === key(a.home)) {
                 if (rules.deposit(a.home, a.cargo)) delete a.cargo;
                 break;
             }

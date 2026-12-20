@@ -5,7 +5,7 @@ declare const BUTTONS: string[];
 const buttons = new Set(BUTTONS);
 const masks = new Map<string, Uint8ClampedArray>();
 const tip = document.querySelector('aside')!;
-type Action = { tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number, rotation:number) => void };
+type Action = { preview?:(x:number,y:number,rotation:number)=>boolean|undefined; context?:()=>void; tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number, rotation:number) => void };
 export type Actions = Map<Draw, Action>;
 type Target = {
     rotatable?:boolean;
@@ -90,6 +90,7 @@ export function input() {
         e.stopImmediatePropagation();
         rotation=(rotation+delta+4)%4;
         ghost.angle=pressed.sprite.angle+90*rotation;
+        preview();
         app.render();
     }
     window.addEventListener('keydown',e=>{
@@ -97,6 +98,11 @@ export function input() {
         if (['d','ArrowRight','D'].includes(e.key)) rotate(1,e);
     },true);
     canvas.addEventListener('wheel',e=>rotate(Math.sign(e.deltaY),e),{passive:false});
+    function preview() {
+        if (!ghost) return;
+        const ok=pressed?.action.preview?.(cursor.x,cursor.y,rotation);
+        ghost.tint=ok===undefined?0xffffff:ok?0x85ff85:0xff7777;
+    }
     function move(e: PointerEvent) {
         const box = canvas.getBoundingClientRect();
         cursor.set(
@@ -113,7 +119,7 @@ export function input() {
             ghost.alpha = 0.8;
             app.stage.addChild(ghost);
         }
-        if (ghost) ghost.position.copyFrom(cursor);
+        if (ghost) {ghost.position.copyFrom(cursor);preview();}
         const last = hover;
         hover = next;
         if (last !== next || ghost) {
@@ -135,6 +141,15 @@ export function input() {
                 ) + 'px';
         }
     }
+    canvas.oncontextmenu=e=>{
+        e.preventDefault();
+        if (ghost || document.querySelector('dialog[open]')) return;
+        move(e as PointerEvent);
+        hover?.action.context?.();
+    };
+    window.addEventListener('keydown',e=>{
+        if (e.key==='ContextMenu' && !ghost && !document.querySelector('dialog[open]')) hover?.action.context?.();
+    });
     canvas.onpointermove = move;
     canvas.onpointerdown = (e) => {
         if (e.button !== 0 || !e.isPrimary) return;

@@ -1,3 +1,8 @@
+import {injure,treat} from '../medicine';
+import {emptyContainer,chooseLoadout,tendActor} from '../exploration';
+import {lidTarget} from '../devices';
+import {moves} from '../combat';
+import {triggerAt} from '../places';
 import {initData} from '../story';
 import {freshWorld,insert,footprint,ground,moveStack,equip,swapHands,kinds,remains} from '../exploration';
 import {actorHit,skirmish,encounter,resolve,protectedHit} from '../combat';
@@ -46,6 +51,9 @@ window.features=async()=>{
         resolve(b,[],()=>0.2);
         check('action/'+choice,b.fight?.round===2 && !!b.message);
     }
+    const tea=item('98.7');
+    s.immunity=60;
+    check('tea',consume(s,tea,[tea]) && s.immunity>60);
     const drink=item('98.6');
     check('caffeine',consume(s,drink,[drink]) && has(s,89));
     const human=item('101.22');
@@ -69,5 +77,35 @@ window.features=async()=>{
     check('personal',standing(s,2)===before && affiliation(s,npc).includes('个人关系'));
     for(let i=0;i<100;i++) s.plot.factionGlobalRep[i]=1;
     check('global',standing(s,2)===before+1);
+    const patient=freshWorld();
+    const first=injure(patient,'左上臂',0.2),second=injure(patient,'右上臂',0.3);
+    check('target wound',!treat(patient,'4.2',second) && second.dressed && !first.dressed && second.dressing.id==='4.0');
+    second.infection=0.5;
+    check('disinfect',!treat(patient,'98.8',second) && second.infection===0.1);
+    const empty={...item('5.3'),inside:[item('4.2')]};
+    check('empty',emptyContainer(patient,empty) && !empty.inside.length && ground(patient)[0].id==='4.2');
+    check('lid',lidTarget('8.2')==='8.1' && lidTarget('8.1')==='8.2');
+    const humanNpc={pack:[item('4.2'),item('78.2'),item('22.0')],injuries:{arm:{cut:0.2,blunt:0.7,fractured:true}}};
+    check('npc gear',chooseLoadout(humanNpc)['护甲']===1);
+    check('npc aid',tendActor(humanNpc)==='包扎' && tendActor(humanNpc)==='固定骨折' && humanNpc.pack.length===1);
+    const story=freshWorld();
+    story.plot.flags[212]=-1;
+    story.plot.randomSites[20]='20,164';
+    check('neutral',has(story,222) && triggerAt(story,20,4,()=>0)===250);
+    story.plot.flags[225]=-1;
+    check('moral gate',!has(story,222));
+    for(const choice of ['49','40','42','107','108','111','127','57','128','27','51','48','94']){
+        const b=freshWorld();
+        b.gear['手持']='28.0';
+        b.loaded['手持']=[item('10.4',2)];
+        b.fight={...encounter([20,164],2),choice,range:choice==='49'?1:3,
+            visible:!['49','51'].includes(choice),down:['40','42','107','108','111'].includes(choice),hidden:choice==='27',
+            home:'20,164'};
+        b.roamers=[{kind:2,x:20,y:164,home:{x:20,y:164},hp:60,pack:[]}];
+        const offered=moves(b.fight,b,[]).includes(choice);
+        resolve(b,[],()=>0.1);
+        check('extended/'+choice,offered && (!b.fight || b.fight.round===2));
+        if (choice==='48') check('double ammo',!b.loaded['手持'].length);
+    }
     return results;
 };

@@ -1,5 +1,5 @@
 import { trait } from './traits';
-import { rollGroups, treasureRules, insert, kinds, moveStack, type Stack, type World } from './exploration';
+import { consumeUnits, rollGroups, treasureRules, insert, kinds, moveStack, type Stack, type World } from './exploration';
 
 type Row = Record<string, string>;
 const definitions = new Map<string, Row>();
@@ -219,6 +219,9 @@ export function discharge(a: Stack) {
     return true;
 }
 
+export function lidTarget(id:string) {
+    return definitions.get(id)?.aSwitchIDs.split(',').find(s=>/^(Open|Close)=/.test(s))?.split('=')[1];
+}
 export function switchTarget(id: string) {
     return definitions
         .get(id)
@@ -343,7 +346,10 @@ export function searchChargeRequirements(id: string, uses: number, hours: number
         });
 }
 export function spendSearchCharge(a: Stack, id: string, count: number) {
-    if (a.id === id) a.condition = Math.max(0, (a.condition ?? 1) - count);
+    if (a.id === id) {
+        a.condition = Math.max(0, (a.condition ?? 1) - count);
+        if (a.durability) a.durability[0]=a.condition;
+    }
     else spend(a, id, count);
 }
 export function spend(a: Stack, id: string, count: number) {
@@ -352,7 +358,7 @@ export function spend(a: Stack, id: string, count: number) {
     for (const b of [...list]) {
         if (b.id !== id) continue;
         const n = Math.min(count, b.n);
-        b.n -= n;
+        consumeUnits(b,n);
         count -= n;
         if (!b.n) list.splice(list.indexOf(b), 1);
         if (!count) break;

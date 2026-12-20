@@ -52,7 +52,7 @@ export function consume(s: World, a: Stack, list: Stack[]) {
     // Preserve XML ordering for cannibalism triggers, including removals.
     for (const value of meal.effects) {
         const id=Number(value);
-        if ([89,167,445,446,447,448,-452,-455,566].includes(id)) applyCondition(s,id);
+        if ([89,163,167,445,446,447,448,-452,-455,566].includes(id)) applyCondition(s,id);
     }
     if (a.id === '98.2') s.dirtyWater = true;
     if (a.id === '98.11' || a.id === '98.10') s.toxicWater = true;

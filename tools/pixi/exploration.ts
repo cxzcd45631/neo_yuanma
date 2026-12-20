@@ -176,7 +176,7 @@ export function freshWorld() {
         shops: {} as Record<number,Inventory>,
         locker: [] as Stack[],
         plot: {
-            history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
+            personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
@@ -459,6 +459,12 @@ export function packSize(s:World): [number,number] {
 export function fitsPack(s:World, a:Stack) {
     return !!s.gear['背包'] && accepts(equipped(s,'背包'),a);
 }
+export function emptyContainer(s:World,item:Stack) {
+    if (!item.inside?.length || item.id.startsWith('8.') || item.inside.some(a=>/^(35|36)\./.test(a.id))) return false;
+    const contents=item.inside.splice(0);
+    leaveLoot(s,location(s),contents);
+    return true;
+}
 export function swapHands(s:World) {
     if (!s.gear['手持'] && !s.gear['副手']) return false;
     for (const map of [s.gear,s.loaded,s.condition,s.components,s.identifiedGear]) {
@@ -471,6 +477,11 @@ export function swapHands(s:World) {
 export function equip(s: World, a: Stack, secondary=false) {
     let slot = slotsByItem[a.id];
     if (secondary && slot==='手持') slot='副手';
+    if (slot==='手持'||slot==='副手') {
+        const other=s.gear[slot==='手持'?'副手':'手持'];
+        if (other && [other,a.id].some(id=>/^(28|60)\./.test(id))) return false;
+    }
+    if (secondary && slot==='上衣' && (!s.gear['上衣'] || s.gear['内衬'])) return false;
     if (slot==='上衣' && s.gear[slot] && !s.gear['内衬'] && secondary) slot='内衬';
     if (slot==='左手腕' && s.gear[slot] && !s.gear['右手腕']) slot='右手腕';
     if (slot==='左手套' && s.gear[slot] && !s.gear['右手套']) slot='右手套';
@@ -935,26 +946,65 @@ export function remains(actor: Roamer): Stack[] {
     return actor.cargo ? [...items, actor.cargo] : items;
 }
 
+// Store indices into the real pack so equipment cannot be looted twice.
+export function chooseLoadout(actor:Roamer) {
+    const pack=actor.pack??[];
+    const slots:Record<string,number>={};
+    for (const [i,a] of pack.entries()) {
+        const slot=slotsByItem[a.id];
+        if (!slot || !a.n || (a.condition??1)<=0) continue;
+        const old=pack[slots[slot]];
+        if (!old || (a.condition??1)*kinds[a.id].value>(old.condition??1)*kinds[old.id].value) slots[slot]=i;
+    }
+    return actor.loadout=slots;
+}
+export function tendActor(actor:Roamer) {
+    const pack=actor.pack??[];
+    function take(id:string) {
+        const item=pack.find(a=>a.id===id && a.n>0);
+        if (!item) return false;
+        consumeUnits(item,1);
+        if (!item.n) pack.splice(pack.indexOf(item),1);
+        chooseLoadout(actor);
+        return true;
+    }
+    for (const w of Object.values(actor.injuries??{})) {
+        if ((w.infection??0)>0.15 && take('55.4')) {w.infection=0;return '服用抗生素';}
+        if (w.cut>0 && !w.bandaged && take('4.2')) {w.bandaged=true;return '包扎';}
+        if (w.fractured && !w.splinted && take('22.0')) {w.splinted=true;return '固定骨折';}
+    }
+    return '';
+}
 function ageRoamers(s:World) {
     for (const actor of [...s.roamers]) {
         if (actor.plotActor) continue;
         // Active opponents remain owned by the battle until its resolution.
         if (s.fight && [s.fight,...(s.fight.others ?? [])].some(f =>
             f.uid ? actor.uid===f.uid : f.home===key(actor.home))) continue;
+        const human=profile(actor.creature??actor.kind)?.human;
+        if (human) {
+            actor.awakeHours=(actor.awakeHours??0)+1;
+            if (!actor.sleepLeft && actor.awakeHours>=18 && distance(actor,s)>1) actor.sleepLeft=6;
+            if (actor.sleepLeft) {
+                actor.sleepLeft--;
+                actor.awakeHours=0;
+                if ((actor.hp??60)<60) actor.hp=(actor.hp??60)+1;
+            } else {
+                const care=tendActor(actor);
+                if (care) actor.activity=care;
+            }
+        }
         for (const wound of Object.values(actor.injuries??{})) {
             if (wound.cut>0 && !wound.bandaged) {
-                const rag=actor.pack?.find(a=>a.id==='4.2' && a.n>0);
-                if (rag) {
-                    rag.n--;
-                    actor.pack=actor.pack!.filter(a=>a.n>0);
-                    wound.bandaged=true;
-                    actor.activity='包扎';
-                } else actor.hp=Math.max(0,(actor.hp??60)-Math.ceil(2*wound.cut));
-            }
+                wound.infection=Math.min(1,(wound.infection??0)+wound.cut*0.1);
+                actor.hp=Math.max(0,(actor.hp??60)-Math.ceil(2*wound.cut));
+            } else wound.infection=Math.max(0,(wound.infection??0)-0.02);
+            if ((wound.infection??0)>0.3) actor.hp=Math.max(0,(actor.hp??60)-1);
             wound.cut=Math.max(0,wound.cut-(wound.bandaged?0.05:0.01));
-            wound.blunt=Math.max(0,wound.blunt-0.03);
+            wound.blunt=Math.max(0,wound.blunt-(wound.splinted?0.08:0.03));
+            if (!wound.blunt) wound.fractured=false;
         }
-        if (profile(actor.creature ?? actor.kind)?.human) feedRoamer(actor);
+        if (human) {feedRoamer(actor);chooseLoadout(actor);}
         else if (actor.hp!==0) continue;
         if (actor.hp!==0 && actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
         leaveLoot(s,key(actor),remains(actor));

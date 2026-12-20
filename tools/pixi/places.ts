@@ -4,8 +4,8 @@ import { profile, standing } from './actors.ts';
 import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
-import { units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
+import { digitalFile, softwareVisible, units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { injure, hitSite, fracture } from './medicine';
 import { summon, ring, key, distance } from './tracking';
@@ -281,11 +281,13 @@ function armorValues(ids:Set<number>,slot:number) {
     }
     return {cut,blunt};
 }
-export function has(s:World,id:number) {
+export function has(s:World,id:number):boolean {
     if (id>=861 && id<=863) {
         const score=conditionModifier(s,'m_nMorality');
         return id===(score>=3 ? 862 : score>=-3 ? 861 : 863);
     }
+    // Approximate the neutral encounter gate only for a started, morally neutral character.
+    if (id===222 && s.plot.flags[222]===undefined) return activeFlag(s,212) && has(s,861);
     if (id===412) return true;
     if (id===10) return s.core<82.1;
     if (id===420) return s.turn<24;
@@ -367,20 +369,21 @@ export function nextPlace(s:World) {
     return 0;
 }
 
-type Held = {item:Stack; list?:Stack[]; slot?:string};
+type Held = {device?:Stack;item:Stack; list?:Stack[]; slot?:string};
 function heldItems(s:World) {
     const found:Held[]=[];
-    function visit(list:Stack[]) {
+    function visit(list:Stack[],device?:Stack) {
         for (const item of list) {
-            found.push({item,list});
-            if (item.inside) visit(item.inside);
+            if (digitalFile(item) && (!device || !softwareVisible(device))) continue;
+            found.push({item,list,device:digitalFile(item)?device:undefined});
+            if (item.inside) visit(item.inside,item.id.startsWith('8.')?item:device);
         }
     }
     visit(s.pack);
     visit(ground(s));
     for (const [slot,id] of Object.entries(s.gear)) {
         found.push({item:{...equipped(s,slot),condition:s.condition[slot] ?? 1},slot});
-        if (s.loaded[slot]) visit(s.loaded[slot]);
+        if (s.loaded[slot]) visit(s.loaded[slot],id.startsWith('8.')?equipped(s,slot):undefined);
     }
     const camp=s.camps[location(s)];
     if (camp?.sites[camp.selected]) visit(camp.sites[camp.selected].items);
@@ -389,9 +392,9 @@ function heldItems(s:World) {
 function inventory(s:World, path?:Route) {
     const stock=new Map<string,number>();
     function add(id:string,n:number) {stock.set(id,(stock.get(id)||0)+n);}
-    for (const {item} of heldItems(s)) {
+    for (const {item,device} of heldItems(s)) {
         if (path && !searchChargeRequirements(item.id,path.uses,path.hours,path.hexes)
-            .every(c=>enough(item,c.id,c.count))) continue;
+            .every(c=>enough(device??item,c.id,c.count))) continue;
         add(item.id,item.n);
     }
     return stock;
@@ -441,7 +444,7 @@ function remove(s:World,id:string,count:number) {
             if (a.inside) take(a.inside);
             if (!count || a.id!==id || a.inside?.length) continue;
             const n=Math.min(count,a.n);
-            a.n-=n;
+            consumeUnits(a,n);
             count-=n;
             if (!a.n) list.splice(list.indexOf(a),1);
         }
@@ -461,11 +464,11 @@ function remove(s:World,id:string,count:number) {
 function useRoute(s:World, route:Route) {
     for (const id of new Set(route.requires)) {
         if (/^(90|91|96)\./.test(id)) continue;
-        const held=heldItems(s).find(({item})=>item.id===id &&
-            searchChargeRequirements(id,route.uses,route.hours,route.hexes).every(c=>enough(item,c.id,c.count)));
+        const held=heldItems(s).find(({item,device})=>item.id===id &&
+            searchChargeRequirements(id,route.uses,route.hours,route.hexes).every(c=>enough(device??item,c.id,c.count)));
         if (!held) return false;
         for (const charge of searchChargeRequirements(id,route.uses,route.hours,route.hexes))
-            spendSearchCharge(held.item,charge.id,charge.count);
+            spendSearchCharge(held.device??held.item,charge.id,charge.count);
         const loss=kinds[id].use*route.uses+kinds[id].hour*route.hours;
         if (held.slot) {
             s.condition[held.slot]=held.item.condition ?? 1;
@@ -924,6 +927,8 @@ export function enterPlace(s:World,id:number,route?:Route) {
         // the current response closes, so its triggers wait in the event queue.
         queueTriggers(s,false,id);
     }
+    const site=Object.entries(s.plot.randomSites??{}).find(([n,pos])=>pos===location(s) && Number(triggers.get(+n)?.nEncounterID)===id);
+    if (site) s.plot.markers[location(s)]??=places.get(id)!.title;
     spawnPlotCharacters(s,id,row);
     for (const n of numbers(row.aConditions)) apply(s,n);
     if (id===2220) for (const timer of [867,868]) removePlotCondition(s,timer);
