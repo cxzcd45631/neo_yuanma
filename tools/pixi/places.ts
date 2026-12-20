@@ -1,3 +1,4 @@
+import { profile, standing } from './actors.ts';
 import { reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
@@ -22,7 +23,7 @@ const itemProperties = new Map<string,Set<string>>();
 const equipRules = new Map<string,[string,number][]>();
 const possessRules = new Map<string,[string,number][]>();
 const dmcEntries:{encounter:number;image:string}[]=[];
-const factionToPlayer=new Map<number,number>();
+
 type ConditionRule = {
     fields:{name:string;value:number}[];
     effects:{name:string;args:string[]}[];
@@ -86,13 +87,9 @@ function parsePairs(text:string) {
     });
 }
 export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], ingredients:Row[],
-    loot:Map<string,string>, scenes:Map<number,Encounter>, maps:Row[], sourceRows:Row[], creatureRows:Row[], dmcRows:Row[]=[], factionRows:Row[]=[]) {
+    loot:Map<string,string>, scenes:Map<number,Encounter>, maps:Row[], sourceRows:Row[], creatureRows:Row[], dmcRows:Row[]=[]) {
     itemProperties.clear(); equipRules.clear(); possessRules.clear(); conditionRules.clear();
-    dmcEntries.length=0; factionToPlayer.clear();
-    for (const row of factionRows) {
-        const relation=(row.dictFactions || '').split(',').find(entry=>entry.startsWith('0='));
-        if (relation) factionToPlayer.set(+row.id,Number(relation.slice(2)));
-    }
+    dmcEntries.length=0;
     for (const row of dmcRows) {
         const encounter=+row.nEncounterID;
         if (encounter>1) dmcEntries.push({encounter,image:row.strImg});
@@ -686,7 +683,7 @@ function spawnPlotCharacters(s:World,event:number,row:Row,roll=Math.random) {
     const name=creature.strNamePublic||creature.strName;
     // Factions with a positive opinion toward player faction 0 don't engage;
     // zero or negative reputation makes the same spawned creature hostile.
-    const hostile=(factionToPlayer.get(+creature.nFaction) ?? -100)<=0;
+    const hostile=standing(s,+creature.id)<=0;
     let attack=undefined as World['roamers'][number]['attack'];
     if (hostile) {
         let best=0;
@@ -705,11 +702,26 @@ function spawnPlotCharacters(s:World,event:number,row:Row,roll=Math.random) {
         if (!hostile) continue;
         s.roamers ??= [];
         s.roamers.push({x:pos.x,y:pos.y,home:{...pos},kind:2,activity:'观察',hp:80,hostile:true,plotActor:true,
-            creature:+creature.id,name,image:creature.strImg,corpse:'16.2',moves:+creature.nMovesPerTurn||4,attack});
+            uid:event+'/'+source.id+'/'+s.plot.characters.length,creature:+creature.id,name,image:creature.strImg,corpse:profile(+creature.id)?.corpse,moves:+creature.nMovesPerTurn||4,attack});
         s.spawned ??= [];
         const home=pos.x+','+pos.y;
         if (!s.spawned.includes(home)) s.spawned.push(home);
     }
+}
+// DM checks a single leader's encounter list in XML order.
+export function talkTo(s:World,creature:number) {
+    const events=profile(creature)?.events;
+    if (!events?.length || s.plot.active || s.fight) return 0;
+    const flags=s.plot.flags;
+    const previous=[flags[499],flags[506]];
+    flags[499]=flags[506]=-1;
+    const target=events.find(id=>allowed(s,id));
+    if (target && enterPlace(s,target)) return target;
+    [499,506].forEach((id,i)=>{
+        if (previous[i]==null) delete flags[id];
+        else flags[id]=previous[i];
+    });
+    return 0;
 }
 export function pendingPlotLoot(s:World) {
     s.plot.pendingByLocation ??= {};
@@ -730,7 +742,12 @@ export function collectPlotLoot(s:World) {
 }
 // Apply only on transitions, never when rendering or restoring a saved scene.
 export function enterPlace(s:World,id:number,route?:Route) {
-    if (id===1) {s.plot.active=false;return true;}
+    if (id===1) {
+        s.plot.active=false;
+        delete s.plot.flags[499];
+        delete s.plot.flags[506];
+        return true;
+    }
     if (!allowed(s,id)) return false;
     const row=places.get(id)!.row;
     if (id===238 && !exploreLab(s)) return false;

@@ -123,6 +123,10 @@ export type Stack = {
     x: number;
     y: number;
 };
+export function battleRange(s:World) {
+    const row=terrain[terrainCode(s)];
+    return {min:+row.nMinRange,max:+row.nMaxRange};
+}
 export function terrainName(s:World) { return terrain[terrainCode(s)].strName; }
 export function quantity(s: World, id: string) {
     return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
@@ -706,7 +710,7 @@ function useSearchTools(s: World, skills: string[]) {
 }
 
 // Treasure 70 is a looter's random equipment; only supported kinds survive drawLoot.
-setLooterPack(() => drawLoot('70').map(([id, n]) => ({ id, n })));
+setLooterPack((table='70') => drawLoot(table).map(([id, n]) => ({ id, n })));
 
 export function siteTable(site: string) {
     return places.get(site)?.vLoot.split(',')[0];

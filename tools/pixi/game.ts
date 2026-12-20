@@ -1,5 +1,6 @@
+import { standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
-import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
+import { talkTo, nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -8,7 +9,7 @@ import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
-import { encounter as startFight, moves, weapon, threatOf, rangedMode, foeAttack, resolve } from './combat';
+import { encounter as startFight, moves, weapon, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
@@ -655,6 +656,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     }
     populate(s, passable);
     const foe = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
+        clash: (a,b)=>skirmish(s,a,b),
         cost: point => terrainCost({...point,plot:s.plot}),
         threat: threatOf(s) + trait(s,'m_fMorale',game.skills),
         value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
@@ -670,6 +672,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
         const foeName = ('name' in foe && foe.name) ? foe.name : species[kind === 2 ? 2 : 1].name;
         const retreat = escapeTile(s, foe, passable) ?? s;
         s.fight = { ...startFight([retreat.x, retreat.y], kind),
+            uid: 'kind' in foe ? foe.uid : undefined,
             home: 'kind' in foe ? key(foe.home) : foe.home, hp: foe.hp ?? 60,
             range: 1, visible: true, last: '伏击',
             name: 'name' in foe ? foe.name : undefined,
@@ -1079,7 +1082,7 @@ function landscape(mini: boolean) {
         let hint = '';
         if (plotCharacters.length && t.visible) {
             const names=plotCharacters.map(a=>a.name).join('、');
-            hint='剧情人物 · '+names+'（活动尚未实现）';
+            hint='剧情人物 · '+names+'（靠近交谈）';
             if (!mini) {
                 const icon=add(plotCharacters[0].image,710+dx,253+dy,100,77);
                 if (distance>1) action(icon,hint,()=>notify(hint));
@@ -1098,7 +1101,7 @@ function landscape(mini: boolean) {
         if (!mini && actor && detected) {
             const profile = species[actor.kind];
             const icon = add(actor.image ?? profile.image, 710 + dx, 253 + dy, 100, 77);
-            const info = (actor.name ?? profile.name) + ' · ' + actor.activity;
+            const info = (actor.name ?? profile.name) + ' · ' + affiliation(s,actor) + ' · ' + actor.activity;
             if (distance > 1) action(icon, info, () => notify(info));
             else hint = info;
         }
@@ -1125,12 +1128,13 @@ function landscape(mini: boolean) {
                 if (type.bPassable !== '1') return notify('无法通行。');
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
                 if (burden(s) === 3) return notify('负重过高不能移动。');
-                const looter = actor?.kind === 2 ? actor : undefined;
-                if (dog || looter) {
+                const looter = dog ? undefined : actor;
+                if ((dog && standing(s,1)<=0) || (looter && !friendly(s,looter))) {
                     const ambush = s.hiding && !canDetect(visibility(s, game.skills), tileLight(s),
                         s.fires[tileKey(s)] ? 0.8 : 0, 0.5, 0.75) && (scouted || game.skills.includes('91.2'));
-                    const foeName = dog ? species[1].name : (looter?.name ?? species[2].name);
-                    s.fight = { ...startFight([s.x,s.y], looter ? 2 : 1),
+                    const foeName = dog ? species[1].name : (looter?.name ?? species[looter?.kind ?? 2].name);
+                    s.fight = { ...startFight([s.x,s.y], looter?.kind ?? 1),
+                        uid: looter?.uid,
                         home: dog ? dog.home : key(looter!.home),
                         hp: dog ? dog.hp : looter!.hp ?? 60,
                         visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3,
@@ -1145,7 +1149,8 @@ function landscape(mini: boolean) {
                     s.hiding = s.running = false;
                     return go('battle');
                 }
-                const story=beginPlace(s);
+                const contact=looter ? looter.creature ?? 2 : plotCharacters[0]?.creature;
+                const story=(contact && talkTo(s,contact)) || beginPlace(s);
                 if (story) return showPlace(story);
                 s.message = tileKey(s) === '20,164' && s.returnedToCryo && !s.labDiscovered
                     ? '回到冷冻室。按 R 打开营地，可探索走廊。'
@@ -1820,10 +1825,10 @@ async function crafting() {
 function fightTurn() {
     const s = game.world;
     if (!s.fight?.choice) return notify('请先选择行动。');
-    const kind = s.fight.kind === 2 ? 2 : 1;
+    const kind = s.fight.kind===8 ? 8 : s.fight.kind === 2 ? 2 : 1;
     const foeName = s.fight.name ?? species[kind].name;
     const hour=s.turn;
-    resolve(s, game.skills);
+    const talk=resolve(s, game.skills);
     if (s.turn!==hour) expirePlotConditions(s);
     syncPlotEffects();
     if (s.plot.ending) return;
@@ -1834,7 +1839,7 @@ function fightTurn() {
         return;
     }
     if (!s.fight) {
-        const story=beginPlace(s);
+        const story=(talk && talkTo(s,talk)) || beginPlace(s);
         return story ? showPlace(story) : go('map2');
     }
     changed();
@@ -1842,10 +1847,10 @@ function fightTurn() {
 function battle() {
     const s = game.world,
         f = s.fight!;
-    const profile = species[f.kind === 2 ? 2 : 1];
+    const profile = species[f.kind===8 ? 8 : f.kind === 2 ? 2 : 1];
     const rival = { ...profile, name: f.name ?? profile.name, image: f.image ?? profile.image };
-    const actor = f.kind === 2 ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home) : undefined;
-    const attackName = f.kind === 2 ? (actor?.attack?.name ?? foeAttack(2, actor?.pack).name) : rival.wield;
+    const actor = f.kind === 2 ? s.roamers?.find(a => a.kind === 2 && (f.uid ? a.uid === f.uid : key(a.home) === f.home)) : undefined;
+    const attackName = f.kind === 2 ? (npcShot(actor,f.range)?.name ?? actor?.attack?.name ?? foeAttack(2, actor?.pack).name) : rival.wield;
     survival();
     const options = moves(f, s, game.skills);
     const info = (id: string) =>
@@ -1889,7 +1894,7 @@ function battle() {
         });
         if (!selected && (x += 60) > 447) { x = 67; rowY += 60; }
     }
-    label('第 ' + f.round + ' 轮   ' + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
+    label('第 ' + f.round + ' 轮   ' + (f.recovering?'恢复中 · ':'') + (actor && f.visible ? affiliation(s,actor)+' · ':'') + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
     label('选择行动后确认，或按 Enter。', 68, 722, 850, 38).camera = 1;
 }
 function useMedicine(list: Stack[], item: Stack) {

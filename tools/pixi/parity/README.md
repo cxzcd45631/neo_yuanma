@@ -145,3 +145,13 @@ actions.json 的最后一组回合来自开局逃离后生成一只鹿和一名�
 按上文编译并启动 EVENTS=1 探针后，用 `TRAITS=1 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py` 更新 traits.json。traits.js 中的 fields 与 events.as.inc 中 stats 顺序一致。19 条 trait 样本为原版逐个 AddCondition 的属性差值。5 组 vehicle 和 drop 样本通过 207 槽 SocketItem 和条件 489 记录属性差值、488 标记与空槽。条件 781 的气味缺少对应修正，原版 NaN 序列化为 null，采集下一组前重置气味，移植版保留原有气味。
 
 组合效果、货物保存、地面满时取消弃车属于移植端回归。check-game.py 另测剧情技能读档及未看清敌人时点击弃车。页面对照使用 samples-fixed 中的 traits 和 vehicle 原图，未将属性采样当作逐帧战斗对照。
+
+### NPC、阵营和战斗
+
+用 EVENTS=1 编译并启动事件探针，执行 `ACTORS=1 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py` 更新 actors.json。原版样本包括：
+
+- actor 记录 27 个非玩家模板的阵营、移动点、候选对话和面向玩家及 14 个阵营的关系。
+- talk 记录添加 499 和 506 后 17 个角色按顺序通过 PreconditionsOK 的第一项。rep/604 记录蓝蛙教声望从 -3 变为 1，再回到 -3。
+- action 记录 19 种行动的最小和最大距离、优先级、疲劳与概率。参数采样不表示所有动作都已可玩。
+
+移植端另测声望共享、同出生点身份、阵营交战、消耗弹药、鹿撤离与尸体、掩体和连续攻击恢复。check-game.py 通过第二行交谈按钮进入掠夺者对话并读档。战斗画面对照使用 samples-fixed/battle.png，双方目标和可见状态不同，仅比较布局。

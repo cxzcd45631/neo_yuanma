@@ -1,12 +1,13 @@
+import { affiliation, profile, relation, standing, friendly, regionalSource, distance, makeActor } from './actors.ts';
 import { trait, effort, exertion } from './traits.ts';
 import type { Stack, World } from './exploration';
 // Set by exploration so node --experimental-strip-types can load this module alone.
-export let looterPack: () => { id: string; n: number }[] = () => [];
-export function setLooterPack(factory: () => { id: string; n: number }[]) {
+export let looterPack: (table?:string) => { id: string; n: number }[] = () => [];
+export function setLooterPack(factory: (table?:string) => { id: string; n: number }[]) {
     looterPack = factory;
 }
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
 export type Dog = Point & {
     home: string;
@@ -39,10 +40,7 @@ export function trackingState() {
 }
 
 // The map uses staggered rows, 80 px per half-column and 20 px per row.
-export function distance(a: Point, b: Point) {
-    const dx = Math.abs(2 * (a.x - b.x) + (a.y & 1) - (b.y & 1));
-    return Math.max(dx, (dx + Math.abs(a.y - b.y)) / 2);
-}
+export { distance };
 
 function neighbors({ x, y }: Point, passable: Passable) {
     const left = x + (y & 1) - 1;
@@ -100,6 +98,21 @@ export function populate(s: World, passable: Passable) {
             )
                 continue;
             if (hash === 0) {
+                // Retain the existing tutorial population inside the starting safe area.
+                const {id,count}=distance(pos,{x:20,y:164})>10 ? regionalSource(pos) : {id:2,count:1};
+                if (id===1) { spawn(x,y); continue; }
+                if (id!==2 || count>1) {
+                    for (let i=0;i<count;i++) {
+                        const a=makeActor(pos,id);
+                        a.uid=key(pos)+'/'+id+'/'+i;
+                        if (profile(id)?.human) {
+                            a.pack=looterPack(profile(id)?.treasure);
+                            if (a.attack?.name==='拳头') delete a.attack;
+                        }
+                        s.roamers.push(a);
+                    }
+                    continue;
+                }
                 // Base conditions 52/61/150: mood from 运动健将/虚弱, timidity, weak damage.
                 const strong = Math.random() < 0.5;
                 const weak = Math.random() < 0.5;
@@ -108,7 +121,7 @@ export function populate(s: World, passable: Passable) {
                     mood: (strong ? 0.15 : 0) + (weak ? -0.3 : 0),
                     pack: looterPack() });
             } else {
-                s.roamers.push({ x, y, home: pos, kind: 8, activity: '观察' });
+                s.roamers.push(profile(8) ? makeActor(pos,8) : { x, y, home: pos, kind: 8, activity: '观察' });
             }
         }
 }
@@ -201,7 +214,7 @@ export function inspect(s: World, tile: Point, name: string) {
     const dog = s.dogs.find((d) => key(d) === s.inspected);
     const actor = s.roamers?.find((a) => key(a) === s.inspected);
     if (actor) {
-        s.message = name + ' · ' + (actor.name ?? species[actor.kind].name) + ' · ' + actor.activity;
+        s.message = name + ' · ' + (actor.name ?? species[actor.kind].name) + ' · ' + affiliation(s,actor) + ' · ' + actor.activity;
         return;
     }
     s.message = '玩家侦测 ' + name + (dog ? ' · 狗人，健康 ' + dog.hp : '。');
@@ -229,13 +242,14 @@ export const species = {
 } as const;
 
 export type Roamer = Point & { kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: { id: string; n: number }[]; avoid?: string; avoidTurns?: number;
-    name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
+    opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
     cost: (p: Point) => number;
     value: (item: Stack) => number;
     deposit: (tile: Point, item: Stack) => boolean;
     threat: number;
+    clash?: (a:Roamer,b:Roamer)=>void;
 };
 
 export function mapMorale(own: number, threat: number, range: number, allies: number, roll: number) {
@@ -249,19 +263,24 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
     const occupied = new Set([...s.dogs, ...actors, s].map(key));
     let attacker: Roamer | undefined;
     for (const a of actors) {
-        if (distance(a, s) > 7) continue;
-        const profile = species[a.kind];
+        if (a.hp===0 || distance(a, s) > 7) continue;
+        const config = species[a.kind];
+        const id=a.creature ?? a.kind;
+        const peaceful=friendly(s,a);
+        const loots=config.loots && (!a.creature || !!profile(id)?.human);
+        const rival=actors.find(b=>b!==a && b.hp!==0 && distance(a,b)<=2 &&
+            relation(id,profile(b.creature ?? b.kind)?.faction ?? b.kind)<0);
         if (a.avoid) {
             a.avoidTurns = (a.avoidTurns ?? 0) - 1;
             if (a.avoidTurns < 0) a.avoid = undefined;
         }
         const allowed = (x: number, y: number) =>
             passable(x, y) && !occupied.has(key({ x, y })) && key({ x, y }) !== '20,164' && key({ x, y }) !== a.avoid;
-        for (let ap = a.moves ?? profile.moves; ap > 0; ) {
+        for (let ap = a.moves ?? config.moves; ap > 0; ) {
             const options = neighbors(a, allowed);
             if (!options.length) break;
             const range = distance(a, s);
-            const danger = !!a.hostile || range <= radius || range === 0;
+            const danger = !peaceful && (!!a.hostile || range <= radius || range === 0);
             let dest: Point | undefined;
             if (danger) {
                 const flee = a.kind === 8 || a.avoid === key(s) || (!a.hostile && mapMorale(0, rules.threat, range, 1, roll()) < 0);
@@ -278,10 +297,21 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                         break;
                     }
                 } else dest = heading(a, s, allowed, true);
+            } else if (rival) {
+                const flee=a.kind===8 || !!a.timid || (a.hp ?? 60)<30;
+                a.activity=flee?'躲避敌对阵营':'追踪敌对阵营';
+                if (!flee && distance(a,rival)<=1) {
+                    rules.clash?.(a,rival);
+                    break;
+                }
+                dest=heading(a,rival,allowed,flee);
+            } else if (peaceful) {
+                a.activity='友好巡逻';
+                dest=distance(a,a.home)>2 ? heading(a,a.home,allowed) : options[Math.floor(roll()*options.length)];
             } else if (a.cargo) {
                 a.activity = '返回营地';
                 dest = heading(a, a.home, allowed);
-            } else if (profile.loots) {
+            } else if (loots) {
                 let best = 0;
                 for (const tile of [a, ...options]) {
                     if (key(tile) === key(a.home)) continue;
@@ -304,7 +334,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             occupied.add(key(a));
             ap -= Math.max(1, rules.cost(a));
             if (a.activity === '逃跑' && distance(a, s) > radius) break;
-            if (danger || !profile.loots) continue;
+            if (danger || rival || peaceful || !loots) continue;
             if (a.cargo && key(a) === key(a.home)) {
                 if (rules.deposit(a.home, a.cargo)) delete a.cargo;
                 break;
@@ -358,6 +388,12 @@ export function patrol(
             if (dog.avoidTurns < 0) dog.avoid = undefined;
         }
         if (distance(s, dog) > 7) continue;
+        if (standing(s,1)>0) {
+            dog.target=undefined;
+            dog.memory=0;
+            dog.activity='巡逻';
+            continue;
+        }
         const allowed = (x: number, y: number) =>
             passable(x, y) &&
             !occupied.has(key({ x, y })) &&

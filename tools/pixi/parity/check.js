@@ -1,3 +1,4 @@
+import {checkActors} from './actors';
 import {checkTraits} from './traits';
 import {checkPlaces} from './places';
 import {checkSurvival} from './survival';
@@ -29,6 +30,7 @@ window.compare = async (r, stages) => {
     checkSurvival(check);
     checkPlaces(check);
     checkTraits(check);
+    checkActors(check);
     // A truncated capture must not silently reduce the number of comparisons.
     for (const [group,count] of [['strike',4],['guard',2],['decision',2],['drops',4],['recipe',27],['gear',7],['search',32],['sling',6],['decay',5],['move',1]]) {
         if (Object.keys(r).filter(k=>k.startsWith(group+'/')).length<count)

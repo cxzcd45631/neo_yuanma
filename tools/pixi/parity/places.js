@@ -204,7 +204,7 @@ export function checkPlaces(check) {
         choice:'33',name:enemy.name,image:enemy.image,corpse:enemy.corpse};
     resolveFight(battleState,[],()=>0.99);
     check('story/npc-defeat',[battleState.fight===null,battleState.roamers.some(a=>a.plotActor),
-        battleState.plot.characters.some(a=>a.creature===5),battleState.ground['20,164'].some(a=>a.id==='16.2')],
+        battleState.plot.characters.some(a=>a.creature===5),battleState.ground['20,164'].some(a=>a.id==='16.5')],
         [true,false,false,true]);
     const minePath=at(19,187);
     const follow=(id,choice,expected)=>{

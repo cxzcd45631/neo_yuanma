@@ -1,8 +1,9 @@
+import { initActors } from './actors.ts';
 import { initTraits } from './traits';
 import { initMeals } from './provisions';
 import { initDevices } from './devices';
 import { initPlaces } from './places';
-import { initWorld } from './exploration';
+import { initWorld, attackModes } from './exploration';
 // Opening encounters and shared XML data.
 type Row = Record<string, string>;
 async function table(name: string) {
@@ -34,7 +35,7 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions] = await Promise.all(
+    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions, moves] = await Promise.all(
         [
             'gamevars',
             'itemtypes',
@@ -48,7 +49,7 @@ export async function initData() {
             'attackmodes',
             'chargeprofiles',
             'conditions',
-            'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions',
+            'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions', 'battlemoves',
         ].map(table),
     );
     initDevices(types, charges, headlines, recipes);
@@ -94,8 +95,9 @@ export async function initData() {
         for (const path of paths) visit(path.target);
     }
     visit(2);
+    initActors(factions,creatures,creatureSources,loot,moves,conditions,attackModes);
     initTraits(types, conditions);
-    initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures, dmc, factions);
+    initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures, dmc);
 }
 
 // GUIInventory.SkillPairCheck: flaw and talent subgroup IDs are mutually exclusive.

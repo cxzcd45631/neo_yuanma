@@ -1,13 +1,17 @@
+import { actions, profile, opinion, react } from './actors.ts';
 import { trait, effort, exertion } from './traits';
 import { fatigueTick } from './needs';
 import { illness } from './provisions';
 import {enough, equipped, spend, minimumLight, lighting} from './devices';
 import { healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
-import { key, species, type Dog, type Roamer } from './tracking';
+import { battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
+import { escapeTile, key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
     origin: [number, number];
     home?: string;
+    uid?: string;
+    recovering?: boolean;
+    foeRecovering?: boolean;
     kind?: number;
     ambush?: boolean;
     hp: number;
@@ -78,6 +82,7 @@ export type FoeAttack = { name: string; range: number; cut: number; blunt: numbe
 // EquipBestWeapon: carried melee attack modes win by cut + blunt. Ranged modes
 // (sling, throws) need their charge profile and never beat the fist here.
 export function foeAttack(kind: number, pack?: { id: string; n: number }[]): FoeAttack {
+    if (kind===8 && profile(8)?.attack) return profile(8)!.attack!;
     if (kind !== 2) return { name: species[1].attack, range: 1, cut: 1, blunt: 0.2, morale: weaponMorale.爪子 };
     let best: FoeAttack = { name: '拳头', range: 1, cut: 0, blunt: 0.6, morale: weaponMorale.拳头 };
     for (const item of pack ?? []) for (const id of itemAttackModes.get(item.id) ?? []) {
@@ -88,9 +93,49 @@ export function foeAttack(kind: number, pack?: { id: string; n: number }[]): Foe
     }
     return best;
 }
+// AI packs are flat. Reserve each required charge before choosing a shot.
+export function npcShot(actor:Roamer | undefined,range:number) {
+    if (!actor?.pack || range<=1) return;
+    const pack=actor.pack;
+    for (const item of pack) for (const id of itemAttackModes.get(item.id) ?? []) {
+        const mode=attackModes.get(id);
+        if (mode?.type!==1 || !mode.ammo.length || !slingShot(range,false,0,false,0,0,mode.range).allowed) continue;
+        if (mode.ammo.every(cost=>cost.count>0 && pack.reduce((n,a)=>n+(a.id===cost.id?a.n:0),0)>=cost.count))
+            return mode;
+    }
+}
+
+function removeActor(s:World,a:Roamer) {
+    if (a.plotActor) {
+        const i=s.plot.characters.findIndex(p=>key(p)===key(a.home) && p.creature===a.creature);
+        if (i>=0) s.plot.characters.splice(i,1);
+    }
+    s.roamers=s.roamers.filter(other=>other!==a);
+    if (!s.roamers.some(other=>key(other.home)===key(a.home))) s.defeated.push(key(a.home));
+}
+
+function dropActor(floor:ReturnType<typeof ground>,a:Roamer) {
+    for (const item of a.pack ?? []) insert(floor,item.id,item.n,false);
+    if (a.cargo) insert(floor,a.cargo.id,a.cargo.n,false,undefined,undefined,a.cargo);
+}
+
+// One adjacent exchange per actor and map turn. Use the same melee modes
+// and wound distribution as a player encounter, without opening the battle UI.
+export function skirmish(s:World,a:Roamer,b:Roamer,roll=Math.random) {
+    const attack=a.attack ?? foeAttack(2,a.pack);
+    const damage=woundLevel(attack.cut,attack.blunt,a.weak?0.25:0.5,roll);
+    b.hp=Math.max(0,(b.hp ?? 60)-Math.round(100*(damage.cut+damage.blunt)));
+    a.activity='交战';
+    if (b.hp) return;
+    const floor=s.ground[key(b)] ??= [];
+    insert(floor,b.corpse ?? species[b.kind].corpse,1,false);
+    dropActor(floor,b);
+    removeActor(s,b);
+}
+
 export function opponent(s: World, f: Fight): Dog | Roamer | undefined {
-    return (f.kind ?? 1) === 2
-        ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home)
+    return (f.kind ?? 1) !== 1
+        ? s.roamers?.find(a => a.kind === f.kind && (f.uid ? a.uid === f.uid : key(a.home) === f.home))
         : s.dogs.find(d => d.home === f.home);
 }
 
@@ -123,13 +168,13 @@ export const adversaries = {
 export function moraleMargin(s: World, skills: string[], brave: boolean, roll = Math.random, timid = false) {
     const f=s.fight!;
     const kind=f.kind ?? 1;
-    const foe = kind === 2 ? opponent(s, f) as Roamer | undefined : undefined;
+    const foe = kind !== 1 ? opponent(s, f) as Roamer | undefined : undefined;
     const attack = foe?.attack ?? foeAttack(kind, foe?.pack);
     const jitter=(2*roll()-1)**3 * 0.0625;
     const courage=(kind === 2 ? ((timid || foe?.timid) ? -0.3 : 0) + (foe?.mood ?? 0) + (foe?.hostile ? 0.3 : 0) : (brave ? 0.3 : 0));
     const own=attack.morale + courage + jitter
         + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
-    const threat=threatOf(s) + trait(s,'m_fMorale',skills) - (f.choice === '102' ? 0.3 : 0)
+    const threat=threatOf(s) * (f.choice==='52' ? 2 : 1) + trait(s,'m_fMorale',skills) - (f.choice === '102' ? 0.3 : 0)
         + painMorale(pain(s)) - (s.searchAllergy ? 0.15 : 0) - (f.ambush ? 1 : 0);
     return own - threat/Math.max(1,f.range);
 }
@@ -138,8 +183,10 @@ export function threatOf(s: World) {
     return weapon(s)==='远程武器' ? rangedMode(s)!.morale : weaponMorale[weapon(s)];
 }
 export function moves(f: Fight, s: World, skills: string[] = []) {
-    if (unconscious(s)) return ['wait'];
+    if (unconscious(s) || f.recovering) return ['wait'];
     const mode=rangedMode(s);
+    const actor=f.kind===2 ? opponent(s,f) as Roamer | undefined : undefined;
+    const npc=actor && profile(actor.creature ?? 2);
     const drop = s.gear['载具'] ? ['102'] : [];
     if (!f.visible) return ['37', '32', '34', 'wait', ...drop];
     return [
@@ -151,17 +198,31 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
         '32',
         '31',
         'wait', ...drop,
+        ...(f.cover ? (f.range>1 ? ['35','36'] : ['35']) : []),
+        '52',
+        ...(npc?.human ? [...(npc.events.length ? ['23'] : []),'103'] : []),
+        ...(f.range===1 ? ['47'] : []),
     ];
+}
+// CombatPair.CheckRetreat for one fleeing animal and one pursuer.
+function escapeChance(s:World,a:Roamer,f:Fight) {
+    if (f.foeRecovering) return 0;
+    if (!f.visible || !actions.get(f.choice)?.pursues) return 1;
+    const {min,max}=battleRange(s);
+    const distance=Math.max(0,f.range-min)/Math.max(1,max-min);
+    return distance+0.1*((a.moves ?? species[a.kind].moves)-s.movesPerTurn)
+        +(f.recovering ? 0.2 : 0)+(s.gear['载具'] ? 0.2 : 0);
 }
 export function resolve(s: World, skills: string[], roll = Math.random) {
     const f = s.fight!;
     const kind = f.kind ?? 1;
-    const fallback = species[kind === 2 ? 2 : 1];
+    const fallback = species[kind===8 ? 8 : kind === 2 ? 2 : 1];
     const rival = { ...fallback, name: f.name ?? fallback.name, image: f.image ?? fallback.image, corpse: f.corpse ?? fallback.corpse };
     const dog = kind === 1 ? s.dogs.find(d => d.home === f.home) : undefined;
-    const looter = kind === 2 ? s.roamers?.find(a => a.kind === 2 && key(a.home) === f.home) : undefined;
+    const looter = kind!==1 ? opponent(s,f) as Roamer | undefined : undefined;
     const foe = dog ?? looter;
-    const foeAtk = looter?.attack ?? foeAttack(kind, looter?.pack);
+    const shot=npcShot(looter,f.range);
+    const foeAtk = shot ?? looter?.attack ?? foeAttack(kind, looter?.pack);
     const move = f.choice;
     if (!moves(f, s, skills).includes(move)) return;
     if (move === '102' && !removeGear(s,'载具',false)) {
@@ -183,14 +244,33 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     recover(s, rate, log, blood, 0.01, roll, hourElapsed, immune);
     metabolism(s, 0.01, out, false);
     fatigueTick(s,0.01);
-    const fatigue = tactics[move as keyof typeof tactics]?.fatigue ?? (move === '33' ? 3 : 1);
+    const fatigue = actions.get(move)?.fatigue ?? 0;
     s.energy = Math.max(0, s.energy - effort(s,fatigue,burden(s)));
     if (!s.food || !s.water) s.health = 0;
-    const attack = move === '33' || move === '41';
+    f.recovering=false;
+    const flurry=move==='47';
+    const attack = move === '33' || move === '41' || flurry;
     const guard = move === '44' || move === '43';
     const light = tileLight(s);
     f.morale = moraleMargin(s, skills, dog?.brave ?? false, roll, looter?.timid ?? false);
-    const retreat = f.morale < 0 && !f.ambush && !looter?.hostile;
+    const priorOpinion=looter ? opinion(s,looter) : 0;
+    if (looter) react(s,looter,move);
+    if (looter && (move==='23' || move==='103')) {
+        f.cover=false;
+        const id=looter.creature ?? 2;
+        if (priorOpinion>0.5-roll() || f.morale<0) {
+            looter.hp=f.hp;
+            looter.peace=true;
+            looter.activity='停战';
+            s.fight=null;
+            s.message=rival.name+'同意停战。';
+            return move==='23' ? id : undefined;
+        }
+        log.push(rival.name+'拒绝了提议。');
+        f.recovering=true;
+    }
+    if (move==='52') log.push('你举起武器威胁对手。');
+    const retreat = kind===8 || (f.morale < 0 && !f.ambush && !looter?.hostile);
     f.stunned = false;
     if (foe && retreat) {
         foe.avoid = location(s);
@@ -198,8 +278,9 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     }
     // An opponent threatening a melee strike may force a defensive move.
     const meleeReach = weapon(s) === '撬棍' ? 2 : 1;
-    const response = retreat ? (f.range > meleeReach || unconscious(s) || roll() < 0.5 ? '29' : decide('defend',roll))
-        : f.range > 1 ? decide('approach',roll) : '33';
+    const response = f.foeRecovering ? 'wait' : kind===8 ? '29' : retreat ? (f.range > meleeReach || unconscious(s) || roll() < 0.5 ? '29' : decide('defend',roll))
+        : shot ? '41' : f.range > 1 ? decide('approach',roll) : '33';
+    f.foeRecovering=false;
     const opposed = response === '43' || response === '44' ? defense[response] : 0;
     if (move === '37' || move === '31') {
         if (dog) {
@@ -213,6 +294,9 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         return;
     }
     if (move === '32') f.cover = true;
+    if (['28','29','30'].includes(move)) f.cover=false;
+    if (move==='35') f.range++;
+    if (move==='36') f.range=Math.max(1,f.range-1);
     if (move === '34' || f.round >= 2) f.visible = true;
     if (move === '29') f.range++;
     if (move === '28' || move === '30') f.range = Math.max(1, f.range - (move === '30' ? 2 : 1));
@@ -240,6 +324,15 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
             const wound = strike(wielded, mult, roll);
             hit = Math.round((wound.cut + wound.blunt) * 100);
         }
+        if (flurry) {
+            f.recovering=f.foeRecovering=true;
+            for (let i=0;i<2;i++) if (roll()<0.75*chance) {
+                const wound=strike(wielded==='远程武器' || wielded==='弹弓' ? '拳头' : wielded,0.5+trait(s,'AttDmgMult',skills),roll);
+                const damage=Math.round((wound.cut+wound.blunt)*100);
+                f.hp-=damage;
+                log.push('追加攻击造成 '+damage+' 点伤害');
+            }
+        }
         if (f.ambush) hit *= 2;
         f.ambush = false;
         if (landed) { f.hp -= hit; f.stunned = hit >= 50; }
@@ -252,44 +345,49 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     }
     if (f.hp <= 0) {
         const home = f.home ?? location(s);
-        s.defeated.push(home);
+        if (!looter) s.defeated.push(home);
         if (dog) s.dogs = s.dogs.filter(d => d.home !== home);
-        if (looter && s.roamers) s.roamers = s.roamers.filter(a => a !== looter);
+        if (looter) removeActor(s,looter);
         s.fight = null;
         const loot = insert(ground(s), rival.corpse, 1, false);
-        if (looter) {
-            // AICreature.KillCreature drops the corpse and everything the creature carried.
-            if (looter.plotActor && s.plot?.characters) {
-                const home=key(looter.home);
-                const index=s.plot.characters.findIndex(a=>key(a)===home && a.creature===looter.creature);
-                if (index>=0) s.plot.characters.splice(index,1);
-            }
-            for (const item of looter.pack ?? []) insert(ground(s), item.id, item.n, false);
-            if (looter.cargo) insert(ground(s), looter.cargo.id, looter.cargo.n, false, undefined, undefined, looter.cargo);
-        }
-        s.message = rival.name + '倒下了。' + (loot ? '可以在营地用小刀分割尸体。' : '地面已满。');
+        if (looter) dropActor(ground(s),looter);
+        s.message = rival.name + '倒下了。' + (loot ? '战利品留在地上。' : '地面已满。');
         return;
     }
-    if (response === '33') f.visible = true;
-    if (response === '28' || response === '30') {
+    if (response === '33' || response==='41') f.visible = true;
+    if (response==='wait') {
+        f.last='恢复中';
+        log.push(rival.name+'正在恢复。');
+    } else if (response === '28' || response === '30') {
         f.range = Math.max(1, f.range - (response === '30' ? 2 : 1));
         f.last = response === '30' ? '冲锋' : '前进';
         log.push(rival.name + f.last);
-    } else if (response !== '33') {
+    } else if (response !== '33' && response!=='41') {
         if (response === '29') f.range++;
         f.last = response === '29' ? '后退' : response === '44' ? '格挡' : '躲闪';
         log.push(rival.name + f.last);
     } else {
-        f.last = '攻击';
-        const protection = (guard ? defense[move] : 0) + (move === '102' ? 0.5 : 0) + exertion(s,'m_fDefense',burden(s),skills) - (s.searchAllergy ? 0.06 : 0);
-        const landed = f.range <= foeAtk.range && roll() <= meleeChance(protection, light - 0.1);
+        f.last = shot ? shot.name : '攻击';
+        if (shot && looter?.pack) for (const cost of shot.ammo) {
+            let n=cost.count;
+            for (const item of looter.pack) if (item.id===cost.id && n>0) {
+                const used=Math.min(item.n,n);
+                n-=used;
+                item.n-=used;
+            }
+            looter.pack=looter.pack.filter(item=>item.n>0);
+        }
+        const protection = (['35','36','32'].includes(move) ? 0.25 : flurry ? -0.5 : 0) + (guard ? defense[move] : 0) + (move === '102' ? 0.5 : 0) + exertion(s,'m_fDefense',burden(s),skills) - (s.searchAllergy ? 0.06 : 0);
+        const chance=shot ? slingShot(f.range,false,light-0.5,s.cloud===2,protection,f.cover?0.5:0,shot.range).chance
+            : meleeChance(protection, light - 0.1);
+        const landed = f.range <= foeAtk.range && roll() <= chance;
         if (landed) {
             // AttDmgMult is 0.5; condition 61 虚弱 subtracts 0.25 (halves it here).
-            const mult = (unconscious(s) ? 1.5 : 0.5) * (1+trait(s,'DefDmgMult',skills)) * (looter?.weak ? 0.5 : 1);
+            const mult = (shot ? 1 : unconscious(s) ? 1.5 : 0.5) * (1+trait(s,'DefDmgMult',skills)) * (looter?.weak ? 0.5 : 1);
             const wound = woundLevel(foeAtk.cut, foeAtk.blunt, mult, roll);
             const trauma = Math.round(100 * (wound.cut + wound.blunt));
             const loss = Math.max(0, trauma - (s.gear['护甲'] ? 5 : 0) -
-                (f.cover ? 7 : 0));
+                (f.cover && !shot ? 7 : 0));
             s.health = Math.max(0, s.health - loss);
             if (loss > 0) {
                 const site=hitSite(wound.cut,wound.blunt,roll);
@@ -301,10 +399,19 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
                 const broken = wear(s,'护甲',0.05);
                 if (broken) log.push(broken);
             }
-            log.push(rival.name + '扑击，健康 -' + loss);
+            log.push(rival.name + (shot ? '射击，健康 -' : '扑击，健康 -') + loss);
         } else log.push(rival.name + '的攻击落空');
         if (move === '43' && roll() < (s.movesPerTurn - 3) * 0.1) f.range++;
         f.cover = false;
+    }
+    if (kind===8 && looter && response==='29' && roll()<escapeChance(s,looter,f)) {
+        const dest=escapeTile(s,{x:f.origin[0],y:f.origin[1]},passable);
+        if (dest) {
+            Object.assign(looter,dest,{hp:f.hp,activity:'逃跑'});
+            s.fight=null;
+            s.message='鹿逃出了视野。';
+            return;
+        }
     }
     s.message = log.join(' · ');
     f.choice = '';

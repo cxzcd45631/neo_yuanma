@@ -702,5 +702,24 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     shiftclick(75,49)
     assert saved()['world']['gear']['左手腕']=='89.1'
     assert not errors,errors
+    # Neutral looter agrees to talk, entering the first eligible NPC encounter.
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'battle',skills:[],event:2115,visited:[2],selected:[],
+        world:{x:19,y:165,plot:{done:[12]},spawned:['19,165'],
+            roamers:[{x:19,y:165,kind:2,home:{x:19,y:165},activity:'观察',hp:60}],
+            fight:{origin:[20,164],home:'19,165',kind:2,hp:60,range:1,round:1,visible:true,cover:false,choice:'',last:''}}}))""")
+    click(740,51,'battle')
+    page.evaluate('Math.random = () => 0.9')
+    click(150,450,'battle')
+    assert saved()['world']['fight']['choice']=='23'
+    click(1150,435,'cryo')
+    assert saved()['event']==1328 and saved()['world']['roamers'][0]['peace']
+    page.reload()
+    ready('menu2')
+    click(740,51,'cryo')
+    assert saved()['event']==1328 and saved()['world']['plot']['active']
+    assert not errors,errors
     browser.close()
     server.shutdown()

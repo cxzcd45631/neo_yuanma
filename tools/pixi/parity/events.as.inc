@@ -9,6 +9,39 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "actors") {
+            var repSequence:Array=[DataHandler.GetCreature(18).GetFactionRep(0)];
+            p.AddCondition(p.GetCondition(604),false,false);
+            repSequence.push(DataHandler.GetCreature(18).GetFactionRep(0));
+            p.RemoveCondition(p.GetCondition(604));
+            repSequence.push(DataHandler.GetCreature(18).GetFactionRep(0));
+            recordEvent("rep/604",repSequence);
+            p.AddCondition(p.GetCondition(499),false,false);
+            p.AddCondition(p.GetCondition(506),false,false);
+            for each(var talkID:int in [2,3,4,10,11,12,13,14,15,16,18,19,20,21,22,24,25]) {
+               var dialogue:int=0;
+               for each(var branchID:int in DataHandler.GetCreature(talkID).m_vEncounterIDs) {
+                  if(DataHandler.GetEncounter(branchID).PreconditionsOK(p)) {
+                     dialogue=branchID;
+                     break;
+                  }
+               }
+               recordEvent("talk/"+talkID,dialogue);
+            }
+            for (var npcIndex:int=1;npcIndex<=28;npcIndex++) {
+               if (npcIndex==23) continue;
+               var npcProbe:AICreature=DataHandler.GetCreature(npcIndex);
+               var opinions:Array=[];
+               for(var factionIndex:int=0;factionIndex<=14;factionIndex++) opinions.push(npcProbe.GetFactionRep(factionIndex));
+               recordEvent("actor/"+npcIndex,[npcProbe.m_nFaction,npcProbe.m_nMovesPerTurn,npcProbe.m_vEncounterIDs.join(","),opinions]);
+            }
+            for each(var moveIndex:int in [28,29,30,32,33,34,35,36,40,43,44,45,46,47,52,23,103,104,102]) {
+               var moveProbe:BattleMove=DataHandler.GetBattleMove("90."+moveIndex);
+               recordEvent("action/"+moveIndex,[moveProbe.m_nMinRange,moveProbe.m_nMaxRange,moveProbe.m_fPriority,moveProbe.m_fFatigue,moveProbe.m_fChance]);
+            }
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "traits") {
             var stats:Function=function():Array {
                return [p.fFoodConsumptionRate,p.fWaterConsumptionRate,p.m_fHealPerHourMod,p.m_fBloodRestoreRate,
