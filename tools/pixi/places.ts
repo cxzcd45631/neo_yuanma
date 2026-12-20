@@ -223,6 +223,7 @@ function activeFlag(s:World,id:number) {
 function addDerived(ids:Set<number>,removed:Set<number>,pairs:[string,number][]|undefined,slot?:string) {
     for (const [target,cond] of pairs ?? []) {
         if (!cond) continue;
+        if (slot!==undefined && Number(conditions.get(cond)?.fDuration)>0) continue;
         if (slot!==undefined && !(slotIndexes[slot]??[]).includes(+target)) continue;
         if (cond>0) ids.add(cond); else removed.add(-cond);
     }
@@ -276,6 +277,19 @@ function immuneIds(s:World) {
         }
     }
     return ids;
+}
+export function foreignBodyRule(item:string,slot:number) {
+    const ids=(equipRules.get(item)??[]).filter(([target])=>+target===slot).map(([,id])=>id);
+    const timer=ids.find(id=>id===417||id===418);
+    if (!timer) return;
+    const rule=conditionRules.get(timer)!;
+    const injury=conditionRules.get(416)!;
+    return {
+        interval:Number(conditions.get(timer)!.fDuration),
+        chance:rule.nextChances[rule.nextIds.indexOf(416)],
+        cut:injury.fields.find(f=>f.name==='ApplyCutDamage')!.value,
+        infection:injury.fields.find(f=>f.name==='Infected')!.value,
+    };
 }
 // Creature.ArmorWound adds each active condition's protection to a wound slot.
 export function armorLayer(id:string,layer:string,slot:number) {
@@ -764,6 +778,7 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
             if (isAdd) s.plot.ending=Number(first);
         } else if (name==='PassTime') {
             if (isAdd) {
+                syncEquipmentTimers(s);
                 const hours=Math.max(0,Math.min(168,Math.floor(Number(first) || 0)));
                 // PassTime calls EndDMTurn(hours, null, false): needs advance and
                 // the clock jumps, but weather, AI and encounter checks do not run.
@@ -867,7 +882,31 @@ export function conditionModifier(s:World,name:string) {
     for (const id of derivedConditions(s)) add(conditions.get(id),1);
     return total;
 }
+// Start timed slot effects once on attachment. An expired onset (e.g. 115)
+// must not restart just because the item is still worn.
+export function syncEquipmentTimers(s:World) {
+    const active:Record<number,string>={};
+    for (const [slot,item] of Object.entries(s.gear)) {
+        for (const [target,id] of equipRules.get(item)??[]) {
+            if (id<=0 || !(slotIndexes[slot]??[]).includes(+target) || !(Number(conditions.get(id)?.fDuration)>0)) continue;
+            active[id]??=slot+'/'+item;
+        }
+    }
+    const previous=s.plot.timedGear??{};
+    s.plot.timedGear=active;
+    for (const id of Object.keys(previous).map(Number)) {
+        if (active[id]===previous[id]) continue;
+        removePlotCondition(s,id);
+        if (id===115) for (const stage of [116,117]) removePlotCondition(s,stage);
+    }
+    for (const id of Object.keys(active).map(Number)) {
+        if (previous[id]===active[id] || conditionStack(s,id)) continue;
+        if (id===115 && [116,117,118].some(stage=>conditionStack(s,stage))) continue;
+        applyCondition(s,id);
+    }
+}
 export function expirePlotConditions(s:World,roll=Math.random,now=s.turn) {
+    syncEquipmentTimers(s);
     const due=Object.keys(s.plot.flags).map(Number).filter(id=>{
         const expiry=s.plot.flags[id];
         return expiry>0 && expiry<=now;
@@ -991,7 +1030,7 @@ export function enterPlace(s:World,id:number,route?:Route) {
             if (!useRoute(copy,route)) return false;
             // Response charge hours drive device wear themselves. Only complete
             // world hours tick; never round 0.1/0.2/0.5 up to a full turn.
-            for (let hour=0;hour<Math.floor(route.hours);hour++) advance(copy,'wait');
+            for (let hour=0;hour<Math.floor(route.hours) && copy.health>0;hour++) advance(copy,'wait');
         }
         Object.assign(s,copy);
     }

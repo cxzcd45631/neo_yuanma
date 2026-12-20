@@ -1,4 +1,5 @@
 import { trait, immuneScale } from './traits';
+import { foreignBodyRule } from './places';
 import { deprivation } from './needs';
 import type { Stack, World } from './exploration';
 
@@ -83,7 +84,7 @@ export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2
 
 export function pain(s: World) {
     const total = s.wounds.reduce((n, w) => n + Math.min(1,w.cut + (w.blunt ?? 0) + w.infection) * 33, (s.abdominalPain ? 30 : 0) + (s.severePain ? 76 : 0));
-    return Math.max(0, total - 100*trait(s,'m_fPainLeft') + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0)) / (1+trait(s,'m_fPainLeftBase'));
+    return Math.max(0, total + 100*trait(s,'m_fPain') - 100*trait(s,'m_fPainLeft') + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0)) / (1+trait(s,'m_fPainLeftBase'));
 }
 
 export const remedies: Record<string, string> = {
@@ -158,13 +159,28 @@ export function restoreBlood(s: World, rate: number) {
 
 export function settleWounds(s: World, rate: number, effects: string[], hours = 1, roll = Math.random) {
     for (const w of s.wounds) {
+        for (const item of w.embedded??[]) {
+            const slot=slots.find(([,name])=>name===w.site)?.[0]??(w.site==='胸部'?104:100);
+            const rule=foreignBodyRule(item.id,slot);
+            if (!rule || !(rule.interval>0)) continue;
+            let elapsed=(item.embeddedHours??0)+hours;
+            while (elapsed+1e-9>=rule.interval) {
+                elapsed-=rule.interval;
+                if (roll()>=rule.chance) continue;
+                w.cut=Math.min(1,w.cut+rule.cut);
+                w.bleed=Math.max(w.bleed,rule.cut);
+                w.infection=Math.min(1,w.infection+rule.infection);
+                effects.push(w.site+'的异物加重伤势');
+            }
+            item.embeddedHours=Math.max(0,elapsed);
+        }
         const loss = tickWound(w, rate, roll, hours);
         if (loss) {
             s.blood = Math.max(0, s.blood - 100 * loss * hours);
             effects.push(w.site + '出血');
         }
         s.immunity -= w.infection * w.cut * 100 * hours / immuneScale(s);
-        if (!w.cut && !w.blunt && !w.dressing && !w.splint) effects.push(w.site + '伤口愈合');
+        if (!w.cut && !w.blunt && !w.embedded?.length && !w.dressing && !w.splint) effects.push(w.site + '伤口愈合');
     }
     s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt || !!w.embedded?.length || !!w.dressing || !!w.splint);
 }

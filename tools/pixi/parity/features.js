@@ -1,15 +1,16 @@
 import {markCamp,selectCamp,transferCamp} from '../camp';
-import {mapActivity,characterLayers} from '../exploration';
+import {advance,mapActivity,characterLayers} from '../exploration';
 import {selectMusic} from '../soundtrack';
-import {switchOpponent} from '../combat';
+import {load} from '../engine';
+import {cycleAttack,activeMode,switchOpponent} from '../combat';
 import {transmit,progressDisease,syncTerrain,clearCombatConditions,statusRows} from '../places';
-import {autoRecipe,productList} from '../crafting';
+import {matchingYields,autoRecipe,productList} from '../crafting';
 import {attackModes,removeGear} from '../exploration';
 import {weaponEffects} from '../combat';
 import {fileDetails,generateFinds} from '../devices';
 import {price} from '../economy';
 import {handWeapon,meleeMode,extractProjectile,npcShot} from '../combat';
-import {usableHand} from '../medicine';
+import {settleWounds,usableHand} from '../medicine';
 import {equipActor,craftForActor} from '../exploration';
 import {soundKey} from '../use';
 import {book} from '../crafting';
@@ -62,6 +63,104 @@ window.features=async()=>{
         const last=w.fight.uid;
         switchOpponent(w);
         check('previous next wrap',last==='c'&&w.fight.uid==='a'&&w.fight.round===1);
+    }
+    {
+        const w=freshWorld();
+        w.gear={'手持':'23.0','副手':'13.0'};
+        w.fight={...encounter([20,164]),visible:true,range:1,choice:'33'};
+        cycleAttack(w,1);
+        check('offhand mode',activeMode(w).name==='木棍' && !w.fight.choice && !moves(w.fight,w,[]).includes('47'));
+        cycleAttack(w,-1);
+        check('reverse mode',activeMode(structuredClone(w)).name==='撬棍');
+        resolve(Object.assign(w,{fight:{...w.fight,choice:'wait'}}),[],()=>0.99);
+        check('mode cooldown expires',!has(w,157));
+        const group=freshWorld(),pair=uid=>({...encounter([20,164],2),uid,range:3,visible:true,foeRecovering:true});
+        group.roamers=['a','b'].map(uid=>({uid,hostile:true,kind:2,hp:60,x:20,y:164,home:{x:20,y:164},pack:[]}));
+        group.fight={...pair('a'),others:[pair('b')],choice:'29'};
+        resolve(group,[],()=>0.99);
+        check('withdraw from all',group.fight.range===4 && group.fight.others[0].range===4);
+        group.fight.offer='peace';
+        group.fight.foeRecovering=true;
+        group.fight.choice='109';
+        const offered=moves(group.fight,group,[]);
+        resolve(group,[],()=>0.99);
+        check('ignore ceasefire',offered.includes('109') && !offered.includes('28') && group.fight.range===3);
+        group.fight.choice='10';
+        group.fight.foeRecovering=group.fight.others[0].foeRecovering=true;
+        resolve(group,[],()=>0.2);
+        check('unopposed disengage',!group.fight);
+        const left=await load(kinds['50.0'].image),right=await load(kinds['50.1'].image);
+        function pixels(img) {
+            const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+            const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+            return ctx.getImageData(0,0,c.width,c.height).data;
+        }
+        const l=pixels(left),r=pixels(right);
+        check('left boot mirrored',left!==right && l.every((v,i)=>i%4!==3 ||
+            v===r[i+4*(left.width-1-2*(Math.floor(i/4)%left.width))]));
+    }
+    {
+        const source={parts:[{ids:['a','b'],count:2},{ids:['t'],count:1,tool:true}]};
+        const target={parts:[{ids:['a','b'],count:1},{ids:['a'],count:1},{ids:['t'],count:1,tool:true}]};
+        const unsafe={parts:[{ids:['a','b','t'],count:3}]};
+        const choices=matchingYields([source,target,unsafe],source,[['a','b'],['t']]);
+        check('browse results without consuming tool',choices.length===2 && choices[1].plan.flat().join()==='b,a,t');
+        const w=freshWorld();
+        w.gear={'手持':'60.1'};w.loaded['手持']=[item('10.0',3)];
+        w.fight={...encounter([20,164]),visible:true,range:3};
+        cycleAttack(w,-1);
+        check('manual melee excludes shots',activeMode(w).type===0 && !moves(w.fight,w,[]).includes('41'));
+        cycleAttack(w,1);
+        check('manual ranged mode',activeMode(w).type===1 && moves(w.fight,w,[]).includes('41'));
+        const foe={kind:2,hp:60,uid:'guard',x:20,y:164,home:{x:20,y:164},pack:[],hostile:true};
+        const blind=freshWorld();blind.roamers=[foe];
+        blind.fight={...encounter([20,164],2),uid:foe.uid,visible:true,range:1,foeRecovering:true,choice:'95'};
+        applyCondition(blind,464);
+        resolve(blind,[],()=>0.01);
+        check('persistent blindness',structuredClone(foe).blinded && !moves(blind.fight,blind,[]).includes('95'));
+    }
+    {
+        const wear=(id,other=false)=>{
+            const w=freshWorld(),a=item(id);
+            ground(w).push(a);
+            check('timed gear '+id,equip(w,a,other));
+            return w;
+        };
+        const shoe=wear('50.0',true);
+        advance(shoe,'wait');advance(shoe,'wait');
+        check('blister after two hours',has(shoe,716)&&shoe.gear['右鞋']==='50.0');
+        const battery=wear('33.6');
+        battery.turn++;expirePlotConditions(battery,()=>0.1);
+        check('battery exposure',has(battery,132));
+        removeGear(battery,'手持',false);
+        check('battery removed',!has(battery,472));
+        const shirt=wear('78.13');
+        shirt.turn++;expirePlotConditions(shirt,()=>0.1);
+        check('dogman shirt protection',has(shirt,596));
+        const hood=wear('102.1');
+        for(let i=0;i<4;i++) advance(hood,'wait');
+        const fatal=structuredClone(hood);
+        advance(fatal,'wait');advance(fatal,'wait');
+        check('hood countdown survives save',has(hood,117)&&!fatal.health);
+        hood.fight={...encounter([20,164]),visible:true,range:1};
+        cycleAttack(hood,1);
+        hood.fight.choice='33';
+        resolve(hood,[],()=>0.9);
+        check('hood attack resets timer',has(hood,115)&&!has(hood,117));
+    }
+    for (const [id,interval] of [['10.4',1],['31.2',0.2]]) {
+        const w=freshWorld(),effects=[];
+        const wound=injure(w,'上胸部',0.1);
+        wound.embedded=[item(id)];
+        settleWounds(w,0,effects,interval-0.01,()=>0);
+        const saved=structuredClone(w);
+        settleWounds(saved,0,effects,0.01,()=>0);
+        const result=saved.wounds[0];
+        check('lodged injury interval '+id,wound.cut===0.1 && result.cut===0.2 && result.infection>=0.1);
+        extractProjectile(saved,result);
+        const cut=result.cut;
+        settleWounds(saved,0,effects,1,()=>0);
+        check('extraction stops injury '+id,result.cut===cut && ground(saved)[0].embeddedHours===undefined);
     }
     const s=freshWorld(), floor=ground(s);
     const spear=item('31.0');

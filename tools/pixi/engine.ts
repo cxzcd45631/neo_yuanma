@@ -95,8 +95,21 @@ async function decodeImage(src: string) {
         releaseDecode();
     }
 }
-export function load(name: string) {
+export function load(name: string):Promise<HTMLImageElement> {
     if (!images.has(name)) {
+        // Keep the original and left-facing variants in separate image/texture caches.
+        if (name.startsWith('mirror:')) {
+            images.set(name,load(name.slice(7)).then(original=>{
+                const canvas=document.createElement('canvas');
+                canvas.width=original.width;
+                canvas.height=original.height;
+                const ctx=canvas.getContext('2d')!;
+                ctx.setTransform(-1,0,0,1,canvas.width,0);
+                ctx.drawImage(original,0,0);
+                return decodeImage(canvas.toDataURL());
+            }));
+            return images.get(name)!;
+        }
         const src = '../../img/' + encodeURIComponent(name);
         images.set(
             name,

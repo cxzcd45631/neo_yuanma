@@ -10,6 +10,7 @@ export function setLooterPack(factory: (table?:string) => { id: string; n: numbe
 export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
 type Injuries = {
+    blinded?:boolean;
     diseases?:Record<number,number>;
     symptoms?:number[];
     injuries?: Record<string,{cut:number;blunt:number;bandaged?:boolean;infection?:number;fractured?:boolean;splinted?:boolean}>;
@@ -408,7 +409,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             const options = neighbors(a, allowed);
             if (!options.length) break;
             const range = distance(a, s);
-            const danger = !order?.target && !peaceful && (!!a.hostile || range <= radius || range === 0);
+            const danger = !order?.target && !peaceful && (range===0 || (!a.blinded && (!!a.hostile || range<=radius)));
             let dest: Point | undefined;
             if (danger) {
                 const flee = order?.flee ?? (a.kind === 8 || ((a.hp??60)<15 && !!a.injuries && !a.hostile) || a.avoid === key(s) || (!a.hostile && mapMorale(0, rules.threat, range, 1, roll()) < 0));
@@ -553,7 +554,7 @@ export function patrol(
             key({ x, y }) !== '20,164';
         for (let ap = rules ? species[1].moves : 1; ap > 0; ) {
             const range = distance(s, dog);
-            const sees = range <= radius;
+            const sees = !dog.blinded && range <= radius;
             const next = neighbors(dog, allowed);
             const allies = s.dogs.filter((other) => distance(other, dog) <= 2).length;
             const flee =

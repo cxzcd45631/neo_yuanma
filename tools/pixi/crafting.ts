@@ -207,6 +207,35 @@ export function autoRecipe(s:World,r:Recipe,skills:string[]=[],preferred?:Stack)
         if (plan && (!preferred||plan.flat().includes(preferred.id))) return {recipe:candidate,plan};
     }
 }
+// Match the exact items already selected, including repeated IDs. Never turn a
+// tool into consumable material when browsing another result.
+export function matchingYields(recipes:Recipe[],source:Recipe,groups:string[][]) {
+    if (source.id?.startsWith('undo/') || source.parts.some((p,i)=>groups[i]?.length!==p.count)) return [];
+    const items=source.parts.flatMap((p,i)=>groups[i].map(id=>({id,tool:!!p.tool})));
+    const matches:{index:number;plan:string[][]}[]=[];
+    recipes.forEach((r,index)=>{
+        if (r.id?.startsWith('undo/') || r.parts.reduce((n,p)=>n+p.count,0)!==items.length) return;
+        const owners=items.map(()=>-1);
+        function assign(part:number,seen:Set<number>):boolean {
+            const p=r.parts[part];
+            for (const [i,item] of items.entries()) {
+                if (seen.has(i) || item.tool!==!!p.tool || !p.ids.includes(item.id)) continue;
+                seen.add(i);
+                if (owners[i]===-1 || assign(owners[i],seen)) {
+                    owners[i]=part;
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (const [i,p] of r.parts.entries())
+            for (let n=0;n<p.count;n++) if (!assign(i,new Set())) return;
+        const plan:string[][]=r.parts.map(()=>[]);
+        owners.forEach((part,i)=>plan[part].push(items[i].id));
+        matches.push({index,plan});
+    });
+    return matches;
+}
 export function productList(r: Recipe) {
     if (r.temporary) r={...r,preview:r.temporary};
     if (!r.preview) return [kinds[r.output].name];

@@ -1,4 +1,4 @@
-import { learnCarriedRecipes, progressDisease, transmit } from './places';
+import { syncEquipmentTimers, expirePlotConditions, learnCarriedRecipes, progressDisease, transmit } from './places';
 import type { Inventory } from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality, thermalCondition } from './needs';
@@ -99,7 +99,7 @@ export async function initWorld(
     await Promise.all(
         types.filter((r) => r.nGroupID).map(async (r) => {
             const id = r.nGroupID + '.' + r.nSubgroupID;
-            const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
+            const image = (r.bMirrored==='1'?'mirror:':'')+'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
             const img = await load(image);
             kinds[id] = {
                 sprites:Object.fromEntries((r.vSpriteList||'').split(',').filter(Boolean).map(pair=>pair.split('='))),
@@ -144,6 +144,7 @@ export function footprint(a:{id:string; turns?:number}) {
 export type Stack = {
     turns?:number;
     lodgedAt?:string;
+    embeddedHours?:number;
     durability?:number[];
     identified?: boolean;
     notes?: string[];
@@ -182,7 +183,7 @@ export function freshWorld() {
         shops: {} as Record<number,Inventory>,
         locker: [] as Stack[],
         plot: {
-            terrainKey:'',terrainFlags:[] as number[],messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], queueOrigins:{} as Record<number,string>, done: [] as number[], flags: {} as Record<number,number>,
+            timedGear:{} as Record<number,string>,terrainKey:'',terrainFlags:[] as number[],messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], queueOrigins:{} as Record<number,string>, done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
@@ -211,6 +212,7 @@ export function freshWorld() {
         components: {} as Record<string,Stack[]>,
         identifiedGear: {} as Record<string, boolean>,
         condition: {} as Record<string, number>,
+        selectedMode:undefined as {id:number;slot:string}|undefined,
         gear: { 上衣: '78.4', 背包: '5.5' } as Record<string, string>,
         site: '',
         alerted: [] as string[],
@@ -460,7 +462,7 @@ export const slotsByItem: Record<string, string> = {
     ...Object.fromEntries([0,1,2,3,4,5,6,7,8,9,10].map(n=>['50.'+n,[1,3,5,8,10].includes(n)?'右鞋':'左鞋'])),
     '24.0':'左手套','24.1':'左手套','102.4':'头巾',
     '102.1':'头巾','102.2':'头巾','102.5':'头巾','102.6':'头巾',
-    '88.0':'项链',
+    '33.6':'手持','88.0':'项链',
     '89.0':'左手腕','89.1':'左手腕','89.2':'左手腕','89.3':'左手腕',
     '78.1': '上衣',
     '78.7': '外套',
@@ -500,12 +502,15 @@ export function swapHands(s:World) {
         [map['手持'],map['副手']]=[map['副手'],map['手持']];
         for (const slot of ['手持','副手']) if (map[slot]===undefined) delete map[slot];
     }
+    syncEquipmentTimers(s);
+    s.selectedMode=undefined;
     if (s.fight) {s.fight.choice=''; delete s.fight.shotId;}
     return true;
 }
 export function equip(s: World, a: Stack, secondary=false) {
     let slot = slotsByItem[a.id];
     if (secondary && slot==='手持') slot='副手';
+    if (secondary && (slot==='左鞋'||slot==='右鞋')) slot=slot==='左鞋'?'右鞋':'左鞋';
     if (slot==='手持'||slot==='副手') {
         if (!usableHand(s,slot,a.id)) return false;
         const other=s.gear[slot==='手持'?'副手':'手持'];
@@ -515,7 +520,7 @@ export function equip(s: World, a: Stack, secondary=false) {
     if (slot==='上衣' && s.gear[slot] && !s.gear['内衬'] && secondary) slot='内衬';
     if (slot==='左手腕' && s.gear[slot] && !s.gear['右手腕']) slot='右手腕';
     if (slot==='左手套' && s.gear[slot] && !s.gear['右手套']) slot='右手套';
-    if (a.id==='50.6' && s.gear[slot] && !s.gear['右鞋']) slot='右鞋';
+    if (!secondary && a.id==='50.6' && s.gear[slot] && !s.gear['右鞋']) slot='右鞋';
     const from = s.pack.includes(a) ? s.pack : ground(s);
     if (slot !== '背包' && a.inside?.length && !['手持','副手','眼部','头巾','照明','肩背','载具','下装','外套','护甲'].includes(slot)) return false;
     // Eye and head items share slot 17, body armor and coats share slot 11.
@@ -543,6 +548,7 @@ export function equip(s: World, a: Stack, secondary=false) {
     s.gear[slot] = a.id;
     s.identifiedGear[slot] = !!a.identified;
     s.condition[slot] = a.condition ?? 1;
+    syncEquipmentTimers(s);
     if (slot === '背包') s.pack = a.inside ?? [];
     if (slot === '载具') { s.running = false; s.reserve = Math.min(s.reserve,reserveLimit(s)); }
     return true;
@@ -575,6 +581,7 @@ export function removeGear(s: World, slot: string, toPack: boolean, recipient?:S
     delete s.gear[slot];
     delete s.condition[slot];
     delete s.identifiedGear[slot];
+    syncEquipmentTimers(s);
     return true;
 }
 function tileCode(s:World,x:number,y:number) { return s.plot.terrainOverrides?.[x+','+y] ?? map[y]?.[x]; }
@@ -1269,6 +1276,7 @@ export function hourlyEquipmentAndWeather(s:World, effects:string[], updateWeath
 
 export type Activity = 'wait' | 'rest' | 'sleep';
 export function advance(s: World, activity: Activity, skills: string[] = [], sleepHour = 1, updateWeather?: (world: World) => void) {
+    syncEquipmentTimers(s);
     const camp = shelter(s);
     const sleeping = activity === 'sleep' || !s.energy,
         resting = !sleeping && activity === 'rest';
@@ -1285,6 +1293,8 @@ export function advance(s: World, activity: Activity, skills: string[] = [], sle
     metabolism(s, 1, out || sleeping, resting && !out);
     fatigueTick(s,1,sleeping ? sleepHour : 0,quality);
     exposure(s, Number(camp.WetTempAdjustMod), location(s), effects, camp.thermal, resting || sleeping || out);
+    expirePlotConditions(s);
+    if (s.health<=0 && s.plot.flags[118]) effects.push('被扼杀者兜帽杀死');
     const impaired = painStage(pain(s)) + Number(s.blood < 33) + legPenalty(s);
     if (out && !unconscious(s)) effects.push('恢复意识');
     if (legPenalty(s) || disabledLimb(s,'左腿') || disabledLimb(s,'右腿')) s.reserve = 0;

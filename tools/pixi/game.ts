@@ -10,12 +10,12 @@ import { needStage, loadLimit, sleepQuality } from './needs';
 import { soundtrack } from './soundtrack';
 import { markCamp, selectCamp, campStats, transferCamp, wakeReason } from './camp';
 import { accepts, lidTarget, softwareVisible, fileDetails, digitalFile, sendFile, minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
-import { toolStock, stock, productList, reverseRecipe } from './crafting';
+import { matchingYields, toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { disabledLimb, injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, refreshPopulation, populate, patrol, escapeTile, key } from './tracking';
-import { extractProjectile, engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve, ambushRange } from './combat';
+import { extractProjectile, engageGroup, switchOpponent, encounter as startFight, moves, activeMode, attackOptions, cycleAttack, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve, ambushRange } from './combat';
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
@@ -898,7 +898,6 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     if (s.fight) return;
     stopSleep();
     advance(s, activity, game.skills, hour || 1);
-    expirePlotConditions(s);
     syncPlotEffects();
     if (s.plot.ending) return;
     if (!s.health) {
@@ -1676,6 +1675,8 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
         if (s.pack.includes(a) && capacity(a)) option('打开容器',()=>{openBag=a;refresh();});
         if (slotsByItem[a.id] && !openBag) {
             option('装备',()=>equip(s,a)?changed():notify('无法装备'));
+            if (['左鞋','右鞋'].includes(slotsByItem[a.id]))
+                option('穿到另一只脚',()=>equip(s,a,true)?changed():notify('无法装备'));
             if (['手持','上衣'].includes(slotsByItem[a.id]))
                 option(slotsByItem[a.id]==='手持'?'装备到副手':'装备到内衬',()=>equip(s,a,true)?changed():notify('无法装备'));
         }
@@ -2046,10 +2047,14 @@ async function crafting() {
         button(current + 1 + ' / ' + n, 194, y, 154, 32, '返回第一页', () => set(0));
         button('下页 ▶', 351, y, 122, 32, '下一页', () => set((current + 1) % n));
     }
-    for (const e of frame.elements) {
+    for (const e of [...frame.elements]) {
         if (recipe && e.order === 78 && e.text) e.text.value = '所需材料和工具（点击切换）';
         if (recipe && e.order === 79 && e.text) e.text.value = '制作结果';
-        if (e.order === 82) action(e, '下一配方', () => select((recipeIndex + 1) % recipes.length));
+        if (e.order === 82 && recipes.length) {
+            action(e, '下一配方', () => select((recipeIndex + 1) % recipes.length));
+            const prev=add('x2_btn_craft_prev.png',e.x,e.y+52,e.width,e.height);
+            action(prev,'上一配方',()=>select(recipeIndex<=0?recipes.length-1:recipeIndex-1));
+        }
         if (e.order === 83 || e.order === 84) {
             const tab = e.order === 83;
             e.image =
@@ -2319,6 +2324,21 @@ async function crafting() {
         changed();
     };
     action(add('x2_btn_confirm.png', 1170, 258, 126, 52), '确认制作', make);
+    const yields=matchingYields(recipes,recipe,chosen);
+    const current=yields.findIndex(entry=>entry.index===recipeIndex);
+    if (current>=0 && yields.length>1) {
+        for (const step of [-1,1]) {
+            const next=yields[(current+step+yields.length)%yields.length];
+            const entry=button(step<0?'‹ 上个结果':'下个结果 ›',step<0?666:1090,338,182,39,
+                productList(recipes[next.index]).join('、'),()=>{
+                    recipeIndex=next.index;
+                    chosen=next.plan;
+                    refresh();
+                });
+            entry.text!.size=24;
+        }
+        label((current+1)+' / '+yields.length,860,338,110,40).text!.size=24;
+    }
     const outputs = productList(recipe);
     outputs.forEach((name, i) => {
         const cols = outputs.length > 3 ? 2 : 1;
@@ -2448,9 +2468,9 @@ function battle() {
             e.image = rival.image;
             e.scaleImage = true;
         }
-        if (e.order === 62 && loadedShots(s).length>1) {
+        if (e.order === 62 && attackOptions(s).length>1) {
             e.solid=true;
-            action(e,'点击或按 M 切换已装填的弹种',()=>{ if (cycleShot(s)) changed(); });
+            action(e,'点击或按 O/L 切换攻击方式，M 切换弹种',()=>{if (cycleAttack(s,1)) changed();});
         }
         if (e.order === 77) action(e, '确认行动', fightTurn);
     }
@@ -2494,7 +2514,7 @@ function battle() {
             action(button,'切换交战目标 · 共 '+(1+f.others.length)+' 名',()=>{switchOpponent(s,previous);changed();});
         }
     }
-    label('Enter 确认 · X 换手 · F1 帮助', 68, 722, 850, 38).camera = 1;
+    label('Enter 确认 · X 换手 · O/L 攻击方式 · F1 帮助', 68, 722, 850, 38).camera = 1;
 }
 let selectedWound: World['wounds'][number]|undefined;
 function useMedicine(list:Stack[], item:Stack, target?:World['wounds'][number]) {
@@ -2812,7 +2832,7 @@ async function start() {
         }
         if (e.key==='F1') {
             e.preventDefault();
-            modal('地图右键标记营地。背包 1 切换拾取/拖拽，按住 2 使用、3 删除。Shift+B 命名标记，小地图 +/- 缩放，J 查看消息。物品右键打开菜单，Shift 点击使用或装备，Ctrl 点击转移一个，拖动时 A/D 或滚轮旋转。绿色可放置，红色空间不足。\nX 换手，M 切换弹药，Enter 确认战斗。\n医疗页选中伤口后点药品，或拖到右侧伤口行。右键伤口可取下绷带或夹板。\nJ 查看日志，地图上按 B 标记当前位置。');
+            modal('地图右键标记营地。背包 1 切换拾取/拖拽，按住 2 使用、3 删除。Shift+B 命名标记，小地图 +/- 缩放，J 查看消息。物品右键打开菜单，Shift 点击使用或装备，Ctrl 点击转移一个，拖动时 A/D 或滚轮旋转。绿色可放置，红色空间不足。\nX 换手，O/L 切换攻击方式，M 切换弹药，Enter 确认战斗。\n医疗页选中伤口后点药品，或拖到右侧伤口行。右键伤口可取下绷带或夹板。\nJ 查看日志，地图上按 B 标记当前位置。');
             return;
         }
         if (scene==='minimap' && ['+','=','-'].includes(e.key)) {
@@ -2845,6 +2865,13 @@ async function start() {
         }
         if (e.key === 'Escape') leave();
         else if (scene === 'cryo' && e.key.toLowerCase() === 'l') readEncounter();
+        else if (['map2','battle','bag'].includes(scene) && ['o','l'].includes(e.key.toLowerCase())) {
+            if (cycleAttack(game.world,e.key.toLowerCase()==='o'?1:-1)) {
+                game.world.message='攻击方式 · '+activeMode(game.world).name;
+                changed();
+            }
+            else notify('没有其他可用攻击方式。');
+        }
         else if (scene === 'battle' && e.key.toLowerCase() === 'm') {
             if (cycleShot(game.world)) changed();
             else notify('没有其他可用弹种。');
