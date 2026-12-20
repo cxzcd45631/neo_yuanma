@@ -218,3 +218,7 @@ Pixi 另有程序级测试检查搜索技能的一次性条件、开锁技能、
 ### 营地对照
 
 重新构建并启动 CONSOLE 调试版，运行 `python tools/layout/console/check.py --camps /tmp/camps.json`。探针用独立地块调用 GetCampObject，采集全部 7 张默认营地表的候选，再在表 517 的营地依次加入两种睡袋、油布帐篷和两个警报陷阱。记录的增量依次为睡眠质量、治疗、遮雨温度、警觉和可见度。对照快照在 tools/pixi/parity/camps.json。随机候选的次序和数量可能不同，测试按观测到的分支重放，不验证概率分布或完整睡眠过程。
+
+### 物品扣留与人口上限
+
+重建并启动 CONSOLE 调试版，运行 `python tools/layout/console/check.py --seizure /tmp/seizure.json`。探针对独立物品调用原版 Ingredient.ItemMatches，记录三组筛选结果及 DM 的全局、局部人口上限。它不修改当前背包，也不执行整段扣留剧情。快照见 tools/pixi/parity/seizure.json。

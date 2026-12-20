@@ -28,6 +28,7 @@ export function trackingState() {
     return {
         roamers: [] as Roamer[],
         dogs: [] as Dog[],
+        tensionClock: Date.now(),
         spawned: [] as string[],
         tracks: {} as Record<string, Trail>,
         scents: {} as Record<string, Trail>,
@@ -54,12 +55,84 @@ function neighbors({ x, y }: Point, passable: Passable) {
     ].filter((p) => passable(p.x, p.y));
 }
 
+// DM.CreateTension chooses a passable frontier hex outside the opening area.
+// Keep special actors and carried loot when retiring distant ambient groups.
+const forbidden = new Set<string>();
+export function initForbidden(rows: Record<string, string>[]) {
+    forbidden.clear();
+    for (const row of rows) forbidden.add(row.nX + ',' + row.nY);
+}
+export const populationCaps = { global: 66, local: 6 };
+function countPopulation(s: World) {
+    return s.dogs.length + s.roamers.length;
+}
+function canSpawn(s: World, pos: Point, id: number) {
+    if (countPopulation(s) >= populationCaps.global || forbidden.has(key(pos))) return false;
+    const faction = profile(id)?.faction ?? id;
+    const same = s.roamers.filter(
+        (a) => distance(a, pos) <= 7 && (profile(a.creature ?? a.kind)?.faction ?? a.kind) === faction,
+    );
+    const dogs =
+        faction === (profile(1)?.faction ?? 1) ? s.dogs.filter((d) => distance(d, pos) <= 7).length : 0;
+    return same.length + dogs < populationCaps.local;
+}
+export function refreshPopulation(s: World, passable: Passable, now = Date.now(), roll = Math.random) {
+    if (s.fight || s.plot.active || now - s.tensionClock <= 60000) return;
+    s.tensionClock = now;
+    const keep = (p: Point) => distance(p, s) <= 22;
+    s.roamers = s.roamers.filter((a) => a.plotActor || a.cargo || a.peace || a.opinionDelta || keep(a));
+    s.dogs = s.dogs.filter((d) => keep(d) || d.memory > 0);
+    s.spawned = s.spawned.filter((home) => s.dogs.some((d) => d.home === home));
+    if (countPopulation(s) >= populationCaps.global) return;
+    const seen = new Set(s.seen);
+    const candidates = s.seen
+        .map((k) => {
+            const [x, y] = k.split(',').map(Number);
+            return { x, y };
+        })
+        .filter(
+            (p) =>
+                distance(s, p) >= 2 &&
+                distance(s, p) <= 6 &&
+                distance({ x: 20, y: 164 }, p) > 1 &&
+                passable(p.x, p.y) &&
+                !forbidden.has(key(p)) &&
+                neighbors(p, passable).some((n) => !seen.has(key(n))) &&
+                !s.dogs.some((d) => key(d) === key(p) || d.home === key(p)) &&
+                !s.roamers.some((a) => key(a) === key(p)),
+        );
+    if (!candidates.length) return;
+    const pos = candidates[Math.floor(roll() * candidates.length)];
+    const { id, minimum } = regionalSource(pos, roll);
+    if (!profile(id)) return;
+    for (let i = 0; i < minimum && canSpawn(s, pos, id); i++) {
+        if (id === 1) {
+            s.dogs.push({
+                ...pos,
+                home: key(pos),
+                tracker: roll() < 0.5,
+                brave: roll() < 0.8,
+                hp: 60,
+                memory: 0,
+            });
+            break;
+        }
+        const a = makeActor(pos, id);
+        a.uid = 'regional/' + now + '/' + i;
+        if (profile(id)?.human) {
+            a.pack = looterPack(profile(id)?.treasure);
+            if (a.attack?.name === '拳头') delete a.attack;
+        }
+        s.roamers.push(a);
+    }
+}
+
 export function populate(s: World, passable: Passable) {
     s.roamers ??= [];
     const known = new Set([...s.spawned, ...s.defeated]);
     function spawn(x: number, y: number) {
         const home = key({ x, y });
-        if (known.has(home) || !passable(x, y) || home === '20,164') return;
+        if (!canSpawn(s,{x,y},1) || known.has(home) || !passable(x, y) || home === '20,164') return;
         known.add(home);
         s.spawned.push(home);
         if (
@@ -90,7 +163,7 @@ export function populate(s: World, passable: Passable) {
             const pos = { x, y },
                 hash = (x * 31 + y * 17) % 59;
             if (hash !== 0 && hash !== 23) continue;
-            if (!passable(x, y) || distance(s, pos) < 2 || key(pos) === '20,164' || known.has(key(pos)))
+            if (countPopulation(s)>=populationCaps.global || forbidden.has(key(pos)) || !passable(x, y) || distance(s, pos) < 2 || key(pos) === '20,164' || known.has(key(pos)))
                 continue;
             if (
                 s.roamers.some((a) => key(a.home) === key(pos) || key(a) === key(pos)) ||
@@ -102,7 +175,7 @@ export function populate(s: World, passable: Passable) {
                 const {id,count}=distance(pos,{x:20,y:164})>10 ? regionalSource(pos) : {id:2,count:1};
                 if (id===1) { spawn(x,y); continue; }
                 if (id!==2 || count>1) {
-                    for (let i=0;i<count;i++) {
+                    for (let i=0;i<count && canSpawn(s,pos,id);i++) {
                         const a=makeActor(pos,id);
                         a.uid=key(pos)+'/'+id+'/'+i;
                         if (profile(id)?.human) {
@@ -114,6 +187,7 @@ export function populate(s: World, passable: Passable) {
                     continue;
                 }
                 // Base conditions 52/61/150: mood from 运动健将/虚弱, timidity, weak damage.
+                if (!canSpawn(s,pos,2)) continue;
                 const strong = Math.random() < 0.5;
                 const weak = Math.random() < 0.5;
                 const timid = Math.random() < 0.5;
@@ -121,6 +195,7 @@ export function populate(s: World, passable: Passable) {
                     mood: (strong ? 0.15 : 0) + (weak ? -0.3 : 0),
                     pack: looterPack() });
             } else {
+                if (!canSpawn(s,pos,8)) continue;
                 s.roamers.push(profile(8) ? makeActor(pos,8) : { x, y, home: pos, kind: 8, activity: '观察' });
             }
         }
@@ -249,6 +324,7 @@ type Rules = {
     value: (item: Stack) => number;
     deposit: (tile: Point, item: Stack) => boolean;
     threat: number;
+    canShoot?: (a:Roamer,range:number)=>boolean;
     clash?: (a:Roamer,b:Roamer)=>void;
 };
 
@@ -264,6 +340,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
     let attacker: Roamer | undefined;
     for (const a of actors) {
         if (a.hp===0 || distance(a, s) > 7) continue;
+        if (a.cargo && key(a)===key(a.home) && rules.deposit(a.home,a.cargo)) delete a.cargo;
         const config = species[a.kind];
         const id=a.creature ?? a.kind;
         const peaceful=friendly(s,a);
@@ -300,12 +377,12 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             } else if (rival) {
                 const flee=a.kind===8 || !!a.timid || (a.hp ?? 60)<30;
                 a.activity=flee?'躲避敌对阵营':'追踪敌对阵营';
-                if (!flee && distance(a,rival)<=1) {
+                if (!flee && (distance(a,rival)<=1 || rules.canShoot?.(a,distance(a,rival)))) {
                     rules.clash?.(a,rival);
                     break;
                 }
                 dest=heading(a,rival,allowed,flee);
-            } else if (peaceful) {
+            } else if (peaceful && !a.cargo) {
                 a.activity='友好巡逻';
                 dest=distance(a,a.home)>2 ? heading(a,a.home,allowed) : options[Math.floor(roll()*options.length)];
             } else if (a.cargo) {

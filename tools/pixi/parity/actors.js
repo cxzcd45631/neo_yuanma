@@ -73,6 +73,8 @@ export function checkActors(check) {
     wolf.hp=1;
     const guardState=freshWorld();
     guardState.roamers=[guard,wolf];
+    // This melee fixture must be adjacent, independently of the earlier patrol.
+    Object.assign(guard,{x:19,y:165});
     skirmish(guardState,guard,wolf,()=>0.8);
     check('guard/wild dog',[guardState.roamers.length,guardState.ground['19,163'][0].id],[1,'16.9']);
     const group=freshWorld();

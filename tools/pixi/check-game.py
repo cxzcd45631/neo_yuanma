@@ -702,6 +702,46 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     shiftclick(75,49)
     assert saved()['world']['gear']['左手腕']=='89.1'
     assert not errors,errors
+    page.reload()
+    ready('menu2')
+    # Exercise the ending through its real predecessor and resume the completed save.
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'cryo',event:2080,skills:[],visited:[2],selected:[],world:{plot:{active:true,money:51}}}))""")
+    click(740,51,'cryo')
+    click(1160,435,'menu2')
+    page.locator('dialog.ending').wait_for()
+    assert saved()['world']['plot']['ending']==2198
+    assert '51.00' in page.locator('dialog.ending').inner_text()
+    page.locator('dialog button[value=ok]').click()
+    click(740,51)
+    page.locator('dialog.ending').wait_for()
+    page.locator('dialog button[value=ok]').click()
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'bag',event:2115,skills:['91.0'],visited:[2],selected:[],
+        world:{pack:[{id:'8.3',x:0,y:0,n:1,inside:[{id:'10.3',x:0,y:0,n:120}]}]}}))""")
+    click(740,51,'bag')
+    page.keyboard.down('Shift')
+    click(940,55,'bag')
+    page.keyboard.up('Shift')
+    click(1180,300,'bag')
+    assert saved()['world']['pack'][0]['id']=='8.6'
+    assert not errors,errors
+    # Select the other member of the same group, then reload the round.
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'battle',skills:[],event:2115,visited:[2],selected:[],
+        world:{plot:{done:[12]},roamers:['a','b'].map(uid=>({
+            uid,x:20,y:164,kind:2,creature:2,hostile:true,home:{x:20,y:164},hp:12,activity:'交战'})),
+            fight:{origin:[19,163],home:'20,164',kind:2,uid:'a',hp:12,range:1,round:1,visible:true,cover:false,choice:'',last:''}}}))""")
+    click(740,51,'battle')
+    click(600,558,'battle')
+    assert saved()['world']['fight']['uid']=='b'
+    page.reload()
+    ready('menu2')
+    click(740,51,'battle')
+    assert saved()['world']['fight']['others'][0]['uid']=='a'
+    assert not errors,errors
     # Neutral looter agrees to talk, entering the first eligible NPC encounter.
     page.reload()
     ready('menu2')

@@ -1,3 +1,4 @@
+import {progression} from './progression';
 import {checkShops} from './shops';
 import {checkActors} from './actors';
 import {checkTraits} from './traits';
@@ -32,6 +33,7 @@ window.compare = async (r, stages) => {
     checkPlaces(check);
     checkTraits(check);
     checkActors(check);
+    progression(check);
     checkShops(check);
     // A truncated capture must not silently reduce the number of comparisons.
     for (const [group,count] of [['strike',4],['guard',2],['decision',2],['drops',4],['recipe',27],['gear',7],['search',32],['sling',6],['decay',5],['move',1]]) {

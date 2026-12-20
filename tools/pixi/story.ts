@@ -1,3 +1,4 @@
+import { initForbidden } from './tracking';
 import { initEconomy } from './economy';
 import { initActors } from './actors.ts';
 import { initTraits } from './traits';
@@ -36,7 +37,7 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions, moves, shops] = await Promise.all(
+    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions, moves, shops, forbidden] = await Promise.all(
         [
             'gamevars',
             'itemtypes',
@@ -50,7 +51,7 @@ export async function initData() {
             'attackmodes',
             'chargeprofiles',
             'conditions',
-            'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions', 'battlemoves', 'barterhexes',
+            'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions', 'battlemoves', 'barterhexes', 'forbiddenhexes',
         ].map(table),
     );
     initDevices(types, charges, headlines, recipes);
@@ -97,6 +98,7 @@ export async function initData() {
     }
     visit(2);
     initEconomy(shops,types);
+    initForbidden(forbidden);
     initActors(factions,creatures,creatureSources,loot,moves,conditions,attackModes);
     initTraits(types, conditions);
     initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures, dmc);

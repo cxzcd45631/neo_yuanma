@@ -1,7 +1,7 @@
 import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
 import { standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
-import { eventPrice, talkTo, nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
+import { travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -9,8 +9,8 @@ import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
-import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, populate, patrol, escapeTile, key } from './tracking';
-import { encounter as startFight, moves, weapon, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
+import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, refreshPopulation, populate, patrol, escapeTile, key } from './tracking';
+import { engageGroup, switchOpponent, encounter as startFight, moves, weapon, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
@@ -36,7 +36,7 @@ import {
     weight,
     ground,
     sortGrid,
-    type Stack,
+    type Stack, type World,
     moveStack,
     burden,
     mass,
@@ -165,6 +165,7 @@ function resume() {
         return notify('存档格式无效。');
     if (data.world && !data.world.condition)
         data.world.gear = { ...freshWorld().gear, ...data.world.gear };
+    if (data.world?.plot?.ending) return endingScreen(data.world);
     const legacy = data.world;
     data.world = { ...freshWorld(), ...legacy };
     if (legacy?.poisonLate && legacy.abdominalPain == null) data.world.abdominalPain = legacy.poisonLate;
@@ -193,6 +194,8 @@ function resume() {
     }
     if (!data.world.health) return notify('本次冒险已结束，请开始新故事。');
     // The SWF reward timer measures runtime, not hours spent offline.
+    if (data.savedAt && legacy?.tensionClock)
+        data.world.tensionClock += Math.max(0, Date.now() - data.savedAt);
     if (data.savedAt && legacy?.searchRewardClock)
         data.world.searchRewardClock += Math.max(0, Date.now() - data.savedAt);
     else data.world.searchRewardClock = Date.now();
@@ -335,6 +338,7 @@ function shopPanel(view:TradeView) {
 }
 
 function go(id: string) {
+    if (id==='battle') engageGroup(game.world);
     market=undefined;
     const store=shopAt(game.world);
     if (store && ((id==='cryo' && store.event===game.event && game.world.plot.active) || (id==='bag' && store.buys))) openMarket();
@@ -581,6 +585,40 @@ function skillGrid() {
         });
     }
 }
+function endingScreen(s: World) {
+    const ending = encounters.get(s.plot.ending);
+    modal('');
+    dialog.classList.add('ending');
+    const body = dialog.querySelector('p')!;
+    if (ending?.image) {
+        const art = document.createElement('img');
+        art.alt = '';
+        art.src = '../../img/' + encodeURIComponent(ending.image);
+        body.appendChild(art);
+    }
+    for (const [tag, value] of [
+        ['small', '旅程结束  /  第 ' + Math.ceil(s.turn / 24) + ' 天'],
+        ['strong', ending?.title || '幸存者'],
+        ['span', ending?.description || '你的旅程在这里告一段落。'],
+        [
+            'small',
+            '生存 ' + s.turn + ' 小时　探索 ' + s.seen.length + ' 格　现金 $' + s.plot.money.toFixed(2),
+        ],
+    ]) {
+        const line = document.createElement(tag);
+        line.textContent = value;
+        body.appendChild(line);
+    }
+    const close = dialog.querySelector('button')!;
+    const original = close.textContent;
+    close.textContent = '返回主菜单';
+    body.scrollTop = 0;
+    dialog.onclose = () => {
+        close.textContent = original;
+        dialog.classList.remove('ending');
+    };
+}
+
 function syncPlotEffects() {
     const plot=game.world.plot;
     game.skills=game.skills.filter(id=>!plot.skillsRemoved.includes(id));
@@ -588,12 +626,11 @@ function syncPlotEffects() {
     plot.skillsAdded=[];
     plot.skillsRemoved=[];
     if (plot.ending) {
-        const ending=encounters.get(plot.ending);
         game.world.plot.active=false;
         game.scene='map2';
         if (settings.autosave) save();
         go('menu2');
-        modal((ending?.title ?? '旅程结束')+'\n\n'+(ending?.description ?? '你的旅程在这里告一段落。'));
+        endingScreen(game.world);
         return;
     }
 }
@@ -756,8 +793,11 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
         modal('你在第 ' + s.turn + ' 回合死亡。\n' + s.message);
         return;
     }
+    travelPlotActors(s);
+    refreshPopulation(s,(x,y)=>passable(x,y) && !isMarket(x,y));
     populate(s, (x,y)=>passable(x,y) && !isMarket(x,y));
     const foe = patrol(s, (x,y)=>passable(x,y) && !isMarket(x,y), sky(s).phase === 'Night', game.skills, {
+        canShoot: (a,range)=>!!npcShot(a,range),
         clash: (a,b)=>skirmish(s,a,b),
         cost: point => terrainCost({...point,plot:s.plot}),
         threat: threatOf(s) + trait(s,'m_fMorale',game.skills),
@@ -1292,7 +1332,11 @@ function landscape(mini: boolean) {
         button.solid=true;
         button.text!.size=26;
         action(button,caption,()=>{
-            if (pending) return collectPlotLoot(s) ? changed() : notify('地面空间不足。');
+            if (pending) {
+                const complete=collectPlotLoot(s);
+                s.message=complete?'物品已放到地面。':'仍有物品待领取，请先整理地面。';
+                return changed();
+            }
             if (enterPlace(s,again)) showPlace(again);
         });
     }
@@ -1448,6 +1492,17 @@ function inventory() {
             action(key, '打开或关闭设备', () =>
                 toggleDevice(pocket) ? changed() : notify('请装入电量充足的电池。'),
             );
+        }
+        if (['8.3','8.7','8.11','8.15'].includes(pocket.id)) {
+            const button=label('解锁设备',1140,283,165,40,0xffcc77);
+            button.solid=true;
+            button.background='#354339';
+            action(button,'运行设备解锁程序',()=>{
+                const error=unlockDevice(s,pocket,game.skills);
+                if(error) return notify(error);
+                s.message='解锁完成 · '+itemName(pocket);
+                changed();
+            });
         }
         const mode=flashlightMode(pocket);
         if(mode){
@@ -1961,7 +2016,7 @@ function battle() {
     survival();
     const options = moves(f, s, game.skills);
     const info = (id: string) =>
-        id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
+        id==='reload' ? {name:'装填一发',image:'x2_ItmEncTime.png'} : id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
     const shot=rangedMode(s);
     const title = f.choice==='41' && shot ? shot.name : f.choice ? info(f.choice).name : '战斗';
     const fields: Record<number, string> = {
@@ -1972,7 +2027,7 @@ function battle() {
         86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + Math.round(s.energy)),
         90: f.visible ? rival.name : '?',
         92: f.visible ? f.last + '\n\n\n无\n是\n' + attackName : '\n\n\n?\n否\n?',
-        93: f.visible ? '状态: 健康 ' + f.hp + (f.morale === undefined ? '' : f.morale < 0 ? '  怯战' : '  好战') : '状态: ?',
+        93: f.visible ? (f.prone?'倒地 ':f.yielding?'请求投降 ':'状态: ')+'健康 ' + f.hp + (f.morale === undefined ? '' : f.morale < 0 ? '  怯战' : '  好战') : '状态: ?',
         98: (f.visible ? f.range : '?') + '\n\n低\n艰难',
     };
     for (const e of frame.elements) {
@@ -2002,6 +2057,12 @@ function battle() {
         if (!selected && (x += 60) > 447) { x = 67; rowY += 60; }
     }
     label('第 ' + f.round + ' 轮   ' + (f.recovering?'恢复中 · ':'') + (actor && f.visible ? affiliation(s,actor)+' · ':'') + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
+    if (f.others?.length) {
+        const button=label('切换目标 · 共 '+(1+f.others.length)+' 名',540,542,350,46,0xffcc77);
+        button.solid=true;
+        button.background='#354339';
+        action(button,'切换交战目标',()=>{switchOpponent(s);changed();});
+    }
     label('选择行动后确认，或按 Enter。', 68, 722, 850, 38).camera = 1;
 }
 function useMedicine(list: Stack[], item: Stack) {

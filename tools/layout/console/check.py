@@ -40,6 +40,7 @@ mode.add_argument("--timeline", type=Path, help="恢复录制帧 JSON")
 parser.add_argument("--frame", type=int, help="恢复到指定逻辑帧，默认末帧")
 mode.add_argument("--catalog", type=Path, help="导出全部物品与配方的原版验证记录")
 mode.add_argument("--search-drops", type=Path, help="采集搜索掉落的原版耐久与容器内容")
+mode.add_argument("--seizure", type=Path, help="采集原版没收范围和人口上限")
 mode.add_argument("--camps", type=Path, help="采集原版营地候选与布置效果")
 mode.add_argument("--search-refresh", type=Path, help="采集原版搜索地点的消耗与再生")
 mode.add_argument("--search-preview", type=Path, help="批量采集原版搜索概率和奖励响应")
@@ -103,6 +104,16 @@ with sync_playwright() as pw:
         capture(page, args.catalog)
         raise SystemExit(0)
 
+    if args.seizure:
+        import json
+        cases = [dict(seizure=n, ids=['78.4','5.5','89.0','3.0','3.1','3.2','3.3','3.4',
+                                      '60.1','10.0','26.11','8.3','35.1','90.10','91.0','96.1'])
+                 for n in (98, 99, 117)]
+        rows = page.evaluate("async rows => (await neoLab.request({op:'searchPreview',rows})).rows", cases)
+        if len(rows) != len(cases):
+            raise RuntimeError('Incomplete seizure samples')
+        args.seizure.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+        raise SystemExit(0)
     if args.camps:
         import json
         cases = [dict(camp=t, kit=['14.0', '14.1', '15.0', '2.1', '2.1'] if t == 517 else [])

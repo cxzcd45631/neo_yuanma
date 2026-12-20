@@ -103,6 +103,16 @@
          var oldMinimum:Number=sprPlayer.MinLightLevel;
          try {
             for each(var spec:Object in q.rows){
+               if(spec.seizure){
+                  var filter:Ingredient=DataHandler.GetIngredient(int(spec.seizure));
+                  var selected:Array=[];
+                  for each(var seizureID:String in spec.ids) {
+                     if(filter.ItemMatches(DataHandler.GetItem(seizureID,false)))selected.push(seizureID);
+                  }
+                  results.push({group:spec.seizure,ids:spec.ids,selected:selected,
+                     globalCap:DM.m_nGlobalPopCap,localCap:DM.m_nLocalFactionPopCap});
+                  continue;
+               }
                if(spec.camp){
                   var tile:FlxHexTile=new FlxHexTile(null,0,1,1,false,0,0);
                   tile.nDefaultCampID=int(spec.camp);

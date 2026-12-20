@@ -144,6 +144,7 @@ export function freshWorld() {
         ground: {} as Record<string, Stack[]>,
         seen: [] as string[],
         shops: {} as Record<number,Inventory>,
+        locker: [] as Stack[],
         plot: {
             active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
@@ -152,7 +153,7 @@ export function freshWorld() {
             skillsAdded: [] as string[], skillsRemoved: [] as string[], ending: 0,
             conditionStacks: {} as Record<number,number>,
             factionRep: {} as Record<number,number>, factionGlobalRep: {} as Record<number,number>,
-            immunities: [] as number[], characters: [] as {x:number;y:number;creature:number;source:number;event:number;name:string;image:string}[],
+            immunities: [] as number[], characters: [] as {started?:boolean;routes?:{x:number;y:number;event:number}[];path?:{x:number;y:number}[];x:number;y:number;creature:number;source:number;event:number;name:string;image:string}[],
         },
         searched: [] as string[],
         searchLocations: {} as Record<string, string[]>,

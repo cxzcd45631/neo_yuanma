@@ -92,7 +92,7 @@ export function regionalSource(pos:Point,roll=Math.random) {
         .sort((a,b)=>b.weight-a.weight);
     let pick=roll()*pool.reduce((sum,r)=>sum+r.weight,0);
     const row=(pool.find(r=>(pick-=r.weight)<0) ?? pool[0])?.row;
-    return row ? {id:+row.nCreatureID,count:Math.floor(+row.nMin+roll()*+row.nMax)} : {id:2,count:1};
+    return row ? {id:+row.nCreatureID,minimum:+row.nMin,count:Math.floor(+row.nMin+roll()*+row.nMax)} : {id:2,count:1,minimum:1};
 }
 export function makeActor(pos:Point,id:number):Roamer {
     const p=profile(id)!;

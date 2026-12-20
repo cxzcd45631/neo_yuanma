@@ -3,11 +3,11 @@ import { profile, standing } from './actors.ts';
 import { reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
-import { generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
+import { units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { injure, hitSite, fracture } from './medicine';
-import { ring } from './tracking';
+import { ring, key, distance } from './tracking';
 
 type Row = Record<string,string>;
 type Route = ResponsePath & { chance:number; counts: number[]; uses:number; hours:number; hexes:number; complexity:number };
@@ -139,6 +139,16 @@ export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], 
         const node = {row,paths,props,title:row.strName,description:row.strDesc||row.strName,image:row.strImg||'EncBlank.png'};
         places.set(+row.id,node);
         if (!scenes.has(+row.id)) scenes.set(+row.id,node);
+    }
+    for (const id of ['98','99','117']) groups.set(id,new Set());
+    deviceModes.clear();
+    for (const row of story) if (row.nType==='3') {
+        const reward=loot.get(row.nTreasureID)?.split('x')[0];
+        if (!reward) continue;
+        for (const parent of places.values())
+            for (const path of parent.paths)
+                if (path.target===+row.id && path.requires.length===1)
+                    deviceModes.set(path.requires[0],reward);
     }
     for (const rule of ingredients) {
         const group = groups.get(rule.nID);
@@ -494,6 +504,74 @@ function syncSkillFlags(s:World,skill:string,added:boolean) {
     }
     s.reserve = Math.max(0,s.reserve + reserveLimit(s) - prior);
 }
+// Player.Confiscate checks parents first. A seized bag retains its entire tree.
+function confiscate(s: World, group: string, release: boolean) {
+    if (release) {
+        const pending = pendingPlotLoot(s);
+        pending.push(...s.locker);
+        s.locker = [];
+        collectPlotLoot(s);
+        return;
+    }
+    const matches = groups.get(group);
+    if (!matches) return;
+    function scan(list: Stack[]) {
+        for (const a of [...list]) {
+            if (matches!.has(a.id)) {
+                list.splice(list.indexOf(a), 1);
+                s.locker.push(a);
+            } else if (a.inside) scan(a.inside);
+        }
+    }
+    for (const [slot, id] of Object.entries(s.gear)) {
+        const contents = slot === '背包' ? s.pack : s.loaded[slot];
+        if (!matches.has(id)) {
+            if (contents && slot !== '背包') scan(contents);
+            continue;
+        }
+        s.locker.push({
+            id,
+            n: 1,
+            x: 0,
+            y: 0,
+            inside: contents,
+            components: s.components[slot],
+            identified: s.identifiedGear[slot],
+            condition: s.condition[slot],
+        });
+        if (slot === '背包') s.pack = [];
+        delete s.loaded[slot];
+        delete s.gear[slot];
+        delete s.components[slot];
+        delete s.condition[slot];
+        delete s.identifiedGear[slot];
+    }
+    scan(s.pack);
+    scan(ground(s));
+}
+
+// TYPE_HACKING rewards change the proxy's mode rather than spawning a copy.
+const deviceModes = new Map<string, string>();
+const programs: Record<string, string> = { '8.7': '35.1', '8.11': '35.2', '8.15': '35.3' };
+export function unlockDevice(s: World, device: Stack, skills: string[]) {
+    const mode = deviceModes.get(device.id);
+    if (!mode || !kinds[mode] || !device.id.startsWith('8.')) return '设备不兼容。';
+    if (!skills.includes('91.0') && !derivedConditions(s).has(425)) return '需要黑客技能。';
+    const program = programs[device.id];
+    const devices = heldItems(s).map((h) => h.item);
+    if (!devices.includes(device)) return '找不到设备。';
+    const laptop =
+        program &&
+        devices.find((a) => a.id === '8.6' && a.inside?.some((b) => b.id === program) && units(a) >= 30);
+    if (program && !laptop) return '需要已开启并装有' + kinds[program].name + '的笔记本，至少保留30格电量。';
+    const costs = searchChargeRequirements(device.id, 0, device.id === '8.15' ? 1 : program ? 0.5 : 0, 0);
+    if (!units(device) || costs.some((c) => !enough(device, c.id, c.count))) return '目标设备电量不足。';
+    if (laptop) spendSearchCharge(laptop, '10.3', 30);
+    for (const c of costs) spendSearchCharge(device, c.id, c.count);
+    device.id = mode;
+    return '';
+}
+
 function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>number) {
     for (const {name,args} of rule.effects) {
         const first=args[0] ?? '';
@@ -541,6 +619,8 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
             ledger[faction]=(ledger[faction] ?? 0)+(isAdd ? amount : -amount);
         } else if (name==='AddItemGround') {
             if (isAdd) for (const item of generateFinds(first,roll,false,0,false,false)) pendingPlotLoot(s).push(item);
+        } else if (name==='Confiscate') {
+            if (isAdd) confiscate(s,first,args[1]==='1');
         } else if (name==='EndGame') {
             if (isAdd) s.plot.ending=Number(first);
         } else if (name==='PassTime') {
@@ -555,8 +635,7 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
                 if (!s.food || !s.water) s.health=0;
             }
         }
-        // SetPlayerCondition/SetWaypoint only exist on AICreature. Confiscate
-        // depends on the original locker container and is intentionally left open.
+
     }
     void row;
 }
@@ -737,12 +816,16 @@ export function pendingPlotLoot(s:World) {
 }
 export function collectPlotLoot(s:World) {
     const pending=pendingPlotLoot(s);
-    const floor=structuredClone(ground(s));
-    for (const a of pending)
-        if (!insert(floor,a.id,a.n,false,undefined,undefined,a)) return false;
-    s.ground[location(s)]=floor;
-    s.plot.pendingByLocation[location(s)]=[];
-    return true;
+    // Commit whole stacks only. A returned vehicle and backpack may not fit
+    // simultaneously, even when the floor was completely empty.
+    const remaining:Stack[]=[];
+    for (const a of pending) {
+        const floor=structuredClone(ground(s));
+        if (insert(floor,a.id,a.n,false,undefined,undefined,a)) s.ground[location(s)]=floor;
+        else remaining.push(a);
+    }
+    s.plot.pendingByLocation[location(s)]=remaining;
+    return !remaining.length;
 }
 // Apply only on transitions, never when rendering or restoring a saved scene.
 export function enterPlace(s:World,id:number,route?:Route) {
@@ -801,4 +884,93 @@ export function enterPlace(s:World,id:number,route?:Route) {
     if (camps.length) discover(campOptions(s),camps,Infinity);
     if (pendingPlotLoot(s).length) collectPlotLoot(s);
     return true;
+}
+
+
+type Point = { x: number; y: number };
+function pathTo(start: Point, end: Point) {
+    const queue: Point[] = [start];
+    const parents = new Map<string, Point>();
+    parents.set(key(start), start);
+    for (let i = 0; i < queue.length; i++) {
+        const pos = queue[i];
+        if (pos.x === end.x && pos.y === end.y) {
+            const path: Point[] = [];
+            for (let p = pos; p !== start; p = parents.get(key(p))!) path.push({ x: p.x, y: p.y });
+            return path;
+        }
+        for (const n of ring(pos, 1)) {
+            const k = key(n);
+            if (parents.has(k) || !passable(n.x, n.y)) continue;
+            queue.push(n);
+            parents.set(k, pos);
+        }
+    }
+    return [];
+}
+
+// Waypoints are AI-owned. Never charge the player for the NPC's encounter.
+export function travelPlotActors(s: World) {
+    for (const traveler of [...s.plot.characters]) {
+        const row = creatures.get(traveler.creature);
+        if (!row) continue;
+        const flags = new Set((row.vBaseConditions || '').split(',').map((pair) => +pair.split('=')[0]));
+        if (!flags.has(632)) continue;
+        const actor = s.roamers.find(
+            (a) =>
+                a.plotActor &&
+                a.creature === traveler.creature &&
+                a.home.x === traveler.x &&
+                a.home.y === traveler.y,
+        );
+        if (actor && distance(actor, s) <= 7) {
+            delete traveler.path;
+            continue;
+        }
+        const pos = actor ?? traveler;
+        const routes = (traveler.routes ??= []);
+        function effect(id: number) {
+            for (const { name, args } of conditionRules.get(id)?.effects ?? []) {
+                if (name === 'SetWaypoint' && !routes.some((r) => r.event === +args[2]))
+                    routes.push({ x: +args[0], y: +args[1], event: +args[2] });
+                if (name === 'SetPlayerCondition') applyCondition(s, +args[0]);
+                if (name === 'Despawn') {
+                    s.plot.characters = s.plot.characters.filter((c) => c !== traveler);
+                    if (actor) s.roamers = s.roamers.filter((a) => a !== actor);
+                }
+            }
+        }
+        if (!traveler.started) {
+            for (const id of flags) effect(id);
+            traveler.started = true;
+        }
+        const dest = routes[0];
+        if (!dest) continue;
+        if (!traveler.path) traveler.path = pathTo(pos, dest);
+        for (let ap = +row.nMovesPerTurn; ap > 0 && traveler.path.length; ) {
+            const step = traveler.path.pop()!;
+            Object.assign(pos, step);
+            ap -= Math.max(1, terrainCost({ ...step, plot: s.plot }));
+        }
+        if (pos.x !== dest.x || pos.y !== dest.y) continue;
+        routes.shift();
+        delete traveler.path;
+        // Table 642 includes 613, the sample sled giving condition 693.
+        if (row.nTreasureID === '642') flags.add(693);
+        let event = places.get(dest.event);
+        const seen = new Set<number>();
+        while (event && !seen.has(+event.row.id)) {
+            seen.add(+event.row.id);
+            for (const id of numbers(event.row.aConditions)) effect(id);
+            const next = event.paths.find(
+                (p) =>
+                    p.target > 1 &&
+                    !p.requires.length &&
+                    numbers(places.get(p.target)?.row.aPreConditions ?? '').every((n) =>
+                        n < 0 ? !flags.has(-n) : flags.has(n),
+                    ),
+            );
+            event = next ? places.get(next.target) : undefined;
+        }
+    }
 }
