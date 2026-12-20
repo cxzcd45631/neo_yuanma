@@ -5,10 +5,10 @@ import { profile, standing } from './actors.ts';
 import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
+import { removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
 import { digitalFile, softwareVisible, units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
-import { injure, hitSite, fracture } from './medicine';
+import { disabledLimb, usableHand, injure, hitSite, fracture } from './medicine';
 import { summon, ring, key, distance } from './tracking';
 
 type Row = Record<string,string>;
@@ -289,6 +289,9 @@ export function has(s:World,id:number):boolean {
     }
     // Approximate the neutral encounter gate only for a started, morally neutral character.
     if (id===222 && s.plot.flags[222]===undefined) return activeFlag(s,212) && has(s,861);
+    if (id===188 && disabledLimb(s,'左臂') && disabledLimb(s,'右臂')) return true;
+    if (id===192 && disabledLimb(s,'左腿') && disabledLimb(s,'右腿')) return true;
+    if (id===477 && (disabledLimb(s,'左腿') || disabledLimb(s,'右腿'))) return true;
     if (id===412) return true;
     if (id===10) return s.core<82.1;
     if (id===420) return s.turn<24;
@@ -352,7 +355,7 @@ function queueTriggers(s:World,timeOnly=false,arrival=0) {
         if (arrival===1500 && [110,127,128,129].includes(id)) continue;
         const target=triggerAt(s,id);
         if (!target) continue;
-        if (+triggers.get(id)!.bUnique) s.plot.done.push(id);
+        if (+triggers.get(id)!.bUnique && !s.plot.done.includes(id)) s.plot.done.push(id);
         if (!s.plot.queue.includes(target)) s.plot.queue.push(target);
     }
 }
@@ -363,6 +366,7 @@ export function beginPlace(s:World,timeOnly=false) {
     return nextPlace(s);
 }
 export function nextPlace(s:World) {
+    if (s.fight || !s.health || s.plot.active) return 0;
     while (s.plot.queue.length) {
         const target=s.plot.queue.pop()!;
         if (enterPlace(s,target)) return target;
@@ -431,10 +435,11 @@ export function resolvePlace(paths:Route[],selected:string[],roll=Math.random) {
         path.requires.filter((v,i)=>v===id && i<=index).length<=selected.filter(v=>v===id).length));
     if (!valid.length) return;
     const complexity=Math.max(...valid.map(path=>path.complexity));
+    const draw=roll();
     let chance=0;
     for (const path of valid.filter(path=>path.complexity===complexity)) {
         chance+=path.chance;
-        if (roll()<chance) return path;
+        if (draw<chance) return path;
     }
     return chance ? {requires:[],counts:[],target:1,chance:1,uses:0,hours:0,hexes:0,complexity:0} : undefined;
 }
@@ -513,7 +518,7 @@ function loseAllItems(s:World,slotSpec:number) {
     if (target[slotSpec]) drop(target[slotSpec]);
 }
 // DropAllItems moves equipment onto the map. LoseAllItems destroys it.
-function dropEquipment(s:World,target:number) {
+export function dropEquipment(s:World,target:number) {
     const drops:Stack[]=[];
     for (const [slot,id] of Object.entries(s.gear)) {
         if (target>=0 && !slotIndexes[slot]?.includes(target)) continue;
@@ -530,7 +535,16 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
     const sign=isAdd ? 1 : -1;
     for (const {name,value} of rule.fields) {
         const delta=sign*value;
-        if (name==='Money') s.plot.money+=delta;
+        if (name==='Crippled' && isAdd && (value===1||value===2)) {
+            for (const slot of ['手持','副手']) if (s.gear[slot]&&!usableHand(s,slot)) {
+                const drops:Stack[]=[];
+                if (removeGear(s,slot,false,drops)) leaveLoot(s,location(s),drops);
+            }
+        }
+        else if (name==='Asleep' && isAdd && !value) s.knockedOut=false;
+        else if (name==='KnockDown' && s.fight && isAdd) s.fight.down=true;
+        else if (name==='m_fMoveReserveRemaining') s.reserve=Math.max(0,s.reserve+delta);
+        else if (name==='Money') s.plot.money+=delta;
         else if (name==='SpawnNewCreature' && isAdd) summon(s,value);
         else if (name==='DropAllItems' && isAdd) dropEquipment(s,value);
         else if (name==='m_fBloodLeft') s.blood=clampPercent(s.blood+100*delta);
@@ -550,7 +564,7 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
         }
         else if (name==='ResetTemp' && isAdd) s.core=98.6;
         else if (name==='TriggerEncounter' && isAdd && value>0 && preconditions(s,value)) {
-            s.plot.queue.push(value);
+            if (!s.plot.queue.includes(value)) s.plot.queue.push(value);
         }
         else if (name==='LoseRandomItem' && isAdd) loseRandomItem(s,value,roll);
         else if (name==='LoseAllItems' && isAdd) loseAllItems(s,value);
@@ -691,8 +705,11 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
                 const hours=Math.max(0,Math.min(168,Math.floor(Number(first) || 0)));
                 // PassTime calls EndDMTurn(hours, null, false): needs advance and
                 // the clock jumps, but weather, AI and encounter checks do not run.
-                for (let i=0;i<hours;i++) tickOwned(s);
-                s.turn+=hours;
+                for (let i=0;i<hours;i++) {
+                    tickOwned(s);
+                    s.turn++;
+                    expirePlotConditions(s,roll);
+                }
                 s.food=clampPercent(s.food-hours*100/168);
                 s.water=clampPercent(s.water-hours*100/72);
                 s.energy=clampPercent(s.energy-hours*100/288);

@@ -8,7 +8,7 @@ const bodies = new Map<number,string>();
 const sources:Row[]=[];
 const pairOpinion=new Map<string,number>();
 const attacks = new Map<number,AttackModeData>();
-export const actions = new Map<string,{min:number,max:number,priority:number,fatigue:number,chance:number,pursues:boolean}>();
+export const actions = new Map<string,{min:number,max:number,trip:number,priority:number,fatigue:number,chance:number,pursues:boolean}>();
 
 export function initActors(groups:Row[],types:Row[],regions:Row[],loot:Row[],moves:Row[],conditions:Row[],modes:Map<number,AttackModeData>) {
     sources.length=0;
@@ -36,7 +36,11 @@ export function initActors(groups:Row[],types:Row[],regions:Row[],loot:Row[],mov
         pairOpinion.set(r.strID.split('.')[1],change);
     }
     for (const r of moves) if (r.strID) actions.set(r.strID.split('.')[1],{min:+r.nMinRange,max:+r.nMaxRange,
-        pursues:!!(+r.bApproach || +r.bOffense || +r.bPosition),priority:+r.fPriority,fatigue:+r.fFatigue,chance:+r.fChance});
+        trip:tripFactor(r.vPairConditions),pursues:!!(+r.bApproach || +r.bOffense || +r.bPosition),priority:+r.fPriority,fatigue:+r.fFatigue,chance:+r.fChance});
+}
+function tripFactor(value:string) {
+    const rule=/\[159,(\d),([\d.]+)\]/.exec(value);
+    return rule ? rule[1]==='3'?1:+rule[2] : 0;
 }
 export function profile(id:number) {
     const r=creatures.get(id);
@@ -57,7 +61,8 @@ export function standing(s:World,id:number) {
     return relation(id)+(s.plot?.factionGlobalRep?.[faction] ?? 0);
 }
 export function opinion(s:World,a:Roamer) {
-    return standing(s,a.creature ?? a.kind)+(a.opinionDelta ?? 0);
+    const id=a.creature??a.kind;
+    return standing(s,id)+(s.plot?.factionRep?.[profile(id)?.faction??id]??0)+(a.opinionDelta ?? 0);
 }
 // CombatPair.ChangeFactionRep is shared by members of the target faction on this hex.
 export function react(s:World,target:Roamer,move:string) {

@@ -16,6 +16,9 @@ export function initUses(rows:Record<string,string>[]) {
         if (row.aUseConditions) rules.set(id,row.aUseConditions.split(',').map(pair=>pair.split('=').map(Number)));
     }
 }
+export function soundKey(id:string,index:number) {
+    return audio.get(id)?.[index]?.trim().toLowerCase();
+}
 export function itemCue(id:string,index:number) {
     const name=audio.get(id)?.[index]??'';
     return /paper|book/i.test(name)?'paper':/cloth|fabric|rag/i.test(name)?'cloth':

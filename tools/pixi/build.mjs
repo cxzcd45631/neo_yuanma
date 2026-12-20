@@ -35,6 +35,10 @@ await build({
     entryPoints: ['game.ts'],
     outfile: 'game.js',
     define: {
+        ITEM_SOUNDS: JSON.stringify(Object.fromEntries(readdirSync('../../assets/sounds').flatMap(file=>{
+            const match=/_((?:cue)[^_]+)(?:_|\.mp3)/i.exec(file);
+            return match ? [[match[1].toLowerCase(),file]] : [];
+        }))),
         LAYOUTS: JSON.stringify(layouts),
         BUTTONS: JSON.stringify(readdirSync('../../img').filter((n) => n.includes('btn_'))),
     },

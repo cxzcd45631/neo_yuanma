@@ -202,6 +202,11 @@ export function softwareVisible(a:Stack) {
         cost && (+cost.fPerHour || +cost.fPerHourEquipped));
 }
 
+export function fileDetails(file:Stack) {
+    const row=definitions.get(file.id);
+    if (!row || !digitalFile(file)) return '';
+    return row.strName+' · '+row.strDesc+' · $'+kinds[file.id].value;
+}
 export function digitalFile(a:Stack) { return /^(35|36)\./.test(a.id); }
 export function sendFile(from:Stack,to:Stack,file:Stack) {
     if (from===to || !from.inside?.includes(file) || !digitalFile(file)) return false;

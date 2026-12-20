@@ -1,4 +1,5 @@
-import {generalUse,itemCue,useItem,useResource} from './use';
+import {distance as mapDistance} from './actors';
+import {generalUse,soundKey,itemCue,useItem,useResource} from './use';
 import {surroundings} from './crafting';
 import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
 import { standing, friendly, affiliation } from './actors.ts';
@@ -6,10 +7,10 @@ import { trait, exertion, reserveLimit, skillFlags } from './traits';
 import { travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, startingRecipes, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
-import { accepts, lidTarget, softwareVisible, digitalFile, sendFile, minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
+import { accepts, lidTarget, softwareVisible, fileDetails, digitalFile, sendFile, minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
 import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
-import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
+import { disabledLimb, injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, refreshPopulation, populate, patrol, escapeTile, key } from './tracking';
 import { extractProjectile, engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
@@ -113,6 +114,17 @@ function cue(id:keyof typeof sounds) {
     clip.currentTime=0;
     clip.play().catch(()=>{});
 }
+declare const ITEM_SOUNDS:Record<string,string>;
+const itemAudio=new Map<string,HTMLAudioElement>();
+function playItem(id:string,index:number) {
+    const path=ITEM_SOUNDS[soundKey(id,index)??''];
+    if (!path) return cue(itemCue(id,index));
+    if (!sound.volume) return;
+    const clip=itemAudio.get(path)??new Audio('../../assets/sounds/'+path);
+    itemAudio.set(path,clip);
+    clip.volume=sound.volume*0.7;clip.currentTime=0;
+    clip.play().catch(()=>cue(itemCue(id,index)));
+}
 function read(key: string) {
     try {
         return JSON.parse(localStorage.getItem(key) ?? 'null');
@@ -143,7 +155,8 @@ let timer = 0,
 function recordMessage(message:string) {
     if (!message || !game?.world?.plot) return;
     const history=game.world.plot.messages??=[];
-    const line=game.world.turn+' · '+message;
+    const category=scene==='battle'?'战斗':scene==='cryo'?'剧情':scene==='body'?'医疗':scene==='craft'?'合成':scene==='bag'?'物品':'探索';
+    const line='['+category+'] '+game.world.turn+' · '+message;
     if (history[history.length-1]!==line) history.push(line);
     if (history.length>150) history.shift();
 }
@@ -348,6 +361,7 @@ function shopPanel(view:TradeView) {
             action(row,name+' ×'+a.n+' · 单价 '+money(price(a,1,buy))+powerInfo(a),()=>{
                 view.selected={item:a,buy};view.count=1;refresh();
             });
+            actions.get(row)!.hover=()=>playItem(a.id,0);
             actions.get(row)!.context=()=>{view.selected={item:a,buy};view.count=a.n;refresh();};
             const scale=48/Math.max(k.w,k.h);
             add(k.image,x+5+(48-k.w*scale)/2,y+5+(48-k.h*scale)/2,k.w*scale,k.h*scale).scaleImage=true;
@@ -705,6 +719,7 @@ function showPlace(id:number) {
     if (game.world.plot.ending) return;
     game.event=id;
     game.selected=[];
+    game.world.message=encounters.get(id)?.title??game.world.message;
     go('cryo');
 }
 function available() {
@@ -1041,9 +1056,10 @@ function survival() {
                 if (item.n > 1) label(String(item.n), x, top, 40, 22).text!.size = 18;
                 action(icon, itemName(item) + (floor ? ' · 放进营地' : ' · 取回地面') + splitHint(item), (shift,ctrl) => {
                     if (!transferCamp(s, current.site, item, transferCount(item,shift,ctrl))) return notify('无法放置，请检查剩余空间。');
-                    cue(itemCue(item.id,1));
+                    playItem(item.id,1);
                     changed();
                 });
+                actions.get(icon)!.hover=()=>playItem(item.id,0);
                 actions.get(icon)!.context=()=>itemMenu(s,item,list,icon);
             }
         }
@@ -1422,6 +1438,17 @@ function landscape(mini: boolean) {
         if (left<105 || left>1240 || top<60 || top>620 || (!mini && position!==tileKey(s))) continue;
         const badge=label(title,left-65,top-56,200,30,0xffd079);
         badge.text!.size=20;
+        if (mini) {
+            badge.solid=true;
+            action(badge,title+' · '+position,()=>notify(title+' · '+position+' · 距离 '+mapDistance(s,{x,y})+' 格'));
+            if (s.plot.personalMarkers?.[position] && !s.plot.markers[position]) actions.get(badge)!.context=()=>{
+                const name=window.prompt('地图标记名称（留空删除）',title);
+                if (name===null) return;
+                if (name.trim()) s.plot.personalMarkers[position]=name.trim().slice(0,24);
+                else delete s.plot.personalMarkers[position];
+                changed();
+            };
+        }
     }
     if (!mini && shopAt(s)?.buys) {
         const link=label('  交易 · '+shopAt(s)!.name,490,518,420,43,0xffd079);
@@ -1556,7 +1583,7 @@ function cargoPanel() {
                 if (!equip(s,a)) return notify('无法装备载具。');
             } else if (into ? !container || !storeInside(container,a,list,col,row,count,rotation)
                             : !moveStack(a,list,floor,false,col,row,count,rotation)) return notify('容器不兼容或空间不足。');
-            cue(itemCue(a.id,1));
+            playItem(a.id,1);
             changed();
         }
         action(icon,itemName(a)+' · '+mass(a).toFixed(2)+' kg · A/D 旋转'+splitHint(a),(shift,ctrl)=>transfer(outside,undefined,undefined,transferCount(a,shift,ctrl)),(px,py,rotation)=>{
@@ -1565,6 +1592,7 @@ function cargoPanel() {
             else if (px>=500 && px<860 && py>=150 && py<490)
                 transfer(true,Math.floor((px-500)/scale),Math.floor((py-150)/scale),a.n,rotation);
         });
+        actions.get(icon)!.hover=()=>playItem(a.id,0);
         actions.get(icon)!.context=()=>itemMenu(s,a,list,icon);
     }
 }
@@ -1588,11 +1616,31 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
     else if (/^(98|101)\./.test(a.id)) option('使用',()=>eat(a,list));
     if (a.id==='55.2') for (const wound of s.wounds.filter(w=>w.cut))
         option('消毒 · '+wound.site,()=>useMedicine(list,a,wound));
+    if (digital) {
+        option('查看文件',()=>modal(fileDetails(a)));
+        const host=parentOf(s.pack,a);
+        if (host && softwareVisible(host)) {
+            if (['35.4','35.6'].includes(a.id)) option('切换手电筒',()=>{
+                const target=flashlightMode(host);
+                if (!target) return notify('该设备无法运行此软件');
+                host.id=target;changed();
+            });
+            if (['35.5','35.7'].includes(a.id) && navigation(s)) option('打开导航',()=>go('minimap'));
+            if (['35.1','35.2','35.3'].includes(a.id) && host.id==='8.6') {
+                const target=['8.7','8.11','8.15'][Number(a.id.split('.')[1])-1];
+                for (const device of s.pack.filter(b=>b.id===target)) option('解锁 '+itemName(device),()=>{
+                    const error=unlockDevice(s,device,game.skills);
+                    if (error) return notify(error);
+                    s.message='解锁完成 · '+itemName(device);changed();
+                });
+            }
+        }
+    }
     if (generalUse(a.id)) option('使用',()=>{
         const error=useItem(s,a,list);
         if (error) return notify(error);
         s.message='已使用'+itemName(a);
-        cue(itemCue(a.id,0));
+        playItem(a.id,0);
         const event=nextPlace(s);
         if (event) showPlace(event); else changed();
     });
@@ -1615,7 +1663,7 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
         if (switchTarget(a.id)) option('切换开关',()=>toggleDevice(a)?changed():notify('电量不足'));
         if (a.id.startsWith('8.') && softwareVisible(a)) option('查看软件',()=>{
             const files=(a.inside??[]).filter(digitalFile);
-            modal([itemName(a)+powerInfo(a),...files.map(file=>itemName(file)+
+            modal([itemName(a)+powerInfo(a),...files.map(file=>fileDetails(file)+
                 (['35.8','35.9'].includes(file.id)?' · RFID 伪装（剧情选项）':''))].join('\n'));
         });
         const lid=lidTarget(a.id);
@@ -1789,7 +1837,7 @@ function inventory() {
                 itemName(a) + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a)
                     + splitHint(a)+' · 拖动时 A/D 旋转 · 拖到副手或内衬换装',
                 (shift, ctrl) => {
-                    cue(itemCue(a.id,1));
+                    playItem(a.id,1);
                     if (pack && pocket && digitalFile(a)) return notify('请使用文件传输。');
                     const count = transferCount(a,shift,ctrl);
                     if (ctrl) shift = false;
@@ -1858,7 +1906,7 @@ function inventory() {
                     changed();
                 },
             );
-            actions.get(e)!.hover=()=>cue(itemCue(a.id,0));
+            actions.get(e)!.hover=()=>playItem(a.id,0);
             actions.get(e)!.context=()=>itemMenu(s,a,list,e);
             actions.get(e)!.preview=(px,py,turns)=>{
                 const dest=px>=925 && px<1125 && py>=39 && py<239;
@@ -2433,6 +2481,10 @@ function medicalPanel() {
     if (s.poisonSevere) line('中毒Ⅲ ' + s.poisonSevere + 'h', 0xffad45);
     if (s.severePain) line('剧烈腹痛 ' + s.severePain + 'h', 0xffad45);
     if (s.abdominalPain) line('腹痛 ' + s.abdominalPain + 'h', 0xffad45);
+    const disabled=(['左臂','右臂','左腿','右腿'] as const).filter(limb=>disabledLimb(s,limb));
+    if (disabled.length) line('行动受限 · '+disabled.join('、'),0xff764c);
+    for (const [id,name] of [[840,'抗凝'],[849,'失眠'],[850,'食欲增加'],[606,'眩晕'],[294,'头痛']] as const)
+        if (s.plot.flags[id]>s.turn) line(name+' '+(s.plot.flags[id]-s.turn)+'h',0xffad45);
     if (s.fading) line('止痛药效消退 ' + s.fading + 'h', 0xffad45);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
     if (painStage(pain(s)) || s.blood < 33) line(unconscious(s) ? '休克，失去意识' : '行动受限', 0xff764c);

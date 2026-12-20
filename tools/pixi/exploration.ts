@@ -6,9 +6,9 @@ import { accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generat
 import { profile } from './actors';
 import { distance, fieldOfView, trackingState, setLooterPack, key, species, type Roamer } from './tracking';
 import { feedRoamer, decay, illness, foodNames, cooking } from './provisions';
-import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
+import { disabledLimb, usableHand, healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, initLayers, sky, weatherTick } from './climate';
-import { readRecipes, craft } from './crafting';
+import { readRecipes, craft, book, planRecipe, reverseRecipe } from './crafting';
 export { book, planRecipe, craft } from './crafting';
 import { load } from './engine';
 type Row = Record<string, string>;
@@ -467,6 +467,7 @@ export function emptyContainer(s:World,item:Stack) {
 }
 export function swapHands(s:World) {
     if (!s.gear['手持'] && !s.gear['副手']) return false;
+    if (s.gear['副手']&&!usableHand(s,'手持',s.gear['副手']) || s.gear['手持']&&!usableHand(s,'副手',s.gear['手持'])) return false;
     for (const map of [s.gear,s.loaded,s.condition,s.components,s.identifiedGear]) {
         [map['手持'],map['副手']]=[map['副手'],map['手持']];
         for (const slot of ['手持','副手']) if (map[slot]===undefined) delete map[slot];
@@ -478,6 +479,7 @@ export function equip(s: World, a: Stack, secondary=false) {
     let slot = slotsByItem[a.id];
     if (secondary && slot==='手持') slot='副手';
     if (slot==='手持'||slot==='副手') {
+        if (!usableHand(s,slot,a.id)) return false;
         const other=s.gear[slot==='手持'?'副手':'手持'];
         if (other && [other,a.id].some(id=>/^(28|60)\./.test(id))) return false;
     }
@@ -951,11 +953,20 @@ export function chooseLoadout(actor:Roamer) {
     const pack=actor.pack??[];
     const slots:Record<string,number>={};
     for (const [i,a] of pack.entries()) {
-        const slot=slotsByItem[a.id];
+        let slot=slotsByItem[a.id];
+        if (slot==='上衣' && slots[slot]!==undefined) slot='内衬';
+        if (slot==='手持' && slots[slot]!==undefined) {
+            const current=pack[slots[slot]];
+            if (![current.id,a.id].some(id=>/^(28|60)\./.test(id))) {
+                if (kinds[a.id].value>kinds[current.id].value) slots['副手']=slots[slot];
+                else slot='副手';
+            }
+        }
         if (!slot || !a.n || (a.condition??1)<=0) continue;
         const old=pack[slots[slot]];
         if (!old || (a.condition??1)*kinds[a.id].value>(old.condition??1)*kinds[old.id].value) slots[slot]=i;
     }
+    if (/^(28|60)\./.test(pack[slots['手持']]?.id)) delete slots['副手'];
     return actor.loadout=slots;
 }
 export function tendActor(actor:Roamer) {
@@ -975,9 +986,47 @@ export function tendActor(actor:Roamer) {
     }
     return '';
 }
+// Use the same material planner as the player, with an isolated inventory.
+export function craftForActor(s:World,actor:Roamer,need:string) {
+    if (!actor.pack?.length || !profile(actor.creature??actor.kind)?.human) return false;
+    const local={...freshWorld(),x:actor.x,y:actor.y,turn:s.turn,cloud:s.cloud,ap:4,
+        gear:{},pack:actor.pack.map(a=>({...a,x:a.x??0,y:a.y??0})),fires:{...s.fires}};
+    const choices=book.filter(r=>r.output===need && !r.hidden);
+    for (const item of local.pack) {
+        const undo=reverseRecipe(item);
+        if (undo?.preview?.split(',').some(p=>p.startsWith(need+'x'))) choices.push(undo);
+    }
+    for (const recipe of choices) {
+        const plan=planRecipe(local,recipe);
+        if (!plan || craft(local,recipe,plan)) continue;
+        actor.pack=[...local.pack,...ground(local)];
+        actor.activity=recipe.id?.startsWith('undo/')?'拆解':'制作';
+        if (local.fires[key(actor)]) s.fires[key(actor)]=local.fires[key(actor)];
+        else delete s.fires[key(actor)];
+        chooseLoadout(actor);
+        return true;
+    }
+    return false;
+}
+export function equipActor(actor:Roamer,floor:Stack[]) {
+    const pack=actor.pack??=[];
+    const slots=chooseLoadout(actor);
+    for (const item of floor) {
+        const slot=slotsByItem[item.id];
+        if (!slot || slot==='载具' || item.inside?.length || item.n!==1) continue;
+        const old=pack[slots[slot]];
+        if (old && kinds[old.id].value*(old.condition??1)>=kinds[item.id].value*(item.condition??1)) continue;
+        if (pack.reduce((n,a)=>n+mass(a as Stack),0)+mass(item)>100) continue;
+        floor.splice(floor.indexOf(item),1);
+        pack.push(item);
+        chooseLoadout(actor);
+        actor.activity='换装';
+        break;
+    }
+}
 function ageRoamers(s:World) {
     for (const actor of [...s.roamers]) {
-        if (actor.plotActor) continue;
+        if (actor.plotActor && actor.hp===0) continue;
         // Active opponents remain owned by the battle until its resolution.
         if (s.fight && [s.fight,...(s.fight.others ?? [])].some(f =>
             f.uid ? actor.uid===f.uid : f.home===key(actor.home))) continue;
@@ -993,6 +1042,15 @@ function ageRoamers(s:World) {
                 actor.awakeHours=0;
                 if ((actor.hp??60)<60) actor.hp=(actor.hp??60)+1;
             } else {
+                const floor=s.ground[key(actor)]??[];
+                if (!actor.plotActor && distance(actor,s)>0) equipActor(actor,floor);
+                if (actor.cargo && /^(98|101|55|4|22|13|39|32)\./.test(actor.cargo.id)) {
+                    (actor.pack??=[]).push(actor.cargo);
+                    delete actor.cargo;
+                }
+                const wounds=Object.values(actor.injuries??{});
+                const need=wounds.some(w=>w.cut&&!w.bandaged)?'4.2':wounds.some(w=>w.fractured&&!w.splinted)?'22.0':'';
+                if (need && !actor.pack?.some(a=>a.id===need)) craftForActor(s,actor,need);
                 const care=tendActor(actor);
                 if (care) actor.activity=care;
             }
@@ -1041,7 +1099,20 @@ function ageRoamers(s:World) {
             const forage=floor.filter(a=>['98.1','101.12'].includes(a.id));
             feedRoamer(actor,forage);
             if (forage.length || floor.some(a=>!a.n)) s.ground[key(actor)]=floor.filter(a=>a.n);
+        } else if ([26,27,28].includes(actor.creature??0)) {
+            const floor=s.ground[key(actor)]??[];
+            actor.foodDebt=(actor.foodDebt??0)+1;
+            actor.waterDebt=(actor.waterDebt??0)+1;
+            const prey=floor.find(a=>!a.inside?.length && (actor.waterDebt!>=12 && a.id==='98.1' ||
+                actor.foodDebt!>=24 && ['101.6','101.9','101.13','101.11'].includes(a.id)));
+            if (prey) {
+                if (prey.id==='98.1') actor.waterDebt-=12; else actor.foodDebt-=24;
+                consumeUnits(prey,1);
+                if (!prey.n) floor.splice(floor.indexOf(prey),1);
+                actor.activity='觅食';
+            }
         } else if (actor.hp!==0) continue;
+        if (actor.plotActor) {actor.hp=Math.max(1,actor.hp??60);continue;}
         if (actor.hp!==0 && actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
         leaveLoot(s,key(actor),remains(actor));
         s.roamers.splice(s.roamers.indexOf(actor),1);
@@ -1112,7 +1183,7 @@ export function advance(s: World, activity: Activity, skills: string[] = [], sle
     exposure(s, Number(camp.WetTempAdjustMod), location(s), effects, camp.thermal, resting || sleeping || out);
     const impaired = painStage(pain(s)) + Number(s.blood < 33) + legPenalty(s);
     if (out && !unconscious(s)) effects.push('恢复意识');
-    if (legPenalty(s)) s.reserve = 0;
+    if (legPenalty(s) || disabledLimb(s,'左腿') || disabledLimb(s,'右腿')) s.reserve = 0;
     if (!s.food) {
         s.health = 0;
         effects.push('饥饿');

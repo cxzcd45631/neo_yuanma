@@ -31,11 +31,28 @@ export function painStage(amount: number) {
 export function painMorale(amount: number) {
     return [0,-0.15,-0.3,0][painStage(amount)];
 }
+export function disabledLimb(s:World,limb:'左臂'|'右臂'|'左腿'|'右腿') {
+    const active=(id:number)=>s.plot.flags[id]===-1 || s.plot.flags[id]>s.turn;
+    const leg=limb.endsWith('腿');
+    return (!leg && active(188)) || active({'左臂':186,'右臂':187,'左腿':190,'右腿':191}[limb]) || leg && active(192) ||
+        s.wounds.some(w=>w.site.startsWith(limb[0]) && w.site.endsWith(limb[1]) &&
+            (w.cut>=1 || (w.blunt??0)>=1 && !w.splinted));
+}
+export function usableHand(s:World,slot='手持',id=s.gear[slot]) {
+    const left=disabledLimb(s,'左臂'),right=disabledLimb(s,'右臂');
+    return /^(28|60)\./.test(id??'') ? !left&&!right : slot==='副手'?!right:!left;
+}
 export function legPenalty(s: World) {
-    return 3 * s.wounds.filter(w=>fracture(w) && w.site.endsWith('腿')).length;
+    // Explicit paralysis already contributes its movement penalty through trait().
+    const active=(id:number)=>s.plot.flags[id]===-1 || s.plot.flags[id]>s.turn;
+    if (active(192)) return 0;
+    return 3*(['左腿','右腿'] as const).filter(limb=>{
+        if (active(limb==='左腿'?190:191)) return false;
+        return disabledLimb(s,limb) || s.wounds.some(w=>fracture(w)&&w.site.startsWith(limb[0])&&w.site.endsWith('腿'));
+    }).length;
 }
 export function unconscious(s: World) {
-    return s.knockedOut || painStage(pain(s)) === 3;
+    return s.knockedOut || [6,180,193,614].some(id=>s.plot.flags[id]===-1||s.plot.flags[id]>s.turn) || painStage(pain(s)) === 3;
 }
 export function updateShock(s: World, amount = pain(s), elapsed = false) {
     if (painStage(amount) === 3) s.knockedOut = true;

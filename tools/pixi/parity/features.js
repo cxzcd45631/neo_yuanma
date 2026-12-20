@@ -1,3 +1,11 @@
+import {fileDetails,generateFinds} from '../devices';
+import {price} from '../economy';
+import {handWeapon,meleeMode,extractProjectile} from '../combat';
+import {usableHand} from '../medicine';
+import {equipActor,craftForActor} from '../exploration';
+import {soundKey} from '../use';
+import {book} from '../crafting';
+import {profile,opinion} from '../actors';
 import {combatTick} from '../combat';
 import {applyCondition} from '../places';
 import {useItem,useResource,itemCue} from "../use";
@@ -13,7 +21,7 @@ import {freshWorld,insert,footprint,ground,moveStack,equip,swapHands,kinds,remai
 import {actorHit,skirmish,encounter,resolve,protectedHit} from '../combat';
 import {consume,feedRoamer} from '../provisions';
 import {insertFound,sendFile,softwareVisible} from '../devices';
-import {beginPlace,enterPlace,expirePlotConditions,has,nextPlace} from '../places';
+import {resolvePlace,beginPlace,enterPlace,expirePlotConditions,has,nextPlace} from '../places';
 import {standing,affiliation} from '../actors';
 
 window.features=async()=>{
@@ -176,6 +184,71 @@ window.features=async()=>{
         check('preferred material',!craft(c,recipe,plan,[],second)&&c.pack[0].condition===0.1&&ground(c)[0].condition===0.8);
         check('changed material',craft(c,recipe,plan,[],second)&&c.pack.length===1);
         check('item cue',itemCue('94.0',0)==='plastic');
+    }
+    {
+        const v=freshWorld(), data=item('36.2');
+        check('file catalog',Object.keys(kinds).filter(id=>/^36\.[1-9]/.test(id)).length===88 && fileDetails(data).includes('$4') && price(data)===4);
+        check('file drop',generateFinds('529',()=>0).some(a=>a.id.startsWith('36.')));
+        const wound={site:'右上臂',cut:0,bleed:0,infection:0,embedded:[item('10.4')]};
+        v.wounds=[wound];extractProjectile(v,wound);
+        check('secondary bleeding',wound.bleed>0 && wound.cut>0 && ground(v).length===1);
+        v.gear['手持']='31.0';
+        applyCondition(v,186);
+        check('disabled arm',!v.gear['手持']&&ground(v).some(a=>a.id==='31.0')&&!usableHand(v)&&usableHand(v,'副手')&&!usableHand(v,'副手','28.0'));
+        applyCondition(v,-186);
+        check('arm restored',usableHand(v));
+        v.gear['副手']='31.0';
+        check('offhand melee',handWeapon(v,'副手') && meleeMode(v)===handWeapon(v,'副手'));
+        const human={kind:2,x:22,y:164,home:{x:22,y:164},pack:[]};
+        const gear=[item('78.2')];
+        equipActor(human,gear);
+        check('equip ownership',!gear.length&&human.loadout['护甲']===0&&remains(human).length===2);
+        const recipe=book.find(r=>r.id==='26');
+        human.pack=recipe.parts.map(p=>item(p.ids[0],p.count));
+        check('npc splint',craftForActor(v,human,'22.0')&&human.pack.some(a=>a.id==='22.0'));
+        human.pack=[{...item('22.0'),components:[item('4.2'),item('13.0')]}];
+        check('npc disassemble',craftForActor(v,human,'4.2')&&!human.pack.some(a=>a.id==='22.0'));
+        const dog={...human,creature:26,foodDebt:23,pack:[]};
+        v.roamers=[dog];v.ground['22,164']=[item('101.6',2)];
+        hourlyEquipmentAndWeather(v,[],()=>{});
+        check('wild dog forage',dog.foodDebt===0&&v.ground['22,164'][0].n===1);
+        v.plot.factionRep[profile(2).faction]=5;
+        check('local opinion',opinion(v,human)===standing(v,2)+5);
+        const path={requires:[],counts:[],complexity:1,chance:0.35};
+        let draws=0;
+        check('branch single draw',resolvePlace([{...path,target:2},{...path,target:3}],[],()=>{draws++;return 0.5}).target===3 && draws===1);
+        const late=freshWorld();
+        applyCondition(late,841);
+        late.turn=late.plot.flags[841];
+        expirePlotConditions(late,()=>0);
+        check('delayed drug',has(late,840)&&!has(late,841));
+        const group=freshWorld();
+        group.roamers=[{kind:2,x:20,y:164,home:{x:20,y:164},hp:500,pack:[],uid:'test'}];
+        group.fight={...encounter([20,164],2),range:1,visible:true,choice:'87',uid:'test',home:'20,164',hp:500};
+        group.plot.flags[392]=-1;
+        resolve(group,[],()=>0.25);
+        const ally=group.roamers[1],hp=group.fight?.hp;
+        if (group.fight) {
+            group.fight.choice='wait';group.fight.foeRecovering=true;
+            resolve(group,[],()=>0.25);
+        }
+        check('support repeats',ally?.peace&&group.fight?.allies?.includes(ally.uid)&&group.fight.hp<hp);
+        const event=freshWorld();
+        event.plot.queue=[1742,1782];event.plot.active=true;
+        check('defer while active',!nextPlace(event)&&event.plot.queue.length===2);
+        enterPlace(event,1);
+        check('chain return',nextPlace(event)===1782&&enterPlace(event,1)&&nextPlace(event)===1742);
+        check('audio metadata',!!soundKey('94.0',0)&&!!soundKey('94.0',1));
+        for(const choice of ['28','85','88','90','93','104','7']) {
+            const w=freshWorld(),enemy={kind:2,x:20,y:164,home:{x:20,y:164},hp:60,pack:[]};
+            w.roamers=[enemy];
+            w.fight={...encounter([20,164],2),home:'20,164',visible:true,choice,range:3,terrainRisk:1,foeRecovering:choice==='88',
+                offer:({'93':'surrender','104':'peace','7':'talk'})[choice]};
+            const offered=moves(w.fight,w,[]).includes(choice);
+            resolve(w,[],()=>choice==='28'?0:0.2);
+            check('move '+choice,offered&&(choice==='28'?w.fight?.down:choice==='85'?w.fight?.prone:
+                choice==='88'?w.fight?.range===5:!w.fight&&enemy.peace));
+        }
     }
     return results;
 };

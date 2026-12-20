@@ -406,6 +406,12 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                     break;
                 }
                 dest=heading(a,rival,allowed,flee);
+            } else if (a.creature===17 && a.peace && distance(a,s)>1) {
+                a.activity='护卫';
+                dest=heading(a,s,allowed);
+            } else if ([26,27,28].includes(id) && (a.foodDebt??0)>=23) {
+                dest=[a,...options].find(p=>s.ground[key(p)]?.some(t=>['101.6','101.9','101.13','101.11'].includes(t.id)));
+                if (dest) a.activity='寻找补给';
             } else if ((a.waterDebt??0)>=11 || (a.foodDebt??0)>=23) {
                 const food=(item:Stack)=>!item.inside?.length && ((a.waterDebt??0)>=11 && item.id==='98.1' ||
                     (a.foodDebt??0)>=23 && (a.kind===8 ? item.id==='101.12' : ['101.13','101.11'].includes(item.id)));
@@ -438,6 +444,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             if (!dest) a.activity = a.kind === 8 ? '觅食' : '巡逻';
             if (!dest || (key(dest) === key(a) && danger))
                 dest = options[Math.floor(roll() * options.length)];
+            if (a.activity==='寻找补给' && key(dest)===key(a)) break;
             if (key(a) !== key(s)) occupied.delete(key(a));
             Object.assign(a, point(dest));
             occupied.add(key(a));
