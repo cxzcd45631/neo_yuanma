@@ -1,5 +1,5 @@
 import { initUses } from './use';
-import { initForbidden } from './tracking';
+import { initBoundaries, initForbidden } from './tracking';
 import { initEconomy } from './economy';
 import { initActors } from './actors.ts';
 import { initTraits } from './traits';
@@ -104,6 +104,7 @@ export async function initData() {
     visit(2);
     initEconomy(shops,types);
     initForbidden(forbidden);
+    initBoundaries(triggers);
     initActors(factions,creatures,creatureSources,loot,moves,conditions,attackModes);
     initTraits(types, conditions);
     initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures, dmc);

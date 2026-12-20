@@ -3,9 +3,9 @@ import {distance as mapDistance,profile as actorProfile,moveRows} from './actors
 import {generalUse,soundKey,itemCue,useItem,useResource} from './use';
 import {autoRecipe,surroundings} from './crafting';
 import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
-import { standing, friendly, affiliation } from './actors.ts';
+import { leadership, standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
-import { travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, startingRecipes, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
+import { applyCondition, travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, startingRecipes, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { accepts, lidTarget, softwareVisible, fileDetails, digitalFile, sendFile, minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -42,7 +42,7 @@ import {
     sortGrid,
     type Stack, type World,
     startingWorld,
-    moveStack,
+    transferItem,
     burden,
     mass,
     insert,
@@ -1160,6 +1160,7 @@ function survival() {
 }
 function scavenge() {
     const s = game.world;
+    if (disabledLimb(s,'左臂') || disabledLimb(s,'右臂')) return notify('手臂失能，无法搜寻。');
     if (!sites(s).length) return notify('这里暂时没有可搜寻的地点。');
     if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
     s.site = '';
@@ -1335,7 +1336,8 @@ function landscape(mini: boolean) {
             y: dy,
         });
         const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
-        const actor = s.roamers.find(a => key(a) === key(t));
+        const occupants=s.roamers.filter(a=>key(a)===key(t) && a.hp!==0).sort((a,b)=>leadership(b)-leadership(a));
+        const actor = occupants[0];
         const plotCharacters=(s.plot.characters ?? []).filter(a=>key(a)===key(t) &&
             !(s.roamers ?? []).some(r=>r.plotActor && r.creature===a.creature && key(r.home)===key(a)));
         const scouted = s.inspected === key(t);
@@ -1418,8 +1420,13 @@ function landscape(mini: boolean) {
                     s.hiding = s.running = false;
                     return go('battle');
                 }
-                const contact=looter ? looter.creature ?? 2 : plotCharacters[0]?.creature;
-                const story=(contact && talkTo(s,contact)) || beginPlace(s);
+                let story=0;
+                for (const a of [...occupants,...plotCharacters]) {
+                    if ('sleepLeft' in a && a.sleepLeft) continue;
+                    story=talkTo(s,a.creature??2);
+                    if (story) break;
+                }
+                story ||= beginPlace(s);
                 if (story) return showPlace(story);
                 s.message = tileKey(s) === '20,164' && s.returnedToCryo && !s.labDiscovered
                     ? '回到冷冻室。按 R 打开营地，可探索走廊。'
@@ -1588,7 +1595,7 @@ function cargoPanel() {
             if (into && !container && slotsByItem[a.id]==='载具') {
                 if (!equip(s,a)) return notify('无法装备载具。');
             } else if (into ? !container || !storeInside(container,a,list,col,row,count,rotation)
-                            : !moveStack(a,list,floor,false,col,row,count,rotation)) return notify('容器不兼容或空间不足。');
+                            : !transferItem(s,a,list,floor,false,col,row,count,rotation)) return notify('容器不兼容或空间不足。');
             playItem(a.id,1);
             changed();
         }
@@ -1854,7 +1861,7 @@ function inventory() {
                         return;
                     }
                     if (shift && pack && pocket) {
-                        if (!fitsPack(s,a) || !moveStack(a, list, s.pack, packSize(s)))
+                        if (!fitsPack(s,a) || !transferItem(s,a, list, s.pack, packSize(s)))
                             return notify('背包空间不足。');
                         openBag = undefined;
                         changed();
@@ -1872,7 +1879,7 @@ function inventory() {
                         return changed();
                     }
                     if (!pack && !fitsPack(s,a)) return notify('背包不兼容，请使用合适的容器。');
-                    if (!moveStack(a, list, pack ? ground(s) : carried, pack ? false : size, undefined, undefined, count))
+                    if (!transferItem(s,a, list, pack ? ground(s) : carried, pack ? false : size, undefined, undefined, count))
                         return notify('空间不足。');
                     changed();
                 },
@@ -1908,7 +1915,7 @@ function inventory() {
                         return changed();
                     }
                     if (dest && !pack && !fitsPack(s,a)) return notify('背包不兼容，请使用合适的容器。');
-                    if (!moveStack(a, list, dest ? carried : ground(s), dest ? size : false, col, row,a.n,rotation))
+                    if (!transferItem(s,a, list, dest ? carried : ground(s), dest ? size : false, col, row,a.n,rotation))
                         return notify('位置被占用或空间不足。');
                     changed();
                 },
@@ -2400,6 +2407,20 @@ function battle() {
         if (!selected && (x += 60) > 447) { x = 67; rowY += 60; }
     }
     label('第 ' + f.round + ' 轮   ' + (f.recovering?'恢复中 · ':'') + (actor && f.visible ? affiliation(s,actor)+' · ':'') + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
+    if (f.ambush && f.round===1 && !f.choseRange) {
+        for (const [id,title,x] of [[740,'近距离伏击',540],[741,'远距离伏击',738]] as const) {
+            const button=label(title,x,476,188,44,0xffcc77);
+            button.solid=true;
+            button.background='#354339';
+            action(button,title,()=>{
+                if (f.choseRange) return;
+                applyCondition(s,id);
+                for (const pair of [f,...f.others??[]]) pair.choseRange=true;
+                f.choice='';
+                changed();
+            });
+        }
+    }
     if (f.others?.length) {
         const button=label('切换目标 · 共 '+(1+f.others.length)+' 名',540,542,350,46,0xffcc77);
         button.solid=true;

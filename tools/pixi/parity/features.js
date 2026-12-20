@@ -4,7 +4,7 @@ import {attackModes,removeGear} from '../exploration';
 import {weaponEffects} from '../combat';
 import {fileDetails,generateFinds} from '../devices';
 import {price} from '../economy';
-import {handWeapon,meleeMode,extractProjectile,npcShot,ambushRange} from '../combat';
+import {handWeapon,meleeMode,extractProjectile,npcShot} from '../combat';
 import {usableHand} from '../medicine';
 import {equipActor,craftForActor} from '../exploration';
 import {soundKey} from '../use';
@@ -23,9 +23,11 @@ import {triggerAt} from '../places';
 import {initData} from '../story';
 import {freshWorld,insert,footprint,ground,moveStack,equip,swapHands,kinds,remains} from '../exploration';
 import {actorHit,skirmish,encounter,resolve,protectedHit,engageGroup} from '../combat';
-import {consume,feedRoamer} from '../provisions';
+import {search,transferItem,shelter,battleRange} from '../exploration';
+import {fieldAction,visibility,forbiddenTile,ring,patrol} from '../tracking';
+import {consume,illness,feedRoamer} from '../provisions';
 import {insertFound,sendFile,softwareVisible} from '../devices';
-import {resolvePlace,beginPlace,enterPlace,expirePlotConditions,has,nextPlace,learnCarriedRecipes,loseAllItems,dropEquipment} from '../places';
+import {resolvePlace,beginPlace,enterPlace,expirePlotConditions,has,nextPlace,loseAllItems,dropEquipment} from '../places';
 import {standing,affiliation} from '../actors';
 
 window.features=async()=>{
@@ -117,7 +119,7 @@ window.features=async()=>{
     for(const choice of ['49','40','42','107','108','111','127','57','128','27','38','51','48','94']){
         const b=freshWorld();
         b.gear['手持']='28.0';
-        b.loaded['手持']=[item('10.4',2)];
+        b.loaded['手持']=[item('10.4',choice==='48'?3:2)];
         b.fight={...encounter([20,164],2),choice,range:choice==='49'?1:3,
             visible:!['49','51'].includes(choice),down:['40','42','107','108','111'].includes(choice),hidden:['27','38'].includes(choice),
             home:'20,164'};
@@ -132,7 +134,7 @@ window.features=async()=>{
         if (choice==='94') check('surrender transfer',!b.fight&&!b.gear['手持']&&b.roamers[0].peace&&b.roamers[0].pack[0].inside[0].n===2);
         if (choice==='27') check('hidden step',b.fight?.hidden);
         if (choice==='38') check('hidden exit',!b.fight);
-        if (choice==='48') check('double ammo',!b.loaded['手持'].length);
+        if (choice==='48') check('three round burst',!b.loaded['手持'].length);
     }
     {
         const w=freshWorld(), root=item('13.3',2);
@@ -341,26 +343,97 @@ window.features=async()=>{
         check('innate drone shot',npcShot(drone,3)?.name===attackModes.get(59).name);
         const emptyGun={kind:2,pack:[item('28.0')]};
         check('empty gun cannot shoot',!npcShot(emptyGun,3));
-        const low=freshWorld(),high=freshWorld();low.plot.flags[740]=-1;high.plot.flags[741]=-1;
-        check('ambush ranges',ambushRange(low,()=>0.5)<=ambushRange(high,()=>0.5));
+        const low=freshWorld(),high=freshWorld();
+        for (const w of [low,high]) w.fight={...encounter([20,164]),range:99,others:[{range:99}]};
+        const oldRandom=Math.random;
+        try {
+            Math.random=()=>0.25;
+            enterPlace(low,25);enterPlace(high,1904);
+        } finally { Math.random=oldRandom; }
+        check('ambush encounters',low.fight.range<high.fight.range && high.fight.range<=battleRange(high).max &&
+            low.fight.range===low.fight.others[0].range && high.fight.range===high.fight.others[0].range);
+        const arms=freshWorld(),ap=arms.ap;
+        injure(arms,'左臂',1);
+        check('injury stops search',search(arms,[])?.includes('手臂') && arms.ap===ap);
+        injure(arms,'右臂',1);
+        check('injury stops trail removal',fieldAction(arms,'main_hidetracks',[])?.includes('双臂') && arms.ap===ap);
+        const camp=freshWorld(),base=visibility(camp,[]),site=shelter(camp);
+        check('camp concealment',Math.abs(visibility(camp,[])-base-site.visibility)<1e-7);
+        const zone=freshWorld(),edge=ring({x:26,y:104},2)[0];
+        const before=forbiddenTile(zone,edge);
+        zone.plot.done.push(110);
+        const overlap=forbiddenTile(zone,edge);
+        zone.plot.done.push(126);
+        check('overlapping event rings',before && overlap && !forbiddenTile(zone,edge));
+        const squad=freshWorld(),leader={kind:2,uid:'lead',hp:60,x:20,y:164,home:{x:20,y:164},leader:0.75,
+            hostile:true,opinionDelta:-8,diseases:{619:40},pack:[]};
+        const follower={...leader,uid:'follow',leader:0.25,opinionDelta:0,diseases:{}};
+        squad.roamers=[follower,leader];
+        squad.fight={...encounter([20,164],2),uid:'lead',range:3,visible:true,choice:'wait'};
+        engageGroup(squad);resolve(squad,[],()=>0.5);
+        check('leadership and contact',follower.opinionDelta===-6 && follower.diseases[619]>squad.turn &&
+            structuredClone(squad).roamers[1].leader===0.75);
+        const close=freshWorld();
+        close.fight={...encounter([20,164],2),visible:true,range:3,choice:'48'};
+        close.gear['手持']='60.1';close.loaded['手持']=[item('10.0',2)];
+        check('two rounds insufficient',!moves(close.fight,close,[]).includes('48'));
+        for (const draw of [0.01,0.99]) {
+            const sleep=freshWorld(),guard={...follower,uid:'guard',sleepLeft:4,awareness:0.1,diseases:{}};
+            sleep.roamers=[guard];
+            sleep.fight={...encounter([20,164],2),uid:'guard',visible:true,ambush:true,range:3,choice:'28'};
+            resolve(sleep,[],()=>draw);
+            check('wake on approach '+draw,sleep.fight.round===2 && !!guard.sleepLeft===(draw>0.1));
+        }
+        const ordered=freshWorld();
+        ordered.roamers=[{...leader,diseases:{}},{...follower,diseases:{}}];
+        ordered.fight={...encounter([20,164],2),visible:true,uid:'lead',range:1,choice:'127'};
+        applyCondition(ordered,781);
+        engageGroup(ordered);
+        resolve(ordered,[],()=>0.3);
+        const hitAt=ordered.message.indexOf('夹击');
+        check('attack before slower concealment',hitAt>=0 && ordered.message.indexOf('躲入暗处')>hitAt);
+        const duel=freshWorld(),enemy={...leader,diseases:{},pack:[item('13.0'),item('31.0')],locked:[1],hp:12};
+        duel.roamers=[enemy];
+        duel.fight={...encounter([20,164],2),uid:'lead',visible:true,hp:12,range:1,choice:'92'};
+        resolve(duel,[],()=>0.99);
+        if (duel.fight?.yielding) {
+            duel.fight.choice='91';
+            resolve(duel,[],()=>0.99);
+        }
+        check('demand and accept surrender',!duel.fight && enemy.peace && enemy.pack.length===1 &&
+            enemy.locked[0]===0 && enemy.pack[0].id==='31.0' && ground(duel).some(a=>a.id==='13.0'));
+        const patrolWorld=freshWorld();
+        const walker={...follower,x:26,y:98,home:{x:26,y:98},moves:1,hostile:false,peace:true};
+        Object.assign(patrolWorld,{x:27,y:98,roamers:[walker]});
+        patrol(patrolWorld,(x,y)=>x===edge.x&&y===edge.y,false,[],
+            {cost:()=>1,deposit:()=>false,threat:0,value:()=>0},()=>0.5);
+        check('cannot walk onto active event ring',walker.y===98);
+        const long=freshWorld(),fighter={...leader,diseases:{},waterDebt:2,injuries:{左臂:{cut:0.1,blunt:0}}};
+        long.roamers=[fighter];long.combatSeconds=3564;
+        long.fight={...encounter([20,164],2),uid:'lead',range:3,hp:60,visible:true,choice:'wait'};
+        resolve(long,[],()=>0.99);
+        check('combat survival hour',fighter.waterDebt===3 && fighter.hp<60 && long.fight.hp===fighter.hp);
         const missile=freshWorld(),gun={x:20,y:164,kind:2,pack:[{...item('28.0'),inside:[item('10.4')]}]},victim={x:22,y:164,kind:2,hp:100};
         skirmish(missile,gun,victim,()=>0.99);
         check('missile conserved',Object.values(missile.ground).flat().some(a=>a.id==='10.4'));
-        const loot=freshWorld(),surrenderer={kind:2,x:20,y:164,home:{x:20,y:164},hp:60,uid:'loot',pack:[item('31.0'),{...item('5.5'),inside:[item('98.1')]}],cargo:item('78.2')};
+        const loot=freshWorld(),surrenderer={kind:2,x:20,y:164,home:{x:20,y:164},hp:60,uid:'loot',locked:[1],pack:[item('31.0'),item('13.0'),{...item('5.5'),inside:[item('98.1')]}],cargo:item('78.2')};
         loot.roamers=[surrenderer];loot.fight={...encounter([20,164],2),kind:2,uid:'loot',home:'20,164',visible:true,choice:'89',range:1,yielding:true,prone:true,stunned:true};
         resolve(loot,[],()=>0.99);
-        check('surrender drops all',!surrenderer.pack.length&&!surrenderer.cargo&&JSON.stringify([loot.ground,loot.plot.pending,loot.plot.pendingByLocation]).includes('98.1'));
-        for (const [id,amount] of [['10.6',0.1],['31.2',0.2]]) {
+        check('surrender preserves locked slot',surrenderer.locked[0]===0 && surrenderer.pack.length===1 && surrenderer.pack[0].id==='13.0'&&!surrenderer.cargo&&JSON.stringify([loot.ground,loot.plot.pending,loot.plot.pendingByLocation]).includes('98.1'));
+        for (const [id,amount] of [['10.6',0.2],['31.2',0.2]]) {
             const medical=freshWorld(),wound={site:'胸部',cut:0,bleed:0,infection:0,embedded:[item(id)]};
             medical.wounds=[wound];extractProjectile(medical,wound);
             check('remove '+id,Math.abs(wound.cut-amount)<1e-8&&ground(medical).filter(a=>a.id===id).length===1);
         }
-        const diagnosis=freshWorld();diagnosis.plot.flags[40]=-1;diagnosis.plot.flags[619]=-1;applyCondition(diagnosis,353);
-        check('dynamic diagnosis',diagnosis.plot.diagnostic.includes('病情诊断')&&diagnosis.plot.diagnostic.includes('、')&&diagnosis.plot.queue.includes(860));
+        const diagnosis=freshWorld();diagnosis.plot.money=300;
+        const water=item('98.2');diagnosis.pack.push(water);consume(diagnosis,water,diagnosis.pack);
+        for (let i=0;i<49;i++) illness(diagnosis,[],()=>0);
+        enterPlace(diagnosis,852);
+        check('dynamic diagnosis',diagnosis.plot.diagnostic.includes('霍乱')&&diagnosis.plot.diagnostic.includes('、')&&diagnosis.plot.queue.includes(860));
         const healthy=freshWorld();applyCondition(healthy,353);
         check('healthy diagnosis',healthy.plot.diagnostic.includes('非常健康')&&structuredClone(healthy).plot.diagnostic.includes('非常健康'));
-        const gps=freshWorld();applyCondition(gps,428,()=>0);
-        check('gps rings',gps.seen.length===36&&gps.message.includes('36')&&Object.keys(gps.searchUpdated).length===36);
+        const gps=freshWorld();enterPlace(gps,2194);
+        check('gps rings',Object.keys(gps.searchLocations).length===36 && Object.keys(gps.searchChecked).length===36);
         for (const hours of [0.1,0.2,0.5]) {
             const timed=freshWorld();enterPlace(timed,1742,{requires:[],counts:[],target:1,chance:1,uses:0,hours,hexes:0,complexity:0});
             check('fractional hours '+hours,timed.turn===1);
@@ -368,8 +441,8 @@ window.features=async()=>{
         const offerings=freshWorld();ground(offerings).push(item('13.0'));applyCondition(offerings,479);
         check('empty ground slot',!ground(offerings).length&&!offerings.plot.pending.length);
         const paper=freshWorld(),recipe=book.find(r=>r.id&&!r.hidden),note={...item('9.0'),notes:['#'+recipe.id+' '+recipe.name]};
-        ground(paper).push(note);learnCarriedRecipes(paper);
-        const ignored=!paper.knownRecipes.includes(recipe.id);paper.pack.push(note);learnCarriedRecipes(paper);learnCarriedRecipes(paper);
+        ground(paper).push(note);
+        const ignored=!paper.knownRecipes.includes(recipe.id);transferItem(paper,note,ground(paper),paper.pack,true);
         check('carried recipe note',ignored&&structuredClone(paper).knownRecipes.filter(id=>id===recipe.id).length===1);
         const destroyed=freshWorld();destroyed.gear['上衣']='78.4';destroyed.loaded['上衣']=[item('98.1')];loseAllItems(destroyed,11);
         check('slot destroys contents',!destroyed.gear['上衣']&&!destroyed.loaded['上衣']&&!ground(destroyed).length);

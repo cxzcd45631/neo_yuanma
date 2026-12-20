@@ -1,4 +1,4 @@
-import { tickOwned } from './exploration';
+import { battleRange, refreshTile, tickOwned } from './exploration';
 import { learnRecipe } from './crafting';
 import { shopEvent } from './economy';
 import { profile, standing } from './actors.ts';
@@ -9,7 +9,7 @@ import { terrainConditions, removeGear, consumeUnits, leaveLoot, passable, terra
 import { digitalFile, softwareVisible, units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { disabledLimb, usableHand, injure, hitSite, fracture } from './medicine';
-import { summon, ring, key, distance } from './tracking';
+import { forbiddenTile, summon, ring, key, distance } from './tracking';
 
 type Row = Record<string,string>;
 type Route = ResponsePath & { chance:number; counts: number[]; uses:number; hours:number; hexes:number; complexity:number };
@@ -564,18 +564,24 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
         const delta=sign*value;
         if (name==='GetDiagnostic' && isAdd) {
             const diagnosable=[40,41,42,48,49,65,66,77,78,79,106,132,133,134,135,174,175,182,183,186,187,189,190,191,193,195,198,199,200,205,292,295,296,297,303,304,305,306,307,308,316,317,318,319,468,609,610,611,613,616,618,619,620,621];
-            const found=diagnosable.filter(id=>has(s,id)).map(id=>conditions.get(id)?.strName).filter(Boolean);
+            const symptoms:Record<number,number>={40:s.cholera,41:s.choleraLate,42:s.choleraSevere,
+                48:s.enteritis,49:s.enteritisLate,65:s.diarrhea,66:s.vomiting,77:s.poison,78:s.poisonLate,79:s.poisonSevere};
+            const found=diagnosable.filter(id=>symptoms[id]>0 || has(s,id)).map(id=>conditions.get(id)?.strName).filter(Boolean);
             s.plot.diagnostic='病情诊断:\n\n'+(found.length?found.join('、')+'。':'非常健康。');
             s.message=s.plot.diagnostic;
             if (!s.plot.queue.includes(value)) s.plot.queue.push(value);
         }
+        else if (name==='BattleRange' && isAdd && s.fight) {
+            const range=openingRange(s,value,roll);
+            for (const pair of [s.fight,...s.fight.others??[]]) pair.range=range;
+        }
         else if (name==='UseGPS' && isAdd) {
+            const scanned=[];
             let found=0;
             for (let radius=1;radius<value;radius++) for (const pos of ring(s,radius)) {
                 if (pos.y<0 || pos.y>=mapHeight || pos.x<0 || pos.x>=mapWidths[pos.y]) continue;
                 const at=key(pos);
-                // Force the next scavenge update to refresh this hex. Reveal is
-                // rolled independently even when the map was already visible.
+                scanned.push(pos);
                 s.searchUpdated[at]=s.turn-24;
                 delete s.searchChecked[at];
                 if (roll()<0.25) {
@@ -583,6 +589,7 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
                     found++;
                 }
             }
+            for (const pos of scanned) refreshTile(s,pos.x,pos.y,roll);
             s.message='GPS 扫描完成，发现 '+found+' 格。';
         }
         else if (name==='EmptyGroundSlot' && isAdd) {
@@ -921,7 +928,7 @@ function spawnPlotCharacters(s:World,event:number,row:Row,roll=Math.random) {
         s.plot.characters.push({...pos,creature:+creature.id,source:+source.id,event,name,image:creature.strImg});
         if (!hostile) continue;
         s.roamers ??= [];
-        s.roamers.push({x:pos.x,y:pos.y,home:{...pos},kind:2,activity:'观察',hp:80,hostile:true,plotActor:true,
+        s.roamers.push({x:pos.x,y:pos.y,home:{...pos},kind:2,activity:'观察',leader:Math.random(),hp:80,hostile:true,plotActor:true,
             uid:event+'/'+source.id+'/'+s.plot.characters.length,creature:+creature.id,name,image:creature.strImg,corpse:profile(+creature.id)?.corpse,moves:+creature.nMovesPerTurn||4,attack});
         s.spawned ??= [];
         const home=pos.x+','+pos.y;
@@ -1059,7 +1066,7 @@ export function enterPlace(s:World,id:number,route?:Route) {
 
 
 type Point = { x: number; y: number };
-function pathTo(start: Point, end: Point) {
+function pathTo(s:World,start: Point, end: Point) {
     const queue: Point[] = [start];
     const parents = new Map<string, Point>();
     parents.set(key(start), start);
@@ -1072,7 +1079,7 @@ function pathTo(start: Point, end: Point) {
         }
         for (const n of ring(pos, 1)) {
             const k = key(n);
-            if (parents.has(k) || !passable(n.x, n.y)) continue;
+            if (parents.has(k) || forbiddenTile(s,n) || !passable(n.x, n.y)) continue;
             queue.push(n);
             parents.set(k, pos);
         }
@@ -1121,7 +1128,7 @@ export function travelPlotActors(s: World) {
         }
         const dest = routes[0];
         if (!dest) continue;
-        if (!traveler.path) traveler.path = pathTo(pos, dest);
+        if (!traveler.path?.length || traveler.path.some(step=>forbiddenTile(s,step))) traveler.path = pathTo(s,pos, dest);
         for (let ap = +row.nMovesPerTurn; ap > 0 && traveler.path.length; ) {
             const step = traveler.path.pop()!;
             Object.assign(pos, step);
@@ -1171,10 +1178,28 @@ export function statusRows(s:World,field='bDisplay',ids=Object.keys(s.plot.flags
             [{name:row.strName,color:[0xffffff,0xff8676,0x98cf84,0xffd079][+row.nColor]??0xffffff}]:[];
     });
 }
-type Carrier={diseases?:Record<number,number>;hp?:number;symptoms?:number[];weak?:boolean;activity?:string};
+export function openingRange(s:World,bias:number,roll=Math.random) {
+    const {min,max}=battleRange(s);
+    const r=roll();
+    const draw=bias>0.66?1-r*r:bias>0 && bias<=0.33?r*r:r;
+    return Math.floor(min+draw*(max-min));
+}
+type Carrier={diseases?:Record<number,number>;hp?:number;symptoms?:number[];weak?:boolean;baseWeak?:boolean;activity?:string};
+const contagious=[619,620,731,732,733];
+export function exchangeDisease(s:World,a:Carrier,b:Carrier,range:number,roll=Math.random) {
+    for (const id of contagious) {
+        const row=conditions.get(id);
+        if (!row) continue;
+        const first=(a.diseases?.[id]??0)>s.turn;
+        if (first===((b.diseases?.[id]??0)>s.turn)) continue;
+        const radius=+row.nTransferRange;
+        const chance=radius>0?1-range/radius:Number(range===0);
+        if (chance>0 && roll()<chance) ((first?b:a).diseases??={})[id]=s.turn+Number(row.fDuration);
+    }
+}
 export function transmit(s:World,actor:Carrier,range:number,roll=Math.random) {
     const timers=actor.diseases??={};
-    for (const id of [619,731,732,733]) {
+    for (const id of contagious) {
         const row=conditions.get(id)!;
         const radius=+row.nTransferRange;
         const chance=radius>0?1-range/radius:Number(range===0);
@@ -1190,7 +1215,8 @@ export function progressDisease(s:World,a:Carrier,roll=Math.random) {
     const refresh=()=>{
         const ids=Object.keys(timers).map(Number).filter(id=>conditions.has(id));
         a.symptoms=ids.filter(id=>+conditions.get(id)!.nTransferRange<0 && conditions.get(id)!.bDisplayGameOver==='1');
-        a.weak=ids.some(id=>(conditionRules.get(id)?.fields??[])
+        a.baseWeak??=!!a.weak;
+        a.weak=a.baseWeak || ids.some(id=>(conditionRules.get(id)?.fields??[])
             .some(field=>field.name==='m_fEncumberanceLimit' && field.value<0));
         if (a.symptoms.length && (!a.activity || a.activity==='观察')) a.activity='患病';
     };

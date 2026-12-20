@@ -1,4 +1,4 @@
-import { affiliation, profile, relation, standing, friendly, regionalSource, distance, makeActor } from './actors.ts';
+import { leadership, coordinate, attitude, affiliation, profile, standing, friendly, regionalSource, distance, makeActor } from './actors.ts';
 import { trait, effort, exertion } from './traits.ts';
 import type { Stack, World } from './exploration';
 // Set by exploration so node --experimental-strip-types can load this module alone.
@@ -63,6 +63,27 @@ function neighbors({ x, y }: Point, passable: Passable) {
 
 // DM.CreateTension chooses a passable frontier hex outside the opening area.
 // Keep special actors and carried loot when retiring distant ambient groups.
+let campVisibility = (s:World)=>0;
+let armsDisabled = (s:World)=>false;
+export function bindFieldRules(camp:typeof campVisibility,arms:typeof armsDisabled) {
+    campVisibility=camp;
+    armsDisabled=arms;
+}
+const boundaries=new Map<string,number[]>();
+export function initBoundaries(rows:Record<string,string>[]) {
+    boundaries.clear();
+    for (const r of rows) {
+        if (!+r.bLocBased || +r.bAIPassable) continue;
+        const [x,y,radius]=r.aArea.split(',').map(Number);
+        for (const pos of radius?ring({x,y},radius):[{x,y}]) {
+            const tile=key(pos);
+            boundaries.set(tile,[...boundaries.get(tile)??[],+r.id]);
+        }
+    }
+}
+export function forbiddenTile(s:World,p:Point) {
+    return forbidden.has(key(p)) || !!boundaries.get(key(p))?.some(id=>!s.plot.done.includes(id));
+}
 const forbidden = new Set<string>();
 export function initForbidden(rows: Record<string, string>[]) {
     forbidden.clear();
@@ -89,7 +110,7 @@ export function summon(s: World, id: number) {
     s.roamers.push(a);
 }
 function canSpawn(s: World, pos: Point, id: number) {
-    if (countPopulation(s) >= populationCaps.global || forbidden.has(key(pos))) return false;
+    if (countPopulation(s) >= populationCaps.global || forbiddenTile(s,pos)) return false;
     const faction = profile(id)?.faction ?? id;
     const same = s.roamers.filter(
         (a) => distance(a, pos) <= 7 && (profile(a.creature ?? a.kind)?.faction ?? a.kind) === faction,
@@ -118,7 +139,7 @@ export function refreshPopulation(s: World, passable: Passable, now = Date.now()
                 distance(s, p) <= 6 &&
                 distance({ x: 20, y: 164 }, p) > 1 &&
                 passable(p.x, p.y) &&
-                !forbidden.has(key(p)) &&
+                !forbiddenTile(s,p) &&
                 neighbors(p, passable).some((n) => !seen.has(key(n))) &&
                 !s.dogs.some((d) => key(d) === key(p) || d.home === key(p)) &&
                 !s.roamers.some((a) => key(a) === key(p)),
@@ -185,7 +206,7 @@ export function populate(s: World, passable: Passable) {
             const pos = { x, y },
                 hash = (x * 31 + y * 17) % 59;
             if (hash !== 0 && hash !== 23) continue;
-            if (countPopulation(s)>=populationCaps.global || forbidden.has(key(pos)) || !passable(x, y) || distance(s, pos) < 2 || key(pos) === '20,164' || known.has(key(pos)))
+            if (countPopulation(s)>=populationCaps.global || forbiddenTile(s,pos) || !passable(x, y) || distance(s, pos) < 2 || key(pos) === '20,164' || known.has(key(pos)))
                 continue;
             if (
                 s.roamers.some((a) => key(a.home) === key(pos) || key(a) === key(pos)) ||
@@ -213,7 +234,7 @@ export function populate(s: World, passable: Passable) {
                 const strong = Math.random() < 0.5;
                 const weak = Math.random() < 0.5;
                 const timid = Math.random() < 0.5;
-                s.roamers.push({ x, y, home: pos, kind: 2, activity: '观察', hp: 60, timid, weak,
+                s.roamers.push({ x, y, home: pos, kind: 2, activity: '观察', leader:Math.random(), hp: 60, timid, weak,
                     mood: (strong ? 0.15 : 0) + (weak ? -0.3 : 0),
                     pack: looterPack() });
             } else {
@@ -242,7 +263,7 @@ export function leaveTrail(s: World, to: Point, skills: string[]) {
 
 export function visibility(s: World, skills: string[]) {
     const lamp=['34.1','8.18','8.19'].includes(s.gear?.['照明']);
-    return (lamp?1:0.5) + trait(s,'m_fVisibility',skills) - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
+    return campVisibility(s) + (lamp?1:0.5) + trait(s,'m_fVisibility',skills) - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
 }
 
 export function canDetect(
@@ -291,6 +312,7 @@ export function fieldAction(s: World, command: string, skills: string[]) {
         s.message = '玩家停止隐匿。';
         return;
     }
+    if (command==="main_hidetracks" && armsDisabled(s)) return "双臂失能，无法掩盖足迹。";
     if (s.ap < 1) return '行动点不足。';
     s.ap--;
     if (command === 'main_hide') {
@@ -338,7 +360,7 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & Injuries & { core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; locked?:number[]; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & Injuries & { leader?:number; baseWeak?:boolean; opinions?:Record<number,number>; awareness?:number; core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; locked?:number[]; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
@@ -358,20 +380,23 @@ export function mapMorale(own: number, threat: number, range: number, allies: nu
 }
 
 function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: () => number) {
-    const actors = s.roamers ?? [];
+    const actors = [...s.roamers ?? []].sort((a,b)=>leadership(b)-leadership(a));
+    const orders=new Map<Roamer,{target?:Roamer;flee:boolean}>();
+    const leaders=coordinate(actors.filter(a=>distance(a,s)<=7));
     const occupied = new Set([...s.dogs, ...actors, s].map(key));
     let attacker: Roamer | undefined;
     for (const a of actors) {
         if (a.hp===0 || distance(a, s) > 7) continue;
-        if (a.sleepLeft && distance(a,s)>1) {a.activity='睡眠';continue;}
+        if (a.sleepLeft && (distance(a,s)>1 || s.hiding)) {a.activity='睡眠';continue;}
         if (a.sleepLeft) a.sleepLeft=0;
         if (a.cargo && key(a)===key(a.home) && rules.deposit(a.home,a.cargo)) delete a.cargo;
         const config = species[a.kind];
         const id=a.creature ?? a.kind;
         const peaceful=friendly(s,a);
         const loots=config.loots && (!a.creature || !!profile(id)?.human);
-        const rival=actors.find(b=>b!==a && b.hp!==0 && distance(a,b)<=2 &&
-            relation(id,profile(b.creature ?? b.kind)?.faction ?? b.kind)<0);
+        const order=orders.get(leaders.get(a)!);
+        const rival=order?.target ?? actors.find(b=>b!==a && b.hp!==0 && distance(a,b)<=2 &&
+            attitude(a,profile(b.creature ?? b.kind)?.faction ?? b.kind)<0);
         if (a.avoid) {
             a.avoidTurns = (a.avoidTurns ?? 0) - 1;
             if (a.avoidTurns < 0) a.avoid = undefined;
@@ -383,10 +408,11 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             const options = neighbors(a, allowed);
             if (!options.length) break;
             const range = distance(a, s);
-            const danger = !peaceful && (!!a.hostile || range <= radius || range === 0);
+            const danger = !order?.target && !peaceful && (!!a.hostile || range <= radius || range === 0);
             let dest: Point | undefined;
             if (danger) {
-                const flee = a.kind === 8 || ((a.hp??60)<15 && !!a.injuries && !a.hostile) || a.avoid === key(s) || (!a.hostile && mapMorale(0, rules.threat, range, 1, roll()) < 0);
+                const flee = order?.flee ?? (a.kind === 8 || ((a.hp??60)<15 && !!a.injuries && !a.hostile) || a.avoid === key(s) || (!a.hostile && mapMorale(0, rules.threat, range, 1, roll()) < 0));
+                orders.set(a,{flee});
                 a.activity = flee ? '逃跑' : '跟踪';
                 if (!flee) {
                     if (range === 0) {
@@ -394,14 +420,16 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                         break;
                     }
                     // AICreature.Move follows the player and only engages on the same hex.
-                    dest = heading(a, s, (x, y) => allowed(x, y) || key({ x, y }) === key(s), false);
+                    dest = heading(a, s, (x, y) => allowed(x, y) || (passable(x,y) && key({ x, y }) === key(s)), false);
                     if (key(dest) === key(s)) {
                         attacker = a;
                         break;
                     }
                 } else dest = heading(a, s, allowed, true);
             } else if (rival) {
-                const flee=a.kind===8 || !!a.timid || (a.hp ?? 60)<30;
+                const flee=order?.flee ?? (a.kind===8 || !!a.timid || (a.hp ?? 60)<30);
+                if (rival.hp===0) break;
+                orders.set(a,{target:rival,flee});
                 a.activity=flee?'躲避敌对阵营':'追踪敌对阵营';
                 if (!flee && (distance(a,rival)<=1 || rules.canShoot?.(a,distance(a,rival)))) {
                     rules.clash?.(a,rival);
@@ -454,9 +482,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             if (a.activity === '逃跑' && distance(a, s) > radius) break;
             if (a.activity==='寻找补给') break;
             if (danger || rival || peaceful || !loots) continue;
-            if (a.sleepLeft && distance(a,s)>1) {a.activity='睡眠';continue;}
-        if (a.sleepLeft) a.sleepLeft=0;
-        if (a.cargo && key(a) === key(a.home)) {
+            if (a.cargo && key(a) === key(a.home)) {
                 if (rules.deposit(a.home, a.cargo)) delete a.cargo;
                 break;
             }
@@ -481,6 +507,8 @@ export function patrol(
     rules?: Rules,
     roll = Math.random,
 ) {
+    const terrainAllowed=passable;
+    passable=(x,y)=>terrainAllowed(x,y) && !forbiddenTile(s,{x,y});
     for (const trails of [s.scents, s.tracks]) {
         for (const [tile, t] of Object.entries(trails)) {
             t.age++;
@@ -500,7 +528,7 @@ export function patrol(
               : night || s.cloud === 2
                 ? 1
                 : 2;
-    const radius = Math.max(0,baseRadius + 2*trait(s,"m_fVisibility",skills));
+    const radius = Math.max(0,baseRadius + 2*(campVisibility(s)+trait(s,"m_fVisibility",skills)));
     let attacker: Dog | Roamer | undefined;
     if (rules) attacker = roam(s, passable, radius, rules, roll);
     const occupied = new Set([...s.dogs, ...(s.roamers ?? [])].map(key));

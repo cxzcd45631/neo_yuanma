@@ -9,7 +9,7 @@ const sources:Row[]=[];
 const pairOpinion=new Map<string,number>();
 export const moveRows=new Map<string,Row>();
 const attacks = new Map<number,AttackModeData>();
-export const actions = new Map<string,{min:number,max:number,trip:number,priority:number,fatigue:number,chance:number,pursues:boolean}>();
+export const actions = new Map<string,{order:number,min:number,max:number,trip:number,priority:number,fatigue:number,chance:number,pursues:boolean}>();
 
 export function initActors(groups:Row[],types:Row[],regions:Row[],loot:Row[],moves:Row[],conditions:Row[],modes:Map<number,AttackModeData>) {
     sources.length=0;
@@ -37,7 +37,7 @@ export function initActors(groups:Row[],types:Row[],regions:Row[],loot:Row[],mov
             change+=reputation.get(+m[1]) ?? 0;
         pairOpinion.set(r.strID.split('.')[1],change);
     }
-    for (const r of moves) if (r.strID) actions.set(r.strID.split('.')[1],{min:+r.nMinRange,max:+r.nMaxRange,
+    for (const r of moves) if (r.strID) actions.set(r.strID.split('.')[1],{order:+r.fOrder,min:+r.nMinRange,max:+r.nMaxRange,
         trip:tripFactor(r.vPairConditions),pursues:!!(+r.bApproach || +r.bOffense || +r.bPosition),priority:+r.fPriority,fatigue:+r.fFatigue,chance:+r.fChance});
 }
 function tripFactor(value:string) {
@@ -59,6 +59,38 @@ export function profile(id:number) {
 export function relation(id:number,target=0) {
     const p=profile(id);
     return factions.get(p?.faction ?? id)?.opinions.get(target) ?? (p?.human ? 0 : -100);
+}
+export function leadership(a:Roamer) {
+    return a.leader??=Math.random();
+}
+export function attitude(a:Roamer,target:number) {
+    return a.opinions?.[target] ?? relation(a.creature??a.kind,target);
+}
+// Snapshot groups before movement. A sleeping member neither leads nor exchanges reports.
+export function coordinate(actors:Roamer[]) {
+    const leaders=new Map<Roamer,Roamer>();
+    const groups=new Map<string,Roamer[]>();
+    for (const a of actors) {
+        if (a.hp===0 || a.sleepLeft) continue;
+        const id=a.creature??a.kind;
+        const key=[a.x,a.y,profile(id)?.faction??id].join(',');
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key)!.push(a);
+    }
+    for (const group of groups.values()) {
+        if (group.length<2) continue;
+        group.sort((a,b)=>leadership(b)-leadership(a));
+        const leader=group[0];
+        for (const a of group.slice(1)) {
+            leaders.set(a,leader);
+            const weight=leadership(leader)/(leadership(leader)+leadership(a)||1);
+            a.opinionDelta=(a.opinionDelta??0)*(1-weight)+(leader.opinionDelta??0)*weight;
+            for (const id of factions.keys()) {
+                (a.opinions??={})[id]=attitude(a,id)*(1-weight)+attitude(leader,id)*weight;
+            }
+        }
+    }
+    return leaders;
 }
 export function standing(s:World,id:number) {
     const faction=profile(id)?.faction ?? id;
@@ -106,6 +138,6 @@ export function regionalSource(pos:Point,roll=Math.random) {
 }
 export function makeActor(pos:Point,id:number):Roamer {
     const p=profile(id)!;
-    return {...pos,home:{...pos},creature:id,kind:id===8?8:2,activity:'观察',hp:60,
+    return {...pos,leader:Math.random(),home:{...pos},creature:id,kind:id===8?8:2,activity:'观察',hp:60,
         name:p.name,image:p.image,corpse:p.corpse,moves:p.moves,attack:p.attack};
 }
