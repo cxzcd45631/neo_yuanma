@@ -27,7 +27,7 @@ import {
 import { ring, takeStep } from '../tracking';
 import { injure } from '../medicine';
 
-function pathToCamp(s) {
+export function pathToCamp(s) {
     const queue = [[s, []]],
         seen = new Set();
     for (const [p, path] of queue) {
@@ -136,6 +136,8 @@ function play(check, checkpoint, routeName) {
             save: { scene: 'cryo', world: s, event, skills, visited, selected: [] },
             actions,
             targets,
+            route,
+            skills,
         }),
     );
     for (const target of targets) {

@@ -27,6 +27,7 @@ elif [[ ${EVENTS:-0} == 1 ]]; then
     sed -i '/public function Player()/i\      public function probeSleep(value:Boolean):void { super.Asleep = value; }' src/Player.as
     sed -i '/protected function Exposure/s/protected/public/' src/Creature.as
     sed -i '/private function ApproachHex/s/private/public/' src/AICreature.as
+    sed -i '/private function TakeItem/s/private/public/' src/AICreature.as
     sed -i "/private function GetRandomMove/s/private/public/" src/AICreature.as
     sed -i '/private var aPrecips\|private var aOvercast:/s/private/public/' src/WeatherNode.as
     sed -i "2a\   import flash.external.ExternalInterface;" src/PlayState.as

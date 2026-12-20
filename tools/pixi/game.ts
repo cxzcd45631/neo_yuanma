@@ -635,6 +635,7 @@ function syncPlotEffects() {
     }
 }
 function showPlace(id:number) {
+    testCheats();
     syncPlotEffects();
     if (game.world.plot.ending) return;
     game.event=id;
@@ -865,7 +866,15 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     }
     changed(!!sleepHours);
 }
+function testCheats() {
+    if (!new URLSearchParams(location.search).has('god')) return;
+    const s = game.world;
+    Object.assign(s, { health: 100, blood: 100, food: 100, water: 100, energy: 100, core: 98.6 });
+    if (s.plot.active && !quantity(s, '46.0'))
+        insert(s.pack, '46.0', 1, packSize(s)) || insert(ground(s), '46.0', 1, false);
+}
 function survival() {
+    testCheats();
     const s = game.world;
     const { phase, hour, air, weather } = sky(s);
     const status = thermalState(s.core);

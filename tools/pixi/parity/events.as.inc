@@ -177,6 +177,173 @@
             recordEvent("done",true);
             return;
          }
+         if (ExternalInterface.call("probeReady") == "roundtwo") {
+            // One capture covers dynamic weather and complete GUI-equivalent combat rounds.
+            grpWeatherNode.aTemps = [80,58,25,25,8,42];
+            grpWeatherNode.aPrecips = [30,50,35];
+            grpWeatherNode.aOvercast = [20,80,30];
+            grpWeatherNode.objWeatherLast = null;
+            var rtDate:Date = new Date(2064,8,14,6,0,0);
+            var rtWeatherSeries:Array = [];
+            for (var rtHour:int=1; rtHour<=72; rtHour++) {
+               rtDate.setTime(rtDate.getTime()+3600000);
+               grpWeatherNode.UpdateWeather(rtDate);
+               var rtWeather:Weather = grpWeatherNode.objWeatherLast;
+               rtWeatherSeries.push([rtHour,rtWeather.fTemp,rtWeather.fPrecipChance,rtWeather.fOvercastChance,
+                  rtWeather.bPrecip,rtWeather.bOvercast,grpWeatherNode.strWeather]);
+            }
+            recordEvent("weatherSeries",rtWeatherSeries);
+
+            grpWeatherNode.objWeatherLast.fTemp = 70;
+            grpWeatherNode.objWeatherLast.bPrecip = false;
+            grpWeatherNode.objWeatherLast.bOvercast = false;
+            while (m_aCreatures.length) RemoveCreature(m_aCreatures[0]);
+            p.fFoodDebt = 0;
+            p.fWaterDebt = 0;
+            p.fSleepDebt = 0;
+            p.fCoreTemp = 98.6;
+            p.m_fBloodLeft = 1;
+            p.m_fImmuneLeft = 1;
+            for each (var rtOldWound:GUIInventoryWound in p.m_vAllWoundSlots) {
+               rtOldWound.m_fBluntSeverity = 0;
+               rtOldWound.m_fCutSeverity = 0;
+               rtOldWound.m_fBleedRate = 0;
+               rtOldWound.m_fInfectRate = 0;
+               rtOldWound.m_fPain = 0;
+            }
+            var rtAI:AICreature = DataHandler.GetCreature(2);
+            AddCreature(rtAI,tilCurrentHex.GetHexCoords());
+            p.m_vAttackModes.length = 0;
+            p.AddAttackMode(DataHandler.GetAttackMode(1));
+            p.m_nAttackMode = 0;
+            rtAI.m_vAttackModes.length = 0;
+            rtAI.AddAttackMode(DataHandler.GetAttackMode(1));
+            rtAI.m_nAttackMode = 0;
+            var rtBattle:Battle = new Battle(tilCurrentHex);
+            tilCurrentHex.m_objBattle = rtBattle;
+            var rtPair:CombatPair = p.m_dictCombatPairs[rtAI];
+            rtAI.m_fDetectionLevel = 5;
+            rtPair.UsSpotted = true;
+            rtPair.ThemSpotted = true;
+            rtPair.ChangeRange = 1;
+            recordEvent("battleInitial",[rtAI.Name,p.CurrentAttackMode.m_strName,rtAI.CurrentAttackMode.m_strName,
+               rtAI.CurrentAttackMode.m_fDamageCut,rtAI.CurrentAttackMode.m_fDamageBlunt,rtBattle.fCover,rtBattle.fGround]);
+            var rtBattleSeries:Array = [];
+            for (var rtRound:int=1; rtRound<=20; rtRound++) {
+               var rtPlayerCutBefore:Number = 0;
+               var rtPlayerBluntBefore:Number = 0;
+               var rtAICutBefore:Number = 0;
+               var rtAIBluntBefore:Number = 0;
+               for each (var rtBeforeWound:GUIInventoryWound in p.m_vAllWoundSlots) {
+                  rtPlayerCutBefore += rtBeforeWound.m_fCutSeverity;
+                  rtPlayerBluntBefore += rtBeforeWound.m_fBluntSeverity;
+               }
+               for each (var rtAIBeforeWound:GUIInventoryWound in rtAI.m_vAllWoundSlots) {
+                  rtAICutBefore += rtAIBeforeWound.m_fCutSeverity;
+                  rtAIBluntBefore += rtAIBeforeWound.m_fBluntSeverity;
+               }
+               rtBattle.GetOptions();
+               var rtAvailable:Array = [];
+               for each (var rtAvailableItem:ItemInstance in rtPair.vAllItems) rtAvailable.push(rtAvailableItem.IDString);
+               var rtChoice:ItemInstance = null;
+               for each (var rtDesired:String in ["90.33","90.30","90.28","90.29","90.43"]) {
+                  for each (var rtCandidate:ItemInstance in rtPair.vAllItems) {
+                     if (rtCandidate.IDString == rtDesired) { rtChoice = rtCandidate; break; }
+                  }
+                  if (rtChoice) break;
+               }
+               var rtResponse:Encounter = rtBattle.HandleCombatResponse(rtPair,rtChoice,true);
+               EndDMTurn(HOURS_PER_COMBAT_TURN,true,true);
+               var rtPlayerCutAfter:Number = 0;
+               var rtPlayerBluntAfter:Number = 0;
+               var rtAICutAfter:Number = 0;
+               var rtAIBluntAfter:Number = 0;
+               for each (var rtAfterWound:GUIInventoryWound in p.m_vAllWoundSlots) {
+                  rtPlayerCutAfter += rtAfterWound.m_fCutSeverity;
+                  rtPlayerBluntAfter += rtAfterWound.m_fBluntSeverity;
+               }
+               for each (var rtAIAfterWound:GUIInventoryWound in rtAI.m_vAllWoundSlots) {
+                  rtAICutAfter += rtAIAfterWound.m_fCutSeverity;
+                  rtAIBluntAfter += rtAIAfterWound.m_fBluntSeverity;
+               }
+               rtBattleSeries.push([rtRound,p.Alive,rtAI.Alive,rtPair.nRange,
+                  rtAICutAfter-rtAICutBefore,rtAIBluntAfter-rtAIBluntBefore,
+                  rtPlayerCutAfter-rtPlayerCutBefore,rtPlayerBluntAfter-rtPlayerBluntBefore,
+                  p.m_fBloodLeft,rtAI.m_fBloodLeft,rtAI.m_objMove?rtAI.m_objMove.m_strName:"",
+                  rtResponse.m_nID,rtChoice?rtChoice.IDString:"",rtAvailable.join("|"),p.fFoodDebt,p.fWaterDebt,p.fSleepDebt,p.fCoreTemp]);
+               if (!p.Alive || !rtAI.Alive || !tilCurrentHex.m_objBattle) break;
+            }
+            recordEvent("battleSeries",rtBattleSeries);
+            recordEvent("done",true);
+            return;
+         }
+         if (ExternalInterface.call("probeReady") == "ecology") {
+            // Real AICreature on the real map: movement/looting + Creature.EndTurn.
+            var ecoWeather:Weather = grpWeatherNode.objWeatherLast;
+            ecoWeather.fTemp = 70;
+            ecoWeather.bPrecip = false;
+            while (m_aCreatures.length) RemoveCreature(m_aCreatures[0]);
+            var ecoHome:FlxHexTile = MapUtils.GetTileByCoords(new FlxPoint(30,100));
+            if (!ecoHome || !ecoHome.bPassable) throw new Error("ecology home is not passable");
+            var ecoAI:AICreature = DataHandler.GetCreature(2);
+            AddCreature(ecoAI,ecoHome.GetHexCoords());
+            ecoAI.fFoodDebt = 0;
+            ecoAI.fWaterDebt = 0;
+            ecoAI.fSleepDebt = 0;
+            ecoAI.fCoreTemp = 98.6;
+            for each (var ecoWound:GUIInventoryWound in ecoAI.m_vAllWoundSlots) {
+               ecoWound.m_fBluntSeverity = 0;
+               ecoWound.m_fCutSeverity = 0;
+               ecoWound.m_fBleedRate = 0;
+               ecoWound.m_fInfectRate = 0;
+               ecoWound.m_fPain = 0;
+               ecoWound.m_bStaunched = true;
+            }
+            for each (var ecoOldItem:ItemInstance in ecoAI.GetItems(true,true,false,true)) {
+               ecoAI.DropItem(ecoOldItem,true,true);
+            }
+            var ecoAccepted:int = 0;
+            var ecoSupply:ItemInstance;
+            var ecoBottle:ItemInstance = DataHandler.GetItem("11.4",false);
+            ecoBottle.AddItem(DataHandler.GetItem("98.1"),new FlxPoint(0,0));
+            if (ecoAI.TakeItem(ecoBottle) != ecoBottle) ecoAccepted++;
+            ecoSupply = DataHandler.GetItem("101.13");
+            if (ecoAI.TakeItem(ecoSupply) != ecoSupply) ecoAccepted++;
+            var ecoLootTile:FlxHexTile = null;
+            for each (var ecoNear:FlxHexTile in MapUtils.GetHexRing(ecoHome.GetHexCoords(),1)) {
+               if (ecoNear && ecoNear.bPassable) { ecoLootTile = ecoNear; break; }
+            }
+            if (!ecoLootTile) throw new Error("ecology loot tile missing");
+            ecoLootTile.GroundObject.AddItem(DataHandler.GetItem("86.8"),new FlxPoint(0,0));
+            ecoLootTile.m_objScentOwner = p;
+            ecoLootTile.Scent = 8;
+            ecoLootTile.CalculateValue();
+            var ecoInitialIDs:Array = [];
+            for each (var ecoInitialItem:ItemInstance in ecoAI.GetItems(true,true,true,true)) ecoInitialIDs.push(ecoInitialItem.IDString);
+            ecoInitialIDs.sort();
+            recordEvent("initial",[ecoAI.x,ecoAI.y,ecoAccepted,ecoInitialIDs,ecoLootTile.x,ecoLootTile.y]);
+            var ecoHistory:Array = [];
+            for (var ecoHour:int=1; ecoHour<=100; ecoHour++) {
+               var ecoSteps:int = 0;
+               if (ecoAI.Alive) {
+                  // The first 24 hours isolate EndTurn: supplies stay on the NPC.
+                  if (ecoHour > 24) while (ecoAI.CanMove() && ecoSteps<20) { ecoAI.Move(); ecoSteps++; }
+                  objDate.setTime(objDate.getTime()+3600000);
+                  DM.UpdateCreatures([ecoAI],1,ecoWeather);
+               }
+               var ecoIDs:Array = [];
+               for each (var ecoItem:ItemInstance in ecoAI.GetItems(true,true,true,true)) ecoIDs.push(ecoItem.IDString);
+               ecoIDs.sort();
+               ecoHistory.push([ecoHour,ecoAI.x,ecoAI.y,ecoAI.m_strActivity,ecoSteps,ecoAI.fFoodDebt,ecoAI.fWaterDebt,ecoAI.fSleepDebt,ecoAI.Alive,
+                  ecoAI.m_objCurrentHungerCond?ecoAI.m_objCurrentHungerCond.m_nID:-1,
+                  ecoAI.m_objCurrentThirstCond?ecoAI.m_objCurrentThirstCond.m_nID:-1,
+                  ecoIDs.join("|"),ecoAI.m_tilCurrentHex.GroundObject.GetItems().length,
+                  ecoAI.m_tilHome.GroundObject.GetItems().length,ecoLootTile.GroundObject.GetItems().length]);
+            }
+            recordEvent("series",ecoHistory);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "dynamic") {
             var cycleWeather:Weather = grpWeatherNode.objWeatherLast;
             var cycleHistory:Array = [];

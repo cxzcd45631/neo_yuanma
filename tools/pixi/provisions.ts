@@ -1,4 +1,3 @@
-import { limits } from './needs';
 import { immuneScale } from './traits';
 import type { Stack, World } from './exploration';
 
@@ -132,21 +131,9 @@ export function illness(s: World, effects: string[], roll = Math.random) {
     if (s.diarrhea) effects.push('腹泻，注意补水');
 }
 
-// Ordinary humans have flat inventories. Only consume safe supplies already in their possession.
+// Creature.EndTurn increases these debts even when food or water is carried.
+// AICreature has no autonomous eat/drink action; GUIInventory use belongs to the player.
 export function feedRoamer(actor: import('./tracking').Roamer) {
-    let food = (actor.foodDebt ?? 0) + 1;
-    let water = (actor.waterDebt ?? 0) + 1;
-    for (const a of actor.pack ?? []) {
-        const meal = meals.get(a.id);
-        if (!meal || meal.food < 0 || meal.water < 0 || meal.effects.has('48') || meal.effects.has('77') ||
-            (a.id.startsWith('98.') && a.id !== '98.1')) continue;
-        if ((food >= limits.food / 4 && meal.food > 0) || (water >= limits.water / 4 && meal.water > 0)) {
-            food = Math.max(0, food - meal.food);
-            water = Math.max(0, water - meal.water);
-            a.n--;
-        }
-    }
-    if (actor.pack) actor.pack = actor.pack.filter(a => a.n > 0);
-    actor.foodDebt = food;
-    actor.waterDebt = water;
+    actor.foodDebt = (actor.foodDebt ?? 0) + 1;
+    actor.waterDebt = (actor.waterDebt ?? 0) + 1;
 }

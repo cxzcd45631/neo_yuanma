@@ -28,6 +28,13 @@ export function weatherTick(s: World, roll = Math.random) {
     if (wet !== (s.cloud === 2)) wet = roll()*100 < s.precipChance;
     if (overcast !== (s.cloud !== 0)) overcast = roll()*100 < s.cloudChance;
     s.cloud = wet ? 2 : overcast ? 1 : 0;
+    // UpdateWeather also consumes the descriptor rolls. They do not change the
+    // compact Pixi state, but preserving the stream keeps later patrol/loot rolls aligned.
+    roll(); // non-overcast descriptor
+    if (wet || overcast) {
+        roll(); // overcast descriptor
+        if (wet) roll(); // warm/cold precipitation descriptor
+    }
 }
 
 export function thermalState(t: number) {

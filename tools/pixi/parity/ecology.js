@@ -1,3 +1,4 @@
+import originalEcology from './ecology.json';
 import {makeActor} from '../actors';
 import {freshWorld, ground, equip, removeGear, hourlyEquipmentAndWeather, passable} from '../exploration';
 import {collectPlotLoot, pendingPlotLoot, triggerAt, enterPlace, placeChoices, resolvePlace} from '../places';
@@ -10,17 +11,30 @@ export function ecology(check) {
     dry.cargo={id:'5.0',n:1,x:0,y:0,inside:[{id:'4.2',n:3,x:0,y:0}]};
     const supplied=makeActor({x:21,y:164},2);
     supplied.pack=[{id:'98.1',n:100}];
+    let suppliedLast=supplied;
     s.roamers=[dry,supplied];
     s.ground['20,164']=Array.from({length:580},(_,i)=>({id:'86.8',n:1,x:i%20,y:Math.floor(i/20)}));
     for(let i=1;i<=100;i++) {
         s.turn++;
+        suppliedLast=s.roamers.find(a=>a.pack?.some(item=>item.id==='98.1'))||suppliedLast;
         hourlyEquipmentAndWeather(s,[],()=>{});
         if(i===71 || i===72) s=save(s);
-        check('ecology/hour/'+i,s.roamers.length,i<72?2:1);
+        check('ecology/hour/'+i,s.roamers.length,i<72?2:0);
+        if(i<=24) {
+            const row=originalEcology.series[i-1];
+            check('ecology/original/hour/'+i,
+                [supplied.foodDebt,supplied.waterDebt,supplied.pack[0].n,row[11].includes('98.1')],
+                [row[5],row[6],100,true]);
+        }
     }
-    const survivor=s.roamers[0];
-    check('ecology/supplies',[survivor.foodDebt,survivor.waterDebt<72,survivor.pack[0].n<100],[100,true,true]);
-    check('ecology/pending',[pendingPlotLoot(s).length,s.defeated],[2,['20,164']]);
+    const originalDeath=originalEcology.series.find(row=>!row[8]);
+    check('ecology/original/trajectory',[
+        new Set(originalEcology.series.map(row=>row[1]+','+row[2])).size>1,
+        originalEcology.series.some(row=>row[3]?.startsWith('looting')),
+        originalEcology.series.some(row=>row[3]==='depositing loot.'),originalDeath?.[0]
+    ],[true,true,true,72]);
+    check('ecology/supplies',[suppliedLast.foodDebt,suppliedLast.waterDebt,suppliedLast.pack[0].n],[72,72,100]);
+    check('ecology/pending',[pendingPlotLoot(s).length,s.defeated],[2,['20,164','21,164']]);
     s.ground['20,164']=[];
     collectPlotLoot(s);
     s=save(s);

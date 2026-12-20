@@ -1,5 +1,6 @@
 import {ecology} from './ecology';
 import {dynamic} from './dynamic';
+import {checkRoundtwo} from './roundtwo';
 import {longrun} from './longrun';
 import {journey} from './journey';
 import {progression} from './progression';
@@ -39,6 +40,7 @@ window.compare = async (r, stages) => {
     journey(check, undefined, 'fatal');
     longrun(check);
     dynamic(check);
+    checkRoundtwo(check);
     ecology(check);
     checkPlaces(check);
     checkTraits(check);
