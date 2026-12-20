@@ -39,6 +39,15 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
     }))""")
     page.mouse.click(740,51)
     page.wait_for_selector('canvas[data-scene="bag"]')
+    page.keyboard.press('1')
+    assert page.locator('canvas').get_attribute('data-item-mode')=='拾取'
+    for key,mode in [('2','使用'),('3','删除')]:
+        page.keyboard.down(key)
+        assert page.locator('canvas').get_attribute('data-item-mode')==mode
+        page.keyboard.up(key)
+        assert page.locator('canvas').get_attribute('data-item-mode')=='拾取'
+    page.keyboard.press('1')
+    assert page.evaluate("played.some(src=>/MapWild|ExploreTrack/.test(src))")
     page.mouse.move(75,49)
     page.mouse.down()
     page.mouse.move(165,109,steps=5)
@@ -67,6 +76,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
         data.scene='map2';data.world.plot.messages=Array.from({length:80},(_,i)=>'记录'+i);localStorage['neo.story.v1']=JSON.stringify(data)''')
     page.mouse.click(740,51)
     page.wait_for_selector('canvas[data-scene="map2"]')
+    for count in [1,0]:
+        previous=page.locator('canvas').get_attribute('data-revision')
+        page.mouse.click(840,320,button='right')
+        page.wait_for_function("r=>document.querySelector('canvas').dataset.revision!==r",arg=previous)
+        assert page.evaluate("Object.keys(JSON.parse(localStorage['neo.story.v1']).world.campMarkers).length")==count
     page.keyboard.press('b')
     page.wait_for_function("Object.keys(JSON.parse(localStorage['neo.story.v1']).world.plot.personalMarkers).length===1")
     page.on('dialog',lambda dialog:dialog.accept('营地北'))
@@ -75,6 +89,18 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
     page.keyboard.press('j')
     page.wait_for_selector('dialog[open]')
     assert page.locator('dialog p').evaluate("p=>p.textContent.includes('记录0') && p.scrollHeight>p.clientHeight")
+    page.keyboard.press('Escape')
+    page.reload()
+    page.wait_for_selector('canvas[data-scene="menu2"]',timeout=30000)
+    page.evaluate('''const data=JSON.parse(localStorage['neo.story.v1']);
+        data.world.water=0.01;
+        localStorage['neo.story.v1']=JSON.stringify(data);
+        Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copied=text}})''')
+    page.mouse.click(740,51)
+    page.wait_for_selector('canvas[data-scene="map2"]',timeout=20000)
+    page.keyboard.press('Space')
+    page.get_by_text('复制结算与日志').click()
+    assert page.evaluate("copied.includes('冒险日志') && copied.includes('脱水') && played.filter(x=>x.includes('cueGameOver')).length===1")
     assert not errors, errors
     browser.close()
     server.shutdown()

@@ -81,7 +81,7 @@ function paint(t: Target) {
     t.sprite.texture = active ? t.down : hover === t ? t.hover : t.normal;
     t.sprite.tint = active ? 0xaaaaaa : hover === t && t.hover === t.normal ? 0xbfe9bb : 0xffffff;
 }
-export function input() {
+export function input(mapContext?:(x:number,y:number)=>void) {
     const canvas = app.canvas as HTMLCanvasElement;
     let rotation=0;
     function rotate(delta:number,e:Event) {
@@ -110,7 +110,7 @@ export function input() {
             ((e.clientY - box.top) * 768) / box.height,
         );
         const next = hit();
-        if (pressed?.action.drop && !ghost && Math.hypot(cursor.x - start.x, cursor.y - start.y) > 6) {
+        if (!(canvas.dataset.scene==='bag' && canvas.dataset.itemMode!=='拖拽') && pressed?.action.drop && !ghost && Math.hypot(cursor.x - start.x, cursor.y - start.y) > 6) {
             ghost = new Sprite(pressed.normal);
             rotation=0;
             ghost.angle=pressed.sprite.angle;
@@ -146,7 +146,8 @@ export function input() {
         e.preventDefault();
         if (ghost || document.querySelector('dialog[open]')) return;
         move(e as PointerEvent);
-        hover?.action.context?.();
+        if (hover?.action.context) hover.action.context();
+        else mapContext?.(cursor.x,cursor.y);
     };
     window.addEventListener('keydown',e=>{
         if (e.key==='ContextMenu' && !ghost && !document.querySelector('dialog[open]')) hover?.action.context?.();

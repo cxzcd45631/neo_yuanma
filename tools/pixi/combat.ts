@@ -517,13 +517,13 @@ export function engageGroup(s: World) {
         });
     }
 }
-function focus(s: World, f: Fight, discard: boolean) {
+function focus(s: World, f: Fight, discard: boolean, previous=false) {
     const queue = f.others;
     if (!queue?.length) return;
-    const next = queue.shift()!;
+    const next = previous?queue.pop()!:queue.shift()!;
     delete f.others;
     f.choice = '';
-    if (!discard) queue.push(f);
+    if (!discard) previous?queue.unshift(f):queue.push(f);
     Object.assign(next, {
         others: queue, allies:f.allies, terrainRisk:f.terrainRisk,
         round: f.round,
@@ -533,8 +533,8 @@ function focus(s: World, f: Fight, discard: boolean) {
     });
     s.fight = next;
 }
-export function switchOpponent(s: World) {
-    if (s.fight) focus(s, s.fight, false);
+export function switchOpponent(s: World,previous=false) {
+    if (s.fight) focus(s, s.fight, false,previous);
 }
 
 function reloadPlan(s: World) {

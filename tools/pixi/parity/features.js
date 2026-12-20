@@ -1,3 +1,7 @@
+import {markCamp,selectCamp,transferCamp} from '../camp';
+import {mapActivity,characterLayers} from '../exploration';
+import {selectMusic} from '../soundtrack';
+import {switchOpponent} from '../combat';
 import {transmit,progressDisease,syncTerrain,clearCombatConditions,statusRows} from '../places';
 import {autoRecipe,productList} from '../crafting';
 import {attackModes,removeGear} from '../exploration';
@@ -35,6 +39,30 @@ window.features=async()=>{
     const results=[];
     const check=(name,ok)=>results.push([name,!!ok]);
     const item=(id,n=1)=>({id,n,x:0,y:0});
+    {
+        const w=freshWorld(),pos='20,164',site=shelter(w).site;
+        selectCamp(w,w.camps[pos].selected);
+        check('camp selection',structuredClone(w).campMarkers[pos]);
+        markCamp(w);
+        const thing=item('13.0');
+        ground(w).push(thing);
+        check('camp stash',transferCamp(w,site,thing) && w.campMarkers[pos]);
+        check('empty camp',transferCamp(w,site,site.items[0]) && !w.campMarkers[pos]);
+        w.energy=100;
+        check('healthy map actions',!mapActivity(w,'rest')&&!mapActivity(w,'sleep'));
+        injure(w,'左臂',0.2);w.energy=90;
+        check('injured map actions',mapActivity(w,'rest')&&mapActivity(w,'sleep'));
+        w.gear={'手持':'23.0','副手':'23.0'};
+        check('slot sprites',characterLayers(w).join(',')==='Person.png,CreItmCrowbarHeldL.png,CreItmCrowbarHeldR.png');
+        check('music cues',selectMusic('wild',()=>0)==='5_loopMapWild01' && selectMusic('wild',()=>0.8).includes('Explore') &&
+            selectMusic('city',()=>0).includes('DMC') && selectMusic('death').includes('GameOver'));
+        const target=uid=>({...encounter([20,164],2),uid});
+        w.fight={...target('a'),others:[target('b'),target('c')]};
+        switchOpponent(w,true);
+        const last=w.fight.uid;
+        switchOpponent(w);
+        check('previous next wrap',last==='c'&&w.fight.uid==='a'&&w.fight.round===1);
+    }
     const s=freshWorld(), floor=ground(s);
     const spear=item('31.0');
     floor.push(spear);

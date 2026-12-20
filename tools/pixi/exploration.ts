@@ -2,7 +2,7 @@ import { learnCarriedRecipes, progressDisease, transmit } from './places';
 import type { Inventory } from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality, thermalCondition } from './needs';
-import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
+import { markCamp, campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
 import { accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { profile } from './actors';
 import { distance, fieldOfView, trackingState, bindFieldRules, setLooterPack, key, species, type Roamer } from './tracking';
@@ -14,6 +14,7 @@ export { book, planRecipe, craft } from './crafting';
 import { load } from './engine';
 type Row = Record<string, string>;
 type Kind = {
+    sprites:Record<string,string>;
     value: number;
     decay: number;
     locked:boolean;depth:number;use: number;
@@ -101,6 +102,7 @@ export async function initWorld(
             const image = 'x2_' + r.vImageList.split(',')[+r.vImageUsage.split(',')[0]];
             const img = await load(image);
             kinds[id] = {
+                sprites:Object.fromEntries((r.vSpriteList||'').split(',').filter(Boolean).map(pair=>pair.split('='))),
                 image,
                 name: foodNames[id] || (id.startsWith("91.") ? r.strName : r.strDesc) || r.strName || id,
                 decay: id.startsWith('101.') ? Number(r.fDegradePerHour) : 0,
@@ -433,6 +435,23 @@ export function nearby(s: World, mini: boolean, skills: string[] = [],scale=0.25
         }
     }
     return result;
+}
+// Sprite slots in itemtypes.xml are separate from inventory grid positions.
+const spriteSlots:Record<string,number[]>={
+    左鞋:[2],右鞋:[3],下装:[4],内衬:[11],上衣:[11],外套:[11],护甲:[11],肩带:[11],
+    背包:[22,13],肩背:[14,13],头巾:[17],眼部:[17],手持:[20],副手:[21],照明:[21,20],
+};
+export function characterLayers(s:World) {
+    const images=['Person.png'];
+    for (const [slot,indices] of Object.entries(spriteSlots)) {
+        const sprites=kinds[s.gear[slot]]?.sprites;
+        const image=indices.map(i=>sprites?.[i]).find(Boolean);
+        if (image) images.push(image);
+    }
+    return images;
+}
+export function mapActivity(s:World,activity:'rest'|'sleep') {
+    return activity==='rest'?pain(s)+200-s.blood-s.immunity>0:(100-s.energy)*limits.energy/100>16;
 }
 export const slotsByItem: Record<string, string> = {
     ...Object.fromEntries([3,4,5,9,10,11,12,13,17].map(n=>['78.'+n,'上衣'])),
@@ -1205,7 +1224,13 @@ export function tickOwned(s:World,effects:string[]=[]) {
     let spoiled=visit(s.pack)+visit(s.ground[location(s)]??[]);
     for (const items of Object.values(s.loaded)) spoiled+=visit(items);
     for (const items of [...Object.values(s.ground),s.locker,s.plot.pending,...Object.values(s.plot.pendingByLocation??{})]) visit(items??[]);
-    for (const tile of Object.values(s.camps)) for (const site of tile.sites) visit(site.items);
+    for (const [pos,tile] of Object.entries(s.camps)) {
+        for (const [index,site] of tile.sites.entries()) {
+            const occupied=site.items.length>0;
+            visit(site.items);
+            if (occupied && !site.items.length && index===tile.selected) markCamp(s,pos,false);
+        }
+    }
     for (const shop of Object.values(s.shops??{})) visit(shop.items);
     for (const wound of s.wounds) {
         if (wound.embedded) visit(wound.embedded);

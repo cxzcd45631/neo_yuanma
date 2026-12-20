@@ -7,7 +7,8 @@ import { leadership, standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
 import { applyCondition, travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, startingRecipes, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
-import { campStats, transferCamp, wakeReason } from './camp';
+import { soundtrack } from './soundtrack';
+import { markCamp, selectCamp, campStats, transferCamp, wakeReason } from './camp';
 import { accepts, lidTarget, softwareVisible, fileDetails, digitalFile, sendFile, minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
 import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
@@ -19,7 +20,7 @@ import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
     searchResultText, searchStats,
-    terrainCost, terrainCode, tileLight, limitDarkTravel, searchText,
+    characterLayers, mapActivity, terrainCost, terrainCode, tileLight, limitDarkTravel, searchText,
     slotsByItem, packSize, fitsPack,
     equip,
     removeGear, unloadWeapon,
@@ -89,6 +90,7 @@ const defaults = {
     autosave: true,
     levels: [100, 100, 100, 60],
 };
+const score=soundtrack();
 const music = new Audio('../../assets/sounds/148_cueTitleMusic_cueTitleMusic.mp3');
 const sound = new Audio(
     '../../assets/sounds/93_NEOScavengerSounds_cuePickup_NEOScavengerSounds_cuePickup.mp3',
@@ -287,6 +289,7 @@ function audio() {
     const track=['menu2','pause','options','new2','cryo'].includes(scene) ? '' :
         s.cloud===2 ? 'rain' : s.x>=55 && s.y>=190 && s.y<=199 ? 'city' :
         hour<6 || hour>=20 ? 'night' : 'day';
+    score(track?terrainCode(s)===20?'city':'wild':'off',music.volume);
     for (const [key,clip] of Object.entries(sounds)) {
         clip.volume=sound.volume*(clip.loop?0.28:0.7);
         if (!clip.loop) continue;
@@ -404,6 +407,7 @@ function shopPanel(view:TradeView) {
 }
 
 function go(id: string) {
+    if (id!=='bag') {takeMode=false;heldMode='';}
     if (id!=='craft') {preferred=craftFrom=undefined;sourceList=undefined;}
     recordMessage(game.world?.message);
     if (id==='battle') engageGroup(game.world);
@@ -605,7 +609,10 @@ function controls() {
             });
         }
         else if (k === 'main_wait') action(e, '结束回合（空格）', () => endTurn());
-        else if (k === 'main_rest') action(e, '营地休息', () => endTurn('rest'));
+        else if (k === 'main_rest') {
+            if (scene==='map2' && !mapActivity(game.world,'rest')) e.alpha=0;
+            else action(e,'营地休息',()=>endTurn('rest'));
+        }
         else if (panels[k]) action(e, e.button.tip || k, () => openPanel(panels[k]));
         else if (k === 'confirm') action(e, '确认', confirmChoice);
         else if (k === 'random')
@@ -749,7 +756,7 @@ function confirmChoice() {
             if (!s.health) {
                 if (settings.autosave) save();
                 go('menu2');
-                return modal(s.message);
+                return showDeath(s,'冒险结束');
             }
             const queued=nextPlace(s);
             if (queued) return showPlace(queued);
@@ -897,7 +904,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
-        modal(deathSummary(s,'你在第 ' + s.turn + ' 回合死亡。'));
+        showDeath(s,'你在第 ' + s.turn + ' 回合死亡。');
         return;
     }
     travelPlotActors(s);
@@ -998,7 +1005,7 @@ function survival() {
             e.text.value = value <= 30 ? bad : good;
         }
     }
-    if (scene === 'map2' || scene === 'camp') {
+    if (scene === 'camp' || (scene==='map2' && mapActivity(s,'sleep'))) {
         action(add('btn_main_sleep.png', 0, 270, 63, 20), '睡眠恢复精神', () => endTurn('sleep'));
     }
     if (scene !== 'camp') return;
@@ -1036,8 +1043,7 @@ function survival() {
         const e = add('x2_' + c.vImageList, 1240, y, 60, 60);
         e.scaleImage = e.solid = true;
         action(e, info(c), () => {
-            tile.selected = index;
-            s.shelters[tileKey(s)] = site.id;
+            selectCamp(s,index);
             changed();
         });
         y += 85;
@@ -1435,14 +1441,17 @@ function landscape(mini: boolean) {
             },
         );
     }
-    for (const image of [
-        'Person.png',
-        ...[s.gear['上衣'], s.gear['外套'], s.gear['护甲']]
-            .filter(Boolean)
-            .map((id) => kinds[id].image.replace('x2_', 'Cre').replace('Stored', '')),
-    ]) {
+    for (const image of characterLayers(s)) {
         const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
         e.scaleImage = mini;
+    }
+    for (const position of Object.keys(s.campMarkers??{})) {
+        const [x,y]=position.split(',').map(Number);
+        const left=760+(2*(x-s.x)+(y&1)-(s.y&1))*80*scale;
+        const top=300+(y-s.y)*20*scale;
+        if (left<90 || left>1250 || top<48 || top>624) continue;
+        const size=mini?16:26;
+        add('IcoCamp.png',left-size/2,top-size,size,size).scaleImage=true;
     }
     for (const [position,title] of Object.entries({...s.plot.personalMarkers,...s.plot.markers})) {
         const [x,y]=position.split(',').map(Number);
@@ -1609,6 +1618,14 @@ function cargoPanel() {
         actions.get(icon)!.context=()=>itemMenu(s,a,list,icon);
     }
 }
+function activateItem(s:World,a:Stack,list:Stack[]) {
+    const error=useItem(s,a,list);
+    if (error) return notify(error);
+    s.message='已使用'+itemName(a);
+    playItem(a.id,0);
+    const event=nextPlace(s);
+    if (event) showPlace(event); else changed();
+}
 function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
     if (busy || incapacitated() || !list.includes(a)) return;
     modal(itemName(a)+' × '+a.n+freshness(a)+powerInfo(a));
@@ -1649,14 +1666,7 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
             }
         }
     }
-    if (generalUse(a.id)) option('使用',()=>{
-        const error=useItem(s,a,list);
-        if (error) return notify(error);
-        s.message='已使用'+itemName(a);
-        playItem(a.id,0);
-        const event=nextPlace(s);
-        if (event) showPlace(event); else changed();
-    });
+    if (generalUse(a.id)) option('使用',()=>activateItem(s,a,list));
     if (scene==='camp' || scene==='vehicle') {
         option('转移',()=>actions.get(entry)?.run(false,false));
         if (a.n>1) option('转移一个',()=>actions.get(entry)?.run(false,true));
@@ -1683,11 +1693,24 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
         if (lid) option(['8.2','8.5'].includes(a.id)?'展开电脑':'合上电脑',()=>{a.id=lid;changed();});
         option('用于合成',()=>{craftFrom=a;sourceList=list;go('craft');});
     }
-    option(digital?'删除文件':'删除物品',()=>modal('永久删除 '+itemName(a)+' × '+a.n+' 及其内容？',()=>{
+    option(digital?'删除文件':'删除物品',()=>deleteItem(s,a,list));
+}
+let takeMode=false,heldMode='';
+function updateMode() {
+    const mode=heldMode==='2'?'使用':heldMode==='3'?'删除':takeMode?'拾取':'拖拽';
+    app.canvas.dataset.itemMode=mode;
+    const hint=document.getElementById('item-mode')!;
+    hint.hidden=scene!=='bag'||!!market;
+    hint.textContent='1 '+(takeMode?'拾取':'拖拽')+'  ·  按住 2 使用 / 3 删除  ·  当前 '+mode;
+}
+function deleteItem(s:World,a:Stack,list:Stack[]) {
+    modal('永久删除 '+itemName(a)+' × '+a.n+' 及其内容？',()=>{
         const i=list.indexOf(a);
-        if (i>=0) list.splice(i,1);
+        if (i<0) return;
+        list.splice(i,1);
+        if (!list.length && s.camps[tileKey(s)]?.sites.some(site=>site.items===list)) markCamp(s,tileKey(s),false);
         changed();
-    }));
+    });
 }
 function inventory() {
     const s = game.world;
@@ -1921,7 +1944,20 @@ function inventory() {
                 },
             );
             actions.get(e)!.hover=()=>playItem(a.id,0);
-            actions.get(e)!.context=()=>itemMenu(s,a,list,e);
+            const itemAction=actions.get(e)!;
+            const normal=itemAction.run;
+            itemAction.run=(shift,ctrl)=>{
+                if (heldMode==='3') return deleteItem(s,a,list);
+                if (heldMode==='2') {
+                    if (remedies[a.id]) return useMedicine(list,a);
+                    if (/^(98|101)\./.test(a.id)) return eat(a,list);
+                    if (generalUse(a.id)) return activateItem(s,a,list);
+                    if (slotsByItem[a.id]) return equip(s,a)?changed():notify('无法装备');
+                    return itemMenu(s,a,list,e);
+                }
+                normal(shift,ctrl);
+            };
+            itemAction.context=()=>itemMenu(s,a,list,e);
             actions.get(e)!.preview=(px,py,turns)=>{
                 const dest=px>=925 && px<1125 && py>=39 && py<239;
                 if (!dest && !(px>=65 && px<465 && py>=39 && py<619)) return;
@@ -2299,7 +2335,36 @@ async function crafting() {
     });
 }
 function deathSummary(s:World,title:string) {
-    return [title,s.message,...statusRows(s,'bDisplayGameOver').map(row=>row.name)].filter(Boolean).join('\n');
+    const hours=s.turn-1+(s.combatSeconds??0)/3600;
+    const stats='生存 '+hours.toFixed(2)+' 小时 · 探索 '+s.seen.length+' 格 · 现金 $'+s.plot.money.toFixed(2);
+    const states=statusRows(s,'bDisplayGameOver').map(row=>row.name);
+    states.push('健康 '+Math.round(s.health)+' · 血量 '+Math.round(s.blood)+' · 免疫 '+Math.round(s.immunity));
+    const log=[...s.plot.messages];
+    if (s.message && !log.at(-1)?.endsWith(s.message)) log.push(s.message);
+    return [title,stats,'','身体状态',...states,...s.wounds.map(w=>w.site+' 伤口'),'','冒险日志',...log].join('\n');
+}
+function showDeath(s:World,title:string) {
+    music.pause();
+    score('death',music.volume);
+    const report=deathSummary(s,title);
+    modal(report);
+    const copy=document.createElement('button');
+    copy.type='button';copy.textContent='复制结算与日志';
+    copy.onclick=async()=>{
+        try {
+            await navigator.clipboard.writeText(report);
+            copy.textContent='已复制';
+        } catch {
+            const area=document.createElement('textarea');
+            area.value=report;
+            copy.after(area);area.select();
+            copy.disabled=true;
+            if (document.execCommand('copy')) {area.remove();copy.textContent='已复制';}
+            else copy.textContent='请手动复制下方文本';
+        }
+    };
+    dialog.querySelector('p')!.before(copy);
+    dialog.onclose=()=>{copy.nextElementSibling?.matches('textarea') && copy.nextElementSibling.remove();copy.remove();audio();};
 }
 // Attack cue names in attackmodes.xml do not all have exported MP3s.
 let effectsContext:AudioContext|undefined;
@@ -2336,7 +2401,7 @@ function fightTurn() {
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
-        modal(deathSummary(s,'你在与' + foeName + '的战斗中死亡。'));
+        showDeath(s,'你在与' + foeName + '的战斗中死亡。');
         return;
     }
     if (!s.fight) {
@@ -2422,10 +2487,12 @@ function battle() {
         }
     }
     if (f.others?.length) {
-        const button=label('切换目标 · 共 '+(1+f.others.length)+' 名',540,542,350,46,0xffcc77);
-        button.solid=true;
-        button.background='#354339';
-        action(button,'切换交战目标',()=>{switchOpponent(s);changed();});
+        for (const previous of [true,false]) {
+            const button=label(previous?'‹ 上一目标':'下一目标 ›',previous?540:738,542,188,46,0xffcc77);
+            button.solid=true;
+            button.background='#354339';
+            action(button,'切换交战目标 · 共 '+(1+f.others.length)+' 名',()=>{switchOpponent(s,previous);changed();});
+        }
     }
     label('Enter 确认 · X 换手 · F1 帮助', 68, 722, 850, 38).camera = 1;
 }
@@ -2660,6 +2727,7 @@ async function refresh() {
             if (layer && speeds[layer]) strips.push({ sprite, speed: speeds[layer], second: e.x < 0 });
         }
         if (strips.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) app.start();
+        updateMode();
         app.canvas.dataset.scene = scene;
         app.canvas.dataset.revision = String(++revision);
         app.canvas.dataset.event = String(game.event);
@@ -2693,7 +2761,20 @@ async function start() {
     }
     app.ticker.add((t) => scroll(t.deltaMS));
     document.body.append(app.canvas);
-    input();
+    input((x,y)=>{
+        if (busy || market || incapacitated() || !['map2','minimap'].includes(scene)) return;
+        if (x<90 || x>1250 || y<48 || y>624) return;
+        const s=game.world,mini=scene==='minimap',scale=mini?mapScale:1;
+        const target=nearby(s,mini,game.skills,scale).find(t=>{
+            const dx=Math.abs((x-760)/scale-t.dx),dy=Math.abs((y-300)/scale-t.dy);
+            return dy<=20 && dx+dy<=50;
+        });
+        if (!target) return;
+        const pos=key(target);
+        markCamp(s,pos);
+        s.message=(s.campMarkers[pos]?'标记营地 ':'取消营地标记 ')+pos;
+        changed();
+    });
     resize();
     window.onresize = resize;
     app.canvas.addEventListener('pointerdown', () => {
@@ -2703,6 +2784,15 @@ async function start() {
             sound.play().catch(() => {});
         }
     });
+    const hint=document.createElement('span');
+    hint.id='item-mode';
+    hint.hidden=true;
+    hint.style.cssText='position:fixed;bottom:1%;left:50%;transform:translateX(-50%);padding:4px 10px;background:#15201deb;color:#ffe4a2;pointer-events:none;font:14px sans-serif;white-space:nowrap';
+    document.body.append(hint);
+    window.addEventListener('keyup',e=>{
+        if (heldMode && heldMode===e.key) {heldMode='';updateMode();}
+    });
+    window.addEventListener('blur',()=>{heldMode='';updateMode();});
     window.addEventListener('keydown', (e) => {
         if (busy || dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
         if (incapacitated()) {
@@ -2714,9 +2804,15 @@ async function start() {
             if (e.key==='Escape' || e.key.toLowerCase()==='q') closeMarket();
             return;
         }
+        if (scene==='bag' && ['1','2','3'].includes(e.key)) {
+            if (e.key==='1') takeMode=!takeMode;
+            else heldMode=e.key;
+            updateMode();
+            return;
+        }
         if (e.key==='F1') {
             e.preventDefault();
-            modal('Shift+B 命名标记，小地图 +/- 缩放，J 查看消息。物品右键打开菜单，Shift 点击使用或装备，Ctrl 点击转移一个，拖动时 A/D 或滚轮旋转。绿色可放置，红色空间不足。\nX 换手，M 切换弹药，Enter 确认战斗。\n医疗页选中伤口后点药品，或拖到右侧伤口行。右键伤口可取下绷带或夹板。\nJ 查看日志，地图上按 B 标记当前位置。');
+            modal('地图右键标记营地。背包 1 切换拾取/拖拽，按住 2 使用、3 删除。Shift+B 命名标记，小地图 +/- 缩放，J 查看消息。物品右键打开菜单，Shift 点击使用或装备，Ctrl 点击转移一个，拖动时 A/D 或滚轮旋转。绿色可放置，红色空间不足。\nX 换手，M 切换弹药，Enter 确认战斗。\n医疗页选中伤口后点药品，或拖到右侧伤口行。右键伤口可取下绷带或夹板。\nJ 查看日志，地图上按 B 标记当前位置。');
             return;
         }
         if (scene==='minimap' && ['+','=','-'].includes(e.key)) {

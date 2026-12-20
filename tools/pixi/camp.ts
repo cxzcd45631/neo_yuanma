@@ -27,6 +27,7 @@ export function initCamps(camps: Row[], types: Row[], conditions: Row[]) {
 
 export function campState() {
     return {
+        campMarkers:{} as Record<string,boolean>,
         camps: {} as Record<string, Tile>,
         foundCamp: false,
         returnedToCryo: false,
@@ -118,11 +119,25 @@ export function campStats(site: Camp, s?: World) {
     };
 }
 
+export function markCamp(s:World,pos=location(s),marked=!s.campMarkers?.[pos]) {
+    s.campMarkers??={};
+    if (marked) s.campMarkers[pos]=true;
+    else delete s.campMarkers[pos];
+}
+export function selectCamp(s:World,index:number) {
+    const tile=s.camps[location(s)];
+    if (!tile?.sites[index]) return;
+    tile.selected=index;
+    s.shelters[location(s)]=tile.sites[index].id;
+    markCamp(s,location(s),true);
+}
 export function transferCamp(s: World, site: Camp, item: Stack, count = item.n) {
     const floor = ground(s);
-    return site.items.includes(item)
+    const moved=site.items.includes(item)
         ? moveStack(item, site.items, floor, false, undefined, undefined, count)
         : moveStack(item, floor, site.items, dimensions(site.id), undefined, undefined, count);
+    if (moved) markCamp(s,location(s),site.items.length>0);
+    return moved;
 }
 
 export function wakeReason(s: World, hours: number, awareness: number, roll = Math.random) {
