@@ -1,3 +1,4 @@
+import { applyCondition } from './places';
 import { immuneScale } from './traits';
 import type { Stack, World } from './exploration';
 
@@ -33,7 +34,7 @@ export function initMeals(types: Row[], conditions: Row[]) {
                 if (key === 'fWaterDebt') water -= values[i];
             });
         }
-        if (food || water) meals.set(row.nGroupID + '.' + row.nSubgroupID, {food,water,effects});
+        if (food || water || effects.has('167') || effects.has('89')) meals.set(row.nGroupID + '.' + row.nSubgroupID, {food,water,effects});
     }
 }
 
@@ -47,6 +48,11 @@ export function consume(s: World, a: Stack, list: Stack[]) {
     if (meal.effects.has('48')) {
         s.enteritis ||= 48;
         s.exposures++;
+    }
+    // Preserve XML ordering for cannibalism triggers, including removals.
+    for (const value of meal.effects) {
+        const id=Number(value);
+        if ([89,167,445,446,447,448,-452,-455,566].includes(id)) applyCondition(s,id);
     }
     if (a.id === '98.2') s.dirtyWater = true;
     if (a.id === '98.11' || a.id === '98.10') s.toxicWater = true;
@@ -136,4 +142,15 @@ export function illness(s: World, effects: string[], roll = Math.random) {
 export function feedRoamer(actor: import('./tracking').Roamer) {
     actor.foodDebt = (actor.foodDebt ?? 0) + 1;
     actor.waterDebt = (actor.waterDebt ?? 0) + 1;
+    if (actor.foodDebt<24 && actor.waterDebt<12) return;
+    for (const a of actor.pack??[]) {
+        const meal=meals.get(a.id);
+        if (!meal || a.inside?.length || meal.effects.has('77') || meal.effects.has('48') || ['98.2','98.10','98.11'].includes(a.id)) continue;
+        if (!(actor.foodDebt>=24 && meal.food>0 || actor.waterDebt>=12 && meal.water>0)) continue;
+        actor.foodDebt=Math.max(0,actor.foodDebt-meal.food);
+        actor.waterDebt=Math.max(0,actor.waterDebt-meal.water);
+        if (!--a.n) actor.pack=actor.pack!.filter(b=>b!==a);
+        actor.activity='进食';
+        break;
+    }
 }

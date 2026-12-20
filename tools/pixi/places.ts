@@ -37,8 +37,8 @@ const conditionRules = new Map<number,ConditionRule>();
 // Current port slots mapped back to the slot indices used by aEquipConditions.
 const slotIndexes:Record<string,number[]> = {
     左鞋:[2], 右鞋:[3], 下装:[4], 左手腕:[5], 右手腕:[6], 左手套:[7], 右手套:[8],
-    上衣:[11], 外套:[11], 护甲:[11], 头巾:[17], 眼部:[17,18],
-    手持:[20,21], 肩背:[20,21], 照明:[20,21], 颈部:[20,21,23], 项链:[23],
+    内衬:[11], 上衣:[11], 外套:[11], 护甲:[11], 头巾:[17], 眼部:[17,18],
+    手持:[20], 副手:[21], 肩背:[20,21], 照明:[20,21], 颈部:[20,21,23], 项链:[23],
     背包:[22], 载具:[207],
 };
 const randomCandidates: string[] = [];
@@ -262,9 +262,17 @@ function immuneIds(s:World) {
     return ids;
 }
 // Creature.ArmorWound adds each active condition's protection to a wound slot.
+export function armorLayer(id:string,layer:string,slot:number) {
+    const ids=new Set<number>();
+    addDerived(ids,new Set(),equipRules.get(id),layer);
+    return armorValues(ids,slot);
+}
 export function armorAt(s:World,slot:number) {
     const ids=derivedConditions(s);
     for (const id of Object.keys(s.plot.flags).map(Number)) if (activeFlag(s,id)) ids.add(id);
+    return armorValues(ids,slot);
+}
+function armorValues(ids:Set<number>,slot:number) {
     let cut=0, blunt=0;
     for (const id of ids) for (const {name,args} of conditionRules.get(id)?.effects ?? []) {
         if (name!=='ArmorWound' || +args[0]!==slot) continue;
@@ -334,13 +342,15 @@ export function reentry(s:World) {
     }
     return 0;
 }
-function queueTriggers(s:World,timeOnly=false) {
+function queueTriggers(s:World,timeOnly=false,arrival=0) {
     // DM.AppendEncounter pushes all matches; NextEncounter pops the last first.
-    for (const id of timeOnly ? [3,16,116,123] : triggers.keys()) {
+    for (const id of timeOnly ? [3,16,116,123,133] : triggers.keys()) {
+        // ATN escort into the village already resolved its regional arrival.
+        if (arrival===1500 && [110,127,128,129].includes(id)) continue;
         const target=triggerAt(s,id);
         if (!target) continue;
         if (+triggers.get(id)!.bUnique) s.plot.done.push(id);
-        s.plot.queue.push(target);
+        if (!s.plot.queue.includes(target)) s.plot.queue.push(target);
     }
 }
 export function beginPlace(s:World,timeOnly=false) {
@@ -495,7 +505,7 @@ function loseAllItems(s:World,slotSpec:number) {
         for (const slot of Object.keys(s.gear)) drop(slot);
         return;
     }
-    const target:Record<number,string>={2:'左鞋',3:'右鞋',20:'手持',21:'肩背',22:'背包'};
+    const target:Record<number,string>={2:'左鞋',3:'右鞋',20:'手持',21:'副手',22:'背包'};
     if (target[slotSpec]) drop(target[slotSpec]);
 }
 // DropAllItems moves equipment onto the map. LoseAllItems destroys it.
@@ -895,6 +905,12 @@ export function enterPlace(s:World,id:number,route?:Route) {
         } else if (!useRoute(copy,route)) return false;
         Object.assign(s,copy);
     }
+    (s.plot.history??=[]).push(id);
+    if (s.plot.history.length>100) s.plot.history.shift();
+    // Replacing a weekly or monthly lease cancels its old reminder chain.
+    if ([2222,2224,2225,2227,2228,2229,2230,2231,2232].includes(id)) {
+        for (const timer of [867,868]) removePlotCondition(s,timer);
+    }
     s.plot.active=true;
     s.plot.money=Math.max(0,s.plot.money-eventPrice(id));
     const teleport=(row.ptTeleport||'').split(',');
@@ -906,10 +922,11 @@ export function enterPlace(s:World,id:number,route?:Route) {
         initializeTerrainGround(s);
         // DM.ApplyEncounter calls EncounterCheck on the destination tile before
         // the current response closes, so its triggers wait in the event queue.
-        queueTriggers(s);
+        queueTriggers(s,false,id);
     }
     spawnPlotCharacters(s,id,row);
     for (const n of numbers(row.aConditions)) apply(s,n);
+    if (id===2220) for (const timer of [867,868]) removePlotCondition(s,timer);
     for (const marker of (row.aMinimapHexes||'').split(',')) {
         const [pos,title]=marker.split('=');
         if (!/^\d+x\d+$/.test(pos)) continue;

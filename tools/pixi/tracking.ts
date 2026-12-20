@@ -9,7 +9,10 @@ export function setLooterPack(factory: (table?:string) => { id: string; n: numbe
 
 export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
-export type Dog = Point & {
+type Injuries = {
+    injuries?: Record<string,{cut:number;blunt:number;bandaged?:boolean}>;
+};
+export type Dog = Point & Injuries & {
     embedded?: Stack[];
     home: string;
     hp: number;
@@ -97,8 +100,8 @@ export function refreshPopulation(s: World, passable: Passable, now = Date.now()
     if (s.fight || s.plot.active || now - s.tensionClock <= 60000) return;
     s.tensionClock = now;
     const keep = (p: Point) => distance(p, s) <= 22;
-    s.roamers = s.roamers.filter((a) => a.plotActor || a.cargo || a.peace || a.opinionDelta || keep(a));
-    s.dogs = s.dogs.filter((d) => keep(d) || d.memory > 0);
+    s.roamers = s.roamers.filter((a) => a.plotActor || a.embedded?.length || a.cargo || a.peace || a.opinionDelta || keep(a));
+    s.dogs = s.dogs.filter((d) => keep(d) || d.embedded?.length || d.memory > 0);
     s.spawned = s.spawned.filter((home) => s.dogs.some((d) => d.home === home));
     if (countPopulation(s) >= populationCaps.global) return;
     const seen = new Set(s.seen);
@@ -333,7 +336,7 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & { embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: { id: string; n: number }[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & Injuries & { embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
@@ -377,7 +380,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             const danger = !peaceful && (!!a.hostile || range <= radius || range === 0);
             let dest: Point | undefined;
             if (danger) {
-                const flee = a.kind === 8 || a.avoid === key(s) || (!a.hostile && mapMorale(0, rules.threat, range, 1, roll()) < 0);
+                const flee = a.kind === 8 || ((a.hp??60)<15 && !!a.injuries && !a.hostile) || a.avoid === key(s) || (!a.hostile && mapMorale(0, rules.threat, range, 1, roll()) < 0);
                 a.activity = flee ? '逃跑' : '跟踪';
                 if (!flee) {
                     if (range === 0) {

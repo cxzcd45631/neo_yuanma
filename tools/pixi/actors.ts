@@ -76,7 +76,8 @@ export function friendly(s:World,a:Roamer) {
 export function affiliation(s:World,a:Roamer) {
     const id=a.creature ?? a.kind;
     const group=factions.get(profile(id)?.faction ?? id);
-    return (group?.name ?? '')+' · '+(a.peace?'停战':friendly(s,a)?'友好':opinion(s,a)<0?'敌对':'中立');
+    const personal=s.plot?.factionRep?.[profile(id)?.faction??id]??0;
+    return (group?.name ?? '')+(personal?' · 个人关系 '+(personal>0?'+':'')+personal:'')+' · '+(a.peace?'停战':friendly(s,a)?'友好':opinion(s,a)<0?'敌对':'中立');
 }
 // DataHandler.GetRandomCreature uses inverse squared hex distance. At a
 // source itself only coincident sources participate, avoiding Infinity/Infinity.

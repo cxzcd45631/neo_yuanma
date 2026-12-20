@@ -1,6 +1,6 @@
 import { shopAt } from './economy';
 import { powered, useCost, discharge } from './devices';
-import { kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
+import { consumeUnits, unitWear, kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
 import { sky } from './climate';
 
 type Row = Record<string, string>;
@@ -273,8 +273,8 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
                   )
                 : find(id);
             if (!a) return '材料不足：' + kinds[id].name;
-            used.push({ ...a, n: 1, components: a.components ?? defaults.get(id) });
-            a.n--;
+            used.push({ ...a, n: 1, durability:undefined, components: a.components ?? defaults.get(id) });
+            consumeUnits(a,1);
         }
         for (const [id, n] of counts) tools.set(id, Math.max(tools.get(id) ?? 0, n));
     }
@@ -289,6 +289,14 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
             const count = Math.min(remaining, a.n);
             if (useCost(id) && !discharge(a)) return '需要电池电量。';
             if (kinds[id].use) {
+                if (a.durability) {
+                    const left=unitWear(a,a.n).map((v,i)=>i<count?v-kinds[id].use:v).filter(v=>v>0);
+                    a.durability=left;
+                    a.n=left.length;
+                    a.condition=left[0];
+                    remaining-=count;
+                    continue;
+                }
                 const durability = (a.condition ?? 1) - kinds[id].use;
                 if (durability > 0 && a.n === count) a.condition = durability;
                 else {

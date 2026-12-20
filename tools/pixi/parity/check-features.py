@@ -1,0 +1,55 @@
+"""Lightweight smoke checks for the playable features, without the full journey."""
+import os
+import subprocess
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parents[1]
+source = subprocess.check_output(['node_modules/.bin/esbuild', 'parity/features.js', '--bundle'], cwd=root, text=True)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.parents[1])) as server, sync_playwright() as pw:
+    Thread(target=server.serve_forever, daemon=True).start()
+    browser = pw.chromium.launch(executable_path=os.getenv('NEO_CHROMIUM', '/usr/bin/chromium') or None,
+                                 args=['--enable-unsafe-swiftshader'])
+    page = browser.new_page(viewport={'width': 1360, 'height': 768})
+    url = f'http://127.0.0.1:{server.server_port}/tools/pixi/'
+    page.goto(url+'package.json')
+    page.add_script_tag(content=source)
+    checks = page.evaluate('features()')
+    print(len(checks), 'checks, failures:', [name for name, ok in checks if not ok], flush=True)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.add_init_script('''window.played=[]; HTMLMediaElement.prototype.play=function(){
+        played.push(this.src);return Promise.resolve()
+    }''')
+    page.goto(url+'game.html')
+    page.wait_for_selector('canvas[data-scene="menu2"]')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'bag',skills:[],event:2115,visited:[2],selected:[],
+        world:{cloud:2,gear:{'副手':'31.0'},ground:{'20,164':[{id:'13.0',n:1,x:0,y:0}]}}
+    }))""")
+    page.mouse.click(740,51)
+    page.wait_for_selector('canvas[data-scene="bag"]')
+    page.mouse.move(75,49)
+    page.mouse.down()
+    page.mouse.move(165,109,steps=5)
+    page.keyboard.press('d')
+    page.mouse.up()
+    page.wait_for_function("JSON.parse(localStorage['neo.story.v1']).world.ground['20,164'][0].turns===1")
+    page.keyboard.press('x')
+    page.wait_for_function("JSON.parse(localStorage['neo.story.v1']).world.gear['手持']==='31.0'")
+    assert page.evaluate("played.some(src=>src.includes('loopRain'))")
+    assert not errors, errors
+    browser.close()
+    server.shutdown()
+    assert checks and all(ok for _,ok in checks)
+    print('Browser rotation, hand swap and rain audio dispatch passed')

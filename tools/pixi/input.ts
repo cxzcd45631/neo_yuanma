@@ -5,9 +5,10 @@ declare const BUTTONS: string[];
 const buttons = new Set(BUTTONS);
 const masks = new Map<string, Uint8ClampedArray>();
 const tip = document.querySelector('aside')!;
-type Action = { tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number) => void };
+type Action = { tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number, rotation:number) => void };
 export type Actions = Map<Draw, Action>;
 type Target = {
+    rotatable?:boolean;
     sprite: Sprite;
     action: Action;
     normal: Texture;
@@ -51,6 +52,7 @@ export async function bind(actions: Actions, sprites: Map<Draw, Sprite>) {
                 masks.set(name, ctx.getImageData(0, 0, c.width, c.height).data);
             }
             return {
+                rotatable:e.rotatable,
                 sprite,
                 action,
                 normal,
@@ -81,6 +83,20 @@ function paint(t: Target) {
 }
 export function input() {
     const canvas = app.canvas as HTMLCanvasElement;
+    let rotation=0;
+    function rotate(delta:number,e:Event) {
+        if (!ghost || !pressed?.action.drop || !pressed.rotatable) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        rotation=(rotation+delta+4)%4;
+        ghost.angle=pressed.sprite.angle+90*rotation;
+        app.render();
+    }
+    window.addEventListener('keydown',e=>{
+        if (['a','ArrowLeft','A'].includes(e.key)) rotate(-1,e);
+        if (['d','ArrowRight','D'].includes(e.key)) rotate(1,e);
+    },true);
+    canvas.addEventListener('wheel',e=>rotate(Math.sign(e.deltaY),e),{passive:false});
     function move(e: PointerEvent) {
         const box = canvas.getBoundingClientRect();
         cursor.set(
@@ -90,6 +106,9 @@ export function input() {
         const next = hit();
         if (pressed?.action.drop && !ghost && Math.hypot(cursor.x - start.x, cursor.y - start.y) > 6) {
             ghost = new Sprite(pressed.normal);
+            rotation=0;
+            ghost.angle=pressed.sprite.angle;
+            ghost.scale.copyFrom(pressed.sprite.scale);
             ghost.anchor.set(0.5);
             ghost.alpha = 0.8;
             app.stage.addChild(ghost);
@@ -138,7 +157,7 @@ export function input() {
         paint(t);
         app.render();
         tip.textContent = '';
-        if (drag) t.action.drop?.(cursor.x, cursor.y);
+        if (drag) t.action.drop?.(cursor.x, cursor.y,rotation);
         else if (t === hover) t.action.run(e.shiftKey, e.ctrlKey || e.metaKey);
     };
     canvas.onpointercancel = canvas.onpointerleave = () => {

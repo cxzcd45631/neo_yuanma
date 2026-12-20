@@ -53,7 +53,7 @@ function profile(id: string) {
 
 export function capacity(a: Stack): [number, number] | undefined {
     const grid = kinds[a.id].capacity;
-    if (!grid || (!a.id.startsWith('3.') && (grid[0] > 10 || grid[1] > 10))) return;
+    if (!grid || grid[0]<=0 || grid[1]<=0) return;
     if (a.id === '33.1') return [a.n, 1];
     return a.n === 1 ? grid : undefined;
 }
@@ -71,10 +71,10 @@ export function accepts(parent: Stack, item: Stack) {
     );
 }
 
-export function storeInside(parent: Stack, item: Stack, from: Stack[], x?: number, y?: number, count = item.n) {
+export function storeInside(parent: Stack, item: Stack, from: Stack[], x?: number, y?: number, count = item.n, rotation=0) {
     if (!accepts(parent, item)) return false;
     const inside = parent.inside ?? [];
-    if (!moveStack(item, from, inside, capacity(parent)!, x, y, count)) return false;
+    if (!moveStack(item, from, inside, capacity(parent)!, x, y, count, rotation)) return false;
     parent.inside = inside;
     return true;
 }
@@ -96,7 +96,8 @@ function foundItems(
         +row.fEquipDegradePerHour !== 0 ||
         (+row.fDegradePerUse > 0 && +row.fDegradePerUse < 1);
     while (n > 0) {
-        const count = Math.min(n, kinds[id].max);
+        // Roll each worn unit before assembling inventory stacks.
+        const count = worn && degrades ? 1 : Math.min(n, kinds[id].max);
         const item: Stack = { id, n: count, x: 0, y: 0 };
         if (id === '7.0')
             item.notes = Array.from({ length: count }, () => news[Math.floor(roll() * news.length)]);
@@ -194,10 +195,18 @@ export function useCost(id: string) {
 // ItemHardware.CheckSoftwareAccessible, also used when a shop appraises a device.
 export function softwareVisible(a:Stack) {
     if (!a.id.startsWith('8.')) return true;
+    if (['8.3','8.7','8.11','8.15'].includes(a.id)) return false;
     const row=definitions.get(a.id);
     const cost=profile(a.id);
     return !!(row?.vUseSlots && !row.strName.includes('locked') && units(a)>0 &&
         cost && (+cost.fPerHour || +cost.fPerHourEquipped));
+}
+
+export function digitalFile(a:Stack) { return /^(35|36)\./.test(a.id); }
+export function sendFile(from:Stack,to:Stack,file:Stack) {
+    if (from===to || !from.inside?.includes(file) || !digitalFile(file)) return false;
+    if (![from,to].every(a=>a.id.startsWith('8.') && softwareVisible(a))) return false;
+    return storeInside(to,file,from.inside);
 }
 
 export function powered(a: Stack) {
@@ -281,8 +290,8 @@ export function tickEquipment(s: World) {
     }
 }
 export function lighting(s: World) {
-    const id = s.gear['照明'];
-    return ['34.1', '8.18', '8.19'].includes(id) && units(equipped(s, '照明')) > 0 ? 0.8 : 0;
+    return ['照明','手持','副手'].some(slot=>['34.1','8.18','8.19'].includes(s.gear[slot]) &&
+        units(equipped(s,slot))>0) ? 0.8 : 0;
 }
 export function minimumLight(s: World, skills: string[]) {
     return s.gear['眼部'] === '102.3' && units(equipped(s, '眼部')) ? 0.1 : Math.max(0.1,0.5+trait(s,'MinLightLevel',skills));
@@ -297,7 +306,7 @@ export function flashlightMode(a: Stack) {
     return Object.keys(apps).find((id) => apps[id][2] === a.id);
 }
 export function navigation(s: World) {
-    return [...s.pack, equipped(s, '照明')].some((a) => {
+    return [...s.pack, ...['照明','手持','副手'].map(slot=>equipped(s,slot))].some((a) => {
         const app = apps[a.id] ?? apps[flashlightMode(a) ?? ''];
         return app && units(a) > 0 && a.inside?.some((b) => b.id === app[1]);
     });

@@ -19,6 +19,8 @@ export type Draw = Rect & {
     y: number;
     button?: { tip?: string; mask: boolean; threshold: number };
     scaleImage?: boolean;
+    turns?:number;
+    rotatable?:boolean;
     solid?: boolean;
 };
 export type Frame = {
@@ -251,8 +253,14 @@ export async function draw(scene: string, frame: Frame, mode = 'live', sprites?:
             offset += e.width;
         }
         if (e.scaleImage) {
-            sprite.width = e.width;
-            sprite.height = e.height;
+            const turns=e.turns??0;
+            sprite.width = turns%2 ? e.height : e.width;
+            sprite.height = turns%2 ? e.width : e.height;
+            if (turns) {
+                sprite.angle=90*turns;
+                if (turns===1 || turns===2) sprite.x+=e.width;
+                if (turns>=2) sprite.y+=e.height;
+            }
         }
         sprites?.set(e, sprite);
         cameras[e.camera].addChild(sprite);

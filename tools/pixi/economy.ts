@@ -1,4 +1,5 @@
 import {ground, location, insert, moveStack, kinds, packSize, fitsPack, type Stack, type World} from './exploration';
+import {unitWear} from './exploration';
 import {generateFinds, accepts, capacity, equipped, softwareVisible} from './devices';
 
 type Row=Record<string,string>;
@@ -29,7 +30,7 @@ export function price(a:Stack,n=a.n,buy=false):number {
     const durability=Number.isFinite(a.condition) ? a.condition! : 1;
     // On purchase the merchant includes hidden software on the device itself.
     const visible=buy || softwareVisible(a);
-    return unit*durability*n+(a.inside ?? []).reduce((sum,b)=>
+    return unit*(a.durability ? unitWear(a,n).reduce((v,w)=>v+w,0) : durability*n)+(a.inside ?? []).reduce((sum,b)=>
         !visible && /^(35|36)\./.test(b.id) ? sum : sum+price(b),0);
 }
 

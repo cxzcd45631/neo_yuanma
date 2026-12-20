@@ -1,4 +1,4 @@
-import { armorAt } from './places';
+import { armorAt, armorLayer } from './places';
 import { exposure } from './climate';
 import { distance, friendly, actions, profile, opinion, react } from './actors.ts';
 import { trait, effort, exertion } from './traits';
@@ -6,7 +6,7 @@ import { fatigueTick } from './needs';
 import { illness } from './provisions';
 import {generateFinds, accepts, capacity, enough, equipped, spend, minimumLight, lighting} from './devices';
 import { slots, healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { type Stack, kinds, leaveLoot, remains, battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
+import { type Stack, consumeUnits, slotsByItem, kinds, leaveLoot, remains, battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
 import { ring, escapeTile, key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
     shotId?: number;
@@ -113,10 +113,18 @@ export function protectedHit(s:World,site:ReturnType<typeof hitSite>,cut:number,
         cut = ratio <= 1 ? 0 : cut * (1 - 1/ratio);
     }
     const absorbed = Math.min(blunt, Math.max(0,armor.blunt));
-    const layers = slot===101 ? ['头巾'] : [108,109,110,114,115,116].includes(slot)
-        ? ['下装'] : ['护甲','外套','上衣'];
-    const layer = layers.find(key=>s.gear[key]);
-    const broken = layer ? wear(s,layer,kinds[s.gear[layer]].hour * 30 * (ratio+absorbed)) : '';
+    const messages:string[]=[];
+    let remaining=absorbed;
+    for (const layer of ['护甲','外套','上衣','内衬','头巾','下装','左手套','右手套','左鞋','右鞋']) {
+        const id=s.gear[layer];
+        if (!id) continue;
+        const part=armorLayer(id,layer,slot);
+        const stopped=Math.min(remaining,Math.max(0,part.blunt));
+        remaining-=stopped;
+        const loss=stopped+(armor.cut>0 ? ratio*part.cut/armor.cut : 0);
+        if (loss>0) messages.push(wear(s,layer,kinds[id].hour*30*loss));
+    }
+    const broken=messages.filter(Boolean).join(' · ');
     return {cut:cut*mult,blunt:(blunt-absorbed)*mult,broken};
 }
 export function strike(name: keyof typeof strikes, multiplier: number, roll = Math.random) {
@@ -138,10 +146,15 @@ export function foeAttack(kind: number, pack?: { id: string; n: number }[]): Foe
     }
     return best;
 }
-// AI packs are flat. Reserve each required charge before choosing a shot.
+// Keep references to the owning lists so firing can empty nested magazines.
+function inventories(pack:NonNullable<Roamer['pack']>) {
+    const lists=[pack];
+    for (const list of lists) for (const item of list) if (item.inside?.length) lists.push(item.inside);
+    return lists;
+}
 export function npcShot(actor:Roamer | undefined,range:number) {
     if (!actor?.pack || range<=1) return;
-    const pack=actor.pack;
+    const pack=inventories(actor.pack).flat();
     for (const item of pack) for (const id of itemAttackModes.get(item.id) ?? []) {
         const mode=attackModes.get(id);
         if (mode?.type!==1 || !mode.ammo.length || !slingShot(range,false,0,false,0,0,mode.range).allowed) continue;
@@ -166,9 +179,10 @@ function takeProjectiles(pack: {id:string; n:number}[], id:string, count:number)
         if (item.id !== id) continue;
         const n = Math.min(count,item.n);
         const copy:Stack = {x:0,y:0,...item,n};
-        if (copy.notes) copy.notes = copy.notes.splice(0,n);
+        if (copy.notes) copy.notes = copy.notes.slice(0,n);
+        copy.durability=copy.durability?.slice(0,n);
         taken.push(copy);
-        item.n -= n;
+        consumeUnits(item,n);
         if (!item.n) pack.splice(pack.indexOf(item),1);
         count -= n;
         if (!count) break;
@@ -177,7 +191,16 @@ function takeProjectiles(pack: {id:string; n:number}[], id:string, count:number)
 }
 
 function expendAmmo(actor: Roamer, mode: NonNullable<ReturnType<typeof npcShot>>) {
-    const used = mode.ammo.flatMap(cost=>takeProjectiles(actor.pack ?? [],cost.id,cost.count));
+    const used:Stack[]=[];
+    for (const cost of mode.ammo) {
+        let need=cost.count;
+        for (const list of inventories(actor.pack??[]).reverse()) {
+            const batch=takeProjectiles(list,cost.id,need);
+            used.push(...batch);
+            need-=batch.reduce((n,a)=>n+a.n,0);
+            if (!need) break;
+        }
+    }
     return mode.transfer ? used : [];
 }
 
@@ -185,6 +208,7 @@ export function extractProjectile(s:World, wound:World['wounds'][number]) {
     if (!s.wounds.includes(wound)) return;
     const item=wound.embedded?.shift();
     if (!item) return;
+    delete item.lodgedAt;
     leaveLoot(s,location(s),[item]);
     if (!wound.embedded?.length && !wound.cut && !wound.blunt) s.wounds.splice(s.wounds.indexOf(wound),1);
 }
@@ -193,6 +217,7 @@ export function extractProjectile(s:World, wound:World['wounds'][number]) {
 function settleShot(s:World, items:Stack[], origin:{x:number;y:number}, landed:boolean,
                     target:{embedded?:Stack[]} | undefined, roll:()=>number) {
     for (let item of items) {
+        delete item.durability;
         item.condition=(item.condition ?? 1)-kinds[item.id].use;
         if (item.condition<=0) {
             // GetDegradedItems(1) returns treasure, contents, then intact parts.
@@ -208,8 +233,39 @@ function settleShot(s:World, items:Stack[], origin:{x:number;y:number}, landed:b
             continue;
         }
         const nearby=landed ? [] : ring(origin,1).filter(p=>passable(p.x,p.y));
+        delete item.lodgedAt;
         leaveLoot(s,nearby.length ? key(nearby[Math.floor(roll()*nearby.length)]) : key(origin),[item]);
     }
+}
+
+// Equipment is selected from the actual pack, never copied into a second loot list.
+export function actorHit(actor:Dog|Roamer,cut:number,blunt:number,penetration:number,roll:()=>number) {
+    const site=hitSite(cut,blunt,roll);
+    const slot=slots.find(row=>row[1]===site)?.[0]??104;
+    if ('kind' in actor && actor.pack) {
+        for (const layer of ['护甲','外套','上衣','头巾','下装','左鞋','右鞋']) {
+            const item=actor.pack.find(a=>slotsByItem[a.id]===layer);
+            if (!item) continue;
+            const armor=armorLayer(item.id,layer,slot);
+            if (!armor.cut && !armor.blunt) continue;
+            const ratio=armor.cut>=1 ? penetration/armor.cut : 0;
+            if (armor.cut>=1) {
+                blunt+=cut*(ratio<=1?ratio:1/ratio);
+                cut=ratio<=1?0:cut*(1-1/ratio);
+            }
+            const stopped=Math.min(blunt,Math.max(0,armor.blunt));
+            blunt-=stopped;
+            item.condition=(item.condition??1)-kinds[item.id].hour*30*(ratio+stopped);
+            if (item.condition<=0 && !item.inside?.length) actor.pack.splice(actor.pack.indexOf(item),1);
+        }
+    }
+    if (cut+blunt>0) {
+        const wound=((actor.injuries??={})[site]??={cut:0,blunt:0});
+        wound.cut=Math.min(1,wound.cut+cut);
+        wound.blunt=Math.min(1,wound.blunt+blunt);
+        if (cut>0) wound.bandaged=false;
+    }
+    return {site,cut,blunt};
 }
 
 // One exchange per actor and map turn; even missed shots use ammunition.
@@ -223,7 +279,9 @@ export function skirmish(s: World, a: Roamer, b: Roamer, roll = Math.random) {
         if (roll() > slingShot(range, false, 0, s.cloud === 2, 0, 0, shot.range).chance) return settleShot(s,fired,a,false,undefined,roll);
     }
     const attack = shot ?? a.attack ?? foeAttack(2, a.pack);
-    const damage = woundLevel(attack.cut, attack.blunt, (shot ? 1 : 0.5) * (a.weak ? 0.5 : 1), roll);
+    const raw = woundLevel(attack.cut, attack.blunt, (shot ? 1 : 0.5) * (a.weak ? 0.5 : 1), roll);
+    const damage=actorHit(b,raw.cut,raw.blunt,attack.penetration??0,roll);
+    for (const a of fired) a.lodgedAt=damage.site;
     b.hp = Math.max(0, (b.hp ?? 60) - Math.round(100 * (damage.cut + damage.blunt)));
     settleShot(s,fired,b,true,damage.cut>0 && b.hp ? b : undefined,roll);
     a.activity = '交战';
@@ -303,6 +361,10 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
         ...(f.range===1 ? ['47', f.prone?'86':'56'] : []),
         ...(npc?.human ? [f.yielding?'91':'92'] : []),
         ...(reloadPlan(s) ? ['reload'] : []),
+        ...['45','39','55','46','54'].filter(id=>{
+            const rule=actions.get(id);
+            return rule && f.range>=rule.min && f.range<=rule.max && (!f.prone || id==='54');
+        }),
     ];
 }
 // CombatPair.CheckRetreat for one fleeing animal and one pursuer.
@@ -475,7 +537,8 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     if (move==='reload') {
         const plan=reloadPlan(s)!;
         s.loaded['手持']=plan.next;
-        if (--plan.ammo.n===0) s.pack.splice(s.pack.indexOf(plan.ammo),1);
+        consumeUnits(plan.ammo,1);
+        if (!plan.ammo.n) s.pack.splice(s.pack.indexOf(plan.ammo),1);
         log.push('装填了一发弹药');
     }
     const fatigue = actions.get(move)?.fatigue ?? 0;
@@ -504,7 +567,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     }
     if (looter && move === '91' && f.yielding) {
         const floor = structuredClone(ground(s));
-        const gearFits = (looter.pack ?? []).every((a) => insert(floor, a.id, a.n, false));
+        const gearFits = (looter.pack ?? []).every((a) => insert(floor,a.id,a.n,false,undefined,undefined,a));
         const cargo = looter.cargo;
         if (gearFits && (!cargo || insert(floor, cargo.id, cargo.n, false, undefined, undefined, cargo))) {
             s.ground[location(s)] = floor;
@@ -548,6 +611,31 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         log.push('践踏造成 ' + damage + ' 点伤害');
     }
 
+    if (move==='46') {
+        f.prone=roll()<(actions.get(move)?.chance??0.5);
+        if (f.prone) f.foeRecovering=true;
+        log.push(f.prone?'将对方扯倒':'扯倒失败');
+    }
+    if (['39','45','55'].includes(move)) {
+        const tackle=move==='39', head=move==='55';
+        if (tackle) f.range=1;
+        const chance=actions.get(move)?.chance || (tackle?0.45:0.65);
+        if (roll()<chance) {
+            const raw=strike('脚踢',head?0.7:tackle?0.25:0.5,roll);
+            const impact=foe ? actorHit(foe,0,raw.blunt,0,roll).blunt : raw.blunt;
+            f.hp-=Math.round(impact*100);
+            if (tackle) f.prone=true;
+            if (tackle || head) f.foeRecovering=true;
+            if (!head && !tackle) f.range++;
+            log.push((head?'头槌':tackle?'擒抱':'踢击')+'命中');
+        } else log.push('攻击落空');
+        f.recovering=tackle||head;
+    }
+    if (move==='54' && roll()<(actions.get('54')?.chance||0.5)) {
+        f.range=Math.max(1,f.range-1);
+        f.foeRecovering=true;
+        log.push('诱使对方靠近');
+    }
     if (move==='52') log.push('你举起武器威胁对手。');
     const retreat = kind===8 || (f.morale < 0 && !f.ambush && !looter?.hostile);
     f.stunned = false;
@@ -558,6 +646,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     // An opponent threatening a melee strike may force a defensive move.
     const meleeReach = meleeMode(s).range;
     const response = f.foeRecovering ? 'wait' : kind===8 ? '29' : retreat ? (f.range > meleeReach || unconscious(s) || roll() < 0.5 ? '29' : decide('defend',roll))
+        : looter && f.hp<25 && f.range===1 && !f.ambush && roll()<0.35 ? decide('defend',roll)
         : shot ? '41' : f.range > 1 ? decide('approach',roll) : '33';
     f.foeRecovering=false;
     const opposed = response === '43' || response === '44' ? defense[response] : 0;
@@ -606,14 +695,21 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
             : meleeChance(opposed, delta);
         const landed = f.ambush || roll() <= chance;
         let piercing = false;
+        const impact=(raw:{cut:number;blunt:number})=>{
+            if (!landed || !foe) return raw;
+            const wound=actorHit(foe,raw.cut,raw.blunt,(mode??melee).penetration,roll);
+            for (const item of projectiles) item.lodgedAt=wound.site;
+            log.push(wound.site);
+            return wound;
+        };
         let hit = 20 + (trained ? 6 : 0);
         if (mode && s.gear['手持'] !== '29.0') {
-            const wound=woundLevel(mode.cut,mode.blunt,1,roll);
+            const wound=impact(woundLevel(mode.cut,mode.blunt,1,roll));
             piercing = wound.cut>0;
             hit=Math.round((wound.cut+wound.blunt)*100);
         } else if (!mode) {
             const mult = 0.5 + trait(s,'AttDmgMult',skills);
-            const wound = woundLevel(melee.cut,melee.blunt,mult,roll);
+            const wound = impact(woundLevel(melee.cut,melee.blunt,mult,roll));
             hit = Math.round((wound.cut + wound.blunt) * 100);
         }
         if (flurry) {
@@ -698,6 +794,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
             return;
         }
     }
+    if (foe) foe.hp=f.hp;
     s.message = log.join(' · ');
     f.choice = '';
     f.round++;

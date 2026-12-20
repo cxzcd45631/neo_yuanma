@@ -121,7 +121,27 @@ export async function initWorld(
     readRecipes(types, recipes, ingredients, loot);
 }
 
+// Mixed non-perishable stacks are consumed from the front. Old saves store one value.
+export function unitWear(a:{condition?:number; durability?:number[]},count:number,start=0) {
+    return Array.from({length:count},(_,i)=>a.durability?.[i+start]??a.condition??1);
+}
+export function consumeUnits(a:{n:number;condition?:number;durability?:number[];notes?:string[]},n:number) {
+    a.n-=n;
+    a.notes?.splice(0,n);
+    if (a.durability) {
+        a.durability.splice(0,n);
+        a.condition=a.durability[0];
+        if (a.n<2) delete a.durability;
+    }
+}
+export function footprint(a:{id:string; turns?:number}) {
+    const {w,h}=kinds[a.id];
+    return (a.turns??0)%2 ? {w:h,h:w} : {w,h};
+}
 export type Stack = {
+    turns?:number;
+    lodgedAt?:string;
+    durability?:number[];
     identified?: boolean;
     notes?: string[];
     condition?: number;
@@ -156,7 +176,7 @@ export function freshWorld() {
         shops: {} as Record<number,Inventory>,
         locker: [] as Stack[],
         plot: {
-            active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
+            history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
@@ -272,10 +292,10 @@ export function insert(
     pack: Grid,
     x?: number,
     y?: number,
-    meta: Pick<Stack, 'identified' | 'notes' | 'condition' | 'inside' | 'components'> = {},
+    meta: Pick<Stack, 'durability' | 'turns' | 'identified' | 'notes' | 'condition' | 'inside' | 'components'> = {},
 ) {
     const originalCount = n;
-    const { w, h, max } = kinds[id],
+    const {w,h}=footprint({id,turns:meta.turns}), {max}=kinds[id],
         cols = Array.isArray(pack) ? pack[0] : pack ? 10 : 20,
         rows = Array.isArray(pack) ? pack[1] : pack ? 10 : 29;
     for (const a of list) {
@@ -286,12 +306,15 @@ export function insert(
             meta.components ||
             a.inside ||
             meta.inside ||
-            (a.condition ?? 1) !== (meta.condition ?? 1) ||
+            (kinds[id].decay && (a.condition ?? 1) !== (meta.condition ?? 1)) ||
             a.id !== id ||
             (x !== undefined && (a.x !== x || a.y !== y))
         )
             continue;
         const count = Math.min(max - a.n, n);
+        if (!count) continue;
+        if (a.durability || meta.durability || (a.condition??1)!==(meta.condition??1))
+            a.durability=[...unitWear(a,a.n),...unitWear(meta,count,originalCount-n)];
         if (meta.notes) a.notes!.push(...meta.notes.slice(originalCount - n, originalCount - n + count));
         a.n += count;
         n -= count;
@@ -305,9 +328,9 @@ export function insert(
         if (
             list.some(
                 (a) =>
-                    left < a.x + kinds[a.id].w &&
+                    left < a.x + footprint(a).w &&
                     left + w > a.x &&
-                    top < a.y + kinds[a.id].h &&
+                    top < a.y + footprint(a).h &&
                     top + h > a.y,
             )
         )
@@ -316,11 +339,13 @@ export function insert(
         list.push({
             id,
             n: count,
+            turns: meta.turns,
             x: left,
             y: top,
             notes: meta.notes?.slice(originalCount - n, originalCount - n + count),
             identified: meta.identified,
-            condition: meta.condition,
+            condition: meta.durability?.[originalCount-n]??meta.condition,
+            durability: count>1 ? meta.durability?.slice(originalCount-n,originalCount-n+count) : undefined,
             inside: meta.inside,
             components: meta.components,
         });
@@ -332,17 +357,16 @@ export function insert(
 function containsGrid(item: Stack, grid: Stack[]): boolean {
     return item.inside === grid || !!item.inside?.some(child => containsGrid(child, grid));
 }
-export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number, count = a.n) {
+export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number, count = a.n, rotation=0) {
     const index = from.indexOf(a);
     if (index < 0 || containsGrid(a, to) || !Number.isSafeInteger(count) || count < 1 || count > a.n) return false;
     if (count < a.n && (a.inside?.length || a.components?.length || from === to)) return false;
-    const part = {...a, n: count, notes: a.notes?.slice(0,count)};
+    const part = {...a, turns: ((a.turns??0)+rotation+4)%4, n: count, notes: a.notes?.slice(0,count)};
     function deduct(list: Stack[]) {
         const entry = list[index];
         if (entry.n === count) list.splice(index,1);
         else {
-            entry.n -= count;
-            entry.notes?.splice(0,count);
+            consumeUnits(entry,count);
         }
     }
     // Preserve aliases when lifting a stack from a nested container.
@@ -435,18 +459,30 @@ export function packSize(s:World): [number,number] {
 export function fitsPack(s:World, a:Stack) {
     return !!s.gear['背包'] && accepts(equipped(s,'背包'),a);
 }
-export function equip(s: World, a: Stack) {
+export function swapHands(s:World) {
+    if (!s.gear['手持'] && !s.gear['副手']) return false;
+    for (const map of [s.gear,s.loaded,s.condition,s.components,s.identifiedGear]) {
+        [map['手持'],map['副手']]=[map['副手'],map['手持']];
+        for (const slot of ['手持','副手']) if (map[slot]===undefined) delete map[slot];
+    }
+    if (s.fight) {s.fight.choice=''; delete s.fight.shotId;}
+    return true;
+}
+export function equip(s: World, a: Stack, secondary=false) {
     let slot = slotsByItem[a.id];
+    if (secondary && slot==='手持') slot='副手';
+    if (slot==='上衣' && s.gear[slot] && !s.gear['内衬'] && secondary) slot='内衬';
     if (slot==='左手腕' && s.gear[slot] && !s.gear['右手腕']) slot='右手腕';
     if (slot==='左手套' && s.gear[slot] && !s.gear['右手套']) slot='右手套';
     if (a.id==='50.6' && s.gear[slot] && !s.gear['右鞋']) slot='右鞋';
     const from = s.pack.includes(a) ? s.pack : ground(s);
-    if (slot !== '背包' && a.inside?.length && !['手持','眼部','照明','肩背','载具','下装','外套','护甲'].includes(slot)) return false;
+    if (slot !== '背包' && a.inside?.length && !['手持','副手','眼部','照明','肩背','载具','下装','外套','护甲'].includes(slot)) return false;
     if (!slot || !from.includes(a)) return false;
     if (slot === '背包' && (s.gear[slot] || from === s.pack)) return false;
     const next = structuredClone(from);
     const index = from.indexOf(a);
-    if (--next[index].n === 0) next.splice(index, 1);
+    consumeUnits(next[index],1);
+    if (next[index].n === 0) next.splice(index, 1);
     const old = s.gear[slot];
     if (old && from === s.pack && !fitsPack(s,equipped(s,slot))) return false;
     if (
@@ -746,7 +782,7 @@ function useSearchTools(s: World, skills: string[]) {
 }
 
 // Treasure 70 is a looter's random equipment; only supported kinds survive drawLoot.
-setLooterPack((table='70') => drawLoot(table).map(([id, n]) => ({ id, n })));
+setLooterPack((table='70') => generateFinds(table,Math.random,false,0,false));
 
 export function siteTable(site: string) {
     return places.get(site)?.vLoot.split(',')[0];
@@ -901,12 +937,26 @@ export function remains(actor: Roamer): Stack[] {
 
 function ageRoamers(s:World) {
     for (const actor of [...s.roamers]) {
-        if (actor.plotActor || !profile(actor.creature ?? actor.kind)?.human) continue;
+        if (actor.plotActor) continue;
         // Active opponents remain owned by the battle until its resolution.
         if (s.fight && [s.fight,...(s.fight.others ?? [])].some(f =>
             f.uid ? actor.uid===f.uid : f.home===key(actor.home))) continue;
-        feedRoamer(actor);
-        if (actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
+        for (const wound of Object.values(actor.injuries??{})) {
+            if (wound.cut>0 && !wound.bandaged) {
+                const rag=actor.pack?.find(a=>a.id==='4.2' && a.n>0);
+                if (rag) {
+                    rag.n--;
+                    actor.pack=actor.pack!.filter(a=>a.n>0);
+                    wound.bandaged=true;
+                    actor.activity='包扎';
+                } else actor.hp=Math.max(0,(actor.hp??60)-Math.ceil(2*wound.cut));
+            }
+            wound.cut=Math.max(0,wound.cut-(wound.bandaged?0.05:0.01));
+            wound.blunt=Math.max(0,wound.blunt-0.03);
+        }
+        if (profile(actor.creature ?? actor.kind)?.human) feedRoamer(actor);
+        else if (actor.hp!==0) continue;
+        if (actor.hp!==0 && actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
         leaveLoot(s,key(actor),remains(actor));
         s.roamers.splice(s.roamers.indexOf(actor),1);
         const home = key(actor.home);
