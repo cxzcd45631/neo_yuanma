@@ -14,7 +14,7 @@ import { cooking, consume } from './provisions';
 import { disabledLimb, injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, refreshPopulation, populate, patrol, escapeTile, key } from './tracking';
-import { extractProjectile, engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
+import { extractProjectile, engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve, ambushRange } from './combat';
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
@@ -777,7 +777,7 @@ async function encounter() {
     const options: {id:string; title:string; choose:()=>void}[] = [];
     const event = encounters.get(game.event)!;
     add(event.image, 66, 2, 520, 360).scaleImage = true;
-    const text=event.description;
+    const text=game.event===860 && game.world.plot.diagnostic ? game.world.plot.diagnostic+'\n\n'+event.description : event.description;
     const description = label(text, 593, 1, 767, 358);
     readEncounter = () => {
         modal(text);
@@ -1405,7 +1405,7 @@ function landscape(mini: boolean) {
                         uid: looter?.uid,
                         home: dog ? dog.home : key(looter!.home),
                         hp: dog ? dog.hp : looter!.hp ?? 60,
-                        visible: scouted || ambush, opening: ambush, ambush, range: ambush ? 1 : 3,
+                        visible: scouted || ambush, opening: ambush, ambush, range: ambush ? ambushRange(s) : 3,
                         name: dog ? undefined : looter?.name, image: dog ? undefined : looter?.image,
                         corpse: dog ? undefined : looter?.corpse };
                     s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :

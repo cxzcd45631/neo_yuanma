@@ -48,12 +48,13 @@ export function profile(id:number) {
     const r=creatures.get(id);
     if (!r) return;
     const faction=+r.nFaction;
-    const attack=(r.vAttackModes||'').split(',').map(n=>attacks.get(+n)).find(m=>m?.type===0);
+    const attackModes=(r.vAttackModes||'').split(',').map(n=>attacks.get(+n)).filter(m=>m!==undefined);
+    const attack=attackModes.find(m=>m.type===0);
     return {faction,activities:(r.vActivities||'').split(',').filter(Boolean),
         base:(r.vBaseConditions||'').split(',').filter(v=>v.endsWith('=1')).map(v=>+v.split('=')[0]), moves:+r.nMovesPerTurn, name:r.strNamePublic || r.strName, image:r.strImg,
         events:(r.vEncounterIDs||'').split(',').map(Number).filter(Boolean),
         human:(r.vBaseConditions||'').split(',').some(c=>c.startsWith('151=')),
-        corpse:bodies.get(+r.nCorpseID),treasure:r.nTreasureID,attack};
+        corpse:bodies.get(+r.nCorpseID),treasure:r.nTreasureID,attack,attackModes};
 }
 export function relation(id:number,target=0) {
     const p=profile(id);

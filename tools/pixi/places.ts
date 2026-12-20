@@ -227,9 +227,23 @@ function addDerived(ids:Set<number>,removed:Set<number>,pairs:[string,number][]|
         if (cond>0) ids.add(cond); else removed.add(-cond);
     }
 }
+export function learnCarriedRecipes(s:World) {
+    const visit=(list:Stack[])=> {
+        for (const item of list) {
+            if (item.id==='9.0') for (const note of item.notes??[]) {
+                const match=/^#(\d+)\s/.exec(note);
+                if (match) learnRecipe(s,match[1]);
+            }
+            if (item.inside) visit(item.inside);
+        }
+    };
+    visit(s.pack);
+    for (const list of Object.values(s.loaded)) visit(list);
+}
 // aEquipConditions live only while an item is worn; blank-slot
 // aPossessConditions live while an item is carried (including inside a bag).
 export function derivedConditions(s:World):Set<number> {
+    learnCarriedRecipes(s);
     const ids=new Set<number>(), removed=new Set<number>();
     for (const [slot,id] of Object.entries(s.gear ?? {})) {
         if (!id) continue;
@@ -516,7 +530,7 @@ function loseRandomItem(s:World,property:number,roll:()=>number) {
     const pool=[...candidates];
     remove(s,pool[Math.min(pool.length-1,Math.floor(roll()*pool.length))],1);
 }
-function loseAllItems(s:World,slotSpec:number) {
+export function loseAllItems(s:World,slotSpec:number) {
     if (slotSpec===200) { s.ground[location(s)]=[]; return; }
     const drop=(slot:string)=>{
         if (slot==='背包') s.pack=[];
@@ -528,8 +542,7 @@ function loseAllItems(s:World,slotSpec:number) {
         for (const slot of Object.keys(s.gear)) drop(slot);
         return;
     }
-    const target:Record<number,string>={2:'左鞋',3:'右鞋',20:'手持',21:'副手',22:'背包'};
-    if (target[slotSpec]) drop(target[slotSpec]);
+    for (const [slot,indexes] of Object.entries(slotIndexes)) if (indexes.includes(slotSpec)) drop(slot);
 }
 // DropAllItems moves equipment onto the map. LoseAllItems destroys it.
 export function dropEquipment(s:World,target:number) {
@@ -549,7 +562,35 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
     const sign=isAdd ? 1 : -1;
     for (const {name,value} of rule.fields) {
         const delta=sign*value;
-        if (name==='Crippled' && isAdd && (value===1||value===2)) {
+        if (name==='GetDiagnostic' && isAdd) {
+            const diagnosable=[40,41,42,48,49,65,66,77,78,79,106,132,133,134,135,174,175,182,183,186,187,189,190,191,193,195,198,199,200,205,292,295,296,297,303,304,305,306,307,308,316,317,318,319,468,609,610,611,613,616,618,619,620,621];
+            const found=diagnosable.filter(id=>has(s,id)).map(id=>conditions.get(id)?.strName).filter(Boolean);
+            s.plot.diagnostic='病情诊断:\n\n'+(found.length?found.join('、')+'。':'非常健康。');
+            s.message=s.plot.diagnostic;
+            if (!s.plot.queue.includes(value)) s.plot.queue.push(value);
+        }
+        else if (name==='UseGPS' && isAdd) {
+            let found=0;
+            for (let radius=1;radius<value;radius++) for (const pos of ring(s,radius)) {
+                if (pos.y<0 || pos.y>=mapHeight || pos.x<0 || pos.x>=mapWidths[pos.y]) continue;
+                const at=key(pos);
+                // Force the next scavenge update to refresh this hex. Reveal is
+                // rolled independently even when the map was already visible.
+                s.searchUpdated[at]=s.turn-24;
+                delete s.searchChecked[at];
+                if (roll()<0.25) {
+                    if (!s.seen.includes(at)) s.seen.push(at);
+                    found++;
+                }
+            }
+            s.message='GPS 扫描完成，发现 '+found+' 格。';
+        }
+        else if (name==='EmptyGroundSlot' && isAdd) {
+            // TransferItemContents with no target returns removed items, but the
+            // original setter ignores that return value: these offerings vanish.
+            s.ground[location(s)]=[];
+        }
+        else if (name==='Crippled' && isAdd && (value===1||value===2)) {
             for (const slot of ['手持','副手']) if (s.gear[slot]&&!usableHand(s,slot)) {
                 const drops:Stack[]=[];
                 if (removeGear(s,slot,false,drops)) leaveLoot(s,location(s),drops);
@@ -941,7 +982,9 @@ export function enterPlace(s:World,id:number,route?:Route) {
                 if (!/^(90|91|96)\./.test(key) && !remove(copy,key,route.counts[i])) return false;
         } else {
             if (!useRoute(copy,route)) return false;
-            for (let hour=0;hour<Math.ceil(route.hours);hour++) advance(copy,'wait');
+            // Response charge hours drive device wear themselves. Only complete
+            // world hours tick; never round 0.1/0.2/0.5 up to a full turn.
+            for (let hour=0;hour<Math.floor(route.hours);hour++) advance(copy,'wait');
         }
         Object.assign(s,copy);
     }

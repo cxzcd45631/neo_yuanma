@@ -184,7 +184,7 @@ export function freshWorld() {
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
-            skillsAdded: [] as string[], skillsRemoved: [] as string[], ending: 0,
+            skillsAdded: [] as string[], skillsRemoved: [] as string[], ending: 0, diagnostic: '',
             conditionStacks: {} as Record<number,number>,
             factionRep: {} as Record<number,number>, factionGlobalRep: {} as Record<number,number>,
             immunities: [] as number[], characters: [] as {started?:boolean;routes?:{x:number;y:number;event:number}[];path?:{x:number;y:number}[];x:number;y:number;creature:number;source:number;event:number;name:string;image:string}[],

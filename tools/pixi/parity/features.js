@@ -4,7 +4,7 @@ import {attackModes,removeGear} from '../exploration';
 import {weaponEffects} from '../combat';
 import {fileDetails,generateFinds} from '../devices';
 import {price} from '../economy';
-import {handWeapon,meleeMode,extractProjectile} from '../combat';
+import {handWeapon,meleeMode,extractProjectile,npcShot,ambushRange} from '../combat';
 import {usableHand} from '../medicine';
 import {equipActor,craftForActor} from '../exploration';
 import {soundKey} from '../use';
@@ -25,7 +25,7 @@ import {freshWorld,insert,footprint,ground,moveStack,equip,swapHands,kinds,remai
 import {actorHit,skirmish,encounter,resolve,protectedHit,engageGroup} from '../combat';
 import {consume,feedRoamer} from '../provisions';
 import {insertFound,sendFile,softwareVisible} from '../devices';
-import {resolvePlace,beginPlace,enterPlace,expirePlotConditions,has,nextPlace} from '../places';
+import {resolvePlace,beginPlace,enterPlace,expirePlotConditions,has,nextPlace,learnCarriedRecipes,loseAllItems,dropEquipment} from '../places';
 import {standing,affiliation} from '../actors';
 
 window.features=async()=>{
@@ -335,6 +335,46 @@ window.features=async()=>{
         crowd.roamers=[a,b];crowd.fight={...encounter([20,164],2),uid:'a',home:'20,164',hp:60,range:3,visible:true,choice:'wait'};
         engageGroup(crowd);resolve(crowd,[],()=>0.99);
         check('independent group turns',crowd.fight?.others?.length===1&&crowd.fight.others[0].range===2);
+    }
+    {
+        const drone={kind:2,creature:17,pack:[]};
+        check('innate drone shot',npcShot(drone,3)?.name===attackModes.get(59).name);
+        const emptyGun={kind:2,pack:[item('28.0')]};
+        check('empty gun cannot shoot',!npcShot(emptyGun,3));
+        const low=freshWorld(),high=freshWorld();low.plot.flags[740]=-1;high.plot.flags[741]=-1;
+        check('ambush ranges',ambushRange(low,()=>0.5)<=ambushRange(high,()=>0.5));
+        const missile=freshWorld(),gun={x:20,y:164,kind:2,pack:[{...item('28.0'),inside:[item('10.4')]}]},victim={x:22,y:164,kind:2,hp:100};
+        skirmish(missile,gun,victim,()=>0.99);
+        check('missile conserved',Object.values(missile.ground).flat().some(a=>a.id==='10.4'));
+        const loot=freshWorld(),surrenderer={kind:2,x:20,y:164,home:{x:20,y:164},hp:60,uid:'loot',pack:[item('31.0'),{...item('5.5'),inside:[item('98.1')]}],cargo:item('78.2')};
+        loot.roamers=[surrenderer];loot.fight={...encounter([20,164],2),kind:2,uid:'loot',home:'20,164',visible:true,choice:'89',range:1,yielding:true,prone:true,stunned:true};
+        resolve(loot,[],()=>0.99);
+        check('surrender drops all',!surrenderer.pack.length&&!surrenderer.cargo&&JSON.stringify([loot.ground,loot.plot.pending,loot.plot.pendingByLocation]).includes('98.1'));
+        for (const [id,amount] of [['10.6',0.1],['31.2',0.2]]) {
+            const medical=freshWorld(),wound={site:'胸部',cut:0,bleed:0,infection:0,embedded:[item(id)]};
+            medical.wounds=[wound];extractProjectile(medical,wound);
+            check('remove '+id,Math.abs(wound.cut-amount)<1e-8&&ground(medical).filter(a=>a.id===id).length===1);
+        }
+        const diagnosis=freshWorld();diagnosis.plot.flags[40]=-1;diagnosis.plot.flags[619]=-1;applyCondition(diagnosis,353);
+        check('dynamic diagnosis',diagnosis.plot.diagnostic.includes('病情诊断')&&diagnosis.plot.diagnostic.includes('、')&&diagnosis.plot.queue.includes(860));
+        const healthy=freshWorld();applyCondition(healthy,353);
+        check('healthy diagnosis',healthy.plot.diagnostic.includes('非常健康')&&structuredClone(healthy).plot.diagnostic.includes('非常健康'));
+        const gps=freshWorld();applyCondition(gps,428,()=>0);
+        check('gps rings',gps.seen.length===36&&gps.message.includes('36')&&Object.keys(gps.searchUpdated).length===36);
+        for (const hours of [0.1,0.2,0.5]) {
+            const timed=freshWorld();enterPlace(timed,1742,{requires:[],counts:[],target:1,chance:1,uses:0,hours,hexes:0,complexity:0});
+            check('fractional hours '+hours,timed.turn===1);
+        }
+        const offerings=freshWorld();ground(offerings).push(item('13.0'));applyCondition(offerings,479);
+        check('empty ground slot',!ground(offerings).length&&!offerings.plot.pending.length);
+        const paper=freshWorld(),recipe=book.find(r=>r.id&&!r.hidden),note={...item('9.0'),notes:['#'+recipe.id+' '+recipe.name]};
+        ground(paper).push(note);learnCarriedRecipes(paper);
+        const ignored=!paper.knownRecipes.includes(recipe.id);paper.pack.push(note);learnCarriedRecipes(paper);learnCarriedRecipes(paper);
+        check('carried recipe note',ignored&&structuredClone(paper).knownRecipes.filter(id=>id===recipe.id).length===1);
+        const destroyed=freshWorld();destroyed.gear['上衣']='78.4';destroyed.loaded['上衣']=[item('98.1')];loseAllItems(destroyed,11);
+        check('slot destroys contents',!destroyed.gear['上衣']&&!destroyed.loaded['上衣']&&!ground(destroyed).length);
+        const dropped=freshWorld();dropped.gear['上衣']='78.4';dropped.loaded['上衣']=[item('98.1')];dropEquipment(dropped,11);
+        check('drop preserves contents',!dropped.gear['上衣']&&ground(dropped).some(a=>a.inside?.[0]?.id==='98.1'));
     }
     return results;
 };

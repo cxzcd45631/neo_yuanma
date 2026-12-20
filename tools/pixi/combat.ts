@@ -41,6 +41,13 @@ export type Fight = {
     image?: string;
     corpse?: string;
 };
+export function ambushRange(s:World,roll=Math.random) {
+    const {min,max}=battleRange(s);
+    // Condition 740 requests RAND_LOW; 741 requests RAND_HIGH. Keep the
+    // terrain's own limits instead of forcing every opening to melee range.
+    const draw=has(s,741) ? 0.5+roll()*0.5 : has(s,740) ? roll()*0.5 : roll();
+    return Math.min(max,Math.max(min,Math.floor(min+draw*(max-min))));
+}
 export function encounter(origin: [number, number], kind = 1): Fight {
     return {
         origin,
@@ -164,13 +171,17 @@ function inventories(pack:NonNullable<Roamer['pack']>) {
     return lists;
 }
 export function npcShot(actor:Roamer | undefined,range:number) {
-    if (!actor?.pack || range<=1) return;
-    const pack=inventories(actor.pack).flat();
+    if (!actor || range<=1) return;
+    const pack=inventories(actor.pack??[]).flat();
+    const usable=(mode:NonNullable<ReturnType<typeof profile>>['attackModes'][number])=>
+        mode.type===1 && slingShot(range,false,0,false,0,0,mode.range).allowed &&
+        (!mode.ammo.length || mode.ammo.every(cost=>cost.count>0 && pack.reduce((n,a)=>n+(a.id===cost.id?a.n:0),0)>=cost.count));
+    // Innate attacks do not require a weapon item. Ordinary guns still require
+    // their configured ammunition; drones and similar creatures use mode 59 here.
+    for (const mode of profile(actor.creature??actor.kind)?.attackModes??[]) if (usable(mode)) return mode;
     for (const item of pack) for (const id of itemAttackModes.get(item.id) ?? []) {
         const mode=attackModes.get(id);
-        if (mode?.type!==1 || !mode.ammo.length || !slingShot(range,false,0,false,0,0,mode.range).allowed) continue;
-        if (mode.ammo.every(cost=>cost.count>0 && pack.reduce((n,a)=>n+(a.id===cost.id?a.n:0),0)>=cost.count))
-            return mode;
+        if (mode && usable(mode)) return mode;
     }
 }
 
@@ -235,7 +246,8 @@ export function extractProjectile(s:World, wound:World['wounds'][number]) {
     if (!s.wounds.includes(wound)) return;
     const item=wound.embedded?.shift();
     if (!item) return;
-    const amount=item.id==='10.4'?0.2:0.1;
+    // Item slot conditions: 10.6 -> 414 (0.1); 10.4 and 31.2 -> 415 (0.2).
+    const amount=item.id==='10.6'?0.1:['10.4','31.2'].includes(item.id)?0.2:0.1;
     wound.cut=Math.min(1,wound.cut+amount);
     wound.bleed=Math.max(wound.bleed,amount);
     wound.dressed=false;
@@ -276,7 +288,7 @@ function settleShot(s:World, items:Stack[], origin:{x:number;y:number}, landed:b
             (target.embedded ??= []).push(item);
             continue;
         }
-        const nearby=landed ? [] : ring(origin,1).filter(p=>passable(p.x,p.y));
+        const nearby=landed ? [] : ring(origin,1);
         delete item.lodgedAt;
         leaveLoot(s,nearby.length ? key(nearby[Math.floor(roll()*nearby.length)]) : key(origin),[item]);
     }
@@ -403,10 +415,10 @@ export function moves(f:Fight,s:World,skills:string[]=[]) {
     return candidates(f,s,skills).filter(id=>{
         const row=moveRows.get(id);
         if (!row) return true;
-        if (row.bAllOutOfRange==='1' && [f,...f.others??[]].some(pair=>pair.range<=1)) return false;
+        if (id!=='89' && row.bAllOutOfRange==='1' && [f,...f.others??[]].some(pair=>pair.range<=1)) return false;
         return (+row.nSeeThem===2||!!+row.nSeeThem===f.visible) &&
             (+row.nSeeUs===2||!!+row.nSeeUs===!f.hidden) &&
-            (+row.nMinRange<0||f.range>=+row.nMinRange) && (+row.nMaxRange<0||f.range<=+row.nMaxRange) &&
+            (+row.nMinRange<0||f.range>=+row.nMinRange) && (+row.nMaxRange<0||f.range<=(+row.nMaxRange===0?1:+row.nMaxRange)) &&
             matches(row.vUsPreConditions,us,true) && matches(row.vThemPreConditions,them);
     });
 }
@@ -719,11 +731,21 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     }
     if (move==='95') {f.blinded=true;log.push('对手视力受损');}
     if (move==='130' && roll()<(actions.get(move)?.chance??0.05)) {f.hp=0;log.push('致命一击');}
-    if (move==='89' && looter?.pack?.length) {
-        const taken=looter.pack.shift()!;
-        leaveLoot(s,location(s),[{x:0,y:0,...taken}]);
+    if (move==='89' && looter && (looter.pack?.length || looter.cargo)) {
+        const taken:Stack[]=[];
+        const locked=new Set(looter.locked??[]);
+        looter.pack=(looter.pack??[]).filter((item,index)=>{
+            if (locked.has(index) || kinds[item.id]?.locked) return true;
+            taken.push({x:0,y:0,...item});return false;
+        });
+        if (looter.cargo && !kinds[looter.cargo.id]?.locked) {
+            taken.push({...looter.cargo,x:0,y:0});
+            delete looter.cargo;
+        }
+        // leaveLoot retains whole container trees and queues overflow per hex.
+        leaveLoot(s,location(s),taken);
         chooseLoadout(looter);
-        f.foeRecovering=true;log.push('搜出'+kinds[taken.id].name);
+        f.foeRecovering=true;log.push('对手交出 '+taken.reduce((n,a)=>n+a.n,0)+' 件物品');
     }
     if (move==='94' && looter) {
         if (roll()<0.5) {
