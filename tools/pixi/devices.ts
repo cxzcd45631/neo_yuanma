@@ -296,6 +296,13 @@ export function tickEquipment(s: World,seen=new Set<Stack>()) {
         if (!s.gear[slot]) continue;
         const a = equipped(s, slot);
         tickDevices([a],seen);
+        if (a.id==='102.6') {
+            const filter=a.inside?.find(b=>b.id==='40.0');
+            if (filter) {
+                filter.condition=(filter.condition??1)-Number(profiles.get('32')?.fPerHourEquipped??0);
+                if (filter.condition<=1e-8) {filter.id='40.1';delete filter.condition;}
+            }
+        }
         s.gear[slot] = a.id;
     }
 }

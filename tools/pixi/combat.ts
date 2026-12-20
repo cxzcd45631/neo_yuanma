@@ -1,6 +1,6 @@
-import { dropEquipment, has, armorAt, armorLayer } from './places';
+import { applyCondition,clearCombatConditions,expirePlotConditions,transmit,dropEquipment, has, armorAt, armorLayer } from './places';
 import { exposure } from './climate';
-import { distance, friendly, actions, profile, opinion, react } from './actors.ts';
+import { distance, friendly, moveRows, actions, profile, opinion, react } from './actors.ts';
 import { trait, effort, exertion } from './traits';
 import { fatigueTick } from './needs';
 import { illness } from './provisions';
@@ -385,14 +385,39 @@ export function moraleMargin(s: World, skills: string[], brave: boolean, roll = 
 export function threatOf(s: World) {
     return (s.fight?.visible ? activeMode(s) : meleeMode(s)).morale;
 }
-export function moves(f: Fight, s: World, skills: string[] = []) {
+export function moves(f:Fight,s:World,skills:string[]=[]) {
+    const actor=f.kind===2?opponent(s,f) as Roamer|undefined:undefined;
+    const npc=profile(actor?.creature??f.kind??1);
+    const immobile=disabledLimb(s,'左腿')&&disabledLimb(s,'右腿');
+    const us=new Set([151,412,f.down||immobile?143:0,f.cover?137:0,f.recovering?144:0,
+        s.gear['载具']?488:0,f.offer==='surrender'?404:0,s.vomiting?66:0]);
+    const them=new Set([...(npc?.base??[]),f.prone?143:0,f.foeRecovering?144:0,
+        f.yielding?403:0,f.offer==='talk'?506:0,f.offer==='peace'?498:0,f.blinded?460:0,
+        f.stunned?18:0]);
+    function matches(text:string,set:Set<number>,player=false) {
+        return (text||'').split(',').map(Number).filter(Boolean).every(n=>{
+            const id=Math.abs(n);
+            return (n>0)===(set.has(id)||(player&&has(s,id)));
+        });
+    }
+    return candidates(f,s,skills).filter(id=>{
+        const row=moveRows.get(id);
+        if (!row) return true;
+        if (row.bAllOutOfRange==='1' && [f,...f.others??[]].some(pair=>pair.range<=1)) return false;
+        return (+row.nSeeThem===2||!!+row.nSeeThem===f.visible) &&
+            (+row.nSeeUs===2||!!+row.nSeeUs===!f.hidden) &&
+            (+row.nMinRange<0||f.range>=+row.nMinRange) && (+row.nMaxRange<0||f.range<=+row.nMaxRange) &&
+            matches(row.vUsPreConditions,us,true) && matches(row.vThemPreConditions,them);
+    });
+}
+function candidates(f: Fight, s: World, skills: string[]) {
     if (unconscious(s) || f.recovering) return ['wait'];
     const mode=rangedMode(s);
     const actor=f.kind===2 ? opponent(s,f) as Roamer | undefined : undefined;
     const npc=actor && profile(actor.creature ?? 2);
     const drop = s.gear['载具'] ? ['102'] : [];
     if (disabledLimb(s,'左腿')&&disabledLimb(s,'右腿')) return ['42','108','111','wait'];
-    if (f.down) return ['40','42',...(f.range>1?['107']:[]),'108','111','wait'];
+    if (f.down) return ['40','42',...(f.range===1?['46']:[]),...(f.range>1?['107']:[]),'108','111','wait'];
     const support=[...(has(s,392)?['87']:[]),...(has(s,558)&&!has(s,729)?[f.visible?'105':'120']:[])];
     if (!f.visible) return ['37','32','34','wait',...drop,...support,
         ...(f.range<=meleeMode(s).range?['49']:[]),
@@ -422,9 +447,9 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
         ...(has(s,781)&&f.range<=4?['130']:[]),
         ...(mode && mode.ammo.every(c=>c.id!==s.gear['手持'] && enough(equipped(s,'手持'),c.id,c.count*2))
              && f.range>1 && slingShot(f.range,skills.includes('91.16'),0,false,0,0,mode.range).allowed?['48']:[]),
-        ...['45','39','55','46','54'].filter(id=>{
+        ...['45','39','55','54'].filter(id=>{
             const rule=actions.get(id);
-            return rule && f.range>=rule.min && f.range<=rule.max && (!f.prone || id==='54');
+            return rule && f.range>=rule.min && f.range<=rule.max ;
         }),
     ];
 }
@@ -507,6 +532,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const talk = resolveTarget(s, skills, roll);
     const departed=!s.fight && ['31','37','38','50','53','111','94','90','93'].includes(move);
     if ((!s.fight && !f.others?.length) || departed || !s.health) {
+        clearCombatConditions(s);
         for (const a of s.roamers) if (a.uid && f.allies?.includes(a.uid)) a.activity='护卫';
     }
     if (!f.others?.length || !s.health || departed) return talk;
@@ -571,6 +597,7 @@ export function combatTick(s:World, skills:string[], log:string[], roll = Math.r
         s.turn++;
         hourlyEquipmentAndWeather(s,log,updateWeather);
     }
+    expirePlotConditions(s,roll,s.turn+s.combatSeconds/3600);
     const out = unconscious(s);
     const { rate, blood, immune } = healing(s, skills);
     if (hourElapsed) illness(s, log, roll);
@@ -582,6 +609,26 @@ export function combatTick(s:World, skills:string[], log:string[], roll = Math.r
     return hourElapsed;
 }
 
+export function weaponEffects(s:World,mode:{self?:string},roll=Math.random) {
+    for (const effect of (mode.self??'').split(',')) {
+        const [id,p]=effect.split('x').map(Number);
+        if (id && roll()<p) applyCondition(s,id,roll);
+    }
+}
+function actionEffects(s:World,f:Fight,id:string,success:boolean,roll:()=>number) {
+    const row=moveRows.get(id);
+    if (!row) return;
+    const suffix=success?'Conditions':'FailConditions';
+    for (const side of ['Us','Them']) {
+        const raw=row['v'+side+suffix]??'';
+        for (const m of raw.matchAll(/\[(-?\d+),(\d+),([.\d-]+)\]/g)) {
+            const n=+m[1];
+            if (side==='Us' && [147,148,145,146,340,339,737].includes(Math.abs(n))) applyCondition(s,n,roll);
+            if (side==='Them' && n===144) f.foeRecovering=true;
+            if (side==='Them' && n===152) f.prone=true;
+        }
+    }
+}
 export function tripChance(s:World,f:Fight,id:string) {
     const factor=actions.get(id)?.trip??0;
     return has(s,370)?0:(f.terrainRisk??0)*factor*(has(s,52)?0.5:1)/16;
@@ -605,6 +652,10 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         return;
     }
     const log: string[] = move === '102' ? ['你扔下了载具。'] : [];
+    for (const pair of [f,...f.others??[]]) {
+        const other=opponent(s,pair);
+        if (other) transmit(s,other,pair.range,roll);
+    }
     combatTick(s,skills,log,roll);
     if (!s.health) return;
     f.terrainRisk??=Math.min(1,roll()+(s.cloud===2?0.25:0));
@@ -682,6 +733,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     }
     s.energy = Math.max(0, s.energy - effort(s,fatigue,burden(s)));
     f.recovering=false;
+    if (['28','29','30','35','36','22','27','88'].includes(move)) actionEffects(s,f,requested,true,roll);
     const flurry=move==='47';
     const attack = move === '33' || move === '41' || flurry;
     const guard = move === '44' || move === '43';
@@ -793,7 +845,8 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     let response = care || f.foeRecovering ? 'wait' : kind===8 ? '29' : retreat ? (f.range > meleeReach || unconscious(s) || roll() < 0.5 ? '29' : decide('defend',roll))
         : looter && f.hp<25 && f.range===1 && !f.ambush && roll()<0.35 ? decide('defend',roll)
         : shot ? '41' : f.range > 1 ? decide('approach',roll) : '33';
-    const predator=kind===1 || [26,27,28].includes(looter?.creature??0);
+    const predator=looter?.creature===7;
+    if (predator && retreat && response==='29') response='88';
     if (predator && !retreat && ['28','30'].includes(response) && f.range<=3 && roll()<0.35)
         response='85';
     const enemyRisk=(f.terrainRisk??0)*(actions.get(response)?.trip??0)/16;
@@ -827,6 +880,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         const melee = meleeMode(s);
         const hand=handWeapon(s,'手持')?'手持':'副手';
         const mode = move==='41' ? rangedMode(s) : undefined;
+        weaponEffects(s,mode??melee,roll);
         const projectiles:Stack[]=[];
         if(mode){
             const held=equipped(s,'手持');
@@ -850,6 +904,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         const chance = move === '41' ? slingShot(f.range, trained, delta, s.cloud === 2,0,0,mode?.range).chance
             : meleeChance(opposed, delta);
         const landed = f.ambush || roll() <= chance*(blind?0.35:1)*(f.hidden?1.25:1);
+        actionEffects(s,f,requested,landed,roll);
         f.hidden=false;
         let piercing = false;
         const impact=(raw:{cut:number;blunt:number})=>{
@@ -947,6 +1002,9 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         else f.range = Math.max(1, f.range - (response === '30' ? 2 : 1));
         f.last = response === '30' ? '冲锋' : '前进';
         log.push(rival.name + f.last);
+    } else if (response==='88') {
+        f.range+=roll()<0.5?2:3;
+        log.push(rival.name+'跳退');
     } else if (response==='85') {
         f.range=Math.max(1,f.range-2);
         if (roll()<(actions.get('85')?.chance??0.5)) f.down=true;

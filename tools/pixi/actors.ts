@@ -7,6 +7,7 @@ const creatures = new Map<number,Row>();
 const bodies = new Map<number,string>();
 const sources:Row[]=[];
 const pairOpinion=new Map<string,number>();
+export const moveRows=new Map<string,Row>();
 const attacks = new Map<number,AttackModeData>();
 export const actions = new Map<string,{min:number,max:number,trip:number,priority:number,fatigue:number,chance:number,pursues:boolean}>();
 
@@ -30,6 +31,7 @@ export function initActors(groups:Row[],types:Row[],regions:Row[],loot:Row[],mov
         if (m) reputation.set(+r.id,+m[1]);
     }
     for (const r of moves) if (r.strID) {
+        moveRows.set(r.strID.split('.')[1],r);
         let change=0;
         for (const m of (r.vPairConditions||'').matchAll(/\[(-?\d+),/g))
             change+=reputation.get(+m[1]) ?? 0;
@@ -47,7 +49,8 @@ export function profile(id:number) {
     if (!r) return;
     const faction=+r.nFaction;
     const attack=(r.vAttackModes||'').split(',').map(n=>attacks.get(+n)).find(m=>m?.type===0);
-    return {faction, moves:+r.nMovesPerTurn, name:r.strNamePublic || r.strName, image:r.strImg,
+    return {faction,activities:(r.vActivities||'').split(',').filter(Boolean),
+        base:(r.vBaseConditions||'').split(',').filter(v=>v.endsWith('=1')).map(v=>+v.split('=')[0]), moves:+r.nMovesPerTurn, name:r.strNamePublic || r.strName, image:r.strImg,
         events:(r.vEncounterIDs||'').split(',').map(Number).filter(Boolean),
         human:(r.vBaseConditions||'').split(',').some(c=>c.startsWith('151=')),
         corpse:bodies.get(+r.nCorpseID),treasure:r.nTreasureID,attack};

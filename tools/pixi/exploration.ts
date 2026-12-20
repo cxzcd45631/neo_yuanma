@@ -1,3 +1,4 @@
+import { progressDisease } from './places';
 import type { Inventory } from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality, thermalCondition } from './needs';
@@ -15,7 +16,7 @@ type Row = Record<string, string>;
 type Kind = {
     value: number;
     decay: number;
-    use: number;
+    locked:boolean;depth:number;use: number;
     onBreak?: string;
     hour: number;
     capacity?: [number, number];
@@ -27,7 +28,7 @@ type Kind = {
     weight: number;
 };
 export const kinds: Record<string, Kind> = {};
-export type AttackModeData = { transfer: boolean; penetration: number; ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
+export type AttackModeData = { sound?:string; self?:string; transfer: boolean; penetration: number; ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
 export const attackModes = new Map<number, AttackModeData>();
 export const itemAttackModes = new Map<string, number[]>();
 let map: number[][], terrain: Row[];
@@ -51,7 +52,7 @@ export async function initWorld(
     conditions: Row[] = [],
 ) {
     for (const r of modes)
-        attackModes.set(+r.id, { transfer: r.bTransfer==='1', penetration: Number(r.nPenetration)||0, ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
+        attackModes.set(+r.id, {sound:r.strSnd,self:r.vAttackerConditions, transfer: r.bTransfer==='1', penetration: Number(r.nPenetration)||0, ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
             blunt: +r.fDamageBlunt, morale: +r.fMorale, type: +r.nType });
     for (const r of types) {
         searchProperties.set(r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties || '').split(',')));
@@ -108,7 +109,7 @@ export async function initWorld(
                 max: Math.max(1, +r.nStackLimit),
                 weight: +r.fWeight,
                 value: Number(r.fMonetaryValue) || 0,
-                use: +r.fDegradePerUse,
+                locked:r.bSocketLocked==='1',depth:+r.nSlotDepth||0,use: +r.fDegradePerUse,
                 onBreak: r.vDegradeTreasureIDs?.split(',')[1],
                 hour: +r.fEquipDegradePerHour,
                 capacity: r.aCapacities
@@ -156,6 +157,9 @@ export function battleRange(s:World) {
     const row=terrain[terrainCode(s)];
     return {min:+row.nMinRange,max:+row.nMaxRange};
 }
+export function terrainConditions(s:World) {
+    return (terrain[terrainCode(s)]?.vCondIDs??'').split(',').map(Number).filter(Boolean);
+}
 export function terrainName(s:World) { return terrain[terrainCode(s)].strName; }
 export function quantity(s: World, id: string) {
     return [...ground(s), ...s.pack].reduce((n, a) => (a.id === id ? n + a.n : n), 0);
@@ -176,7 +180,7 @@ export function freshWorld() {
         shops: {} as Record<number,Inventory>,
         locker: [] as Stack[],
         plot: {
-            messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
+            terrainKey:'',terrainFlags:[] as number[],messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
@@ -437,7 +441,7 @@ export const slotsByItem: Record<string, string> = {
     '78.1': '上衣',
     '78.7': '外套',
     '78.0': '外套',
-    '78.2': '护甲',
+    '78.2': '护甲','78.14':'肩带','78.15':'肩带',
     '5.2': '背包', '5.3': '背包', '5.5': '背包',
     '5.0': '肩背', '5.1': '肩背', '5.4': '手持', '5.6': '手持',
     '3.0': '载具', '3.1': '载具', '3.2': '载具', '3.3': '载具', '3.4': '载具',
@@ -489,7 +493,10 @@ export function equip(s: World, a: Stack, secondary=false) {
     if (slot==='左手套' && s.gear[slot] && !s.gear['右手套']) slot='右手套';
     if (a.id==='50.6' && s.gear[slot] && !s.gear['右鞋']) slot='右鞋';
     const from = s.pack.includes(a) ? s.pack : ground(s);
-    if (slot !== '背包' && a.inside?.length && !['手持','副手','眼部','照明','肩背','载具','下装','外套','护甲'].includes(slot)) return false;
+    if (slot !== '背包' && a.inside?.length && !['手持','副手','眼部','头巾','照明','肩背','载具','下装','外套','护甲'].includes(slot)) return false;
+    // Eye and head items share slot 17, body armor and coats share slot 11.
+    const otherLayer=({眼部:'头巾',头巾:'眼部',护甲:'外套',外套:'护甲'} as Record<string,string>)[slot];
+    if (otherLayer && s.gear[otherLayer] && kinds[s.gear[otherLayer]].depth===kinds[a.id].depth) return false;
     if (!slot || !from.includes(a)) return false;
     if (slot === '背包' && (s.gear[slot] || from === s.pack)) return false;
     const next = structuredClone(from);
@@ -497,6 +504,7 @@ export function equip(s: World, a: Stack, secondary=false) {
     consumeUnits(next[index],1);
     if (next[index].n === 0) next.splice(index, 1);
     const old = s.gear[slot];
+    if (old && kinds[old].locked) return false;
     if (old && from === s.pack && !fitsPack(s,equipped(s,slot))) return false;
     if (
         old &&
@@ -526,7 +534,7 @@ export function unloadWeapon(s: World) {
 }
 export function removeGear(s: World, slot: string, toPack: boolean, recipient?:Stack[]) {
     const id = s.gear[slot];
-    if (!id || (toPack && (slot === '背包' || !fitsPack(s,equipped(s,slot))))) return false;
+    if (!id || kinds[id].locked || (toPack && (slot === '背包' || !fitsPack(s,equipped(s,slot))))) return false;
     const contents = slot === '背包' ? s.pack : s.loaded[slot];
     if (
         !insert(recipient ?? (toPack ? s.pack : ground(s)), id, 1, toPack ? packSize(s) : false, undefined, undefined, {
@@ -1026,11 +1034,18 @@ export function equipActor(actor:Roamer,floor:Stack[]) {
 }
 function ageRoamers(s:World) {
     for (const actor of [...s.roamers]) {
-        if (actor.plotActor && actor.hp===0) continue;
+
         // Active opponents remain owned by the battle until its resolution.
         if (s.fight && [s.fight,...(s.fight.others ?? [])].some(f =>
             f.uid ? actor.uid===f.uid : f.home===key(actor.home))) continue;
-        const human=profile(actor.creature??actor.kind)?.human;
+        const config=profile(actor.creature??actor.kind);
+        const human=config?.human;
+        if (!actor.diseases) {
+            actor.diseases={};
+            if (config?.base.includes(620)) actor.diseases[620]=s.turn+24;
+        }
+        progressDisease(s,actor);
+        const sleeping=!!actor.sleepLeft || (human && (actor.awakeHours??0)>=17 && distance(actor,s)>1);
         if (human) {
             actor.awakeHours=(actor.awakeHours??0)+1;
             if (!actor.sleepLeft && actor.awakeHours>=18 && distance(actor,s)>1) {
@@ -1040,7 +1055,7 @@ function ageRoamers(s:World) {
             if (actor.sleepLeft) {
                 actor.sleepLeft--;
                 actor.awakeHours=0;
-                if ((actor.hp??60)<60) actor.hp=(actor.hp??60)+1;
+                if (actor.hp!==0 && (actor.hp??60)<60) actor.hp=(actor.hp??60)+1;
             } else {
                 const floor=s.ground[key(actor)]??[];
                 if (!actor.plotActor && distance(actor,s)>0) equipActor(actor,floor);
@@ -1051,6 +1066,16 @@ function ageRoamers(s:World) {
                 const wounds=Object.values(actor.injuries??{});
                 const need=wounds.some(w=>w.cut&&!w.bandaged)?'4.2':wounds.some(w=>w.fractured&&!w.splinted)?'22.0':'';
                 if (need && !actor.pack?.some(a=>a.id===need)) craftForActor(s,actor,need);
+                else if (!need && actor.pack?.length && s.turn%4===0) {
+                    const slots=chooseLoadout(actor);
+                    const goals=['手持','外套','背包','头巾'].filter(slot=>slots[slot]===undefined);
+                    const ids=new Set(actor.pack.map(a=>a.id));
+                    for (const recipe of book) {
+                        if (recipe.hidden || !goals.includes(slotsByItem[recipe.output]) ||
+                            !recipe.parts.some(p=>!p.tool) || !recipe.parts.every(p=>p.tool||p.ids.some(id=>ids.has(id)))) continue;
+                        if (craftForActor(s,actor,recipe.output)) break;
+                    }
+                }
                 const care=tendActor(actor);
                 if (care) actor.activity=care;
             }
@@ -1074,15 +1099,23 @@ function ageRoamers(s:World) {
                 if (!item.n) pack.splice(pack.indexOf(item),1);
             };
             const hungry=(actor.foodDebt??0)>=23, thirsty=(actor.waterDebt??0)>=11;
-            const cold=sky(s).air<(actor.sleepLeft && s.camps[tile]?35:45) && !pack.some(a=>['外套','上衣'].includes(slotsByItem[a.id]));
-            if (!actor.sleepLeft && !s.fires[tile] && (cold || hungry || thirsty) && get('39.0') && get('13.2') && get('13.0')) {
+            const worn=chooseLoadout(actor);
+            const insulation=['外套','上衣','内衬','下装'].reduce((total,slot)=>{
+                const piece=pack[worn[slot]];
+                return total+(piece?(piece.condition??1)*(slot==='外套'?12:5):0);
+            },0);
+            const ambient=sky(s).air+insulation+(sleeping&&s.camps[tile]?10:0);
+            const cold=ambient<45;
+            if (!sleeping && !s.fires[tile] && (cold || hungry || thirsty) && get('39.0') && get('13.2') && get('13.0')) {
                 use('13.2');use('13.0');
                 s.fires[tile]=2.5;
                 actor.activity='生火';
             }
-            actor.core=Math.max(90,Math.min(98.6,(actor.core??98.6)+(cold&&!s.fires[tile]?-0.3:1)));
-            if (actor.core<95) actor.hp=Math.max(0,(actor.hp??60)-1);
-            if (!actor.sleepLeft) {
+            const target=ambient+(s.fires[tile]?25:0);
+            const core=actor.core??98.6;
+            actor.core=Math.max(88,Math.min(108,core+(target<45?-0.3:target>105?0.4:Math.max(-1,Math.min(1,98.6-core)))));
+            if (actor.core<95 || actor.core>102) actor.hp=Math.max(0,(actor.hp??60)-1);
+            if (!sleeping) {
                 const recipe=cooking.find(r=>(thirsty && r.output==='98.1'||hungry && r.output.startsWith('101.')) &&
                     (!r.tool || s.fires[tile] && get(r.tool)) && r.ids.every(get));
                 if (recipe) {
@@ -1090,7 +1123,10 @@ function ageRoamers(s:World) {
                     pack.push({id:recipe.output,n:1});
                 }
             }
-            feedRoamer(actor,actor.sleepLeft?[]:s.ground[tile]);
+            if (sleeping) {
+                actor.foodDebt=(actor.foodDebt??0)+1;
+                actor.waterDebt=(actor.waterDebt??0)+1;
+            } else feedRoamer(actor,s.ground[tile]);
             chooseLoadout(actor);
         }
         else if (actor.kind===8) {
@@ -1112,8 +1148,12 @@ function ageRoamers(s:World) {
                 actor.activity='觅食';
             }
         } else if (actor.hp!==0) continue;
-        if (actor.plotActor) {actor.hp=Math.max(1,actor.hp??60);continue;}
-        if (actor.hp!==0 && actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
+
+        if (actor.hp!==0 && (actor.foodDebt??0)<limits.food && (actor.waterDebt??0)<limits.water) continue;
+        if (actor.plotActor) {
+            const index=s.plot.characters.findIndex(c=>c.creature===actor.creature && key(c)===key(actor.home));
+            if (index>=0) s.plot.characters.splice(index,1);
+        }
         leaveLoot(s,key(actor),remains(actor));
         s.roamers.splice(s.roamers.indexOf(actor),1);
         const home = key(actor.home);

@@ -1,6 +1,7 @@
-import {distance as mapDistance} from './actors';
+import {syncTerrain,statusRows} from './places';
+import {distance as mapDistance,profile as actorProfile,moveRows} from './actors';
 import {generalUse,soundKey,itemCue,useItem,useResource} from './use';
-import {surroundings} from './crafting';
+import {autoRecipe,surroundings} from './crafting';
 import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
 import { standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
@@ -296,6 +297,7 @@ function audio() {
 function syncSearch() {
     if (craftLab || ['new2','cryo','menu2','options','pause'].includes(scene)) return;
     const s = game.world;
+    syncTerrain(s);
     refreshVisibleSearch(s, game.skills);
     if (scene === 'camp') identifyFinds(shelter(s).site.items, game.skills, s.searchConditions);
     identifyFinds([...ground(s), ...s.pack, ...(s.foundDetails ?? [])], game.skills, s.searchConditions);
@@ -895,7 +897,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
-        modal('你在第 ' + s.turn + ' 回合死亡。\n' + s.message);
+        modal(deathSummary(s,'你在第 ' + s.turn + ' 回合死亡。'));
         return;
     }
     travelPlotActors(s);
@@ -1364,7 +1366,11 @@ function landscape(mini: boolean) {
             const profile = species[actor.kind];
             const icon = add(actor.image ?? profile.image, 710 + dx, 253 + dy, 100, 77);
             const info = (actor.name ?? profile.name) + ' · ' + affiliation(s,actor) + ' · ' + actor.activity;
-            if (distance > 1) action(icon, info, () => notify(info));
+            const details=actorProfile(actor.creature??actor.kind)?.activities??[];
+            const observation=details.length?details[s.turn%details.length]:'';
+            const effects=statusRows(s,'bDisplayOther',Object.keys(actor.diseases??{}).map(Number)).map(v=>v.name);
+            const description=[info,observation,...effects].filter(Boolean).join(' · ');
+            if (distance > 1) action(icon, description, () => notify(description));
             else hint = info;
         }
         if (!mini && spotted) {
@@ -1545,7 +1551,7 @@ function parentOf(list: Stack[], target: Stack): Stack | undefined {
 let cargoSlot = '载具';
 function cargoPanel() {
     const s = game.world;
-    const slots = ['载具','肩背','手持','外套','护甲','下装','副手'].filter(slot =>
+    const slots = ['载具','肩背','手持','外套','护甲','下装','副手','头巾'].filter(slot =>
         slot === '载具' || (s.loaded[slot] && (slot !== '手持' || s.gear[slot].startsWith('5.'))));
     if (!slots.includes(cargoSlot)) cargoSlot = '载具';
     const floor = ground(s);
@@ -1684,6 +1690,7 @@ function inventory() {
     const size = pocket ? capacity(pocket)! : packSize(s);
     const pitch=Math.min(20,200/size[0],200/size[1]);
     function unload(slot: string, toPack: boolean) {
+        if (kinds[s.gear[slot]]?.locked) return notify('装备锁定，无法手动卸下。');
         if (!removeGear(s, slot, toPack)) return notify('空间不足，请先整理。');
         openBag = undefined;
         changed();
@@ -1804,7 +1811,7 @@ function inventory() {
         row.solid=true; row.background='#354339'; row.text!.size=19;
         action(row,'点击卸下 · X 交换主副手',shift=>{if(id) unload(slot,shift);});
     }
-    for (const [i,slot] of ['下装','头巾','左鞋','右鞋','左手套','右手套','项链','左手腕','右手腕'].entries()) {
+    for (const [i,slot] of ['下装','头巾','左鞋','右鞋','左手套','右手套','项链','左手腕','右手腕','肩带'].entries()) {
         const id = s.gear[slot];
         if (!id) continue;
         const row = label(slot+' '+Math.ceil(100*(s.condition[slot]??1))+'%',485+(i%3)*142,530+Math.floor(i/3)*40,138,35);
@@ -1933,7 +1940,7 @@ async function crafting() {
     const s = game.world;
     const skills = game.skills;
     const counts = stock(s, skills);
-    const recipes = [...book];
+    const recipes = book.map(r=>r.secret && s.knownRecipes.includes(r.id!)?{...r,name:r.secret}:r);
     for (const a of [...ground(s), ...s.pack]) {
         const undo = reverseRecipe(a);
         if (undo && !recipes.some((r) => r.id === undo.id && r.preview === undo.preview)) recipes.push(undo);
@@ -1952,8 +1959,10 @@ async function crafting() {
     const recipe = recipes[recipeIndex];
     function select(index: number) {
         if (index!==recipeIndex) preferred=undefined;
-        recipeIndex = index;
-        chosen = planRecipe(s, recipes[index], skills) ?? [];
+        const match=autoRecipe(s,recipes[index],skills,preferred);
+        recipeIndex=match?recipes.findIndex(r=>r.id===match.recipe.id&&r.preview===match.recipe.preview):index;
+        chosen=match?.plan??[];
+        if (recipeIndex!==index) notify('已匹配替代配方 · '+recipes[recipeIndex].name);
         refresh();
     }
     function button(
@@ -2010,7 +2019,7 @@ async function crafting() {
     }
     if (recipeTab) {
         const rows = recipes
-            .map((r, i) => ({ r, i, ready: s.ap >= r.cost && !!planRecipe(s, r, skills) }))
+            .map((r, i) => ({ r, i, ready: s.ap >= r.cost && !!autoRecipe(s, r, skills) }))
             .filter(({ r, ready }) => {
                 const type = categories[category];
                 if (type === '可制作' && !ready) return false;
@@ -2274,13 +2283,32 @@ async function crafting() {
             h = Math.floor(215 / Math.ceil(outputs.length / cols));
         const x = 660 + (i % cols) * w,
             y = 394 + Math.floor(i / cols) * h;
-        const id = recipe.preview?.split(',')[i]?.split('x')[0] ?? recipe.output;
+        const id = (recipe.temporary??recipe.preview)?.split(',')[i]?.split('x')[0] ?? recipe.output;
         const item = icon(id, x + 4, y + 3, Math.min(140, h - 6), h - 6);
         if (item) action(item, name, make);
         const offset = Math.min(140, h - 6) + 10;
         label(name, x + offset, y + Math.max(0, (h - 48) / 2), w - offset - 5, h - 3, 0xd6e5d0).text!.size =
             27;
     });
+}
+function deathSummary(s:World,title:string) {
+    return [title,s.message,...statusRows(s,'bDisplayGameOver').map(row=>row.name)].filter(Boolean).join('\n');
+}
+// Attack cue names in attackmodes.xml do not all have exported MP3s.
+let effectsContext:AudioContext|undefined;
+function attackSound(name:string) {
+    if (!sound.volume) return;
+    const tones:Record<string,number>={cueBow:420,cueRifle:82,cuePistol:145,cueLaser:1200,cueBlade:720,
+        cueClub:95,cuePunch:130,cueThrow:300,cueClaws:540,cueGrasp:200,cueBite:250,cueChoke:68};
+    const ctx=effectsContext??=new AudioContext(),start=ctx.currentTime;
+    const osc=ctx.createOscillator(),gain=ctx.createGain();
+    osc.type=/Rifle|Pistol|Blade|Claws/.test(name)?'sawtooth':'triangle';
+    osc.frequency.setValueAtTime(tones[name]??180,start);
+    osc.frequency.exponentialRampToValueAtTime(40,start+0.14);
+    gain.gain.setValueAtTime(sound.volume*0.18,start);
+    gain.gain.exponentialRampToValueAtTime(0.0001,start+0.17);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();osc.stop(start+0.18);
 }
 function fightTurn() {
     const s = game.world;
@@ -2290,8 +2318,10 @@ function fightTurn() {
     const hour=s.turn;
     const choice=s.fight.choice;
     const hp=s.fight.hp;
+    const soundId=activeMode(s).sound;
     const talk=resolve(s, game.skills);
-    if (['41','48','51'].includes(choice)) cue('shot');
+    if (soundId && ['33','41','47','48','49','51'].includes(choice)) attackSound(soundId);
+    else if (['41','48','51'].includes(choice)) cue('shot');
     else if ((s.fight?.hp??hp)<hp || s.message.includes('倒下了')) cue('hit');
     if (s.turn!==hour) expirePlotConditions(s);
     syncPlotEffects();
@@ -2299,7 +2329,7 @@ function fightTurn() {
     if (!s.health) {
         if (settings.autosave) save();
         go('menu2');
-        modal('你在与' + foeName + '的战斗中死亡。');
+        modal(deathSummary(s,'你在与' + foeName + '的战斗中死亡。'));
         return;
     }
     if (!s.fight) {
@@ -2363,7 +2393,7 @@ function battle() {
             f.choice = selected ? '' : id;
             changed();
         };
-        action(e, id==='41' && shot ? shot.name + ' · 射程 ' + shot.range : item.name, choose, (dx, dy) => {
+        action(e, id==='41' && shot ? shot.name + ' · 射程 ' + shot.range : moveRows.get(id)?.strPopUp || item.name, choose, (dx, dy) => {
             if (dy >= 362 && dy < 602 && (selected ? dx >= 67 && dx < 507 : dx >= 529 && dx < 969))
                 choose();
         });
@@ -2485,6 +2515,7 @@ function medicalPanel() {
     if (disabled.length) line('行动受限 · '+disabled.join('、'),0xff764c);
     for (const [id,name] of [[840,'抗凝'],[849,'失眠'],[850,'食欲增加'],[606,'眩晕'],[294,'头痛']] as const)
         if (s.plot.flags[id]>s.turn) line(name+' '+(s.plot.flags[id]-s.turn)+'h',0xffad45);
+    for (const effect of statusRows(s).slice(0,Math.max(0,Math.floor((490-y)/28)))) line(effect.name,effect.color);
     if (s.fading) line('止痛药效消退 ' + s.fading + 'h', 0xffad45);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
     if (painStage(pain(s)) || s.blood < 33) line(unconscious(s) ? '休克，失去意识' : '行动受限', 0xff764c);

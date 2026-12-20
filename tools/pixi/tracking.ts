@@ -10,6 +10,7 @@ export function setLooterPack(factory: (table?:string) => { id: string; n: numbe
 export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
 type Injuries = {
+    diseases?:Record<number,number>;
     injuries?: Record<string,{cut:number;blunt:number;bandaged?:boolean;infection?:number;fractured?:boolean;splinted?:boolean}>;
 };
 export type Dog = Point & Injuries & {

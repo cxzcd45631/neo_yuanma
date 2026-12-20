@@ -6,6 +6,7 @@ import { sky } from './climate';
 type Row = Record<string, string>;
 type Part = { count: number; ids: string[]; name?: string; tool?: boolean };
 type Recipe = {
+    secret?:string; alternatives?:string[]; temporary?:string;
     id?: string;
     name: string;
     cost: number;
@@ -85,7 +86,8 @@ export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Ro
     for (const r of recipes.filter((r) => r.nID)) {
         const preview = loot.find((t) => t.id === r.nTreasureID)!.aTreasures;
         book.push({
-            id: r.nID,
+            id: r.nID,secret:r.strSecretName,alternatives:r.vAlsoTry?.split(',').filter(Boolean),
+            temporary:r.nTempTreasureID!=='3'?loot.find(t=>t.id===r.nTempTreasureID)?.aTreasures:undefined,
             hidden: +r.nHiddenID > 0 ? r.nHiddenID : undefined,
             name: r.strName,
             category: r.strType || '其他',
@@ -198,7 +200,15 @@ export function planRecipe(s: World, r: Recipe, skills: string[] = [],preferred?
     return plan;
 }
 
+export function autoRecipe(s:World,r:Recipe,skills:string[]=[],preferred?:Stack) {
+    for (const candidate of [r,...(r.alternatives??[]).map(id=>book.find(v=>v.id===id))]) {
+        if (!candidate) continue;
+        const plan=planRecipe(s,candidate,skills,preferred);
+        if (plan && (!preferred||plan.flat().includes(preferred.id))) return {recipe:candidate,plan};
+    }
+}
 export function productList(r: Recipe) {
+    if (r.temporary) r={...r,preview:r.temporary};
     if (!r.preview) return [kinds[r.output].name];
     return r.preview.split(',').map((group) => {
         let remaining = 1;
@@ -228,7 +238,7 @@ export function reverseRecipe(item: Stack): Recipe | undefined {
     for (const v of components) totals.set(v.id, (totals.get(v.id) ?? 0) + v.n);
     return {
         ...original,
-        name: '拆解 · ' + original.name,
+        name: '拆解 · ' + original.name,temporary:undefined,alternatives:[],secret:undefined,
         parts: [
             { count: 1, ids: [item.id], name: original.name },
             ...original.parts.filter((p) => p.tool && original.reverse === 2),

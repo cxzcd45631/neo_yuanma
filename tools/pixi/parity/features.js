@@ -1,3 +1,7 @@
+import {transmit,syncTerrain,clearCombatConditions,statusRows} from '../places';
+import {autoRecipe,productList} from '../crafting';
+import {attackModes,removeGear} from '../exploration';
+import {weaponEffects} from '../combat';
 import {fileDetails,generateFinds} from '../devices';
 import {price} from '../economy';
 import {handWeapon,meleeMode,extractProjectile} from '../combat';
@@ -61,6 +65,9 @@ window.features=async()=>{
     for(const choice of ['39','45','55','54','46']){
         const b=freshWorld();
         b.fight={...encounter([20,164]),choice,visible:true,range:choice==='54'?3:1};
+        b.fight.down=choice==='46';b.fight.prone=choice==='45';
+        if (choice==='55') b.plot.flags[72]=-1;
+        if (choice==='54') b.plot.flags[207]=-1;
         resolve(b,[],()=>0.2);
         check('action/'+choice,b.fight?.round===2 && !!b.message);
     }
@@ -115,6 +122,10 @@ window.features=async()=>{
             visible:!['49','51'].includes(choice),down:['40','42','107','108','111'].includes(choice),hidden:['27','38'].includes(choice),
             home:'20,164'};
         b.roamers=[{kind:2,x:20,y:164,home:{x:20,y:164},hp:60,pack:[]}];
+        if (choice==='111') {b.plot.flags[192]=-1;b.fight.stunned=true;}
+        if (choice==='127') b.plot.flags[781]=-1;
+        if (choice==='128') b.plot.flags[782]=-1;
+        if (choice==='57') b.plot.flags[60]=-1;
         const offered=moves(b.fight,b,[]).includes(choice);
         resolve(b,[],()=>0.1);
         check('extended/'+choice,offered && (!b.fight || b.fight.round===2));
@@ -244,11 +255,61 @@ window.features=async()=>{
             w.roamers=[enemy];
             w.fight={...encounter([20,164],2),home:'20,164',visible:true,choice,range:3,terrainRisk:1,foeRecovering:choice==='88',
                 offer:({'93':'surrender','104':'peace','7':'talk'})[choice]};
+            if (['85','88','90'].includes(choice)) check('blocked player '+choice,!moves(w.fight,w,[]).includes(choice));
+            if (choice==='90') continue;
+            if (['85','88'].includes(choice)) w.plot.flags[390]=-1;
             const offered=moves(w.fight,w,[]).includes(choice);
             resolve(w,[],()=>choice==='28'?0:0.2);
             check('move '+choice,offered&&(choice==='28'?w.fight?.down:choice==='85'?w.fight?.prone:
                 choice==='88'?w.fight?.range===5:!w.fight&&enemy.peace));
         }
+    }
+    {
+        const w=freshWorld(),npc={hp:60,diseases:{733:24}};
+        transmit(w,npc,4,()=>0);
+        check('outside range',!has(w,733));
+        transmit(w,npc,1,()=>0);
+        const exposed={};
+        transmit(w,exposed,1,()=>0);
+        check('blue rot transmission',has(w,733)&&exposed.diseases[733]===w.turn+24);
+        const marsh=freshWorld();
+        marsh.plot.terrainOverrides={'20,164':28,'21,164':14};
+        syncTerrain(marsh);syncTerrain(marsh);
+        check('marsh entry',has(marsh,618)&&marsh.plot.conditionStacks[618]===1);
+        marsh.x++;syncTerrain(marsh);
+        check('terrain exit',!has(marsh,618)&&has(marsh,457));
+        const weapon=[...attackModes.values()].find(m=>m.name==='玻璃碎片');
+        weaponEffects(w,weapon,()=>0);
+        check('glass self injury',w.wounds.length>0&&!!weapon.sound);
+        applyCondition(w,147);
+        check('condition display',statusRows(w).length>0);
+        clearCombatConditions(w);
+        check('combat cleanup',!has(w,147)&&has(w,733));
+        w.gear['头巾']='102.1';
+        check('locked hood',!removeGear(w,'头巾',false)&&w.gear['头巾']==='102.1');
+        const layered=freshWorld(),mask={...item('102.6'),inside:[item('40.0')]};
+        layered.pack=[mask];layered.gear['眼部']='102.0';
+        check('same depth blocked',!equip(layered,mask));
+        delete layered.gear['眼部'];
+        check('mask container',equip(layered,mask)&&layered.loaded['头巾'].length===1);
+        check('filter active',has(layered,605));
+        for(let i=0;i<13;i++) tickOwned(layered);
+        check('filter spent',!has(layered,605)&&layered.loaded['头巾'][0].id==='40.1');
+        const knife=book.find(r=>r.id==='46');
+        const maker={kind:2,x:22,y:164,pack:knife.parts.map(p=>item(p.ids[0],p.count))};
+        check('weapon crafting',craftForActor(w,maker,knife.output)&&maker.pack.some(a=>a.id===knife.output));
+        const sleeper={kind:2,x:25,y:164,home:{x:25,y:164},waterDebt:15,sleepLeft:1,pack:[item('98.1')]};
+        w.roamers=[sleeper];w.front=110;
+        hourlyEquipmentAndWeather(w,[],()=>{});
+        check('sleep heat',sleeper.pack.length===1&&sleeper.waterDebt===16&&sleeper.core>98.6);
+        const r=book.find(r=>r.id==='3'),alt=book.find(r=>r.id==='75');
+        const lab=freshWorld();
+        lab.pack=alt.parts.map(p=>item(p.ids[0],p.count));
+        check('alternate recipe',autoRecipe(lab,r)?.recipe===alt);
+        check('temporary output',productList(book.find(r=>r.id==='91'))[0].includes(kinds['16.8'].name));
+        const deferred=freshWorld();
+        deferred.plot.queue=[250,1742];
+        check('preserve pending event',nextPlace(deferred)===1742&&enterPlace(deferred,1)&&!nextPlace(deferred)&&deferred.plot.queue.includes(250));
     }
     return results;
 };

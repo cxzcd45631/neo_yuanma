@@ -5,7 +5,7 @@ import { profile, standing } from './actors.ts';
 import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
+import { terrainConditions, removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
 import { digitalFile, softwareVisible, units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { disabledLimb, usableHand, injure, hitSite, fracture } from './medicine';
@@ -38,7 +38,7 @@ const conditionRules = new Map<number,ConditionRule>();
 // Current port slots mapped back to the slot indices used by aEquipConditions.
 const slotIndexes:Record<string,number[]> = {
     左鞋:[2], 右鞋:[3], 下装:[4], 左手腕:[5], 右手腕:[6], 左手套:[7], 右手套:[8],
-    内衬:[11], 上衣:[11], 外套:[11], 护甲:[11], 头巾:[17], 眼部:[17,18],
+    肩带:[11], 内衬:[11], 上衣:[11], 外套:[11], 护甲:[11], 头巾:[17], 眼部:[17,18],
     手持:[20], 副手:[21], 肩背:[20,21], 照明:[20,21], 颈部:[20,21,23], 项链:[23],
     背包:[22], 载具:[207],
 };
@@ -233,6 +233,7 @@ export function derivedConditions(s:World):Set<number> {
     const ids=new Set<number>(), removed=new Set<number>();
     for (const [slot,id] of Object.entries(s.gear ?? {})) {
         if (!id) continue;
+        if (id==='102.6' && !s.loaded[slot]?.some(a=>a.id==='40.0' && (a.condition??1)>0)) continue;
         addDerived(ids,removed,equipRules.get(id),slot);
     }
     const visit=(list:Stack[]=[])=>{
@@ -361,15 +362,20 @@ function queueTriggers(s:World,timeOnly=false,arrival=0) {
 }
 export function beginPlace(s:World,timeOnly=false) {
     if (s.plot.active || s.fight || !s.health || s.knockedOut) return 0;
+    syncTerrain(s);
     randomizePlaces(s);
     queueTriggers(s,timeOnly);
     return nextPlace(s);
 }
 export function nextPlace(s:World) {
     if (s.fight || !s.health || s.plot.active) return 0;
-    while (s.plot.queue.length) {
-        const target=s.plot.queue.pop()!;
+    for (let i=s.plot.queue.length-1;i>=0;i--) {
+        const target=s.plot.queue[i];
+        if (!places.has(target) && target!==1) {s.plot.queue.splice(i,1);continue;}
+        if (!allowed(s,target)) continue;
+        s.plot.queue.splice(i,1);
         if (enterPlace(s,target)) return target;
+        s.plot.queue.splice(i,0,target);
     }
     return 0;
 }
@@ -751,8 +757,9 @@ export function applyCondition(s:World,id:number,roll=Math.random) {
     const stack=before+1;
     s.plot.conditionStacks[id]=stack;
     const duration=Number(row.fDuration)||0;
-    if (before===0) s.plot.flags[id]=duration>0 ? s.turn+duration : -1;
-    else if (row.bResetTimer==='1' && duration>0) s.plot.flags[id]=s.turn+duration;
+    const start=s.turn+(s.fight?(s.combatSeconds??0)/3600:0);
+    if (before===0) s.plot.flags[id]=duration>0 ? start+duration : -1;
+    else if (row.bResetTimer==='1' && duration>0) s.plot.flags[id]=start+duration;
     if (stack===1 || row.bStackable==='1') {
         if (row.bFatal==='1') { s.health=0; s.message=row.strName; }
         applyFields(s,row,rule,true,roll);
@@ -804,14 +811,14 @@ export function conditionModifier(s:World,name:string) {
     for (const id of derivedConditions(s)) add(conditions.get(id),1);
     return total;
 }
-export function expirePlotConditions(s:World,roll=Math.random) {
+export function expirePlotConditions(s:World,roll=Math.random,now=s.turn) {
     const due=Object.keys(s.plot.flags).map(Number).filter(id=>{
         const expiry=s.plot.flags[id];
-        return expiry>0 && expiry<=s.turn;
+        return expiry>0 && expiry<=now;
     });
     for (const id of due) {
         const expiry=s.plot.flags[id];
-        if (!(expiry>0 && expiry<=s.turn)) continue;
+        if (!(expiry>0 && expiry<=now)) continue;
         const row=conditions.get(id), rule=conditionRules.get(id);
         if (!row || !rule) {
             delete s.plot.flags[id];
@@ -942,6 +949,7 @@ export function enterPlace(s:World,id:number,route?:Route) {
     if (teleport.length>1 && (x || y) && (s.x!==x || s.y!==y)) {
         s.x=x; s.y=y;
         initializeTerrainGround(s);
+        syncTerrain(s);
         // DM.ApplyEncounter calls EncounterCheck on the destination tile before
         // the current response closes, so its triggers wait in the event queue.
         queueTriggers(s,false,id);
@@ -1081,5 +1089,64 @@ export function travelPlotActors(s: World) {
             );
             event = next ? places.get(next.target) : undefined;
         }
+    }
+}
+
+export function syncTerrain(s:World) {
+    const ids=terrainConditions(s),key=location(s)+'/'+terrainCode(s);
+    if (s.plot.terrainKey===key) return;
+    s.plot.terrainKey=key;
+    for (const id of s.plot.terrainFlags??[]) removePlotCondition(s,id);
+    s.plot.terrainFlags=ids;
+    for (const id of ids) applyCondition(s,id);
+}
+export function clearCombatConditions(s:World) {
+    for (const id of Object.keys(s.plot.flags).map(Number)) {
+        if (conditions.get(id)?.bRemovePostCombat!=='1') continue;
+        while (conditionStack(s,id)>0) removePlotCondition(s,id);
+    }
+}
+export function statusRows(s:World,field='bDisplay',ids=Object.keys(s.plot.flags).map(Number)) {
+    return ids.flatMap(id=>{
+        const row=conditions.get(id);
+        return row?.[field]==='1' && (field==='bDisplayOther'||activeFlag(s,id))?
+            [{name:row.strName,color:[0xffffff,0xff8676,0x98cf84,0xffd079][+row.nColor]??0xffffff}]:[];
+    });
+}
+type Carrier={diseases?:Record<number,number>;hp?:number};
+export function transmit(s:World,actor:Carrier,range:number,roll=Math.random) {
+    const timers=actor.diseases??={};
+    for (const id of [619,731,732,733]) {
+        const row=conditions.get(id)!;
+        const radius=+row.nTransferRange;
+        const chance=radius>0?1-range/radius:Number(range===0);
+        const player=activeFlag(s,id),npc=timers[id]>s.turn;
+        if (player===npc || chance<=0 || roll()>=chance) continue;
+        if (npc) applyCondition(s,id,roll);
+        else timers[id]=s.turn+Number(row.fDuration);
+    }
+}
+export function progressDisease(s:World,a:Carrier,roll=Math.random) {
+    if (!a.diseases) return;
+    const timers=a.diseases;
+    for (const id of Object.keys(timers).map(Number)) {
+        if (timers[id]>s.turn) continue;
+        delete timers[id];
+        const rule=conditionRules.get(id);
+        rule?.nextIds.forEach((next,i)=>{
+            if (roll()>=(rule.nextChances[Math.min(i,rule.nextChances.length-1)]??0)) return;
+            if (next<0) {delete timers[-next];return;}
+            const row=conditions.get(next);
+            if (!row) return;
+            for (const effect of conditionRules.get(next)?.effects??[]) {
+                if (effect.name!=='ChainCondition') continue;
+                for (const n of effect.args.map(Number)) {
+                    if (n<0) delete timers[-n];
+                    else if (conditions.has(n)) timers[n]=s.turn+Number(conditions.get(n)!.fDuration);
+                }
+            }
+            if (row.bFatal==='1') a.hp=0;
+            else if (+row.fDuration>0) timers[next]=s.turn+(+row.fDuration);
+        });
     }
 }
