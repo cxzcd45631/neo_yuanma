@@ -11,6 +11,7 @@ type Recipe = {
     cost: number;
     parts: Part[];
     output: string;
+    hidden?: string;
     category?: string;
     table?: string;
     preview?: string;
@@ -21,6 +22,21 @@ type Recipe = {
 };
 export const book: Recipe[] = [];
 const defaults = new Map<string, Stack[]>();
+
+// Player.AddRecipe records the public recipe for a hidden variant.
+export function learnRecipe(s: World, id: string) {
+    const seen = new Set<string>();
+    while (!seen.has(id)) {
+        seen.add(id);
+        const recipe = book.find(r => r.id === id);
+        if (!recipe) return;
+        if (!recipe.hidden) {
+            if (!s.knownRecipes.includes(id)) s.knownRecipes.push(id);
+            return;
+        }
+        id = recipe.hidden;
+    }
+}
 
 export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Row[]) {
     book.length = 0;
@@ -70,6 +86,7 @@ export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Ro
         const preview = loot.find((t) => t.id === r.nTreasureID)!.aTreasures;
         book.push({
             id: r.nID,
+            hidden: +r.nHiddenID > 0 ? r.nHiddenID : undefined,
             name: r.strName,
             category: r.strType || '其他',
             cost: +r.fHours,
@@ -327,5 +344,6 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
     if (fire) s.fires[key] = fire;
     else delete s.fires[key];
     s.ap = Math.round((s.ap - r.cost) * 10000) / 10000;
+    if (r.id && !undo) learnRecipe(s,r.id);
     s.message = '制作完成：' + drops.map((a) => kinds[a.id].name + ' ×' + a.n).join('、');
 }

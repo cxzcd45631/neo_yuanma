@@ -1,13 +1,14 @@
+import { learnRecipe } from './crafting';
 import { shopEvent } from './economy';
 import { profile, standing } from './actors.ts';
-import { reserveLimit, skillFlags } from './traits';
+import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
+import { leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
 import { units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { injure, hitSite, fracture } from './medicine';
-import { ring, key, distance } from './tracking';
+import { summon, ring, key, distance } from './tracking';
 
 type Row = Record<string,string>;
 type Route = ResponsePath & { chance:number; counts: number[]; uses:number; hours:number; hexes:number; complexity:number };
@@ -59,7 +60,7 @@ export function terrainFromRoll(n:number) {
 let mapHeight=0;
 let mapWidths:number[]=[];
 // Fixed locations and terrain discoveries. The opening and lab have their own UI.
-const supported = [3,4,5,6,9,10,11,12,13,15,17,18,19,111,112,113,114,115,117,118,119,123,124,125,126,132];
+const supported = [3,4,5,6,8,9,10,11,12,13,14,15,16,17,18,19,110,111,112,113,114,115,116,117,118,119,123,124,125,126,127,128,129,130,131,132,133];
 const numbers = (text:string) => (text || '').split(',').map(Number).filter(Boolean);
 function parseCondition(row:Row):ConditionRule {
     const modifiers=(row.aModifiers || '').split(',');
@@ -175,7 +176,16 @@ export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], 
 }
 
 // Import opening flags without replaying damage, rewards or inventory changes.
+function learnFromCondition(s:World,id:number) {
+    for (const field of conditionRules.get(id)?.fields ?? [])
+        if (field.name === 'AddRecipe') learnRecipe(s,String(field.value));
+}
+export function startingRecipes(s:World,skills:string[]) {
+    for (const id of [819,820,821,822]) learnFromCondition(s,id);
+    for (const skill of skills) for (const id of skillFlags.get(skill) ?? []) learnFromCondition(s,id);
+}
 export function seedPlot(s:World,skills:string[],visited:number[]) {
+    startingRecipes(s,skills);
     s.plot.flags[212]=-1;
     for (const id of [223,224,225,412,420]) s.plot.flags[id]=-1;
     randomizePlaces(s);
@@ -251,7 +261,23 @@ function immuneIds(s:World) {
     }
     return ids;
 }
+// Creature.ArmorWound adds each active condition's protection to a wound slot.
+export function armorAt(s:World,slot:number) {
+    const ids=derivedConditions(s);
+    for (const id of Object.keys(s.plot.flags).map(Number)) if (activeFlag(s,id)) ids.add(id);
+    let cut=0, blunt=0;
+    for (const id of ids) for (const {name,args} of conditionRules.get(id)?.effects ?? []) {
+        if (name!=='ArmorWound' || +args[0]!==slot) continue;
+        cut+=Number(args[1]);
+        blunt+=Number(args[2]);
+    }
+    return {cut,blunt};
+}
 export function has(s:World,id:number) {
+    if (id>=861 && id<=863) {
+        const score=conditionModifier(s,'m_nMorality');
+        return id===(score>=3 ? 862 : score>=-3 ? 861 : 863);
+    }
     if (id===412) return true;
     if (id===10) return s.core<82.1;
     if (id===420) return s.turn<24;
@@ -282,6 +308,8 @@ export function dmcChoices(s:World) {
 export function triggerAt(s:World,id:number,code=terrainCode(s),roll=Math.random) {
     const row=triggers.get(id);
     if (!row || s.plot.done.includes(id)) return 0;
+    // Existing games never received the starting talisman.
+    if (id===8 && !s.startedWithTalisman) return 0;
     if (+row.bHexBased && !numbers(row.aHexTypes).includes(code+1)) return 0;
     if (row.strName.includes('me_')) {
         if (s.plot.randomSites?.[id]!==location(s)) return 0;
@@ -308,7 +336,7 @@ export function reentry(s:World) {
 }
 function queueTriggers(s:World,timeOnly=false) {
     // DM.AppendEncounter pushes all matches; NextEncounter pops the last first.
-    for (const id of timeOnly ? [3,123] : triggers.keys()) {
+    for (const id of timeOnly ? [3,16,116,123] : triggers.keys()) {
         const target=triggerAt(s,id);
         if (!target) continue;
         if (+triggers.get(id)!.bUnique) s.plot.done.push(id);
@@ -470,11 +498,30 @@ function loseAllItems(s:World,slotSpec:number) {
     const target:Record<number,string>={2:'左鞋',3:'右鞋',20:'手持',21:'肩背',22:'背包'};
     if (target[slotSpec]) drop(target[slotSpec]);
 }
+// DropAllItems moves equipment onto the map. LoseAllItems destroys it.
+function dropEquipment(s:World,target:number) {
+    const drops:Stack[]=[];
+    for (const [slot,id] of Object.entries(s.gear)) {
+        if (target>=0 && !slotIndexes[slot]?.includes(target)) continue;
+        if (itemProperties.get(id)?.has('85')) continue;
+        const inside=slot==='背包' ? s.pack : s.loaded[slot];
+        drops.push({...equipped(s,slot),inside,condition:s.condition[slot],components:s.components[slot]});
+        if (slot==='背包') s.pack=[];
+        delete s.gear[slot]; delete s.loaded[slot]; delete s.condition[slot];
+        delete s.components[slot]; delete s.identifiedGear[slot];
+    }
+    leaveLoot(s,location(s),drops);
+}
 function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>number) {
     const sign=isAdd ? 1 : -1;
     for (const {name,value} of rule.fields) {
         const delta=sign*value;
         if (name==='Money') s.plot.money+=delta;
+        else if (name==='SpawnNewCreature' && isAdd) summon(s,value);
+        else if (name==='DropAllItems' && isAdd) dropEquipment(s,value);
+        else if (name==='m_fBloodLeft') s.blood=clampPercent(s.blood+100*delta);
+        else if (name==='m_fImmuneLeft') s.immunity=clampPercent(s.immunity+100*delta/immuneScale(s));
+        else if (name==='m_fMovesLeft') s.ap=Math.max(0,s.ap+delta);
         else if (name==='fFoodDebt') s.food=clampPercent(s.food-delta*100/168);
         else if (name==='fWaterDebt') s.water=clampPercent(s.water-delta*100/72);
         else if (name==='fSleepDebt') s.energy=clampPercent(s.energy-delta*100/288);
@@ -493,7 +540,7 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
         }
         else if (name==='LoseRandomItem' && isAdd) loseRandomItem(s,value,roll);
         else if (name==='LoseAllItems' && isAdd) loseAllItems(s,value);
-        // AddRecipe is a no-op in the port: the full recipe book is always visible.
+        else if (name==='AddRecipe' && isAdd) learnRecipe(s,String(value));
         // Remaining numeric fields are exposed through conditionModifier().
     }
     void row;
@@ -501,7 +548,7 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
 function syncSkillFlags(s:World,skill:string,added:boolean) {
     const prior = reserveLimit(s);
     for (const flag of skillFlags.get(skill) ?? []) {
-        if (added) s.plot.flags[flag]=-1;
+        if (added) { s.plot.flags[flag]=-1; learnFromCondition(s,flag); }
         else delete s.plot.flags[flag];
     }
     s.reserve = Math.max(0,s.reserve + reserveLimit(s) - prior);

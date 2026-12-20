@@ -1,7 +1,7 @@
 import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
 import { standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
-import { travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
+import { travelPlotActors, unlockDevice, eventPrice, talkTo, nextPlace, startingRecipes, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -10,7 +10,7 @@ import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, refreshPopulation, populate, patrol, escapeTile, key } from './tracking';
-import { engageGroup, switchOpponent, encounter as startFight, moves, weapon, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
+import { engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
@@ -37,6 +37,7 @@ import {
     ground,
     sortGrid,
     type Stack, type World,
+    startingWorld,
     moveStack,
     burden,
     mass,
@@ -100,7 +101,7 @@ let settings: typeof defaults = { ...structuredClone(defaults), ...read(preferen
 function fresh() {
     return {
         scene: 'new2',
-        world: freshWorld(),
+        world: startingWorld(),
         skills: [] as string[],
         event: 2,
         selected: [] as string[],
@@ -139,11 +140,12 @@ function store(key: string, value: unknown) {
         return false;
     }
 }
-function save() {
-    return store(saveKey, {...game,savedAt:Date.now()});
+function save(manual = false) {
+    return store(manual ? saveKey + '.manual' : saveKey, {...game,savedAt:Date.now()});
 }
-function resume() {
-    const data = read(saveKey);
+function resume(manual = false) {
+    const data = read(manual ? saveKey + '.manual' : saveKey);
+    if (manual && !data) return notify('尚无手动存档。');
     if (!data) return notify('尚无存档，请先开始新的故事。');
     if (
         ![
@@ -202,6 +204,7 @@ function resume() {
     if (legacy?.plot) data.world.plot={...freshWorld().plot,...legacy.plot};
     if (!legacy?.plot && !['new2','cryo'].includes(data.scene)) seedPlot(data.world,data.skills,data.visited);
     if (legacy?.plot) {
+        if (!Array.isArray(legacy.knownRecipes)) { data.world.knownRecipes=[]; startingRecipes(data.world,data.skills); }
         for (const skill of data.skills) for (const flag of skillFlags.get(skill) ?? [])
             data.world.plot.flags[flag] ??= -1;
         data.world.reserve = Math.min(data.world.reserve,reserveLimit(data.world,burden(data.world)));
@@ -382,10 +385,16 @@ function leave() {
 function openPanel(id: string) {
     go(scene === id ? 'map2' : id);
 }
+function transferCount(a: Stack, shift: boolean, ctrl: boolean) {
+    return ctrl ? (shift ? Math.ceil(a.n/2) : 1) : a.n;
+}
+function splitHint(a: Stack) {
+    return a.n > 1 ? ' · Ctrl 转移一个，Ctrl+Shift 转移一半' : '';
+}
 function action(
     e: Draw,
     tip: string,
-    run: (shift: boolean) => void,
+    run: (shift: boolean, ctrl: boolean) => void,
     drop?: (x: number, y: number) => void,
 ) {
     actions.set(e, { tip, run, drop });
@@ -485,7 +494,7 @@ function controls() {
                     modal('新故事将覆盖本浏览器中的存档，继续吗？', start);
                 else start();
             });
-        else if (k === 'load') action(e, '继续上次的故事', resume);
+        else if (k === 'load') action(e, '继续上次的故事 · Shift 点击读取手动存档', resume);
         else if (k === 'options')
             action(e, '设置', () => {
                 returnTo = scene;
@@ -497,14 +506,14 @@ function controls() {
             );
         else if (k === 'esc_resume') action(e, '回到游戏', () => go(game.scene));
         else if (k === 'esc_save')
-            action(e, '保存并返回主菜单', () => {
-                if (save()) go('menu2');
+            action(e, '保存并返回主菜单 · Shift 点击写入独立手动存档', (shift) => {
+                if (save(shift)) go('menu2');
             });
         else if (k === 'esc_exit') action(e, '退出游戏', () => location.assign('./'));
         else if (k === 'instr')
             action(e, '操作指南', () =>
                 modal(
-                    '点击或拖动天赋和缺陷，确认后进入故事。选择行动，再点确认。\n\n地图快捷键：E 搜寻、空格结束回合、Q 物品、C 身体、R 营地、V 载具、T 天赋、X 制作、M 小地图。Esc 返回，主菜单可以保存退出。',
+                    '点击或拖动天赋和缺陷，确认后进入故事。选择行动，再点确认。\n\n地图快捷键：E 搜寻、空格结束回合、Q 物品、C 身体、R 营地、V 载具、T 天赋、X 制作、M 小地图。Esc 返回。Ctrl 点击物品转移一个，Ctrl+Shift 转移一半。Shift 点击保存或继续可使用独立手动存档。',
                 ),
             );
         else if (k === 'credits' || k === 'bbgLink')
@@ -512,7 +521,7 @@ function controls() {
                 modal('NEO Scavenger · Blue Bottle Games\n汉化整合版 v1.15 · PixiJS 界面移植'),
             );
         else if (k === 'bugs' || k === 'esc_zomboid')
-            action(e, '版本信息', () => modal('本版本支持开场剧情与地图探索，尚未接入完整生存模拟。'));
+            action(e, '版本信息', () => modal('Pixi 移植测试版 · 支持地图探索、生存、战斗、交易与剧情结局。部分事件和数值仍在校对。'));
         else if (scene === 'options' || k === 'mute') option(k, e);
         else if (scene === 'map2' && ['main_hide','main_hidetracks','main_run','main_spy'].includes(k)) {
             const s = game.world;
@@ -949,7 +958,7 @@ function survival() {
     let y = 110;
     for (const [index, site] of tile.sites.entries()) {
         if (index === tile.selected) continue;
-        const c = campStats(site);
+        const c = campStats(site,s);
         const e = add('x2_' + c.vImageList, 1240, y, 60, 60);
         e.scaleImage = e.solid = true;
         action(e, info(c), () => {
@@ -972,8 +981,8 @@ function survival() {
                 const icon = add(kind.image, x, top, kind.w * 20, kind.h * 20);
                 icon.scaleImage = icon.solid = true;
                 if (item.n > 1) label(String(item.n), x, top, 40, 22).text!.size = 18;
-                action(icon, itemName(item) + (floor ? ' · 放进营地' : ' · 取回地面'), () => {
-                    if (!transferCamp(s, current.site, item)) return notify('无法放置，请检查剩余空间。');
+                action(icon, itemName(item) + (floor ? ' · 放进营地' : ' · 取回地面') + splitHint(item), (shift,ctrl) => {
+                    if (!transferCamp(s, current.site, item, transferCount(item,shift,ctrl))) return notify('无法放置，请检查剩余空间。');
                     changed();
                 });
             }
@@ -1459,14 +1468,14 @@ function cargoPanel() {
         const icon=add(k.image,x,y,k.w*20,k.h*20);
         icon.solid=icon.scaleImage=true;
         if (a.n>1) label(String(a.n),x,y,50,25).text!.size=18;
-        function transfer(into:boolean,col?:number,row?:number) {
+        function transfer(into:boolean,col?:number,row?:number,count=a.n) {
             if (into && !container && slotsByItem[a.id]==='载具') {
                 if (!equip(s,a)) return notify('无法装备载具。');
-            } else if (into ? !container || !storeInside(container,a,list,col,row)
-                            : !moveStack(a,list,floor,false,col,row)) return notify('容器不兼容或空间不足。');
+            } else if (into ? !container || !storeInside(container,a,list,col,row,count)
+                            : !moveStack(a,list,floor,false,col,row,count)) return notify('容器不兼容或空间不足。');
             changed();
         }
-        action(icon,itemName(a)+' · '+mass(a).toFixed(2)+' kg',()=>transfer(outside),(px,py)=>{
+        action(icon,itemName(a)+' · '+mass(a).toFixed(2)+' kg'+splitHint(a),(shift,ctrl)=>transfer(outside,undefined,undefined,transferCount(a,shift,ctrl)),(px,py)=>{
             if (px>=65 && px<465 && py>=39 && py<619)
                 transfer(false,Math.floor((px-65)/20),Math.floor((py-39)/20));
             else if (px>=500 && px<820 && py>=150 && py<470)
@@ -1601,20 +1610,19 @@ function inventory() {
             }
             action(
                 e,
-                itemName(a) + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a),
-                (shift) => {
+                itemName(a) + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a)
+                    + splitHint(a),
+                (shift, ctrl) => {
+                    const count = transferCount(a,shift,ctrl);
+                    if (ctrl) shift = false;
                     if (shift && pack && !a.id.startsWith('3.') && capacity(a) && (!slotsByItem[a.id] || a.id.startsWith('5.') || !!switchTarget(a.id) || !!pocket) && !remedies[a.id]) {
                         openBag = a;
                         refresh();
                         return;
                     }
                     if (shift && pack && pocket) {
-                        const index = list.indexOf(a);
-                        list.splice(index, 1);
-                        if (!fitsPack(s,a) || !moveStack(a, [a], s.pack, packSize(s))) {
-                            list.splice(index, 0, a);
+                        if (!fitsPack(s,a) || !moveStack(a, list, s.pack, packSize(s)))
                             return notify('背包空间不足。');
-                        }
                         openBag = undefined;
                         changed();
                         return;
@@ -1627,11 +1635,11 @@ function inventory() {
                     }
                     if (!pack && !s.gear['背包']) return notify('请先装备背包。');
                     if (!pack && pocket) {
-                        if (!storeInside(pocket, a, list)) return notify('容器不兼容或空间不足。');
+                        if (!storeInside(pocket, a, list, undefined, undefined, count)) return notify('容器不兼容或空间不足。');
                         return changed();
                     }
                     if (!pack && !fitsPack(s,a)) return notify('背包不兼容，请使用合适的容器。');
-                    if (!moveStack(a, list, pack ? ground(s) : carried, pack ? false : size))
+                    if (!moveStack(a, list, pack ? ground(s) : carried, pack ? false : size, undefined, undefined, count))
                         return notify('空间不足。');
                     changed();
                 },
@@ -1679,7 +1687,7 @@ let recipeIndex = -1,
     filter = '',
     materialPage = 0;
 let chosen: string[][] = [];
-const categories = ['全部', '可制作', '工具', '武器', '食物', '医务', '载具', '杂项', '其他', '拆解'];
+const categories = ['全部', '可制作', '工具', '武器', '食物', '医务', '载具', '杂项', '其他', '拆解', '已学会'];
 async function crafting() {
     const s = game.world;
     const skills = game.skills;
@@ -1753,7 +1761,8 @@ async function crafting() {
             .filter(({ r, ready }) => {
                 const type = categories[category];
                 if (type === '可制作' && !ready) return false;
-                if (category >= 2 && (r.id?.startsWith('undo/') ? '拆解' : r.category) !== type) return false;
+                if (type === '已学会' && !s.knownRecipes.includes(r.id ?? '')) return false;
+                if (type !== '已学会' && category >= 2 && (r.id?.startsWith('undo/') ? '拆解' : r.category) !== type) return false;
                 if (!filter) return true;
                 if (/^\d+$/.test(filter)) return r.id === filter;
                 return (
@@ -1811,7 +1820,7 @@ async function crafting() {
             578,
             156,
             36,
-            '切换分类，依次查看可制作、工具、武器、食物等',
+            '切换分类，查看可制作、工具、武器、拆解和已学会的配方',
             () => {
                 category = (category + 1) % categories.length;
                 recipePage = 0;
@@ -2051,12 +2060,13 @@ function battle() {
     const info = (id: string) =>
         id==='reload' ? {name:'装填一发',image:'x2_ItmEncTime.png'} : id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
     const shot=rangedMode(s);
+    const activeWeapon=activeMode(s).name;
     const title = f.choice==='41' && shot ? shot.name : f.choice ? info(f.choice).name : '战斗';
     const fields: Record<number, string> = {
         6: '行动点: ' + s.ap.toFixed(2) + '/4',
-        62: '= ' + (shot?.name ?? weapon(s)),
+        62: '= ' + activeWeapon,
         74: '目前所选的应对行动:\n' + title,
-        85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + weapon(s),
+        85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + activeWeapon,
         86: '状态: 健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + Math.round(s.energy)),
         90: f.visible ? rival.name : '?',
         92: f.visible ? f.last + '\n\n\n无\n是\n' + attackName : '\n\n\n?\n否\n?',
@@ -2069,6 +2079,10 @@ function battle() {
         if (e.order === 89 && f.visible) {
             e.image = rival.image;
             e.scaleImage = true;
+        }
+        if (e.order === 62 && loadedShots(s).length>1) {
+            e.solid=true;
+            action(e,'点击或按 M 切换已装填的弹种',()=>{ if (cycleShot(s)) changed(); });
         }
         if (e.order === 77) action(e, '确认行动', fightTurn);
     }
@@ -2202,7 +2216,7 @@ async function world() {
         }
     }
     if (scene === 'vehicle') cargoPanel();
-    for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + (rangedMode(s)?.name ?? weapon(s));
+    for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + activeMode(s).name;
     if (scene === 'body') medicalPanel();
     if (scene === 'traits') skillGrid();
     if (scene === 'craft') await crafting();
@@ -2339,6 +2353,10 @@ async function start() {
         }
         if (e.key === 'Escape') leave();
         else if (scene === 'cryo' && e.key.toLowerCase() === 'l') readEncounter();
+        else if (scene === 'battle' && e.key.toLowerCase() === 'm') {
+            if (cycleShot(game.world)) changed();
+            else notify('没有其他可用弹种。');
+        }
         else if (scene === 'battle' && e.key === 'Enter') fightTurn();
         else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) {
             // Do not let the same Enter activate the button of a newly opened dialog.

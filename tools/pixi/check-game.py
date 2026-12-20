@@ -46,6 +46,48 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     page.route('**/samples*/**',lambda route:route.abort())
     page.goto(f'http://127.0.0.1:{server.server_port}/tools/pixi/game.html')
     ready('menu2')
+    if os.getenv("NEO_CHECK_SYSTEMS"):
+        # Load a pre-recipe save, split stacks both ways and restore the independent slot.
+        page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+            scene:'bag',event:2115,skills:['91.1'],visited:[2],selected:[],
+            world:{plot:{},ground:{'20,164':[{id:'86.6',n:5,x:0,y:0}]}}}))""")
+        click(740,51,'bag')
+        page.keyboard.down('Control')
+        click(74,49,'bag')
+        assert saved()['world']['pack'][0]['n']==1
+        page.keyboard.down('Shift')
+        click(74,49,'bag')
+        page.keyboard.up('Shift')
+        page.keyboard.up('Control')
+        assert saved()['world']['pack'][0]['n']==3
+        assert '25' in saved()['world']['knownRecipes']
+        click(30,12,'pause')
+        page.keyboard.down('Shift')
+        click(740,185,'menu2')
+        page.keyboard.up('Shift')
+        page.evaluate("localStorage.removeItem('neo.story.v1')")
+        page.reload()
+        ready('menu2')
+        page.keyboard.down('Shift')
+        click(740,51,'bag')
+        page.keyboard.up('Shift')
+        click(935,49,'bag')
+        assert saved()['world']['ground']['20,164'][0]['n']==5
+        assert page.evaluate("JSON.parse(localStorage.getItem('neo.story.v1.manual')).world.pack[0].n")==3
+        page.reload()
+        ready('menu2')
+        page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+            scene:'battle',event:2115,skills:[],visited:[2],selected:[],
+            world:{gear:{手持:'28.0'},condition:{手持:1},
+              loaded:{手持:[{id:'10.4',n:1,x:0,y:0},{id:'10.5',n:1,x:1,y:0}]},
+              fight:{origin:[19,163],kind:1,hp:60,range:5,round:1,visible:true,choice:'41'}}}))""")
+        click(740,51,'battle')
+        page.keyboard.press('m')
+        page.wait_for_function("JSON.parse(localStorage.getItem('neo.story.v1')).world.fight.shotId===24")
+        assert saved()['world']['fight']['choice']==''
+        assert not errors,errors
+        browser.close()
+        raise SystemExit(0)
     click(740,50)
     assert '尚无存档' in page.inner_text('output')
     click(686,385,'options')

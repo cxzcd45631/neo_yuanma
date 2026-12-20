@@ -71,10 +71,10 @@ export function accepts(parent: Stack, item: Stack) {
     );
 }
 
-export function storeInside(parent: Stack, item: Stack, from: Stack[], x?: number, y?: number) {
+export function storeInside(parent: Stack, item: Stack, from: Stack[], x?: number, y?: number, count = item.n) {
     if (!accepts(parent, item)) return false;
     const inside = parent.inside ?? [];
-    if (!moveStack(item, from, inside, capacity(parent)!, x, y)) return false;
+    if (!moveStack(item, from, inside, capacity(parent)!, x, y, count)) return false;
     parent.inside = inside;
     return true;
 }

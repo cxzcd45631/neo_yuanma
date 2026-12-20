@@ -1,4 +1,4 @@
-import {ground, location, insert, kinds, packSize, fitsPack, type Stack, type World} from './exploration';
+import {ground, location, insert, moveStack, kinds, packSize, fitsPack, type Stack, type World} from './exploration';
 import {generateFinds, accepts, capacity, equipped, softwareVisible} from './devices';
 
 type Row=Record<string,string>;
@@ -74,16 +74,8 @@ export function trade(s:World,buy:boolean,dest:Destination,a:Stack,n:number) {
     const vehicle=buy && dest==='载具' ? equipped(s,'载具') : undefined;
     if (vehicle && !accepts(vehicle,a)) return '载具不能装入此物。';
     const size=vehicle ? capacity(vehicle) : buy && dest==='背包' ? packSize(s) : false;
-    // insert can partially fill several stacks before failing. Commit only a complete transfer.
-    const next=structuredClone(to);
-    if (size===undefined || !insert(next,a.id,n,size,undefined,undefined,structuredClone(a)))
+    if (size===undefined || !moveStack(a,from,to,size,undefined,undefined,n))
         return '空间不足，交易已取消。';
-    to.splice(0,to.length,...next);
-    if (n===a.n) from.splice(from.indexOf(a),1);
-    else {
-        a.n-=n;
-        a.notes?.splice(0,n);
-    }
     s.plot.money=Math.max(0,s.plot.money+(buy ? -amount : amount));
     s.message=(buy?'买入':'售出')+' '+kinds[a.id].name+' ×'+n+' · $'+amount.toFixed(2);
 }

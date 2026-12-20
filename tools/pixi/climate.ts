@@ -1,3 +1,4 @@
+import { trait } from './traits.ts';
 import type { World } from './exploration';
 
 export function sky(s: World) {
@@ -68,7 +69,9 @@ export function initLayers(types:Row[], conditions:Row[]) {
 export function exposure(s: World, cover: number, key: string, effects: string[], camp?: Record<string, number>, resting = false, hours = 1, tickFires = true) {
     const { air } = sky(s);
     const wet = s.cloud === 2 ? Math.max(0, 15 + cover) : 0;
-    let min = 82 + wet, max = 110 + wet, rate = 4;
+    let min = 82 + wet + trait(s,'MinSafeTemp');
+    let max = 110 + wet + trait(s,'MaxSafeTemp');
+    let rate = 4 + trait(s,'BodyInsulation');
     for (const id of Object.values(s.gear)) {
         const layer = layers.get(id);
         if (!layer) continue;
@@ -88,7 +91,7 @@ export function exposure(s: World, cover: number, key: string, effects: string[]
     // Creature.Exposure, one hour per turn.
     const limit = Math.min(min, s.core);
     if (air < limit) s.core += Math.max(0, rate) * hours * (1 - Math.exp((limit - air) / 40));
-    else s.core = Math.min(air < max ? 98.6 : Infinity, s.core + hours * (s.core >= 100 ? 1.16 : 2.16));
+    else s.core = Math.min(air < max ? 98.6 : Infinity, s.core + hours * ((s.core >= 100 ? 1.16 : 2.16) + trait(s,'fPassiveRewarmPerHour')));
     if (s.core < 96.1 || s.core >= 100) {
         effects.push(thermalState(s.core));
     }

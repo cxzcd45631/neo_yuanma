@@ -5,7 +5,7 @@ declare const BUTTONS: string[];
 const buttons = new Set(BUTTONS);
 const masks = new Map<string, Uint8ClampedArray>();
 const tip = document.querySelector('aside')!;
-type Action = { tip: string; run: (shift: boolean) => void; drop?: (x: number, y: number) => void };
+type Action = { tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number) => void };
 export type Actions = Map<Draw, Action>;
 type Target = {
     sprite: Sprite;
@@ -139,7 +139,7 @@ export function input() {
         app.render();
         tip.textContent = '';
         if (drag) t.action.drop?.(cursor.x, cursor.y);
-        else if (t === hover) t.action.run(e.shiftKey);
+        else if (t === hover) t.action.run(e.shiftKey, e.ctrlKey || e.metaKey);
     };
     canvas.onpointercancel = canvas.onpointerleave = () => {
         const t = pressed ?? hover;

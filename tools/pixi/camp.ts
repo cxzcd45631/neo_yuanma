@@ -1,3 +1,4 @@
+import { trait } from './traits';
 import { distance } from './tracking';
 import { ground, insert, location, moveStack, rollGroups, type Stack, type World } from './exploration';
 import { generateFinds } from './devices';
@@ -85,7 +86,7 @@ export function discover(tile: Tile, ids: number[], capacity: number, roll = Mat
     return tile.sites.length > before;
 }
 
-export function campStats(site: Camp) {
+export function campStats(site: Camp, s?: World) {
     const row = definitions.get(site.id)!;
     const stats: Record<string, number> = { MinSafeTemp: 0, MaxSafeTemp: 0, BodyInsulation: 0 };
     fields.forEach(
@@ -107,7 +108,7 @@ export function campStats(site: Camp) {
         fSleepQuality: stats.fSleepQuality,
         m_fHealPerHourMod: stats.m_fHealPerHourMod,
         WetTempAdjustMod: stats.WetTempAdjustMod,
-        awareness: stats.m_fSleepAwareness,
+        awareness: stats.m_fSleepAwareness + (s ? trait(s,'m_fSleepAwareness') : 0),
         visibility: stats.m_fVisibility,
         thermal: stats,
         strDesc: row.strDesc,
@@ -117,11 +118,11 @@ export function campStats(site: Camp) {
     };
 }
 
-export function transferCamp(s: World, site: Camp, item: Stack) {
+export function transferCamp(s: World, site: Camp, item: Stack, count = item.n) {
     const floor = ground(s);
     return site.items.includes(item)
-        ? moveStack(item, site.items, floor, false)
-        : moveStack(item, floor, site.items, dimensions(site.id));
+        ? moveStack(item, site.items, floor, false, undefined, undefined, count)
+        : moveStack(item, floor, site.items, dimensions(site.id), undefined, undefined, count);
 }
 
 export function wakeReason(s: World, hours: number, awareness: number, roll = Math.random) {

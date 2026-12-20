@@ -1,13 +1,15 @@
+import { armorAt } from './places';
 import { exposure } from './climate';
 import { distance, friendly, actions, profile, opinion, react } from './actors.ts';
 import { trait, effort, exertion } from './traits';
 import { fatigueTick } from './needs';
 import { illness } from './provisions';
 import {accepts, capacity, enough, equipped, spend, minimumLight, lighting} from './devices';
-import { healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { leaveLoot, remains, battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
-import { escapeTile, key, species, type Dog, type Roamer } from './tracking';
+import { slots, healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
+import { type Stack, kinds, leaveLoot, remains, battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
+import { ring, escapeTile, key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
+    shotId?: number;
     others?: Fight[];
     prone?: boolean;
     yielding?: boolean;
@@ -46,19 +48,42 @@ export function encounter(origin: [number, number], kind = 1): Fight {
         last: '',
     };
 }
-export function rangedMode(s:World) {
-    const held=equipped(s,'手持');
-    for (const id of itemAttackModes.get(held.id)??[]) {
-        const mode=attackModes.get(id);
-        if(mode?.type===1 && mode.ammo.length && mode.ammo.every(p=>enough(held,p.id,p.count))) return mode;
+export function loadedShots(s: World) {
+    const held = equipped(s,'手持');
+    const ids = new Set<number>();
+    for (const id of itemAttackModes.get(held.id) ?? []) {
+        const mode = attackModes.get(id);
+        if (mode?.type !== 1 || !mode.ammo.length) continue;
+        if (mode.ammo.every(p => p.id===held.id ? p.count===1 : enough(held,p.id,p.count))) ids.add(id);
     }
     // Legacy sling saves keep loose stones in the pack.
-    if(held.id==='29.0' && s.pack.some(a=>a.id==='86.8'))return attackModes.get(34);
+    if (held.id==='29.0' && s.pack.some(a=>a.id==='86.8')) ids.add(34);
+    return [...ids];
 }
-export function weapon(s: World) {
-    if(s.fight?.visible && s.fight.range>1 && rangedMode(s))
-        return s.gear['手持']==='29.0'?'弹弓':'远程武器';
-    return s.gear['手持'] === '21.0' ? '玻璃小刀' : s.gear['手持'] === '23.0' ? '撬棍' : '拳头';
+export function rangedMode(s:World) {
+    const ids=loadedShots(s);
+    const chosen=s.fight?.shotId;
+    return attackModes.get(chosen && ids.includes(chosen) ? chosen : ids[0]);
+}
+export function cycleShot(s:World) {
+    const f=s.fight, ids=loadedShots(s);
+    if (!f || ids.length<2) return false;
+    const current=Math.max(0,ids.indexOf(f.shotId ?? ids[0]));
+    f.shotId=ids[(current+1)%ids.length];
+    if (f.choice==='41') f.choice='';
+    return true;
+}
+export function meleeMode(s: World) {
+    for (const id of itemAttackModes.get(s.gear['手持']) ?? []) {
+        const mode = attackModes.get(id);
+        if (mode?.type === 0 && !mode.ammo.length) return mode;
+    }
+    return attackModes.get(1)!;
+}
+export function activeMode(s: World) {
+    if (s.fight && s.fight.range>1 && !['33','47'].includes(s.fight.choice))
+        return rangedMode(s) ?? meleeMode(s);
+    return meleeMode(s);
 }
 // CombatPair.EffectiveRange, InRange and CheckAttack, attack mode 34.
 export function slingShot(range: number, trained: boolean, light: number, wet: boolean,
@@ -78,22 +103,38 @@ export function woundLevel(cut: number, blunt: number, multiplier: number, roll 
     const middle = () => (1 + (2 * roll() - 1) ** 3) / 2;
     return {cut: middle()*cut*multiplier, blunt: middle()*blunt*multiplier};
 }
+// GUIInventoryWound.Damage resolves penetration before the defender multiplier.
+export function protectedHit(s:World,site:ReturnType<typeof hitSite>,cut:number,blunt:number,penetration=0,mult=1) {
+    const slot = slots.find(row=>row[1]===site)?.[0] ?? 104;
+    const armor = armorAt(s,slot);
+    const ratio = armor.cut >= 1 ? penetration / armor.cut : 0;
+    if (armor.cut >= 1) {
+        blunt += cut * (ratio <= 1 ? ratio : 1/ratio);
+        cut = ratio <= 1 ? 0 : cut * (1 - 1/ratio);
+    }
+    const absorbed = Math.min(blunt, Math.max(0,armor.blunt));
+    const layers = slot===101 ? ['头巾'] : [108,109,110,114,115,116].includes(slot)
+        ? ['下装'] : ['护甲','外套','上衣'];
+    const layer = layers.find(key=>s.gear[key]);
+    const broken = layer ? wear(s,layer,kinds[s.gear[layer]].hour * 30 * (ratio+absorbed)) : '';
+    return {cut:cut*mult,blunt:(blunt-absorbed)*mult,broken};
+}
 export function strike(name: keyof typeof strikes, multiplier: number, roll = Math.random) {
     const [reach,cut,blunt] = strikes[name];
     return {reach, ...woundLevel(cut, blunt, multiplier, roll)};
 }
-export type FoeAttack = { name: string; range: number; cut: number; blunt: number; morale: number };
+export type FoeAttack = { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number };
 // EquipBestWeapon: carried melee attack modes win by cut + blunt. Ranged modes
 // (sling, throws) need their charge profile and never beat the fist here.
 export function foeAttack(kind: number, pack?: { id: string; n: number }[]): FoeAttack {
     if (kind===8 && profile(8)?.attack) return profile(8)!.attack!;
-    if (kind !== 2) return { name: species[1].attack, range: 1, cut: 1, blunt: 0.2, morale: weaponMorale.爪子 };
+    if (kind !== 2) return { penetration: attackModes.get(7)?.penetration, name: species[1].attack, range: 1, cut: 1, blunt: 0.2, morale: weaponMorale.爪子 };
     let best: FoeAttack = { name: '拳头', range: 1, cut: 0, blunt: 0.6, morale: weaponMorale.拳头 };
     for (const item of pack ?? []) for (const id of itemAttackModes.get(item.id) ?? []) {
         const mode = attackModes.get(id);
         if (!mode || mode.type !== 0) continue;
         if (mode.cut + mode.blunt > best.cut + best.blunt)
-            best = { name: mode.name, range: mode.range, cut: mode.cut, blunt: mode.blunt, morale: mode.morale };
+            best = { penetration: mode.penetration, name: mode.name, range: mode.range, cut: mode.cut, blunt: mode.blunt, morale: mode.morale };
     }
     return best;
 }
@@ -198,7 +239,7 @@ export function moraleMargin(s: World, skills: string[], brave: boolean, roll = 
 }
 
 export function threatOf(s: World) {
-    return weapon(s)==='远程武器' ? rangedMode(s)!.morale : weaponMorale[weapon(s)];
+    return (s.fight?.visible ? activeMode(s) : meleeMode(s)).morale;
 }
 export function moves(f: Fight, s: World, skills: string[] = []) {
     if (unconscious(s) || f.recovering) return ['wait'];
@@ -209,7 +250,7 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
     if (!f.visible) return ['37', '32', '34', 'wait', ...drop];
     return [
         ...(mode && f.range>1 && slingShot(f.range, skills.includes('91.16'), 0, false,0,0,mode.range).allowed ? ['41'] : []),
-        ...(f.range <= (weapon(s) === '撬棍' ? 2 : 1) ? ['33'] : []),
+        ...(f.range <= meleeMode(s).range ? ['33'] : []),
         ...(f.range > 1 ? ['28','30'] : []),
         ...(f.range <= 3 ? ['44'] : []), '43',
         '29',
@@ -337,9 +378,12 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         if (roll() > chance) continue;
         const atk = shot ?? a.attack ?? foeAttack(a.kind, a.pack);
         const wound = woundLevel(atk.cut, atk.blunt, a.weak ? 0.25 : 0.5, roll);
-        const damage = Math.max(0, Math.round(100 * (wound.cut + wound.blunt)) - (s.gear['护甲'] ? 5 : 0));
-        if (damage) {
-            injure(s, hitSite(wound.cut, wound.blunt, roll), wound.cut, wound.blunt);
+        const site=hitSite(wound.cut,wound.blunt,roll);
+        const hit=protectedHit(s,site,wound.cut,wound.blunt,atk.penetration,1+trait(s,'DefDmgMult',skills));
+        if (hit.broken) s.message+=' · '+hit.broken;
+        const damage = Math.round(100 * (hit.cut + hit.blunt));
+        if (damage>0) {
+            injure(s,site,hit.cut,hit.blunt);
             s.health = Math.max(0, s.health - damage);
             s.message += ' · ' + (a.name ?? '另一名敌人') + '夹击，健康 -' + damage;
         }
@@ -471,7 +515,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         foe.avoidTurns = 2;
     }
     // An opponent threatening a melee strike may force a defensive move.
-    const meleeReach = weapon(s) === '撬棍' ? 2 : 1;
+    const meleeReach = meleeMode(s).range;
     const response = f.foeRecovering ? 'wait' : kind===8 ? '29' : retreat ? (f.range > meleeReach || unconscious(s) || roll() < 0.5 ? '29' : decide('defend',roll))
         : shot ? '41' : f.range > 1 ? decide('approach',roll) : '33';
     f.foeRecovering=false;
@@ -495,13 +539,30 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     if (move === '29') f.range++;
     if (move === '28' || move === '30') f.range = Math.max(1, f.range - (move === '30' ? 2 : 1));
     if (attack) {
-        const wielded = weapon(s);
+        const melee = meleeMode(s);
         const mode = move==='41' ? rangedMode(s) : undefined;
+        const projectiles:Stack[]=[];
         if(mode){
             const held=equipped(s,'手持');
             for(const cost of mode.ammo){
-                if(enough(held,cost.id,cost.count)) spend(held,cost.id,cost.count);
-                else spend({ ...held, inside:s.pack },cost.id,cost.count);
+                if(cost.id===held.id) {
+                    projectiles.push({...held, condition:s.condition['手持'],components:s.components['手持']});
+                    delete s.gear['手持'];
+                    delete s.loaded['手持'];
+                    delete s.condition['手持'];
+                    delete s.identifiedGear['手持'];
+                    delete s.components['手持'];
+                    continue;
+                }
+                const source=enough(held,cost.id,cost.count) ? held : {...held,inside:s.pack};
+                if (mode.transfer) {
+                    const ammo=source.inside?.find(a=>a.id===cost.id);
+                    if (ammo) {
+                        projectiles.push({...ammo,n:cost.count,notes:ammo.notes?.slice(0,cost.count)});
+                        ammo.notes?.splice(0,cost.count);
+                    }
+                }
+                spend(source,cost.id,cost.count);
             }
         }
         const trained = skills.includes(move === '41' ? '91.16' : '91.3');
@@ -510,18 +571,18 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
             : meleeChance(opposed, delta);
         const landed = f.ambush || roll() <= chance;
         let hit = 20 + (trained ? 6 : 0);
-        if (mode && wielded !== '弹弓') {
+        if (mode && s.gear['手持'] !== '29.0') {
             const wound=woundLevel(mode.cut,mode.blunt,1,roll);
             hit=Math.round((wound.cut+wound.blunt)*100);
-        } else if (wielded !== '弹弓' && wielded !== '远程武器') {
+        } else if (!mode) {
             const mult = 0.5 + trait(s,'AttDmgMult',skills);
-            const wound = strike(wielded, mult, roll);
+            const wound = woundLevel(melee.cut,melee.blunt,mult,roll);
             hit = Math.round((wound.cut + wound.blunt) * 100);
         }
         if (flurry) {
             f.recovering=f.foeRecovering=true;
             for (let i=0;i<2;i++) if (roll()<0.75*chance) {
-                const wound=strike(wielded==='远程武器' || wielded==='弹弓' ? '拳头' : wielded,0.5+trait(s,'AttDmgMult',skills),roll);
+                const wound=woundLevel(melee.cut,melee.blunt,0.5+trait(s,'AttDmgMult',skills),roll);
                 const damage=Math.round((wound.cut+wound.blunt)*100);
                 f.hp-=damage;
                 log.push('追加攻击造成 '+damage+' 点伤害');
@@ -530,7 +591,16 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         if (f.ambush) hit *= 2;
         f.ambush = false;
         if (landed) { f.hp -= hit; f.stunned = hit >= 50; }
-        if (wielded !== '拳头') {
+        // CombatPair places misses in the first ring. The port keeps hits at
+        // the encounter hex until NPCs have individual wound inventories.
+        for (const item of projectiles) {
+            item.condition=(item.condition ?? 1)-kinds[item.id].use;
+            if (item.condition<=0) continue;
+            const nearby=landed ? [] : ring(s,1).filter(p=>passable(p.x,p.y));
+            const tile=nearby.length ? key(nearby[Math.floor(roll()*nearby.length)]) : location(s);
+            leaveLoot(s,tile,[item]);
+        }
+        if (mode || melee !== attackModes.get(1)) {
             const broken = useGear(s, '手持', trained ? 1 : 2);
             if (broken) log.push(broken);
         }
@@ -568,21 +638,18 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         const landed = f.range <= foeAtk.range && roll() <= chance;
         if (landed) {
             // AttDmgMult is 0.5; condition 61 虚弱 subtracts 0.25 (halves it here).
-            const mult = (shot ? 1 : unconscious(s) ? 1.5 : 0.5) * (1+trait(s,'DefDmgMult',skills)) * (looter?.weak ? 0.5 : 1);
-            const wound = woundLevel(foeAtk.cut, foeAtk.blunt, mult, roll);
+            const mult = (shot ? 1 : unconscious(s) ? 1.5 : 0.5) * (looter?.weak ? 0.5 : 1);
+            const raw = woundLevel(foeAtk.cut, foeAtk.blunt, mult, roll);
+            const site=hitSite(raw.cut,raw.blunt,roll);
+            const wound=protectedHit(s,site,raw.cut,raw.blunt,foeAtk.penetration,1+trait(s,'DefDmgMult',skills));
+            if (wound.broken) log.push(wound.broken);
             const trauma = Math.round(100 * (wound.cut + wound.blunt));
-            const loss = Math.max(0, trauma - (s.gear['护甲'] ? 5 : 0) -
-                (f.cover && !shot ? 7 : 0));
+            const loss = Math.max(0, trauma - (f.cover && !shot ? 7 : 0));
             s.health = Math.max(0, s.health - loss);
             if (loss > 0) {
-                const site=hitSite(wound.cut,wound.blunt,roll);
                 const scale=loss/trauma;
                 const injury=injure(s,site,wound.cut*scale,wound.blunt*scale);
                 log.push(site + (fracture(injury) ? '骨折' : injury.bleed ? '抓伤出血' : '挫伤'));
-            }
-            if (loss && s.gear['护甲']) {
-                const broken = wear(s,'护甲',0.05);
-                if (broken) log.push(broken);
             }
             log.push(rival.name + (shot ? '射击，健康 -' : '扑击，健康 -') + loss);
         } else log.push(rival.name + '的攻击落空');

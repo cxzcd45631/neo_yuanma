@@ -66,6 +66,22 @@ export const populationCaps = { global: 66, local: 6 };
 function countPopulation(s: World) {
     return s.dogs.length + s.roamers.length;
 }
+// Creature.SpawnNewCreature checks the summoner's faction on ring 3 and the origin.
+export function summon(s: World, id: number) {
+    const p = profile(id);
+    if (!p || countPopulation(s) >= populationCaps.global) return;
+    const zone = new Set([...ring(s,3).map(key),key(s)]);
+    const allies = s.roamers.filter(a => zone.has(key(a)) && profile(a.creature ?? a.kind)?.faction === 0);
+    if (allies.length + 1 >= populationCaps.local) return;
+    const a = makeActor({x:s.x,y:s.y},id);
+    let index=0;
+    do { a.uid='summon/'+s.turn+'/'+id+'/'+index++; } while (s.roamers.some(other=>other.uid===a.uid));
+    if (p.human) {
+        a.pack=looterPack(p.treasure);
+        if (a.attack?.name==='拳头') delete a.attack;
+    }
+    s.roamers.push(a);
+}
 function canSpawn(s: World, pos: Point, id: number) {
     if (countPopulation(s) >= populationCaps.global || forbidden.has(key(pos))) return false;
     const faction = profile(id)?.faction ?? id;
@@ -318,7 +334,7 @@ export const species = {
 
 export type Roamer = Point & { foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: { id: string; n: number }[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
-    attack?: { name: string; range: number; cut: number; blunt: number; morale: number } };
+    attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
     cost: (p: Point) => number;
     value: (item: Stack) => number;

@@ -26,7 +26,7 @@ type Kind = {
     weight: number;
 };
 export const kinds: Record<string, Kind> = {};
-export type AttackModeData = { ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
+export type AttackModeData = { transfer: boolean; penetration: number; ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
 export const attackModes = new Map<number, AttackModeData>();
 export const itemAttackModes = new Map<string, number[]>();
 let map: number[][], terrain: Row[];
@@ -50,13 +50,18 @@ export async function initWorld(
     conditions: Row[] = [],
 ) {
     for (const r of modes)
-        attackModes.set(+r.id, { ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
+        attackModes.set(+r.id, { transfer: r.bTransfer==='1', penetration: Number(r.nPenetration)||0, ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
             blunt: +r.fDamageBlunt, morale: +r.fMorale, type: +r.nType });
     for (const r of types) {
         searchProperties.set(r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties || '').split(',')));
         const ids = (r.aAttackModes ?? '').split(',').filter(Boolean).map((s) => +s.split('=')[1]);
         if (['28','30','60'].includes(r.nGroupID) && ids.some(id=>attackModes.get(id)?.type===1))
             slotsByItem[r.nGroupID+'.'+r.nSubgroupID]='手持';
+        if (/(^|,)(20|21)=/.test(r.aAttackModes ?? '') && ids.some(id=>{
+            const mode=attackModes.get(id);
+            return mode?.type===0 || mode?.ammo.some(cost=>cost.id===r.nGroupID+'.'+r.nSubgroupID);
+        }))
+            slotsByItem[r.nGroupID+'.'+r.nSubgroupID] ??= '手持';
         if (ids.length) itemAttackModes.set(r.nGroupID + '.' + r.nSubgroupID, ids);
     }
     map = maps
@@ -140,6 +145,8 @@ export function freshWorld() {
         turn: 1, combatSeconds: 0,
         core: 98.6, front: 58, cloud: 1, precipChance: 35, cloudChance: 35,
         fires: {} as Record<string, number>,
+        startedWithTalisman: false,
+        knownRecipes: [] as string[],
         ap: 5, movesPerTurn: 4,
         pack: [] as Stack[],
         ground: {} as Record<string, Stack[]>,
@@ -192,6 +199,15 @@ export function freshWorld() {
     };
 }
 export type World = ReturnType<typeof freshWorld>;
+
+// DM.as equips slots 11, 23 and 5. Legacy saves use freshWorld defaults only.
+export function startingWorld() {
+    const s = freshWorld();
+    s.gear['项链']='88.0';
+    s.gear['左手腕']='89.0';
+    s.startedWithTalisman=true;
+    return s;
+}
 export const location = (s: World) => s.x + ',' + s.y;
 export function ground(s: World) {
     return (s.ground[location(s)] ??= []);
@@ -314,15 +330,24 @@ export function insert(
 function containsGrid(item: Stack, grid: Stack[]): boolean {
     return item.inside === grid || !!item.inside?.some(child => containsGrid(child, grid));
 }
-export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number) {
+export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number, count = a.n) {
     const index = from.indexOf(a);
-    if (index < 0 || containsGrid(a, to)) return false;
-    // When lifting an item into an ancestor, remove it from the cloned tree
-    // before insertion. Otherwise the old nested copy survives the commit.
+    if (index < 0 || containsGrid(a, to) || !Number.isSafeInteger(count) || count < 1 || count > a.n) return false;
+    if (count < a.n && (a.inside?.length || a.components?.length || from === to)) return false;
+    const part = {...a, n: count, notes: a.notes?.slice(0,count)};
+    function deduct(list: Stack[]) {
+        const entry = list[index];
+        if (entry.n === count) list.splice(index,1);
+        else {
+            entry.n -= count;
+            entry.notes?.splice(0,count);
+        }
+    }
+    // Preserve aliases when lifting a stack from a nested container.
     const {source, next} = structuredClone({source: from, next: to});
-    source.splice(index, 1);
-    if (!insert(next, a.id, a.n, grid, x, y, a)) return false;
-    from.splice(from.indexOf(a), 1);
+    deduct(source);
+    if (!insert(next, a.id, count, grid, x, y, part)) return false;
+    deduct(from);
     to.splice(0, to.length, ...next);
     return true;
 }
@@ -410,6 +435,7 @@ export function fitsPack(s:World, a:Stack) {
 }
 export function equip(s: World, a: Stack) {
     let slot = slotsByItem[a.id];
+    if (slot==='左手腕' && s.gear[slot] && !s.gear['右手腕']) slot='右手腕';
     if (slot==='左手套' && s.gear[slot] && !s.gear['右手套']) slot='右手套';
     if (a.id==='50.6' && s.gear[slot] && !s.gear['右鞋']) slot='右鞋';
     const from = s.pack.includes(a) ? s.pack : ground(s);
@@ -834,7 +860,7 @@ export function exploreLab(s: World) {
 }
 export function shelter(s: World) {
     const tile = campOptions(s);
-    return campStats(tile.sites[tile.selected]);
+    return campStats(tile.sites[tile.selected],s);
 }
 // Condition 106 applies once after wounds tick. Rest (185) reduces both rates.
 export function metabolism(s: World, hours: number, out: boolean, resting: boolean) {
@@ -949,7 +975,7 @@ export function advance(s: World, activity: Activity, skills: string[] = [], sle
     }
     s.health = Math.min(100, Math.max(0, s.health));
     const load = burden(s);
-    s.ap = s.health && !unconscious(s) ? Math.max(0, 4 - deprivation(s) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 || s.core >= 106 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
+    s.ap = s.health && !unconscious(s) ? Math.max(0, 4 + trait(s,'fMovesPerTurnModifier') - deprivation(s) - Number(impaired) - [0, 1, 3, 4][load] - (s.core < 82.1 || s.core >= 106 ? 2 : s.core < 90.1 ? 1 : 0)) : 0;
     s.movesPerTurn = s.ap;
     if (s.health !== before) effects.push('健康 ' + (s.health > before ? '+' : '') + (s.health - before));
     s.message = [sleeping ? '睡眠一小时' : resting ? '休息一小时' : '新回合开始', ...effects].join(' · ');
