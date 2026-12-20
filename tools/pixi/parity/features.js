@@ -1,3 +1,9 @@
+import {lootUnconscious} from '../combat';
+import {confiscate} from '../places';
+import {mergePackages} from '../mods';
+import {succeeds} from '../combat';
+import {wear} from '../exploration';
+import {restock} from '../economy';
 import {markCamp,selectCamp,transferCamp} from '../camp';
 import {advance,mapActivity,characterLayers} from '../exploration';
 import {selectMusic} from '../soundtrack';
@@ -356,7 +362,7 @@ window.features=async()=>{
         check('local opinion',opinion(v,human)===standing(v,2)+5);
         const path={requires:[],counts:[],complexity:1,chance:0.35};
         let draws=0;
-        check('branch single draw',resolvePlace([{...path,target:2},{...path,target:3}],[],()=>{draws++;return 0.5}).target===3 && draws===1);
+        check('branch per candidate',resolvePlace([{...path,target:2},{...path,target:3}],[],()=>{draws++;return 0.5}).target===3 && draws===2);
         const late=freshWorld();
         applyCondition(late,841);
         late.turn=late.plot.flags[841];
@@ -575,6 +581,51 @@ window.features=async()=>{
         check('slot destroys contents',!destroyed.gear['上衣']&&!destroyed.loaded['上衣']&&!ground(destroyed).length);
         const dropped=freshWorld();dropped.gear['上衣']='78.4';dropped.loaded['上衣']=[item('98.1')];dropEquipment(dropped,11);
         check('drop preserves contents',!dropped.gear['上衣']&&ground(dropped).some(a=>a.inside?.[0]?.id==='98.1'));
+    }
+    {
+        const w=freshWorld(),c=item('16.0');
+        w.pack=[c,{...item('78.2'),components:[item('16.0')]}];
+        for(let i=0;i<13;i++)tickOwned(w);
+        check('corpse',w.pack.some(a=>a.id==='101.10'));
+        check('component time',w.pack.find(a=>a.id==='78.2')?.components[0]?.id==='101.10');
+        w.gear['上衣']='78.4';w.components['上衣']=[item('4.0')];
+        wear(w,'上衣',1);
+        check('natural break',ground(w).some(a=>a.id==='86.1')&&ground(w).some(a=>a.id==='4.0'));
+        restock(w);const shop=Object.values(w.shops)[0];restock(w);
+        check('restock guard',shop&&shop===Object.values(w.shops)[0]&&w.plot.flags[807]===w.turn+2);
+        check('ending music',selectMusic('ending')==='153_cueEnding01');
+        check('chance rules',succeeds(6,.5,0,0,0,()=>.4)&&!succeeds(4,2,0,.2,0,()=>.45));
+        const base={itemtypes:[],recipes:[]};
+        mergePackages(base,['one','two'].map(name=>({name,tables:{itemtypes:[{nGroupID:'1',nSubgroupID:'0'}],recipes:[{id:'1',result:'@{itemtypes:1.0}'}]}})));
+        check('isolated packages',base.recipes[0].result==='1.0'&&base.recipes[1].result==='2.0');
+        let draws=0;
+        const path={requires:[],counts:[],complexity:0,chance:.3};
+        check('independent encounter draws',resolvePlace([{...path,target:4},{...path,target:5}],[],()=>++draws===1?.9:.4)?.target===5);
+    }
+    {
+        const w=freshWorld(),npc={kind:2,hp:60,x:w.x,y:w.y,home:{x:20,y:164},pack:[{...item('102.6'),inside:[item('40.0')]}]};
+        chooseLoadout(npc);
+        w.plot.flags[733]=50;
+        transmit(w,npc,1,()=>0);
+        check('npc mask',!npc.diseases?.[733]);
+        npc.pack[0].inside[0].condition=.00001;
+        w.roamers=[npc];tickOwned(w);
+        transmit(w,npc,1,()=>0);
+        check('npc expired filter',npc.pack[0].inside[0].id==='40.1'&&npc.diseases?.[733]>w.turn);
+        w.pack=[item('46.0')];
+        check('reverse looting',lootUnconscious(w,npc)&&!w.pack.length&&npc.pack.some(a=>a.id==='46.0'));
+        const dog={hp:60,x:22,y:164,home:'22,164',diseases:{733:w.turn+1}};
+        w.dogs=[dog];w.turn++;
+        hourlyEquipmentAndWeather(w,[],()=>{});
+        check('dog disease clock',!(dog.diseases[733]<=w.turn));
+        const locker=freshWorld();
+        locker.pack=[{...item('26.11'),inside:[item('4.0')]}];
+        confiscate(locker,'98',false,false);
+        const saved=JSON.parse(JSON.stringify(locker));
+        confiscate(saved,'0',true,true);
+        check('locker save',!saved.lockerBox&&ground(saved).some(a=>a.id==='26.11'&&a.inside?.[0]?.id==='4.0'));
+        tickOwned(saved);
+        check('locker unpacks',ground(saved).some(a=>a.id==='4.0'));
     }
     return results;
 };

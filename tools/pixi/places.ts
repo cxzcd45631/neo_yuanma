@@ -2,6 +2,7 @@ import { battleRange, refreshTile, tickOwned } from './exploration';
 import { learnRecipe } from './crafting';
 import { shopEvent } from './economy';
 import { profile, standing } from './actors.ts';
+import {restock} from './economy';
 import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
@@ -25,7 +26,7 @@ const creatures = new Map<number,Row>();
 const itemProperties = new Map<string,Set<string>>();
 const equipRules = new Map<string,[string,number][]>();
 const possessRules = new Map<string,[string,number][]>();
-const dmcEntries:{encounter:number;image:string}[]=[];
+const dmcEntries:{x:number;y:number;encounter:number;image:string}[]=[];
 
 type ConditionRule = {
     fields:{name:string;value:number}[];
@@ -95,7 +96,7 @@ export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], 
     dmcEntries.length=0;
     for (const row of dmcRows) {
         const encounter=+row.nEncounterID;
-        if (encounter>1) dmcEntries.push({encounter,image:row.strImg});
+        if (encounter>1) dmcEntries.push({x:+row.nX,y:+row.nY,encounter,image:row.strImg});
     }
     for (const row of types) {
         const id=row.nGroupID+'.'+row.nSubgroupID;
@@ -455,16 +456,22 @@ export function placeChoices(s:World,id:number,skills:string[]):Route[] {
         if (path.target===id || !allowed(s,path.target)) continue;
         const stock=inventory(s,path);
         for (const key of [...skills,...event.props]) stock.set(key,1);
-        const matches=(index:number,remaining:Map<string,number>,chosen:string[])=>{
-            if (index===path.requires.length) {result.push({...path,requires:chosen});return;}
+        const counts:number[]=[];
+        const matches=(index:number,remaining:Map<string,number>,chosen:string[],need=path.counts[index],start=0)=>{
+            if (index===path.requires.length) {result.push({...path,requires:chosen,counts:[...counts]});return;}
             const key=path.requires[index];
             const options=key.includes('.') ? [key] : [...remaining.keys()].filter(k=>groups.get(key)?.has(k));
-            for (const id of options) {
-                const count=remaining.get(id)||0;
-                if (!kinds[id] || count<path.counts[index]) continue;
-                remaining.set(id,count-path.counts[index]);
-                matches(index+1,remaining,[...chosen,id]);
-                remaining.set(id,count);
+            for (let i=start;i<options.length;i++) {
+                const id=options[i],count=remaining.get(id)||0;
+                if (!kinds[id] || count<=0) continue;
+                for(let n=Math.min(need,count);n>0;n--){
+                    counts.push(n);
+                    remaining.set(id,count-n);
+                    if(n===need) matches(index+1,remaining,[...chosen,id]);
+                    else matches(index,remaining,[...chosen,id],need-n,i+1);
+                    remaining.set(id,count);
+                    counts.pop();
+                }
             }
         };
         matches(0,stock,[]);
@@ -477,11 +484,10 @@ export function resolvePlace(paths:Route[],selected:string[],roll=Math.random) {
         path.requires.filter((v,i)=>v===id && i<=index).length<=selected.filter(v=>v===id).length));
     if (!valid.length) return;
     const complexity=Math.max(...valid.map(path=>path.complexity));
-    const draw=roll();
     let chance=0;
     for (const path of valid.filter(path=>path.complexity===complexity)) {
         chance+=path.chance;
-        if (draw<chance) return path;
+        if (roll()<chance) return path;
     }
     return chance ? {requires:[],counts:[],target:1,chance:1,uses:0,hours:0,hexes:0,complexity:0} : undefined;
 }
@@ -658,16 +664,34 @@ function syncSkillFlags(s:World,skill:string,added:boolean) {
     s.reserve = Math.max(0,s.reserve + reserveLimit(s) - prior);
 }
 // Player.Confiscate checks parents first. A seized bag retains its entire tree.
-function confiscate(s: World, group: string, release: boolean) {
+export function confiscate(s: World, group: string, release: boolean,clear=false) {
     if (release) {
         const pending = pendingPlotLoot(s);
-        pending.push(...s.locker);
+        if(s.lockerBox || s.locker.length)pending.push({...s.lockerBox,id:'26.11',n:1,x:0,y:0,inside:s.locker,condition:1});
+        delete s.lockerBox;
         s.locker = [];
         collectPlotLoot(s);
         return;
     }
-    const matches = groups.get(group);
-    if (!matches) return;
+    const matches=groups.get(group);
+    if(!matches)return;
+    function findBox(list:Stack[]):Stack|undefined{
+        for(const item of list){
+            if(item.id==='26.11')return list.splice(list.indexOf(item),1)[0];
+            const nested=item.inside && findBox(item.inside);
+            if(nested)return nested;
+        }
+    }
+    if(!s.lockerBox){
+        for(const list of [s.pack,...Object.values(s.loaded),ground(s)]){
+            s.lockerBox=findBox(list);
+            if(s.lockerBox)break;
+        }
+        s.lockerBox??={id:'26.11',n:1,x:0,y:0};
+        s.locker.push(...s.lockerBox.inside??[]);
+        delete s.lockerBox.inside;
+    }
+    if(clear)s.locker=[];
     function scan(list: Stack[]) {
         for (const a of [...list]) {
             if (matches!.has(a.id)) {
@@ -773,7 +797,7 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
         } else if (name==='AddItemGround') {
             if (isAdd) for (const item of generateFinds(first,roll,false,0,false,false)) pendingPlotLoot(s).push(item);
         } else if (name==='Confiscate') {
-            if (isAdd) confiscate(s,first,args[1]==='1');
+            if (isAdd) confiscate(s,first,args[1]==='1',args[2]==='1');
         } else if (name==='EndGame') {
             if (isAdd) s.plot.ending=Number(first);
         } else if (name==='PassTime') {
@@ -785,6 +809,7 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
                 for (let i=0;i<hours;i++) {
                     tickOwned(s);
                     s.turn++;
+                    if((s.turn+5)%24===0) restock(s,roll);
                     expirePlotConditions(s,roll);
                 }
                 s.food=clampPercent(s.food-hours*100/168);
@@ -1223,7 +1248,28 @@ export function openingRange(s:World,bias:number,roll=Math.random) {
     const draw=bias>0.66?1-r*r:bias>0 && bias<=0.33?r*r:r;
     return Math.floor(min+draw*(max-min));
 }
-type Carrier={diseases?:Record<number,number>;hp?:number;symptoms?:number[];weak?:boolean;baseWeak?:boolean;activity?:string};
+type Carrier={pack?:{id:string;inside?:Stack[]}[];loadout?:Record<string,number>;timedGear?:Record<number,string>;diseases?:Record<number,number>;hp?:number;symptoms?:number[];weak?:boolean;baseWeak?:boolean;activity?:string};
+function wornRules(a:Carrier){
+    const rules=new Map<number,string>();
+    for(const [slot,index] of Object.entries(a.loadout??{})){
+        const item=a.pack?.[index]?.id;
+        if(item==='102.6'&&!a.pack?.[index].inside?.some(v=>v.id==='40.0'&&(v.condition??1)>0))continue;
+        if(item) for(const [target,id] of equipRules.get(item)??[])
+            if(id>0 && (!slotIndexes[slot] || slotIndexes[slot].includes(+target))) rules.set(id,item);
+    }
+    return rules;
+}
+export function infect(s:World,a:Carrier,id:number){
+    for(const effectId of [...wornRules(a).keys(),...Object.keys(a.diseases??{}).map(Number).filter(k=>a.diseases![k]>s.turn)])
+        if(conditionRules.get(effectId)?.effects.some(e=>e.name==='SetImmunity' && e.args.map(Number).includes(id))) return;
+    const timers=a.diseases??={};
+    timers[id]=s.turn+Number(conditions.get(id)?.fDuration);
+    for(const effect of conditionRules.get(id)?.effects??[]) if(effect.name==='ChainCondition')
+        for(const n of effect.args.map(Number)){
+            if(n<0) delete timers[-n];
+            else if(conditions.has(n)) timers[n]=s.turn+Number(conditions.get(n)!.fDuration);
+        }
+}
 const contagious=[619,620,731,732,733];
 export function exchangeDisease(s:World,a:Carrier,b:Carrier,range:number,roll=Math.random) {
     for (const id of contagious) {
@@ -1233,7 +1279,7 @@ export function exchangeDisease(s:World,a:Carrier,b:Carrier,range:number,roll=Ma
         if (first===((b.diseases?.[id]??0)>s.turn)) continue;
         const radius=+row.nTransferRange;
         const chance=radius>0?1-range/radius:Number(range===0);
-        if (chance>0 && roll()<chance) ((first?b:a).diseases??={})[id]=s.turn+Number(row.fDuration);
+        if (chance>0 && roll()<chance) infect(s,first?b:a,id);
     }
 }
 export function transmit(s:World,actor:Carrier,range:number,roll=Math.random) {
@@ -1245,12 +1291,15 @@ export function transmit(s:World,actor:Carrier,range:number,roll=Math.random) {
         const player=activeFlag(s,id),npc=timers[id]>s.turn;
         if (player===npc || chance<=0 || roll()>=chance) continue;
         if (npc) applyCondition(s,id,roll);
-        else timers[id]=s.turn+Number(row.fDuration);
+        else infect(s,actor,id);
     }
 }
 export function progressDisease(s:World,a:Carrier,roll=Math.random) {
-    if (!a.diseases) return;
-    const timers=a.diseases;
+    const timers=a.diseases??={};
+    const active=wornRules(a);
+    for(const id of Object.keys(a.timedGear??{}).map(Number)) if(!active.has(id)) delete timers[id];
+    for(const [id,item] of active) if(a.timedGear?.[id]!==item && Number(conditions.get(id)?.fDuration)>0) infect(s,a,id);
+    a.timedGear=Object.fromEntries(active);
     const refresh=()=>{
         const ids=Object.keys(timers).map(Number).filter(id=>conditions.has(id));
         a.symptoms=ids.filter(id=>+conditions.get(id)!.nTransferRange<0 && conditions.get(id)!.bDisplayGameOver==='1');

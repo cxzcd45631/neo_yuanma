@@ -48,6 +48,8 @@ import {
     mass,
     insert,
 } from './exploration';
+import {searchProperties} from './exploration';
+import {overlay,align,fly,enqueue,scrollLog} from './overlay';
 import type { Sprite } from 'pixi.js';
 import { app, draw, load, type Frame, type Draw } from './engine';
 import { input, bind, clearInput, type Actions } from './input';
@@ -160,7 +162,7 @@ function recordMessage(message:string) {
     const history=game.world.plot.messages??=[];
     const category=scene==='battle'?'战斗':scene==='cryo'?'剧情':scene==='body'?'医疗':scene==='craft'?'合成':scene==='bag'?'物品':'探索';
     const line='['+category+'] '+game.world.turn+' · '+message;
-    if (history[history.length-1]!==line) history.push(line);
+    if (history[history.length-1]!==line) {history.push(line);if(scene==='map2')enqueue(message,game.world);}
     if (history.length>150) history.shift();
 }
 function notify(message: string) {
@@ -190,6 +192,7 @@ function store(key: string, value: unknown) {
     }
 }
 function save(manual = false) {
+    if(game.world.health<=0)return false;
     return store(manual ? saveKey + '.manual' : saveKey, {...game,savedAt:Date.now()});
 }
 function resume(manual = false) {
@@ -278,6 +281,21 @@ function resize() {
     canvas.style.objectFit = 'fill';
     canvas.style.imageRendering = settings.filter ? 'auto' : 'pixelated';
 }
+const fades=new WeakMap<HTMLAudioElement,number>();
+function ambient(clip:HTMLAudioElement,level:number){
+    const old=fades.get(clip);
+    if(old!==undefined)cancelAnimationFrame(old);
+    if(!level && clip.paused)return;
+    if(clip.paused){clip.volume=0;clip.play().catch(()=>{});}
+    const from=clip.volume,start=performance.now();
+    function step(now:number){
+        const t=Math.max(0,Math.min(1,(now-start)/600));
+        clip.volume=from+(level-from)*t;
+        if(t<1)fades.set(clip,requestAnimationFrame(step));
+        else if(!level)clip.pause();
+    }
+    fades.set(clip,requestAnimationFrame(step));
+}
 function audio() {
     const [master, bgm, fx] = settings.levels;
     sound.volume = settings.mute ? 0 : (master * fx) / 10000;
@@ -285,16 +303,15 @@ function audio() {
     if (music.volume && ['menu2', 'options', 'pause'].includes(scene)) music.play().catch(() => {});
     else music.pause();
     const s=game.world;
-    const hour=(s.turn+5)%24;
+    const hour=sky(s).hour;
     const track=['menu2','pause','options','new2','cryo'].includes(scene) ? '' :
-        s.cloud===2 ? 'rain' : s.x>=55 && s.y>=190 && s.y<=199 ? 'city' :
+        terrainCode(s)===20 ? 'city' :
         hour<6 || hour>=20 ? 'night' : 'day';
     score(track?terrainCode(s)===20?'city':'wild':'off',music.volume);
     for (const [key,clip] of Object.entries(sounds)) {
-        clip.volume=sound.volume*(clip.loop?0.28:0.7);
-        if (!clip.loop) continue;
-        if (key!==track || !clip.volume) clip.pause();
-        else if (clip.paused) clip.play().catch(()=>{});
+        if(!clip.loop){clip.volume=sound.volume*0.7;continue;}
+        const active=key===track || (key==='rain' && track && s.cloud===2);
+        ambient(clip,active?sound.volume*0.28:0);
     }
 }
 function syncSearch() {
@@ -307,9 +324,17 @@ function syncSearch() {
 }
 let arranging = false;
 let sleepHours = 0;
-let wakeTimer = 0;
+let wakeTimer = 0,restTimer=0;
+function restLoop(){
+    const s=game.world;
+    if(scene!=='camp'||s.fight||dialog.open||!s.health)return;
+    if(busy){restTimer=window.setTimeout(restLoop,200);return;}
+    if([...s.dogs,...s.roamers].some(a=>mapDistance(s,a)<=1)) {restTimer=0;return notify('发现附近生物，停止歇息');}
+    endTurn('rest');
+    if(scene==='camp'&&s.health&&!s.fight) restTimer=window.setTimeout(restLoop,1100);
+}
 function stopSleep() {
-    clearTimeout(wakeTimer);
+    clearTimeout(wakeTimer);clearTimeout(restTimer);restTimer=0;
     sleepHours = 0;
 }
 type TradeView={dest:Destination;pages:number[];selected?:{item:Stack;buy:boolean};count:number};
@@ -407,6 +432,8 @@ function shopPanel(view:TradeView) {
 }
 
 function go(id: string) {
+    cityOpen=false;
+    if(id==='menu2')for(const camera of cameras)camera.x=camera.y=0;
     if (id!=='bag') {takeMode=false;heldMode='';}
     if (id!=='craft') {preferred=craftFrom=undefined;sourceList=undefined;}
     recordMessage(game.world?.message);
@@ -419,6 +446,7 @@ function go(id: string) {
     stopSleep();
     openBag = undefined;
     if (id === 'craft') {
+        quickPage=0;
         chosen = [];
         recipeIndex = -1;
         recipeTab = false;
@@ -668,7 +696,19 @@ function skillGrid() {
         });
     }
 }
+function portrait(s:World,body:HTMLElement){
+    const box=document.createElement('div');
+    box.style.cssText='position:relative;width:160px;height:124px;margin:auto';
+    for(const image of characterLayers(s)){
+        const art=document.createElement('img');
+        art.src='../../img/'+encodeURIComponent(image);
+        art.style.cssText='position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;margin:0';
+        box.append(art);
+    }
+    body.prepend(box);
+}
 function endingScreen(s: World) {
+    music.pause();score('ending',music.volume);
     const ending = encounters.get(s.plot.ending);
     modal('');
     dialog.classList.add('ending');
@@ -697,13 +737,22 @@ function endingScreen(s: World) {
         route.textContent='最近经历 · '+s.plot.history.slice(-6).map(id=>encounters.get(id)?.title).filter(Boolean).join(' → ');
         body.appendChild(route);
     }
-    const close = dialog.querySelector('button')!;
+    portrait(s,body);
+    const states=document.createElement('small');
+    states.textContent='状态 · '+statusRows(s,'bDisplayGameOver').map(r=>r.name).join('、');
+    body.append(states);
+    const report=body.innerText;
+    const copy=document.createElement('button');
+    copy.textContent='复制结局';
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(report);copy.textContent='已复制'}catch{prompt('复制结局',report)}};
+    body.append(copy);
+    const close = dialog.querySelector('button:not(p button)')!;
     const original = close.textContent;
     close.textContent = '返回主菜单';
     body.scrollTop = 0;
     dialog.onclose = () => {
         close.textContent = original;
-        dialog.classList.remove('ending');
+        dialog.classList.remove('ending');audio();
     };
 }
 
@@ -915,7 +964,8 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
         cost: point => terrainCost({...point,plot:s.plot}),
         threat: threatOf(s) + trait(s,'m_fMorale',game.skills),
         value: item => price(item),
-        canCarry:(a,item)=>mass(item)+(a.pack??[]).reduce((n,b)=>n+mass(b as Stack),0)<=100,
+        campSight:site=>campStats(site,s).visibility,
+        canCarry:(a,item)=>!searchProperties.get(item.id)?.has('77') && mass(item)+(a.pack??[]).reduce((n,b)=>n+mass(b as Stack),0)<=100,
         deposit: (home, item) => {
             const floor = structuredClone(s.ground[key(home)] ?? []);
             if (!insert(floor, item.id, item.n, false, undefined, undefined, item)) return false;
@@ -968,11 +1018,15 @@ function survival() {
     const { phase, hour, air, weather } = sky(s);
     const status = thermalState(s.core);
     const celsius = (f: number) => ((f - 32) / 1.8).toFixed(1) + '℃';
-    const detail = hour + ':00 ' + weather + ' ' + celsius(air) + '  体温 ' + celsius(s.core) + (s.searchAllergy ? '  鼻敏感' : '');
+    const detail = hour + ':00 ' + (s.forecast||weather) + ' ' + celsius(air) + '  体温 ' + celsius(s.core) + (s.searchAllergy ? '  鼻敏感' : '');
     const fire = s.fires[tileKey(s)] ?? 0;
     const skyIcon = frame.elements.find(e => e.image?.startsWith('x2_Sky'));
     if (skyIcon) {
-        skyIcon.image = 'x2_Sky' + (s.cloud ? 'Cloud' : phase === 'Night' ? 'Night' : 'Day') + '.png';
+        skyIcon.image='x2_Sky'+(phase==='Night'?'Night':'Day')+'.png';
+        if(s.cloud || s.forecast==='局部多云'){
+            const cloud=add('x2_SkyCloud.png',1278,0,82,68);
+            cloud.alpha=s.cloud?0.9:0.45;action(cloud,detail,()=>notify(detail));
+        }
         action(skyIcon, detail, () => notify(detail));
         if (s.cloud === 2) {
             const overlay = add(air <= 32 ? 'x2_SkySnow.png' : 'x2_SkyRain.png', 1278, 0, 82, 68);
@@ -1148,6 +1202,11 @@ function survival() {
         label('Shift 点击地面食物或水可直接食用。', 514, 290, 695, 40).text!.size = 24;
     for (const [i, mode] of (['sleep', 'rest'] as const).entries()) {
         const x = 520 + 290 * i;
+        if(mode==='rest'){
+            const repeat=label('连续歇息',1010,348,175,40);
+            repeat.background='#354339';repeat.solid=true;
+            action(repeat,'空格停止，发现附近生物自动中断',restLoop);
+        }
         const e = add('btn_main_' + mode + '.png', x, 348, 126, 40);
         e.scaleImage = true;
         action(e, mode === 'sleep' ? '睡眠一小时' : '休息一小时', () => endTurn(mode));
@@ -1307,12 +1366,17 @@ async function searchPanel() {
         }
     }
 }
-let mapScale=0.25;
+let mapScale=0.25,cityOpen=false,cityX=0,cityY=0;
+const cameras=[{x:0,y:0},{x:0,y:0}];
+let quickPage=0;
+let makeCurrent:(()=>void)|undefined;
 function landscape(mini: boolean) {
     const s = game.world;
     const ui = frame.elements.filter((e) => e.order >= (mini ? 4 : 10));
     frame.elements = [];
-    const scale = mini ? mapScale : 1;
+    const scale = mini ? mapScale : 1,pan=cameras[+mini];
+    const visited=s.visitedHexes??=[];
+    if(!visited.includes(key(s))) visited.push(key(s));
     const cells: NonNullable<Frame['maps']>[number]['cells'] = [];
     frame.maps = [
         {
@@ -1328,7 +1392,7 @@ function landscape(mini: boolean) {
     const detection = 0.5 + trait(s,'BaseDetectionLevel',game.skills);
     const minimum = minimumLight(s,game.skills);
     const period = sky(s).period;
-    for (const t of nearby(s, mini, game.skills,scale)) {
+    for (const t of nearby(s, mini, game.skills,scale,pan)) {
         const { dx, dy, code, type, distance } = t;
         const known = t.visible || s.seen.includes(key(t));
         if (known) cells.push({
@@ -1340,6 +1404,10 @@ function landscape(mini: boolean) {
             x: dx,
             y: dy,
         });
+        if(!mini && known){
+            if(s.ground[key(t)]?.some(a=>price(a)>0)) add(visited.includes(key(t))?'IcoOldItems.png':'IcoNewItems.png',715+dx,263+dy,20,20).scaleImage=true;
+            if(s.searchLocations[key(t)]?.length) add('IcoSearch.png',778+dx,263+dy,20,20).scaleImage=true;
+        }
         const dog = s.dogs.find(d => d.x === t.x && d.y === t.y);
         const occupants=s.roamers.filter(a=>key(a)===key(t) && a.hp!==0).sort((a,b)=>leadership(b)-leadership(a));
         const actor = occupants[0];
@@ -1362,7 +1430,7 @@ function landscape(mini: boolean) {
         if (!mini && trail && t.visible && distance <= 1 && trail.strength > trackThreshold) {
             const dir = 2 * (trail.to.x - t.x) + (trail.to.y & 1) - (t.y & 1);
             const arrow = trail.to.y < t.y ? ['↖','↑','↗'] : ['↙','↓','↘'];
-            hint = '狗人足迹 ' + arrow[dir+1] + ' · ' + trail.age + ' 小时前';
+            hint = (trail.owner??'狗人')+'足迹 ' + arrow[dir+1] + ' · ' + trail.age + ' 小时前';
             const mark = add('IcoTracks0' + Math.min(5, trail.age + 1) + '.png', 721 + dx, 288 + dy, 20, 20);
             if (distance > 1) action(mark, hint, () => notify(hint));
         }
@@ -1418,7 +1486,7 @@ function landscape(mini: boolean) {
                     s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
                         s.fight.visible ? '发现' + foeName + '。' : '附近有动静，侦查或逃跑。';
                 }
-                cue('walk');
+                pan.x=pan.y=0;cue('walk');
                 takeStep(s, t, Number(type.nTerrainCost), game.skills, burden(s));
                 limitDarkTravel(s, game.skills);
                 if (s.fight) {
@@ -1441,21 +1509,21 @@ function landscape(mini: boolean) {
         );
     }
     for (const image of characterLayers(s)) {
-        const e = add(image, 760 - 50 * scale, 300 - 47 * scale, 100 * scale, 77 * scale);
+        const e = add(image, 760 - (50+pan.x) * scale, 300 - (47+pan.y) * scale, 100 * scale, 77 * scale);
         e.scaleImage = mini;
     }
     for (const position of Object.keys(s.campMarkers??{})) {
         const [x,y]=position.split(',').map(Number);
-        const left=760+(2*(x-s.x)+(y&1)-(s.y&1))*80*scale;
-        const top=300+(y-s.y)*20*scale;
+        const left=760+(2*(x-s.x)+(y&1)-(s.y&1))*80*scale-pan.x*scale;
+        const top=300+(y-s.y)*20*scale-pan.y*scale;
         if (left<90 || left>1250 || top<48 || top>624) continue;
         const size=mini?16:26;
         add('IcoCamp.png',left-size/2,top-size,size,size).scaleImage=true;
     }
     for (const [position,title] of Object.entries({...s.plot.personalMarkers,...s.plot.markers})) {
         const [x,y]=position.split(',').map(Number);
-        const left=760+(2*(x-s.x)+(y&1)-(s.y&1))*80*scale;
-        const top=300+(y-s.y)*20*scale;
+        const left=760+(2*(x-s.x)+(y&1)-(s.y&1))*80*scale-pan.x*scale;
+        const top=300+(y-s.y)*20*scale-pan.y*scale;
         if (left<105 || left>1240 || top<60 || top>620 || (!mini && position!==tileKey(s))) continue;
         const badge=label(title,left-65,top-56,200,30,0xffd079);
         badge.text!.size=20;
@@ -1505,12 +1573,34 @@ function landscape(mini: boolean) {
         });
     }
     if (!mini && terrainCode(s)===20) {
+        if(cityOpen){
+            const map=add('DMCGate11.png',110-cityX,45-cityY,1478,1074);
+            map.scaleImage=true;map.solid=true;
+            action(map,'方向键平移城区',()=>{});
+            const used=new Map<string,number>();
+            for(const entry of dmcChoices(s)){
+                const pos=entry.x+','+entry.y,n=used.get(pos)??0;
+                used.set(pos,n+1);
+                const x=110+entry.x*2-cityX,y=45+entry.y*2-cityY+n*40;
+                const spot=label(entry.label,x,y,146,36);
+                spot.text!.size=20;spot.background='#203b32';spot.solid=true;
+                action(spot,entry.label,()=>{
+                    if(!enterPlace(s,entry.encounter))return notify('目前无法前往');
+                    cityOpen=false;game.selected=[];showPlace(entry.encounter);
+                });
+            }
+            const close=label('返回 · 方向键平移',1060,48,245,42);
+            close.solid=true;close.background='#263932';
+            action(close,'关闭城区地图',()=>{cityOpen=false;refresh()});
+            return;
+        }
         // GUIDMC's downtown hub. The original map screen is replaced by seven
         // data-driven place buttons; the port keeps the map visible and overlays
         // the same entry points in the free right-hand column.
         label(' ',990,58,345,438).background='#17211d';
         const title=label('底特律市中心',1010,68,300,38,0xffd079);
-        title.text!.size=30;
+        title.text!.size=26;title.text!.value+=' · 打开地图';title.solid=true;
+        action(title,'查看城区地图',()=>{cityOpen=true;refresh()});
         const entries=dmcChoices(s);
         entries.forEach((entry,index)=>{
             const button=label(entry.label,1010,116+index*46,304,38,0xe8e2c7);
@@ -1605,6 +1695,7 @@ function cargoPanel() {
             } else if (into ? !container || !storeInside(container,a,list,col,row,count,rotation)
                             : !transferItem(s,a,list,floor,false,col,row,count,rotation)) return notify('容器不兼容或空间不足。');
             playItem(a.id,1);
+            if(col===undefined)fly(kinds[a.id].image,icon.x,icon.y,into?505:75,into?155:45);
             changed();
         }
         action(icon,itemName(a)+' · '+mass(a).toFixed(2)+' kg · A/D 旋转'+splitHint(a),(shift,ctrl)=>transfer(outside,undefined,undefined,transferCount(a,shift,ctrl)),(px,py,rotation)=>{
@@ -1905,6 +1996,7 @@ function inventory() {
                     if (!pack && !fitsPack(s,a)) return notify('背包不兼容，请使用合适的容器。');
                     if (!transferItem(s,a, list, pack ? ground(s) : carried, pack ? false : size, undefined, undefined, count))
                         return notify('空间不足。');
+                    fly(kinds[a.id].image,e.x,e.y,pack?75:925,55);
                     changed();
                 },
                 (px, py,rotation) => {
@@ -1984,6 +2076,7 @@ async function crafting() {
     const s = game.world;
     const skills = game.skills;
     const counts = stock(s, skills);
+    makeCurrent=undefined;
     const recipes = book.map(r=>r.secret && s.knownRecipes.includes(r.id!)?{...r,name:r.secret}:r);
     for (const a of [...ground(s), ...s.pack]) {
         const undo = reverseRecipe(a);
@@ -1994,10 +2087,11 @@ async function crafting() {
         const id=preferred.id;
         craftFrom=undefined;
         const matches=recipes.filter(r=>r.parts.some(p=>p.ids.includes(id)));
-        const selected=matches.find(r=>planRecipe(s,r,skills,preferred)?.flat().includes(id))??matches[0];
+        const match=matches.map(r=>autoRecipe(s,r,skills,preferred)).find(Boolean);
+        const selected=match?recipes.find(r=>r.id===match.recipe.id):matches[0];
         if (selected) {
             recipeIndex=recipes.indexOf(selected);
-            chosen=planRecipe(s,selected,skills,preferred)??[];
+            chosen=match?.plan??[];
         } else notify('没有对应配方。');
     }
     const recipe = recipes[recipeIndex];
@@ -2064,6 +2158,17 @@ async function crafting() {
                 refresh();
             });
         }
+    }
+    const known=s.knownRecipes.map(id=>recipes.findIndex(r=>r.id===id)).filter(i=>i>=0);
+    const pageCount=Math.ceil(known.length/6);
+    if(pageCount){
+        quickPage%=pageCount;
+        known.slice(quickPage*6,quickPage*6+6).forEach((i,n)=>{
+            const r=recipes[i];
+            const b=button(r.name.slice(0,5),664+94*n,578,91,32,r.name,()=>select(i),recipeIndex===i);
+            b.text!.size=16;
+        });
+        if(pageCount>1)button('›',1230,578,48,32,'下一页已学配方',()=>{quickPage=(quickPage+1)%pageCount;refresh()});
     }
     if (recipeTab) {
         const rows = recipes
@@ -2202,10 +2307,11 @@ async function crafting() {
             e.solid = e.scaleImage = true;
             action(e, name, () => {
                 const fits = (r: typeof recipe) => r.parts.some((p) => p.ids.includes(id));
-                const index = recipe && fits(recipe) ? recipeIndex : recipes.findIndex(fits);
+                const alt=recipe && autoRecipe(s,recipe,skills,preferred);
+                const index=alt?.plan.flat().includes(id)?recipes.findIndex(r=>r.id===alt.recipe.id):recipe && fits(recipe)?recipeIndex:recipes.findIndex(fits);
                 if (index < 0) return notify('当前配方暂不使用该素材。');
                 if (index !== recipeIndex) preferred=undefined;
-                if (index !== recipeIndex) chosen = planRecipe(s, recipes[index], skills) ?? [];
+                if (index !== recipeIndex) chosen = alt && alt.recipe.id===recipes[index].id?alt.plan:planRecipe(s,recipes[index],skills)??[];
                 recipeIndex = index;
                 const slot = recipes[index].parts.findIndex((p) => p.ids.includes(id));
                 chosen[slot] = Array(recipes[index].parts[slot].count).fill(id);
@@ -2323,6 +2429,7 @@ async function crafting() {
         chosen = [];
         changed();
     };
+    makeCurrent=make;
     action(add('x2_btn_confirm.png', 1170, 258, 126, 52), '确认制作', make);
     const yields=matchingYields(recipes,recipe,chosen);
     const current=yields.findIndex(entry=>entry.index===recipeIndex);
@@ -2343,7 +2450,7 @@ async function crafting() {
     outputs.forEach((name, i) => {
         const cols = outputs.length > 3 ? 2 : 1;
         const w = 650 / cols,
-            h = Math.floor(215 / Math.ceil(outputs.length / cols));
+            h = Math.floor(180 / Math.ceil(outputs.length / cols));
         const x = 660 + (i % cols) * w,
             y = 394 + Math.floor(i / cols) * h;
         const id = (recipe.temporary??recipe.preview)?.split(',')[i]?.split('x')[0] ?? recipe.output;
@@ -2364,10 +2471,12 @@ function deathSummary(s:World,title:string) {
     return [title,stats,'','身体状态',...states,...s.wounds.map(w=>w.site+' 伤口'),'','冒险日志',...log].join('\n');
 }
 function showDeath(s:World,title:string) {
+    localStorage.removeItem(saveKey);
     music.pause();
     score('death',music.volume);
     const report=deathSummary(s,title);
     modal(report);
+    portrait(s,dialog.querySelector('p')!);
     const copy=document.createElement('button');
     copy.type='button';copy.textContent='复制结算与日志';
     copy.onclick=async()=>{
@@ -2443,6 +2552,7 @@ function battle() {
         id==='reload' ? {name:'装填一发',image:'x2_ItmEncTime.png'} : id === 'wait' ? { name: '等待', image: 'x2_ItmEncTime.png' } : items.get('90.' + id)!;
     const shot=rangedMode(s);
     const activeWeapon=activeMode(s).name;
+    const tier=(v:number)=>v<0.33?'低':v<0.66?'中':'高';
     const title = f.choice==='41' && shot ? shot.name : f.choice ? info(f.choice).name : '战斗';
     const fields: Record<number, string> = {
         6: '行动点: ' + s.ap.toFixed(2) + '/4',
@@ -2451,9 +2561,9 @@ function battle() {
         85: title + '\n\n\n' + (f.cover ? '有' : '无') + '\n?\n' + activeWeapon,
         86: (f.down?'倒地 ':f.hidden?'潜行 ':'状态: ')+'健康 ' + s.health + '\n' + (f.ambush ? '伏击机会' : '精神 ' + Math.round(s.energy)),
         90: f.visible ? rival.name : '?',
-        92: f.visible ? f.last + '\n\n\n无\n是\n' + attackName : '\n\n\n?\n否\n?',
+        92: f.visible ? f.last + '\n\n\n'+(f.enemyCover?tier(f.coverLevel??0):'无')+'\n是\n' + attackName : '\n\n\n?\n否\n?',
         93: f.visible ? (f.prone?'倒地 ':f.blinded?'视力受损 ':f.yielding?'请求投降 ':'状态: ')+'健康 ' + f.hp + (f.morale === undefined ? '' : f.morale < 0 ? '  怯战' : '  好战') : '状态: ?',
-        98: (f.visible ? f.range : '?') + '\n\n低\n艰难',
+        98: (f.visible ? f.range : '?') + '\n\n'+tier(f.coverLevel??0)+'\n'+((f.terrainRisk??0)<0.33?'平坦':(f.terrainRisk??0)<0.66?'艰难':'险恶'),
     };
     for (const e of frame.elements) {
         if (e.order === 96) e.tile = terrainCode(s);
@@ -2666,6 +2776,12 @@ async function world() {
         }
     }
     if (scene === 'vehicle') cargoPanel();
+    const mode=activeMode(s);
+    if(mode.image) {
+        const icon=add(mode.image,954,633,38,38);
+        icon.scaleImage=true;
+        action(icon,mode.name+' · 切换攻击方式',()=>{if(cycleAttack(s,1))changed()});
+    }
     for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + activeMode(s).name;
     if (scene === 'body') medicalPanel();
     if (scene === 'traits') skillGrid();
@@ -2742,6 +2858,7 @@ async function refresh() {
         const sprites = new Map<Draw, Sprite>();
         await draw(scene, frame, 'live', sprites);
         await bind(actions, sprites);
+        overlay(app.canvas as HTMLCanvasElement,scene,game.world,cameras[0]);
         for (const [e, sprite] of sprites) {
             const layer = e.image?.match(/^titleScroll(.*)\.png$/)?.[1];
             if (layer && speeds[layer]) strips.push({ sprite, speed: speeds[layer], second: e.x < 0 });
@@ -2785,7 +2902,7 @@ async function start() {
         if (busy || market || incapacitated() || !['map2','minimap'].includes(scene)) return;
         if (x<90 || x>1250 || y<48 || y>624) return;
         const s=game.world,mini=scene==='minimap',scale=mini?mapScale:1;
-        const target=nearby(s,mini,game.skills,scale).find(t=>{
+        const target=nearby(s,mini,game.skills,scale,cameras[+mini]).find(t=>{
             const dx=Math.abs((x-760)/scale-t.dx),dy=Math.abs((y-300)/scale-t.dy);
             return dy<=20 && dx+dy<=50;
         });
@@ -2796,7 +2913,10 @@ async function start() {
         changed();
     });
     resize();
-    window.onresize = resize;
+    window.onresize=()=>{resize();align()};
+    app.canvas.addEventListener('wheel',(e:WheelEvent)=>{
+        if(scene==='map2'&&!dialog.open&&!e.buttons)scrollLog(-Math.sign(e.deltaY));
+    });
     app.canvas.addEventListener('pointerdown', () => {
         audio();
         if (sound.volume) {
@@ -2815,6 +2935,34 @@ async function start() {
     window.addEventListener('blur',()=>{heldMode='';updateMode();});
     window.addEventListener('keydown', (e) => {
         if (busy || dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        if(e.key===' '&&restTimer){e.preventDefault();stopSleep();return notify('停止歇息')}
+        if(scene==='map2'||scene==='minimap'){
+            const pan=cameras[+(scene==='minimap')];
+            if(cityOpen&&e.key==='Escape'){cityOpen=false;return refresh()}
+            const arrows:Record<string,number[]>={ArrowLeft:[-80,0],ArrowRight:[80,0],ArrowUp:[0,-60],ArrowDown:[0,60],Home:[-pan.x,-pan.y]};
+            if(!e.shiftKey && ['w','a','s','d'].includes(e.key.toLowerCase())){
+                const direction=({w:'ArrowUp',s:'ArrowDown',a:'ArrowLeft',d:'ArrowRight'} as Record<string,string>)[e.key.toLowerCase()];
+                if(cityOpen || !shortcuts[e.key.toLowerCase()])arrows[e.key]=arrows[direction];
+            }
+            if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();return scrollLog(e.key==='PageUp'?1:-1)}
+            if(arrows[e.key]){
+                e.preventDefault();
+                const [x,y]=arrows[e.key];
+                if(cityOpen){cityX=Math.max(0,Math.min(620,cityX+x));cityY=Math.max(0,Math.min(490,cityY+y))}
+                else {pan.x+=x;pan.y+=y}
+                return refresh();
+            }
+        }
+        if(!incapacitated()&&!market&&e.key===' '&&['battle','new2','cryo','craft'].includes(scene)){
+            e.preventDefault();
+            if(scene==='battle')return fightTurn();
+            if(scene==='craft'){
+                if(chosen.length)return makeCurrent?.();
+                recipeIndex=-1;preferred=undefined;return refresh();
+            }
+            return confirmChoice();
+        }
+        if(e.key==='F1'&&!e.shiftKey){e.preventDefault();if(scene!=='menu2')go(scene==='pause'?game.scene:'pause');return}
         if (incapacitated()) {
             if (e.key === ' ') { e.preventDefault(); waitForRecovery(); }
             else if (e.key === 'Escape') go('pause');

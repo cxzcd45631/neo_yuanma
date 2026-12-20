@@ -35,12 +35,21 @@ export function price(a:Stack,n=a.n,buy=false):number {
 }
 
 // Keep merchandise out of the player's ground inventory, including during story events.
+export function restock(s:World,roll=Math.random){
+    if(s.plot.flags[807]===-1 || s.plot.flags[807]>s.turn) return;
+    for(const shop of shops.values()) {
+        const items:Stack[]=[];
+        for(const a of generateFinds(shop.table,roll)) insert(items,a.id,a.n,false,undefined,undefined,a);
+        s.shops[shop.id]={day:Math.floor((s.turn+5)/24),items};
+    }
+    s.plot.flags[807]=s.turn+2;
+}
 export function inventoryAt(s:World,roll=Math.random) {
     const shop=shopAt(s);
     if (!shop) return;
     const day=Math.floor((s.turn+5)/24);
     const existing=s.shops[shop.id];
-    if (existing?.day===day) return existing.items;
+    if (existing && (existing.day===day || s.plot.flags[807]===-1 || s.plot.flags[807]>s.turn)) return existing.items;
     const items:Stack[]=[];
     for (const a of generateFinds(shop.table,roll))
         insert(items,a.id,a.n,false,undefined,undefined,a);

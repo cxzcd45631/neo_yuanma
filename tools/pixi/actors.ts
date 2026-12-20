@@ -90,6 +90,14 @@ export function coordinate(actors:Roamer[]) {
             }
         }
     }
+    // Adjacent awake scouts share a leader without merging distant groups.
+    for(const a of actors){
+        if(leaders.has(a)||a.sleepLeft||a.hp===0||a.blinded)continue;
+        const faction=profile(a.creature??a.kind)?.faction??a.kind;
+        const leader=actors.find(b=>!b.sleepLeft&&b.hp!==0&&!b.blinded&&distance(a,b)===1&&
+            (profile(b.creature??b.kind)?.faction??b.kind)===faction&&leadership(b)>leadership(a));
+        if(leader)leaders.set(a,leader);
+    }
     return leaders;
 }
 export function standing(s:World,id:number) {

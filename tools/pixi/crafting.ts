@@ -210,11 +210,11 @@ export function autoRecipe(s:World,r:Recipe,skills:string[]=[],preferred?:Stack)
 // Match the exact items already selected, including repeated IDs. Never turn a
 // tool into consumable material when browsing another result.
 export function matchingYields(recipes:Recipe[],source:Recipe,groups:string[][]) {
-    if (source.id?.startsWith('undo/') || source.parts.some((p,i)=>groups[i]?.length!==p.count)) return [];
+    if (source.parts.some((p,i)=>groups[i]?.length!==p.count)) return [];
     const items=source.parts.flatMap((p,i)=>groups[i].map(id=>({id,tool:!!p.tool})));
     const matches:{index:number;plan:string[][]}[]=[];
     recipes.forEach((r,index)=>{
-        if (r.id?.startsWith('undo/') || r.parts.reduce((n,p)=>n+p.count,0)!==items.length) return;
+        if (r.parts.reduce((n,p)=>n+p.count,0)!==items.length) return;
         const owners=items.map(()=>-1);
         function assign(part:number,seen:Set<number>):boolean {
             const p=r.parts[part];

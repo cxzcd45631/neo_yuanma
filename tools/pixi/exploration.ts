@@ -1,13 +1,14 @@
-import { syncEquipmentTimers, expirePlotConditions, learnCarriedRecipes, progressDisease, transmit } from './places';
-import type { Inventory } from './economy';
+import { foreignBodyRule,syncEquipmentTimers, expirePlotConditions, learnCarriedRecipes, progressDisease, transmit } from './places';
+import {params} from './climate';
+import {restock,type Inventory} from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality, thermalCondition } from './needs';
 import { markCamp, campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
-import { accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { ageFilter,accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { profile } from './actors';
 import { distance, fieldOfView, trackingState, bindFieldRules, setLooterPack, key, species, type Roamer } from './tracking';
 import { feedRoamer, decay, illness, foodNames, cooking } from './provisions';
-import { disabledLimb, usableHand, healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
+import { slots,disabledLimb, usableHand, healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, initLayers, sky, weatherTick } from './climate';
 import { readRecipes, craft, book, planRecipe, reverseRecipe } from './crafting';
 export { book, planRecipe, craft } from './crafting';
@@ -18,7 +19,7 @@ type Kind = {
     value: number;
     decay: number;
     locked:boolean;depth:number;use: number;
-    onBreak?: string;
+    natural?:string; onBreak?: string;
     hour: number;
     capacity?: [number, number];
     name: string;
@@ -29,7 +30,7 @@ type Kind = {
     weight: number;
 };
 export const kinds: Record<string, Kind> = {};
-export type AttackModeData = { sound?:string; self?:string; transfer: boolean; penetration: number; ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
+export type AttackModeData = { image?:string;sound?:string; self?:string; transfer: boolean; penetration: number; ammo: ReturnType<typeof requirements>; name: string; range: number; cut: number; blunt: number; morale: number; type: number };
 export const attackModes = new Map<number, AttackModeData>();
 export const itemAttackModes = new Map<string, number[]>();
 let map: number[][], terrain: Row[];
@@ -37,7 +38,7 @@ let map: number[][], terrain: Row[];
 export const searchText = new Map<number,string>();
 const places = new Map<string, Row>();
 const searchEncounters = new Map<string, Row>();
-const searchProperties = new Map<string, Set<string>>();
+export const searchProperties = new Map<string, Set<string>>();
 const searchIngredients = new Map<string, Row>();
 const searchSites = new Map<string, { key: string; name: string; image: string; encounter: string }>();
 export async function initWorld(
@@ -53,7 +54,7 @@ export async function initWorld(
     conditions: Row[] = [],
 ) {
     for (const r of modes)
-        attackModes.set(+r.id, {sound:r.strSnd,self:r.vAttackerConditions, transfer: r.bTransfer==='1', penetration: Number(r.nPenetration)||0, ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
+        attackModes.set(+r.id, {image:r.strIMG,sound:r.strSnd,self:r.vAttackerConditions, transfer: r.bTransfer==='1', penetration: Number(r.nPenetration)||0, ammo: requirements(r.strChargeProfiles), name: r.strName, range: +r.nRange, cut: +r.fDamageCut,
             blunt: +r.fDamageBlunt, morale: +r.fMorale, type: +r.nType });
     for (const r of types) {
         searchProperties.set(r.nGroupID + '.' + r.nSubgroupID, new Set((r.vProperties || '').split(',')));
@@ -105,7 +106,8 @@ export async function initWorld(
                 sprites:Object.fromEntries((r.vSpriteList||'').split(',').filter(Boolean).map(pair=>pair.split('='))),
                 image,
                 name: foodNames[id] || (id.startsWith("91.") ? r.strName : r.strDesc) || r.strName || id,
-                decay: id.startsWith('101.') ? Number(r.fDegradePerHour) : 0,
+                natural:r.vDegradeTreasureIDs?.split(',')[0],
+                decay:id==='26.11'?100:Number(r.fDegradePerHour)||0,
                 w: Math.ceil(img.width / 20),
                 h: Math.ceil(img.height / 20),
                 max: Math.max(1, +r.nStackLimit),
@@ -158,7 +160,7 @@ export type Stack = {
 };
 export function battleRange(s:World) {
     const row=terrain[terrainCode(s)];
-    return {min:+row.nMinRange,max:+row.nMaxRange};
+    return {min:+row.nMinRange,max:+row.nMaxRange,cover:0.33*(+row.nVizLimiter+ +row.nTerrainCost)};
 }
 export function terrainConditions(s:World) {
     return (terrain[terrainCode(s)]?.vCondIDs??'').split(',').map(Number).filter(Boolean);
@@ -169,8 +171,8 @@ export function quantity(s: World, id: string) {
 }
 export function freshWorld() {
     return {
-        x: 20,
-        y: 164,
+        x:params.nStartHexX??20,y:params.nStartHexY??164,
+        forecast:'',visitedHexes:[] as string[],
         turn: 1, combatSeconds: 0,
         core: 98.6, front: 58, cloud: 1, precipChance: 35, cloudChance: 35,
         fires: {} as Record<string, number>,
@@ -181,7 +183,7 @@ export function freshWorld() {
         ground: {} as Record<string, Stack[]>,
         seen: [] as string[],
         shops: {} as Record<number,Inventory>,
-        locker: [] as Stack[],
+        locker: [] as Stack[],lockerBox:undefined as Stack|undefined,
         plot: {
             timedGear:{} as Record<number,string>,terrainKey:'',terrainFlags:[] as number[],messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], queueOrigins:{} as Record<number,string>, done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
@@ -264,6 +266,13 @@ export function burden(s: World) {
     const n = weight(s) * 100 / loadLimit(s);
     return n >= 100 ? 3 : n >= 50 ? 2 : n >= 25 ? 1 : 0;
 }
+function scraps(a:Stack) {
+    const result=[...a.inside??[],...a.components??[]];
+    const table=kinds[a.id].natural;
+    if(a.id==='26.11')return result;
+    if (table && +table>0) for(let i=0;i<a.n;i++) result.push(...generateFinds(table,Math.random,false,0,false));
+    return result;
+}
 export function wear(s: World, slot: string, loss: number) {
     const id = s.gear[slot];
     if (!id || !loss) return '';
@@ -272,15 +281,9 @@ export function wear(s: World, slot: string, loss: number) {
         s.condition[slot] = left;
         return '';
     }
-    if (slot === '背包' || s.loaded[slot]?.length) {
-        const floor = structuredClone(ground(s));
-        for (const a of slot === '背包' ? s.pack : s.loaded[slot]) {
-            if (!insert(floor, a.id, a.n, false, undefined, undefined, a))
-                return '地面空间不足，请先清空破损容器。';
-        }
-        s.ground[location(s)] = floor;
-        if (slot === '背包') s.pack = [];
-    }
+    const inside=slot==='背包'?s.pack:s.loaded[slot];
+    leaveLoot(s,location(s),scraps({id,n:1,x:0,y:0,inside,components:s.components[slot]}));
+    if(slot==='背包')s.pack=[];
     delete s.loaded[slot];
     delete s.components[slot];
     delete s.gear[slot];
@@ -418,19 +421,19 @@ function visibleTiles(s:World,skills:string[]) {
     return fieldOfView(s, sky(s).period, 2 + trait(s,'VisionRange',skills) + Number(!!s.gear['颈部']),
         minimumLight(s,skills), p => terrain[tileCode(s,p.x,p.y)]);
 }
-export function nearby(s: World, mini: boolean, skills: string[] = [],scale=0.25) {
+export function nearby(s: World, mini: boolean, skills: string[] = [],scale=0.25,pan={x:0,y:0}) {
     const sight=visibleTiles(s,skills);
     const seen = new Set(s.seen);
     const result = [];
     for (let y = 0; y < map.length; y++) {
         for (let x = 0; x < map[y].length; x++) {
-            const dx = 80 * (2 * (x - s.x) + (y & 1) - (s.y & 1)),
-                dy = 20 * (y - s.y);
+            const worldX = 80 * (2 * (x - s.x) + (y & 1) - (s.y & 1)),
+                worldY=20*(y-s.y),dx=worldX-pan.x,dy=worldY-pan.y;
             if (Math.abs(dx) > (mini ? 600/scale : 720) || Math.abs(dy) > (mini ? 300/scale : 360)) continue;
             const key = x + ',' + y,
                 code = tileCode(s,x,y),
                 type = terrain[code];
-            const distance = Math.max(Math.abs(dx) / 80, (Math.abs(dx) / 80 + Math.abs(dy) / 20) / 2);
+            const distance = Math.max(Math.abs(worldX) / 80, (Math.abs(worldX) / 80 + Math.abs(worldY) / 20) / 2);
             const visible = sight.has(key);
             if (visible && !seen.has(key)) s.seen.push(key);
             if (visible || seen.has(key) || distance === 1) result.push({ x, y, dx, dy, distance, visible, code, type });
@@ -1083,6 +1086,28 @@ export function equipActor(actor:Roamer,floor:Stack[]) {
     }
 }
 function ageRoamers(s:World) {
+    for(const actor of [...s.dogs,...s.roamers]) for(const item of actor.embedded??[]){
+        const site=item.lodgedAt??'胸部';
+        const rule=foreignBodyRule(item.id,slots.find(([,n])=>n===site)?.[0]??104);
+        if(!rule || rule.interval<=0) continue;
+        item.embeddedHours=(item.embeddedHours??0)+1;
+        while(item.embeddedHours>=rule.interval){
+            item.embeddedHours-=rule.interval;
+            if(Math.random()>=rule.chance) continue;
+            const w=(actor.injuries??={})[site]??={cut:0,blunt:0,infection:0};
+            w.cut=Math.min(1,w.cut+rule.cut);
+            w.infection=Math.min(1,(w.infection??0)+rule.infection);
+            actor.hp=Math.max(0,(actor.hp??60)-100*rule.cut);
+        }
+    }
+    for(const dog of [...s.dogs]){
+        if(!s.fight && distance(dog,s)<=3) transmit(s,dog,distance(dog,s));
+        progressDisease(s,dog);
+        if(dog.hp<=0 && !s.fight){
+            leaveLoot(s,key(dog),[{id:'16.1',n:1,x:0,y:0},...dog.embedded??[]]);
+            s.dogs.splice(s.dogs.indexOf(dog),1);
+        }
+    }
     for (const actor of [...s.roamers]) {
 
         // Active opponents remain owned by the battle until its resolution.
@@ -1101,8 +1126,12 @@ function ageRoamers(s:World) {
         const sleeping=!!actor.sleepLeft || (human && (actor.awakeHours??0)>=17 && distance(actor,s)>1);
         if (human && !pair && actor.hp!==0) {
             actor.awakeHours=(actor.awakeHours??0)+1;
-            if (!actor.sleepLeft && actor.awakeHours>=18 && distance(actor,s)>1) {
-                actor.sleepLeft=6;
+            const hour=sky(s).hour,nocturnal=actor.diseases[492]>s.turn || !!config.base.includes(492);
+            const chance=nocturnal?(hour>5&&hour<21?0.5+(hour-5)/8:0):hour<6?0.75+hour/8:hour>22?0.5+(hour-22)/8:0;
+            if(!actor.sleepLeft && actor.awakeHours>=12 && (actor.awakeHours>=24 || Math.random()<chance)) actor.returnToSleep=true;
+            if(actor.returnToSleep && (key(actor)===key(actor.home)||actor.awakeHours>=30) && distance(actor,s)>1){
+                actor.returnToSleep=false;
+                actor.sleepLeft=Math.min(9,Math.ceil(actor.awakeHours/3));
                 actor.activity=s.camps[key(actor)] || key(actor)===key(actor.home)?'营地休息':'露宿';
             }
             if (actor.sleepLeft) {
@@ -1226,11 +1255,11 @@ export function tickOwned(s:World,effects:string[]=[]) {
     tickEquipment(s,powered);
     function visit(items:Stack[]) {
         tickDevices(items,powered);
-        return decay(items,kinds,aged);
+        return decay(items,kinds,aged,scraps);
     }
     let spoiled=visit(s.pack)+visit(s.ground[location(s)]??[]);
-    for (const items of Object.values(s.loaded)) spoiled+=visit(items);
-    for (const items of [...Object.values(s.ground),s.locker,s.plot.pending,...Object.values(s.plot.pendingByLocation??{})]) visit(items??[]);
+    for (const items of [...Object.values(s.loaded),...Object.values(s.components)]) spoiled+=visit(items);
+    for (const items of [...Object.values(s.ground),s.plot.pending,...Object.values(s.plot.pendingByLocation??{})]) visit(items??[]);
     for (const [pos,tile] of Object.entries(s.camps)) {
         for (const [index,site] of tile.sites.entries()) {
             const occupied=site.items.length>0;
@@ -1246,6 +1275,17 @@ export function tickOwned(s:World,effects:string[]=[]) {
         if (a.embedded) visit(a.embedded);
         if ('pack' in a && a.pack) {
             const restore=trackLocks(a);
+            for(const i of new Set(Object.values(a.loadout??{}))){
+                const item=a.pack[i];
+                if(!item)continue;
+                const rate=kinds[item.id]?.hour;
+                if(rate)item.condition=(item.condition??1)-rate;
+                ageFilter(item);
+            }
+            for(const item of [...a.pack])if((item.condition??1)<=0){
+                a.pack.splice(a.pack.indexOf(item),1);
+                leaveLoot(s,key(a),scraps({...item,x:0,y:0}));
+            }
             visit(a.pack as Stack[]);
             restore();
             chooseLoadout(a);
@@ -1257,7 +1297,7 @@ export function tickOwned(s:World,effects:string[]=[]) {
         }
     }
     for (const [slot, id] of Object.entries(s.gear)) {
-        const broken = wear(s, slot, kinds[id].hour);
+        const broken = wear(s, slot, kinds[id].hour+kinds[id].decay);
         if (broken) effects.push(broken);
     }
     return spoiled;
@@ -1265,6 +1305,7 @@ export function tickOwned(s:World,effects:string[]=[]) {
 
 // Movement and a completed hour of combat tick these shared world clocks once.
 export function hourlyEquipmentAndWeather(s:World, effects:string[], updateWeather: (world: World) => void = weatherTick) {
+    if(sky(s).hour===0) restock(s);
     const previous = sky(s).weather;
     updateWeather(s);
     if (sky(s).weather !== previous) effects.push('转' + sky(s).weather);

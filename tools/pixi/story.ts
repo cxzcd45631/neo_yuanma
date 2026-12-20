@@ -1,3 +1,5 @@
+import {loadTables} from './mods';
+import {params} from './climate';
 import { initUses } from './use';
 import { initBoundaries, initForbidden } from './tracking';
 import { initEconomy } from './economy';
@@ -38,7 +40,7 @@ export const encounters = new Map<number, Encounter>();
 export let budget = 0;
 
 export async function initData() {
-    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions, moves, shops, forbidden, files] = await Promise.all(
+    const [vars, types, story, loot, maps, hex, recipes, ingredients, camps, modes, charges, conditions, headlines, triggers, creatureSources, creatures, dmc, factions, moves, shops, forbidden, files] = await loadTables(
         [
             'gamevars',
             'itemtypes',
@@ -53,8 +55,9 @@ export async function initData() {
             'chargeprofiles',
             'conditions',
             'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions', 'battlemoves', 'barterhexes', 'forbiddenhexes','datafiles',
-        ].map(table),
+        ],table,
     );
+    for(const r of vars) if(r.strName) params[r.strName]=Number(r.strValue);
     const template=types.find(r=>r.nGroupID==='36' && r.nSubgroupID==='0')!;
     for (const file of files) if (file.id) types.push({...template,nSubgroupID:file.id,strName:file.strName,
         strDesc:file.strDesc,fMonetaryValue:file.fValue,vImageList:file.strImg});

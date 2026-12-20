@@ -253,6 +253,7 @@ export function tickDevices(list: Stack[],seen=new Set<Stack>()) {
     for (const a of list) {
         if (seen.has(a)) continue;
         seen.add(a);
+        if (a.components) tickDevices(a.components,seen);
         if (a.inside) tickDevices(a.inside,seen);
         const rate = Number(profile(a.id)?.fPerHour ?? 0);
         if (rate < 0 && kinds[a.id].capacity) {
@@ -296,13 +297,7 @@ export function tickEquipment(s: World,seen=new Set<Stack>()) {
         if (!s.gear[slot]) continue;
         const a = equipped(s, slot);
         tickDevices([a],seen);
-        if (a.id==='102.6') {
-            const filter=a.inside?.find(b=>b.id==='40.0');
-            if (filter) {
-                filter.condition=(filter.condition??1)-Number(profiles.get('32')?.fPerHourEquipped??0);
-                if (filter.condition<=1e-8) {filter.id='40.1';delete filter.condition;}
-            }
-        }
+        ageFilter(a);
         s.gear[slot] = a.id;
     }
 }
@@ -377,4 +372,14 @@ export function spend(a: Stack, id: string, count: number) {
         if (!b.n) list.splice(list.indexOf(b), 1);
         if (!count) break;
     }
+}
+
+export function ageFilter(a:Pick<Stack,"id"|"inside">){
+        if (a.id==='102.6') {
+            const filter=a.inside?.find(b=>b.id==='40.0');
+            if (filter) {
+                filter.condition=(filter.condition??1)-Number(profiles.get('32')?.fPerHourEquipped??0);
+                if (filter.condition<=1e-8) {filter.id='40.1';delete filter.condition;}
+            }
+        }
 }

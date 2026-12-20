@@ -8,7 +8,7 @@ export function setLooterPack(factory: (table?:string) => { id: string; n: numbe
 }
 
 export type Point = { x: number; y: number };
-type Trail = { age: number; strength: number; to: Point };
+type Trail = {owner?:string;faction?:number; age: number; strength: number; to: Point };
 type Injuries = {
     blinded?:boolean;
     diseases?:Record<number,number>;
@@ -257,7 +257,7 @@ export function leaveTrail(s: World, to: Point, skills: string[]) {
         (s.wounds.some((w) => !w.dressed && w.bleed > 0) ? 2 : 0);
     const strength = arrivalScent(scent, s.ap, s.movesPerTurn ?? 4);
     if (strength > (s.scents[key(to)]?.strength ?? 0))
-        s.scents[key(to)] = { age: 0, strength, to: point(to) };
+        s.scents[key(to)] = { owner:'玩家',faction:0,age: 0, strength, to: point(to) };
     s.aiming = false;
     s.inspected = '';
 }
@@ -361,12 +361,13 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & Injuries & { leader?:number; baseWeak?:boolean; opinions?:Record<number,number>; awareness?:number; core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; locked?:number[]; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & Injuries & { returnToSleep?:boolean;leader?:number; baseWeak?:boolean; opinions?:Record<number,number>; awareness?:number; core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; locked?:number[]; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
     cost: (p: Point) => number;
     value: (item: Stack) => number;
+    campSight?:(site:World["camps"][string]["sites"][number])=>number;
     canCarry?: (a:Roamer,item:Stack)=>boolean;
     deposit: (tile: Point, item: Stack) => boolean;
     threat: number;
@@ -396,7 +397,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
         const peaceful=friendly(s,a);
         const loots=config.loots && (!a.creature || !!profile(id)?.human);
         const order=orders.get(leaders.get(a)!);
-        const rival=order?.target ?? actors.find(b=>b!==a && b.hp!==0 && distance(a,b)<=2 &&
+        const rival=order?.target ?? actors.find(b=>b!==a && b.hp!==0 && distance(a,b)<=(a.blinded?0:2) &&
             attitude(a,profile(b.creature ?? b.kind)?.faction ?? b.kind)<0);
         if (a.avoid) {
             a.avoidTurns = (a.avoidTurns ?? 0) - 1;
@@ -427,6 +428,10 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                         break;
                     }
                 } else dest = heading(a, s, allowed, true);
+            } else if(a.returnToSleep){
+                if(key(a)===key(a.home))break;
+                a.activity='回营睡眠';
+                dest=heading(a,a.home,allowed);
             } else if (rival) {
                 const flee=order?.flee ?? (a.kind===8 || !!a.timid || (a.hp ?? 60)<30);
                 if (rival.hp===0) break;
@@ -477,7 +482,11 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                 dest = options[Math.floor(roll() * options.length)];
             if (a.activity==='寻找补给' && key(dest)===key(a)) break;
             if (key(a) !== key(s)) occupied.delete(key(a));
+            const source=key(a),prior=s.scents[key(dest)];
             Object.assign(a, point(dest));
+            const trail={age:0,strength:config.moves,to:point(dest),owner:a.name??config.name,faction:profile(id)?.faction??id};
+            if((s.tracks[source]?.strength??0)<trail.strength) s.tracks[source]=trail;
+            if((s.scents[key(a)]?.strength??0)<trail.strength) s.scents[key(a)]=trail;
             occupied.add(key(a));
             ap -= Math.max(1, rules.cost(a));
             if (a.activity === '逃跑' && distance(a, s) > radius) break;
@@ -487,12 +496,22 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                 if (rules.deposit(a.home, a.cargo)) delete a.cargo;
                 break;
             }
-            const loot = s.ground[key(a)];
-            if (!a.cargo && loot?.length && key(a) !== key(a.home) && s.scents[key(a)]) {
+            const scent=prior;
+            const faction=profile(id)?.faction??id;
+            if(scent?.faction && scent.faction!==faction && attitude(a,scent.faction)>0) continue;
+            const tile=s.camps?.[key(a)];
+            const sources=[s.ground[key(a)]??[]];
+            if(tile && sources[0].some(t=>rules.value(t)>0)) sources.push(...tile.sites.filter(site=>
+                (rules.campSight?.(site)??site.base[4]??0)+0.5>roll()).map(site=>site.items));
+            const loot=sources.flat();
+            if (!a.cargo && loot?.length && key(a) !== key(a.home) && scent) {
                 const available=loot.filter(item=>rules.canCarry?.(a,item)??true);
                 if (!available.length) continue;
                 const best = available.reduce((x, y) => (rules.value(x) > rules.value(y) ? x : y));
-                if (rules.value(best) > 0) a.cargo = loot.splice(loot.indexOf(best), 1)[0];
+                if (rules.value(best) > 0) {
+                    const list=sources.find(items=>items.includes(best))!;
+                    a.cargo=list.splice(list.indexOf(best),1)[0];
+                }
             }
         }
         if (attacker) break;
@@ -580,7 +599,7 @@ export function patrol(
                 const threshold = species[1].threshold - (dog.tracker ? 3 : 0);
                 const trail = ring(dog, 1)
                     .filter((p) => key(p) !== dog.avoid)
-                    .map((p) => s.scents[key(p)])
+                    .map((p) => s.scents[key(p)]).filter(t=>t?.faction!==1)
                     .filter((t) => t && t.strength >= threshold && roll() < 0.85)
                     .sort((a, b) => a.age - b.age || b.strength - a.strength)[0];
                 if (trail) {
@@ -604,7 +623,9 @@ export function patrol(
                 dest = next[Math.floor(roll() * next.length)];
             }
             occupied.delete(key(dog));
-            s.tracks[key(dog)] = { age: 0, strength: 3, to: point(dest) };
+            const trail={owner:'狗人',faction:1,age:0,strength:3,to:point(dest)};
+            if((s.tracks[key(dog)]?.strength??0)<3) s.tracks[key(dog)]=trail;
+            if((s.scents[key(dest)]?.strength??0)<3) s.scents[key(dest)]=trail;
             Object.assign(dog, dest);
             occupied.add(key(dog));
             ap -= Math.max(1, rules?.cost(dest) ?? 1);

@@ -2,8 +2,10 @@ import { thermalCondition } from './needs.ts';
 import { trait } from './traits.ts';
 import type { World } from './exploration';
 
+export const params:Record<string,number>={};
+export const epoch=()=>Date.UTC(params.nStartDateYear??2064,(params.nStartDateMonth??9)-1,params.nStartDateDay??14,(params.nStartDateHour??6)-1);
 export function sky(s: World) {
-    const hour = (s.turn + 5) % 24;
+    const hour = (s.turn + (params.nStartDateHour??6)-1) % 24;
     const period = hour < 5 || hour > 21 ? 5 : hour <= 8 ? 0 : hour <= 12 ? 1 :
         hour <= 16 ? 2 : hour <= 18 ? 3 : 4;
     const phase = ['Morning','Day','Day','Dusk','Dusk','Night'][period];
@@ -15,14 +17,14 @@ export function sky(s: World) {
 // WeatherNode.UpdateWeather and gamevars.xml, starting on 2064-09-14.
 export function weatherTick(s: World, roll = Math.random) {
     const { hour } = sky(s);
-    const month = new Date(Date.UTC(2064,8,14,5+s.turn)).getUTCMonth();
+    const month = new Date(epoch()+3600000*s.turn).getUTCMonth();
     const summer = (1 - Math.cos(month * Math.PI / 6)) / 2;
     const season = (jan: number, july: number) => jan + summer * (july - jan);
-    const low = season(8,58), high = season(25,80);
+    const low = season(params.nTempJanLow??8,params.nTempJulyLow??58), high = season(params.nTempJanHigh??25,params.nTempJulyHigh??80);
     const temperature = low + (high-low) * (1-Math.cos(hour*Math.PI/12))/2
-        + (2*roll()-1) * season(42,25);
-    const precip = season(50,30) + (2*roll()-1)*35;
-    const cloud = season(80,20) + (2*roll()-1)*30;
+        + (2*roll()-1) * season(params.nTempJanVar??42,params.nTempJulyVar??25);
+    const precip = season(params.fPrecipChanceJan??50,params.fPrecipChanceJuly??30) + (2*roll()-1)*(params.fPrecipChanceVar??35);
+    const cloud = season(params.fCloudChanceJan??80,params.fCloudChanceJuly??20) + (2*roll()-1)*(params.fCloudChanceVar??30);
     let wet = roll()*100 < precip, overcast = roll()*100 < cloud;
     s.front = s.front*0.85 + temperature*0.15;
     s.precipChance = s.precipChance*0.85 + precip*0.15;
@@ -30,13 +32,9 @@ export function weatherTick(s: World, roll = Math.random) {
     if (wet !== (s.cloud === 2)) wet = roll()*100 < s.precipChance;
     if (overcast !== (s.cloud !== 0)) overcast = roll()*100 < s.cloudChance;
     s.cloud = wet ? 2 : overcast ? 1 : 0;
-    // UpdateWeather also consumes the descriptor rolls. They do not change the
-    // compact Pixi state, but preserving the stream keeps later patrol/loot rolls aligned.
-    roll(); // non-overcast descriptor
-    if (wet || overcast) {
-        roll(); // overcast descriptor
-        if (wet) roll(); // warm/cold precipitation descriptor
-    }
+    s.forecast=roll()<0.5?'晴朗':'局部多云';
+    if(wet||overcast) s.forecast=roll()<0.5?'阴天':'乌云密布';
+    if(wet) s.forecast+=(roll()<0.5?'，小':'，大')+(s.front<=32?'雪':'雨');
 }
 
 export function thermalState(t: number) {

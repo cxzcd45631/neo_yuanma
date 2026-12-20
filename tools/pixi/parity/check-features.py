@@ -66,7 +66,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
     page.locator('.item-menu').wait_for()
     page.get_by_text('用于合成',exact=True).click()
     page.wait_for_selector('canvas[data-scene="craft"]')
-    page.keyboard.press('F1')
+    page.keyboard.press('Shift+F1')
     page.wait_for_selector('dialog[open]')
     page.keyboard.press('Escape')
     page.wait_for_selector('dialog[open]',state='hidden')
@@ -76,6 +76,16 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
         data.scene='map2';data.world.plot.messages=Array.from({length:80},(_,i)=>'记录'+i);localStorage['neo.story.v1']=JSON.stringify(data)''')
     page.mouse.click(740,51)
     page.wait_for_selector('canvas[data-scene="map2"]')
+    for key in ['ArrowRight','Home','F1','F1']:
+        previous=page.locator('canvas').get_attribute('data-revision')
+        page.keyboard.press(key)
+        page.wait_for_function("r=>document.querySelector('canvas').dataset.revision!==r",arg=previous)
+    page.wait_for_selector('canvas[data-scene="map2"]')
+    page.get_by_text('消息',exact=True).click()
+    page.get_by_text('大字',exact=True).click()
+    page.keyboard.press('PageUp')
+    assert '记录' in page.locator('section').inner_text()
+    page.get_by_text('收起',exact=True).click()
     for count in [1,0]:
         previous=page.locator('canvas').get_attribute('data-revision')
         page.mouse.click(840,320,button='right')
@@ -101,6 +111,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
     page.keyboard.press('Space')
     page.get_by_text('复制结算与日志').click()
     assert page.evaluate("copied.includes('冒险日志') && copied.includes('脱水') && played.filter(x=>x.includes('cueGameOver')).length===1")
+    assert page.evaluate("!localStorage.getItem('neo.story.v1')")
+    assert page.locator('dialog p img').count()>0
     assert not errors, errors
     browser.close()
     server.shutdown()

@@ -60,19 +60,21 @@ export function consume(s: World, a: Stack, list: Stack[]) {
 }
 
 // Stack condition travels with items during sorting, transfers and saves.
-export function decay(list: Stack[], rates: Record<string, { decay: number }>,seen=new Set<Stack>()) {
+export function decay(list: Stack[], rates: Record<string, { decay: number }>,seen=new Set<Stack>(),replace?:(item:Stack)=>Stack[]) {
     let count = 0;
     for (let i = list.length - 1; i >= 0; i--) {
         const a = list[i];
         if (seen.has(a)) continue;
         seen.add(a);
-        if (a.inside) count += decay(a.inside, rates,seen);
+        if (a.inside) count += decay(a.inside,rates,seen,replace);
+        if (a.components) count+=decay(a.components,rates,seen,replace);
         const rate = rates[a.id].decay;
         if (!rate) continue;
         a.condition = (a.condition ?? 1) - rate;
         if (a.condition > 1e-8) continue;
         count += a.n;
-        if (a.id === '101.6' || a.id === '101.13') {
+        if (replace) list.splice(i,1,...replace(a));
+        else if (a.id === '101.6' || a.id === '101.13') {
             a.id = '101.8';
             delete a.condition;
         } else if (a.id === '101.9' || a.id === '101.11') {
