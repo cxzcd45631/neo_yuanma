@@ -1,4 +1,4 @@
-import { progressDisease } from './places';
+import { progressDisease, transmit } from './places';
 import type { Inventory } from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality, thermalCondition } from './needs';
@@ -180,7 +180,7 @@ export function freshWorld() {
         shops: {} as Record<number,Inventory>,
         locker: [] as Stack[],
         plot: {
-            terrainKey:'',terrainFlags:[] as number[],messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
+            terrainKey:'',terrainFlags:[] as number[],messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], queueOrigins:{} as Record<number,string>, done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
@@ -960,9 +960,12 @@ export function remains(actor: Roamer): Stack[] {
 export function chooseLoadout(actor:Roamer) {
     const pack=actor.pack??[];
     const slots:Record<string,number>={};
+    const locked=new Set(actor.locked??[]);
+    const alternate:Record<string,string>={左鞋:'右鞋',左手套:'右手套',左手腕:'右手腕',上衣:'内衬'};
     for (const [i,a] of pack.entries()) {
+        if (locked.has(i)) continue;
         let slot=slotsByItem[a.id];
-        if (slot==='上衣' && slots[slot]!==undefined) slot='内衬';
+        if (slot && alternate[slot] && slots[slot]!==undefined) slot=alternate[slot];
         if (slot==='手持' && slots[slot]!==undefined) {
             const current=pack[slots[slot]];
             if (![current.id,a.id].some(id=>/^(28|60)\./.test(id))) {
@@ -1023,6 +1026,7 @@ export function equipActor(actor:Roamer,floor:Stack[]) {
         const slot=slotsByItem[item.id];
         if (!slot || slot==='载具' || item.inside?.length || item.n!==1) continue;
         const old=pack[slots[slot]];
+        if (old && actor.locked?.includes(slots[slot])) continue;
         if (old && kinds[old.id].value*(old.condition??1)>=kinds[item.id].value*(item.condition??1)) continue;
         if (pack.reduce((n,a)=>n+mass(a as Stack),0)+mass(item)>100) continue;
         floor.splice(floor.indexOf(item),1);
@@ -1044,6 +1048,8 @@ function ageRoamers(s:World) {
             actor.diseases={};
             if (config?.base.includes(620)) actor.diseases[620]=s.turn+24;
         }
+        // Nearby peaceful contact uses the same transfer radii as combat.
+        if (!s.fight && distance(actor,s)<=3) transmit(s,actor,distance(actor,s));
         progressDisease(s,actor);
         const sleeping=!!actor.sleepLeft || (human && (actor.awakeHours??0)>=17 && distance(actor,s)>1);
         if (human) {

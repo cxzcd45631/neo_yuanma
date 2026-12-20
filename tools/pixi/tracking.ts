@@ -11,6 +11,7 @@ export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
 type Injuries = {
     diseases?:Record<number,number>;
+    symptoms?:number[];
     injuries?: Record<string,{cut:number;blunt:number;bandaged?:boolean;infection?:number;fractured?:boolean;splinted?:boolean}>;
 };
 export type Dog = Point & Injuries & {
@@ -337,7 +338,7 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & Injuries & { core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & Injuries & { core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; locked?:number[]; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {

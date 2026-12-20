@@ -624,8 +624,15 @@ function actionEffects(s:World,f:Fight,id:string,success:boolean,roll:()=>number
         for (const m of raw.matchAll(/\[(-?\d+),(\d+),([.\d-]+)\]/g)) {
             const n=+m[1];
             if (side==='Us' && [147,148,145,146,340,339,737].includes(Math.abs(n))) applyCondition(s,n,roll);
-            if (side==='Them' && n===144) f.foeRecovering=true;
-            if (side==='Them' && n===152) f.prone=true;
+            if (side==='Us' && Math.abs(n)===143) f.down=n>0;
+            if (side==='Us' && Math.abs(n)===144) f.recovering=n>0;
+            if (side==='Us' && Math.abs(n)===137) f.cover=n>0;
+            if (side==='Us' && Math.abs(n)===66) s.vomiting=n>0?4:0;
+            if (side==='Them' && Math.abs(n)===144) f.foeRecovering=n>0;
+            if (side==='Them' && Math.abs(n)===143) f.prone=n>0;
+            if (side==='Them' && Math.abs(n)===460) f.blinded=n>0;
+            if (side==='Them' && Math.abs(n)===18) f.stunned=n>0;
+            if (side==='Them' && Math.abs(n)===403) f.yielding=n>0;
         }
     }
 }
@@ -736,6 +743,8 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     if (['28','29','30','35','36','22','27','88'].includes(move)) actionEffects(s,f,requested,true,roll);
     const flurry=move==='47';
     const attack = move === '33' || move === '41' || flurry;
+    if (!['28','29','30','35','36','22','27','88'].includes(move) && !attack)
+        actionEffects(s,f,requested,true,roll);
     const guard = move === '44' || move === '43';
     const light = tileLight(s);
     f.morale = moraleMargin(s, skills, dog?.brave ?? false, roll, looter?.timid ?? false);

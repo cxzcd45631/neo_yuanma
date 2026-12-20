@@ -5,7 +5,7 @@ import { profile, standing } from './actors.ts';
 import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { terrainConditions, removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
+import { terrainConditions, removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, advance, type Stack, type World } from './exploration';
 import { digitalFile, softwareVisible, units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { disabledLimb, usableHand, injure, hitSite, fracture } from './medicine';
@@ -357,7 +357,12 @@ function queueTriggers(s:World,timeOnly=false,arrival=0) {
         const target=triggerAt(s,id);
         if (!target) continue;
         if (+triggers.get(id)!.bUnique && !s.plot.done.includes(id)) s.plot.done.push(id);
-        if (!s.plot.queue.includes(target)) s.plot.queue.push(target);
+        if (!s.plot.queue.includes(target)) {
+            s.plot.queue.push(target);
+            const rule=triggers.get(id)!;
+            if (+rule.bLocBased || rule.strName.includes('me_'))
+                (s.plot.queueOrigins??={})[target]=location(s);
+        }
     }
 }
 export function beginPlace(s:World,timeOnly=false) {
@@ -371,9 +376,12 @@ export function nextPlace(s:World) {
     if (s.fight || !s.health || s.plot.active) return 0;
     for (let i=s.plot.queue.length-1;i>=0;i--) {
         const target=s.plot.queue[i];
-        if (!places.has(target) && target!==1) {s.plot.queue.splice(i,1);continue;}
+        if (!places.has(target) && target!==1) {s.plot.queue.splice(i,1);delete s.plot.queueOrigins?.[target];continue;}
+        const origin=s.plot.queueOrigins?.[target];
+        if (origin && origin!==location(s)) continue;
         if (!allowed(s,target)) continue;
         s.plot.queue.splice(i,1);
+        delete s.plot.queueOrigins?.[target];
         if (enterPlace(s,target)) return target;
         s.plot.queue.splice(i,0,target);
     }
@@ -931,7 +939,10 @@ export function enterPlace(s:World,id:number,route?:Route) {
         if (+row.bRemoveUsed) {
             for (const [i,key] of route.requires.entries())
                 if (!/^(90|91|96)\./.test(key) && !remove(copy,key,route.counts[i])) return false;
-        } else if (!useRoute(copy,route)) return false;
+        } else {
+            if (!useRoute(copy,route)) return false;
+            for (let hour=0;hour<Math.ceil(route.hours);hour++) advance(copy,'wait');
+        }
         Object.assign(s,copy);
     }
     (s.plot.history??=[]).push(id);
@@ -1040,6 +1051,10 @@ export function travelPlotActors(s: World) {
                 a.home.x === traveler.x &&
                 a.home.y === traveler.y,
         );
+        if (actor?.hp===0) {
+            s.plot.characters=s.plot.characters.filter(c=>c!==traveler);
+            continue;
+        }
         if (actor && distance(actor, s) <= 7) {
             delete traveler.path;
             continue;
@@ -1113,7 +1128,7 @@ export function statusRows(s:World,field='bDisplay',ids=Object.keys(s.plot.flags
             [{name:row.strName,color:[0xffffff,0xff8676,0x98cf84,0xffd079][+row.nColor]??0xffffff}]:[];
     });
 }
-type Carrier={diseases?:Record<number,number>;hp?:number};
+type Carrier={diseases?:Record<number,number>;hp?:number;symptoms?:number[];weak?:boolean;activity?:string};
 export function transmit(s:World,actor:Carrier,range:number,roll=Math.random) {
     const timers=actor.diseases??={};
     for (const id of [619,731,732,733]) {
@@ -1129,6 +1144,14 @@ export function transmit(s:World,actor:Carrier,range:number,roll=Math.random) {
 export function progressDisease(s:World,a:Carrier,roll=Math.random) {
     if (!a.diseases) return;
     const timers=a.diseases;
+    const refresh=()=>{
+        const ids=Object.keys(timers).map(Number).filter(id=>conditions.has(id));
+        a.symptoms=ids.filter(id=>+conditions.get(id)!.nTransferRange<0 && conditions.get(id)!.bDisplayGameOver==='1');
+        a.weak=ids.some(id=>(conditionRules.get(id)?.fields??[])
+            .some(field=>field.name==='m_fEncumberanceLimit' && field.value<0));
+        if (a.symptoms.length && (!a.activity || a.activity==='观察')) a.activity='患病';
+    };
+    refresh();
     for (const id of Object.keys(timers).map(Number)) {
         if (timers[id]>s.turn) continue;
         delete timers[id];
@@ -1149,4 +1172,5 @@ export function progressDisease(s:World,a:Carrier,roll=Math.random) {
             else if (+row.fDuration>0) timers[next]=s.turn+(+row.fDuration);
         });
     }
+    refresh();
 }
