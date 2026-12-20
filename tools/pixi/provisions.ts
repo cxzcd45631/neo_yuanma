@@ -1,3 +1,4 @@
+import { immuneScale } from './traits';
 import type { Stack, World } from './exploration';
 
 // Recipe IDs 4, 63, 3, 6. Tools are checked but never consumed.
@@ -117,7 +118,7 @@ export function illness(s: World, effects: string[], roll = Math.random) {
         s.diarrhea = 4;
         effects.push('中毒加重，腹痛');
     }
-    s.immunity = Math.max(0, Math.min(100, s.immunity + before - penalty()));
+    s.immunity = Math.max(0, Math.min(100, s.immunity + (before - penalty())/immuneScale(s)));
     if (s.dirtyWater) {
         if (roll() < 0.05) s.cholera ||= 48;
         if (roll() < 0.2) { s.enteritis ||= 48; s.exposures++; }

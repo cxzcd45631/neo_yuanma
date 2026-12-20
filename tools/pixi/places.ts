@@ -1,3 +1,4 @@
+import { reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
 import { exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
@@ -10,7 +11,7 @@ type Row = Record<string,string>;
 type Route = ResponsePath & { chance:number; counts: number[]; uses:number; hours:number; hexes:number; complexity:number };
 type Place = Encounter & { row:Row; paths:Route[] };
 const places = new Map<number,Place>();
-const skillFlags=new Map<string,number[]>();
+
 const conditions = new Map<number,Row>();
 const returns = new Map<string,number[]>();
 const groups = new Map<string,Set<string>>();
@@ -152,10 +153,6 @@ export function initPlaces(rules:Row[], story:Row[], types:Row[], states:Row[], 
                 group.add(item.nGroupID+'.'+item.nSubgroupID);
         }
     }
-    for (const item of types.filter(t=>['91','96'].includes(t.nGroupID))) {
-        skillFlags.set(item.nGroupID+'.'+item.nSubgroupID,(item.aPossessConditions || '').split(',')
-            .map(k=>Number(k.split('=')[1])).filter(n=>n>1));
-    }
     for (const item of types.filter(t=>t.nGroupID==='26')) {
         const ids:number[] = [];
         for (const entry of (item.aUseConditions||'').split(',')) {
@@ -176,6 +173,7 @@ export function seedPlot(s:World,skills:string[],visited:number[]) {
     randomizePlaces(s);
     if (!has(s,337) && !has(s,373)) s.plot.flags[Math.random()<0.5?337:373]=-1;
     for (const skill of skills) for (const flag of skillFlags.get(skill)||[]) s.plot.flags[flag]=-1;
+    s.reserve = reserveLimit(s);
     for (const id of visited) for (const flag of numbers(places.get(id)?.row.aConditions||''))
         if ([16,23,432,486].includes(flag)) s.plot.flags[flag]=-1;
 }
@@ -488,10 +486,12 @@ function applyFields(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>n
     void row;
 }
 function syncSkillFlags(s:World,skill:string,added:boolean) {
+    const prior = reserveLimit(s);
     for (const flag of skillFlags.get(skill) ?? []) {
         if (added) s.plot.flags[flag]=-1;
         else delete s.plot.flags[flag];
     }
+    s.reserve = Math.max(0,s.reserve + reserveLimit(s) - prior);
 }
 function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>number) {
     for (const {name,args} of rule.effects) {

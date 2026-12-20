@@ -1,3 +1,4 @@
+import { initTraits } from './traits';
 import { initMeals } from './provisions';
 import { initDevices } from './devices';
 import { initPlaces } from './places';
@@ -93,6 +94,7 @@ export async function initData() {
         for (const path of paths) visit(path.target);
     }
     visit(2);
+    initTraits(types, conditions);
     initPlaces(triggers, story, types, conditions, ingredients, groups, encounters, maps, creatureSources, creatures, dmc, factions);
 }
 

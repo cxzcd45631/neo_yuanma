@@ -1,8 +1,9 @@
+import { trait, effort, exertion } from './traits';
 import { fatigueTick } from './needs';
 import { illness } from './provisions';
 import {enough, equipped, spend, minimumLight, lighting} from './devices';
 import { healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
+import { burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
 import { key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
     origin: [number, number];
@@ -99,6 +100,7 @@ export function meleeChance(defense: number, light: number) {
 
 export const defense = { '43': 0.5, '44': 0.75 };
 export const tactics = {
+    '102': {priority:0.6, fatigue:1},
     '28': {priority:0.4, fatigue:1}, '30': {priority:0.6, fatigue:3},
     '43': {priority:0.6, fatigue:3}, '44': {priority:0.8, fatigue:1},
 };
@@ -127,7 +129,7 @@ export function moraleMargin(s: World, skills: string[], brave: boolean, roll = 
     const courage=(kind === 2 ? ((timid || foe?.timid) ? -0.3 : 0) + (foe?.mood ?? 0) + (foe?.hostile ? 0.3 : 0) : (brave ? 0.3 : 0));
     const own=attack.morale + courage + jitter
         + painMorale((60-f.hp)*100/60) - (f.stunned ? 0.3 : 0);
-    const threat=threatOf(s) + (skills.includes('91.3') ? 0.3 : 0)
+    const threat=threatOf(s) + trait(s,'m_fMorale',skills) - (f.choice === '102' ? 0.3 : 0)
         + painMorale(pain(s)) - (s.searchAllergy ? 0.15 : 0) - (f.ambush ? 1 : 0);
     return own - threat/Math.max(1,f.range);
 }
@@ -138,7 +140,8 @@ export function threatOf(s: World) {
 export function moves(f: Fight, s: World, skills: string[] = []) {
     if (unconscious(s)) return ['wait'];
     const mode=rangedMode(s);
-    if (!f.visible) return ['37', '32', '34', 'wait'];
+    const drop = s.gear['载具'] ? ['102'] : [];
+    if (!f.visible) return ['37', '32', '34', 'wait', ...drop];
     return [
         ...(mode && f.range>1 && slingShot(f.range, skills.includes('91.16'), 0, false,0,0,mode.range).allowed ? ['41'] : []),
         ...(f.range <= (weapon(s) === '撬棍' ? 2 : 1) ? ['33'] : []),
@@ -147,7 +150,7 @@ export function moves(f: Fight, s: World, skills: string[] = []) {
         '29',
         '32',
         '31',
-        'wait',
+        'wait', ...drop,
     ];
 }
 export function resolve(s: World, skills: string[], roll = Math.random) {
@@ -161,10 +164,14 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const foeAtk = looter?.attack ?? foeAttack(kind, looter?.pack);
     const move = f.choice;
     if (!moves(f, s, skills).includes(move)) return;
+    if (move === '102' && !removeGear(s,'载具',false)) {
+        s.message = '地面空间不足，无法扔下载具。';
+        return;
+    }
     // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
     s.combatSeconds = (s.combatSeconds ?? 0) + 36;
     const hourElapsed = s.combatSeconds >= 3600;
-    const log: string[] = [];
+    const log: string[] = move === '102' ? ['你扔下了载具。'] : [];
     if (hourElapsed) {
         s.combatSeconds -= 3600;
         s.turn++;
@@ -176,6 +183,8 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     recover(s, rate, log, blood, 0.01, roll, hourElapsed, immune);
     metabolism(s, 0.01, out, false);
     fatigueTick(s,0.01);
+    const fatigue = tactics[move as keyof typeof tactics]?.fatigue ?? (move === '33' ? 3 : 1);
+    s.energy = Math.max(0, s.energy - effort(s,fatigue,burden(s)));
     if (!s.food || !s.water) s.health = 0;
     const attack = move === '33' || move === '41';
     const guard = move === '44' || move === '43';
@@ -227,7 +236,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
             const wound=woundLevel(mode.cut,mode.blunt,1,roll);
             hit=Math.round((wound.cut+wound.blunt)*100);
         } else if (wielded !== '弹弓' && wielded !== '远程武器') {
-            const mult = 0.5 + (trained ? 0.5 : 0) + (skills.includes('91.8') ? 0.5 : 0);
+            const mult = 0.5 + trait(s,'AttDmgMult',skills);
             const wound = strike(wielded, mult, roll);
             hit = Math.round((wound.cut + wound.blunt) * 100);
         }
@@ -272,15 +281,15 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         log.push(rival.name + f.last);
     } else {
         f.last = '攻击';
-        const protection = (guard ? defense[move] : 0) + (skills.includes('91.3') ? 0.2 : 0) - (s.searchAllergy ? 0.06 : 0);
+        const protection = (guard ? defense[move] : 0) + (move === '102' ? 0.5 : 0) + exertion(s,'m_fDefense',burden(s),skills) - (s.searchAllergy ? 0.06 : 0);
         const landed = f.range <= foeAtk.range && roll() <= meleeChance(protection, light - 0.1);
         if (landed) {
             // AttDmgMult is 0.5; condition 61 虚弱 subtracts 0.25 (halves it here).
-            const mult = (unconscious(s) ? 1.5 : 0.5) * (looter?.weak ? 0.5 : 1);
+            const mult = (unconscious(s) ? 1.5 : 0.5) * (1+trait(s,'DefDmgMult',skills)) * (looter?.weak ? 0.5 : 1);
             const wound = woundLevel(foeAtk.cut, foeAtk.blunt, mult, roll);
             const trauma = Math.round(100 * (wound.cut + wound.blunt));
             const loss = Math.max(0, trauma - (s.gear['护甲'] ? 5 : 0) -
-                (f.cover ? 7 : 0) - (skills.includes('91.9') ? 3 : 0));
+                (f.cover ? 7 : 0));
             s.health = Math.max(0, s.health - loss);
             if (loss > 0) {
                 const site=hitSite(wound.cut,wound.blunt,roll);
@@ -297,8 +306,6 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
         if (move === '43' && roll() < (s.movesPerTurn - 3) * 0.1) f.range++;
         f.cover = false;
     }
-    const fatigue = tactics[move as keyof typeof tactics]?.fatigue ?? (move === '33' ? 3 : 1);
-    s.energy = Math.max(0, s.energy - fatigue);
     s.message = log.join(' · ');
     f.choice = '';
     f.round++;

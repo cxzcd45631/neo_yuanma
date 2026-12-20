@@ -1,3 +1,4 @@
+import { trait } from './traits';
 import { rollGroups, treasureRules, insert, kinds, moveStack, type Stack, type World } from './exploration';
 
 type Row = Record<string, string>;
@@ -272,7 +273,7 @@ export function lighting(s: World) {
     return ['34.1', '8.18', '8.19'].includes(id) && units(equipped(s, '照明')) > 0 ? 0.8 : 0;
 }
 export function minimumLight(s: World, skills: string[]) {
-    return skills.includes('91.10') || (s.gear['眼部'] === '102.3' && units(equipped(s, '眼部'))) ? 0.1 : 0.5;
+    return s.gear['眼部'] === '102.3' && units(equipped(s, '眼部')) ? 0.1 : Math.max(0.1,0.5+trait(s,'MinLightLevel',skills));
 }
 const apps: Record<string, string[]> = {
     '8.9': ['35.4', '35.5', '8.18'],

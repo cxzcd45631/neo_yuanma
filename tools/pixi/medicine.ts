@@ -1,3 +1,4 @@
+import { trait, immuneScale } from './traits';
 import { deprivation } from './needs';
 import type { World } from './exploration';
 
@@ -64,7 +65,7 @@ export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2
 
 export function pain(s: World) {
     const total = s.wounds.reduce((n, w) => n + Math.min(1,w.cut + (w.blunt ?? 0) + w.infection) * 33, (s.abdominalPain ? 30 : 0) + (s.severePain ? 76 : 0));
-    return Math.max(0, total + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0));
+    return Math.max(0, total + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0)) / (1+trait(s,'m_fPainLeftBase'));
 }
 
 export const remedies: Record<string, string> = {
@@ -95,7 +96,7 @@ export function treat(s: World, id: string) {
         s.message = '使用止痛药，四小时内减轻疼痛。';
     } else if (id === '55.4') {
         s.antibiotic = 12;
-        s.immunity = Math.min(100, s.immunity + Number(!!s.enteritisLate) + Number(!!s.choleraLate) + Number(!!s.choleraSevere));
+        s.immunity = Math.min(100, s.immunity + (Number(!!s.enteritisLate) + Number(!!s.choleraLate) + Number(!!s.choleraSevere))/immuneScale(s));
         s.enteritisLate = s.cholera = s.choleraLate = s.choleraSevere = 0;
         s.exposures = Math.max(0, s.exposures - 1);
         if (!s.exposures) s.enteritis = 0;
@@ -122,10 +123,10 @@ export function healing(s: World, skills: string[], resting = false, sleeping = 
     const penalty = deprivation(s) + (s.core < 82.1 ? 2 : s.core < 90.1 ? 1 : 0);
     const recovery = sleeping || unconscious(s) ? 2 : resting ? 1 : 0;
     return {
-        rate: 0.1 + (skills.includes('91.1') ? 0.04 : 0)
+        rate: 0.1 + trait(s,'m_fHealPerHourMod',skills)
             + recovery * 0.025 - penalty * 0.005,
-        blood: 0.078125 + (recovery - penalty) * 0.01,
-        immune: recovery * 0.1 - penalty * 0.05,
+        blood: 0.078125 + 100*trait(s,'m_fBloodRestoreRate',skills) + (recovery - penalty) * 0.01,
+        immune: 100*trait(s,'m_fImmuneRestoreRate',skills) + recovery * 0.1 - penalty * 0.05,
     };
 }
 
@@ -140,7 +141,7 @@ export function settleWounds(s: World, rate: number, effects: string[], hours = 
             s.blood = Math.max(0, s.blood - 100 * loss * hours);
             effects.push(w.site + '出血');
         }
-        s.immunity -= w.infection * w.cut * 100 * hours;
+        s.immunity -= w.infection * w.cut * 100 * hours / immuneScale(s);
         if (!w.cut && !w.blunt) effects.push(w.site + '伤口愈合');
     }
     s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt);
@@ -159,7 +160,7 @@ export function recover(s: World, rate: number, effects: string[], bloodRate = 0
     restoreBlood(s, bloodRate * hours);
     const restore = 0.6 + immuneMod + (s.antibiotic ? 0.2 : 0) - (s.enteritisLate ? 0.2 : 0) - (s.poisonLate ? 2 : 0)
         - (s.poisonSevere ? 3 : 0) - (s.choleraLate ? 5 : 0) - (s.choleraSevere ? 15 : 0);
-    s.immunity = Math.max(0, Math.min(100, s.immunity + hours * restore));
+    s.immunity = Math.max(0, Math.min(100, s.immunity + hours * restore / immuneScale(s)));
     if (!s.immunity) s.health -= 5 * hours;
     updateShock(s,pain(s),hourElapsed);
 }

@@ -1,7 +1,8 @@
+import { trait, exertion, reserveLimit, skillFlags } from './traits';
 import { nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
-import { identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
+import { minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
 import { toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
@@ -153,7 +154,7 @@ function resume() {
             ...Object.values(panels),
         ].includes(data.scene) ||
         !Array.isArray(data.skills) ||
-        !data.skills.every((id: string) => roster.has(id)) ||
+        !data.skills.every((id: string) => roster.has(id) || (data.scene !== 'new2' && skillFlags.has(id))) ||
         !Array.isArray(data.visited) ||
         !Array.isArray(data.selected) ||
         !data.selected.every((id: string) => items.has(id) || (data.world?.plot?.active && kinds[id])) ||
@@ -195,6 +196,12 @@ function resume() {
     else data.world.searchRewardClock = Date.now();
     if (legacy?.plot) data.world.plot={...freshWorld().plot,...legacy.plot};
     if (!legacy?.plot && !['new2','cryo'].includes(data.scene)) seedPlot(data.world,data.skills,data.visited);
+    if (legacy?.plot) {
+        for (const skill of data.skills) for (const flag of skillFlags.get(skill) ?? [])
+            data.world.plot.flags[flag] ??= -1;
+        data.world.reserve = Math.min(data.world.reserve,reserveLimit(data.world,burden(data.world)));
+        if (!data.world.reserve || data.world.gear['载具']) data.world.running = false;
+    }
     game = data;
     warned = false;
     go(game.scene);
@@ -411,7 +418,10 @@ function controls() {
             const active = { main_hide: s.hiding, main_run: s.running,
                 main_hidetracks: false, main_spy: s.aiming }[k];
             if (active) e.image = e.image.replace('.png', '_on.png');
-            action(e, e.button.tip || k, () => {
+            const limit = reserveLimit(s,burden(s));
+            const hint = k==='main_run' ? '奔跑储备 '+Math.min(limit,s.reserve)+' / '+limit : e.button.tip || k;
+            action(e, hint, () => {
+                if (k === "main_run") s.reserve = Math.min(limit,s.reserve);
                 const error = fieldAction(s, k, game.skills);
                 if (error) return notify(error);
                 changed();
@@ -443,7 +453,11 @@ function skillGrid() {
         total.value = '使用: ' + used + '\n剩余: ' + left;
         total.color = left < 0 ? 0xff5d37 : 0x00ff00;
     }
-    for (const [id, slot] of roster) {
+    // Story rewards are displayed here but never enter the creation pool.
+    const visible = new Map(roster);
+    if (scene === 'traits') for (const id of game.skills)
+        if (!visible.has(id)) visible.set(id,{...slots[0],image:items.get(id)!.image,width:120,height:40});
+    for (const [id, slot] of visible) {
         const picked = game.skills.includes(id),
             flaw = id.startsWith('96.');
         if (!picked && scene === 'traits') continue;
@@ -642,7 +656,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
     populate(s, passable);
     const foe = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
         cost: point => terrainCost({...point,plot:s.plot}),
-        threat: threatOf(s) + (game.skills.includes('91.3') ? 0.3 : 0),
+        threat: threatOf(s) + trait(s,'m_fMorale',game.skills),
         value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
         deposit: (home, item) => {
             const floor = structuredClone(s.ground[key(home)] ?? []);
@@ -1037,7 +1051,10 @@ function landscape(mini: boolean) {
         },
     ];
     populate(s, passable);
-    const tracker = game.skills.includes('91.5');
+    const trackThreshold = 3 + exertion(s,'m_fTrackingThreshold',0,game.skills);
+    const detection = 0.5 + trait(s,'BaseDetectionLevel',game.skills);
+    const minimum = minimumLight(s,game.skills);
+    const period = sky(s).period;
     for (const t of nearby(s, mini, game.skills)) {
         const { dx, dy, code, type, distance } = t;
         const known = t.visible || s.seen.includes(key(t));
@@ -1055,7 +1072,9 @@ function landscape(mini: boolean) {
         const plotCharacters=(s.plot.characters ?? []).filter(a=>key(a)===key(t) &&
             !(s.roamers ?? []).some(r=>r.plotActor && r.creature===a.creature && key(r.home)===key(a)));
         const scouted = s.inspected === key(t);
-        const spotted = dog && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'));
+        const detected = t.visible && canDetect(scouted ? 1 : 0.5,
+            Number(type.vLightLevels.split(',')[period]),s.fires[key(t)] ? 0.8 : 0,minimum,detection);
+        const spotted = dog && detected;
         const trail = s.tracks[key(t)];
         let hint = '';
         if (plotCharacters.length && t.visible) {
@@ -1066,7 +1085,7 @@ function landscape(mini: boolean) {
                 if (distance>1) action(icon,hint,()=>notify(hint));
             }
         }
-        if (!mini && trail && t.visible && (scouted || tracker || trail.age <= 1)) {
+        if (!mini && trail && t.visible && distance <= 1 && trail.strength > trackThreshold) {
             const dir = 2 * (trail.to.x - t.x) + (trail.to.y & 1) - (t.y & 1);
             const arrow = trail.to.y < t.y ? ['↖','↑','↗'] : ['↙','↓','↘'];
             hint = '狗人足迹 ' + arrow[dir+1] + ' · ' + trail.age + ' 小时前';
@@ -1076,7 +1095,7 @@ function landscape(mini: boolean) {
         const cost = movementCost(Number(type.nTerrainCost), s.hiding, s.running);
         if (!mini && t.visible && s.fires[t.x + ',' + t.y])
             add('ItmCampfireOn.png', 755 + dx, 272 + dy, 38, 38).scaleImage = true;
-        if (!mini && actor && t.visible && (scouted || distance <= 1 || game.skills.includes('91.4'))) {
+        if (!mini && actor && detected) {
             const profile = species[actor.kind];
             const icon = add(actor.image ?? profile.image, 710 + dx, 253 + dy, 100, 77);
             const info = (actor.name ?? profile.name) + ' · ' + actor.activity;
@@ -1106,7 +1125,6 @@ function landscape(mini: boolean) {
                 if (type.bPassable !== '1') return notify('无法通行。');
                 if (s.ap <= 0) return notify('行动点不足，按空格结束回合。');
                 if (burden(s) === 3) return notify('负重过高不能移动。');
-                s.energy = Math.max(0, s.energy - Math.ceil((Number(type.nTerrainCost) * burden(s)) / 2));
                 const looter = actor?.kind === 2 ? actor : undefined;
                 if (dog || looter) {
                     const ambush = s.hiding && !canDetect(visibility(s, game.skills), tileLight(s),
@@ -1121,7 +1139,7 @@ function landscape(mini: boolean) {
                     s.message = s.fight.opening ? '伏击成功，首次攻击必定命中。' :
                         s.fight.visible ? '发现' + foeName + '。' : '附近有动静，侦查或逃跑。';
                 }
-                takeStep(s, t, Number(type.nTerrainCost), game.skills);
+                takeStep(s, t, Number(type.nTerrainCost), game.skills, burden(s));
                 limitDarkTravel(s, game.skills);
                 if (s.fight) {
                     s.hiding = s.running = false;
@@ -1854,12 +1872,12 @@ function battle() {
         }
         if (e.order === 77) action(e, '确认行动', fightTurn);
     }
-    let x = 67;
+    let x = 67, rowY = 362;
     for (const id of options) {
         const selected = f.choice === id;
         const item = info(id);
         const image = id === '37' ? 'x2_ItmEncFleeBlind.png' : item.image;
-        const e = add(image, selected ? 529 : x, 362, 60, 60);
+        const e = add(image, selected ? 529 : x, selected ? 362 : rowY, 60, 60);
         e.solid = e.scaleImage = true;
         const choose = () => {
             f.choice = selected ? '' : id;
@@ -1869,7 +1887,7 @@ function battle() {
             if (dy >= 362 && dy < 602 && (selected ? dx >= 67 && dx < 507 : dx >= 529 && dx < 969))
                 choose();
         });
-        if (!selected) x += 60;
+        if (!selected && (x += 60) > 447) { x = 67; rowY += 60; }
     }
     label('第 ' + f.round + ' 轮   ' + s.message, 68, 656, 860, 60, 0xffb476).camera = 1;
     label('选择行动后确认，或按 Enter。', 68, 722, 850, 38).camera = 1;

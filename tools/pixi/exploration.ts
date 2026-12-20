@@ -1,3 +1,4 @@
+import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality } from './needs';
 import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
 import { accepts, identifyFinds, checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
@@ -339,7 +340,7 @@ export function passable(x: number, y: number) {
     return terrain[map[y]?.[x]]?.bPassable === '1';
 }
 function visibleTiles(s:World,skills:string[]) {
-    return fieldOfView(s, sky(s).period, 2 + Number(!!s.gear['颈部']),
+    return fieldOfView(s, sky(s).period, 2 + trait(s,'VisionRange',skills) + Number(!!s.gear['颈部']),
         minimumLight(s,skills), p => terrain[tileCode(s,p.x,p.y)]);
 }
 export function nearby(s: World, mini: boolean, skills: string[] = []) {
@@ -422,7 +423,7 @@ export function equip(s: World, a: Stack) {
     s.identifiedGear[slot] = !!a.identified;
     s.condition[slot] = a.condition ?? 1;
     if (slot === '背包') s.pack = a.inside ?? [];
-    if (slot === '载具') s.running = false;
+    if (slot === '载具') { s.running = false; s.reserve = Math.min(s.reserve,reserveLimit(s)); }
     return true;
 }
 export function unloadWeapon(s: World) {
@@ -774,7 +775,7 @@ export function search(s: World, skills: string[] = [], roll = Math.random) {
             if (cut || blunt) injure(s, hitSite(cut, blunt, roll), cut, blunt);
             if (condition === '621' && !s.searchAllergy) {
                 s.searchAllergy = 1;
-                s.immunity = Math.max(0, s.immunity - 15);
+                s.immunity = Math.max(0, s.immunity - 15/immuneScale(s));
             }
         }
         s.message += ' 搜寻时发生意外。';
@@ -828,10 +829,10 @@ export function metabolism(s: World, hours: number, out: boolean, resting: boole
     const rate = (out ? 0.5 : 1) - (resting ? 0.25 : 0) + (s.energy <= 50 && s.energy > 0 ? 0.25 : 0);
     const sweat = s.core >= 106 ? 1 : s.core >= 102 ? 0.5 : s.core >= 100 ? 0.25 : 0;
     const bleeding = s.wounds.some(w => !w.dressed && w.bleed > 0);
-    s.food = Math.max(0, s.food - hours * rate * 100 / limits.food);
+    s.food = Math.max(0, s.food - hours * Math.max(0,rate+trait(s,'fFoodConsumptionRate')) * 100 / limits.food);
     const dehydration = (s.diarrhea ? 1.5 : 0) + (s.vomiting ? 1.5 : 0)
         + (s.choleraLate ? 2.5 : 0) + (s.choleraSevere ? 5 : 0);
-    s.water = Math.max(0, s.water - hours * (rate + sweat + dehydration + (bleeding ? 0.5 : 0)) * 100 / limits.water);
+    s.water = Math.max(0, s.water - hours * Math.max(0,rate + trait(s,'fWaterConsumptionRate') + sweat + dehydration + (bleeding ? 0.5 : 0)) * 100 / limits.water);
 }
 
 // Movement and a completed hour of combat tick these shared world clocks once.
@@ -842,7 +843,7 @@ export function hourlyEquipmentAndWeather(s:World, effects:string[]) {
     for (const tile of Object.values(s.camps))
         for (const site of tile.sites) decay(site.items, kinds);
     tickEquipment(s);
-    if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15);
+    if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15/immuneScale(s));
     let spoiled = decay(s.pack, kinds);
     for (const list of Object.values(s.loaded)) spoiled += decay(list,kinds);
     for (const [tile, list] of Object.entries(s.ground)) {
@@ -864,7 +865,7 @@ export function advance(s: World, activity: Activity, skills: string[] = [], sle
     const before = s.health;
     const healingRates = healing(s, skills, resting, sleeping);
     const out = unconscious(s);
-    s.reserve = Math.min(1, s.reserve + Math.max(0, s.ap));
+    s.reserve = Math.min(reserveLimit(s,burden(s)), s.reserve + Math.max(0, s.ap));
     s.turn++;
     const effects: string[] = [];
     const quality = sleepQuality(s, camp.fSleepQuality);

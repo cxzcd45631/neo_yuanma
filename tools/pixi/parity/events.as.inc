@@ -9,6 +9,37 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "traits") {
+            var stats:Function=function():Array {
+               return [p.fFoodConsumptionRate,p.fWaterConsumptionRate,p.m_fHealPerHourMod,p.m_fBloodRestoreRate,
+                  p.m_fImmuneRestoreRate,p.m_fPainLeftBase,p.m_fImmuneLeftBase,p.m_fEncumberanceLimit,
+                  p.m_fMoveReserve,p.m_fFatigueModifier,p.m_fDefense,p.m_fMorale,p.AttDmgMult,p.DefDmgMult,
+                  p.VisionRange,p.BaseDetectionLevel,p.m_fScent,p.m_fTrackingThreshold,p.MinLightLevel,p.fSleepQuality,p.m_fVisibility];
+            };
+            var delta:Function=function(start:Array):Array {
+               var after:Array=stats();
+               for(var j:int=0;j<after.length;j++) after[j]-=start[j];
+               return after;
+            };
+            p.RemoveCondition(p.GetCondition(53));
+            for each(var traitID:int in [53,50,24,35,51,52,58,59,60,61,71,72,57,87,97,364,787,782,781]) {
+               var prior:Array=stats();
+               p.AddCondition(p.GetCondition(traitID),false,false);
+               recordEvent("trait/"+traitID,delta(prior));
+               p.RemoveCondition(p.GetCondition(traitID));
+            }
+            p.m_fScent=4; // 781 has fewer modifiers than fields and leaves NaN after removal.
+            var vehicleSlot:GUIInventorySlot=p.m_dictSlots[207];
+            for each(var vehicleID:String in ["3.0","3.1","3.2","3.3","3.4"]) {
+               prior=stats();
+               vehicleSlot.SocketItem(DataHandler.GetItem(vehicleID));
+               recordEvent("vehicle/"+vehicleID,[delta(prior),p.HasCondition(488)]);
+               p.AddCondition(p.GetCondition(489),false,false);
+               recordEvent("drop/"+vehicleID,[vehicleSlot.SocketedItem()==null,p.HasCondition(488),delta(prior)]);
+            }
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "story_effects") {
             p.RemoveCondition(p.GetCondition(198));
             p.AddCondition(p.GetCondition(64),false,false);

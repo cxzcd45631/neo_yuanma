@@ -422,7 +422,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(30,320,'map2')
     click(840,280,'map2')
     w=saved()['world']
-    assert not w['running'] and not w['reserve'] and w['scents']['20,163']['strength']==6 and w['energy']==90-8*(4-w['ap'])
+    assert not w['running'] and not w['reserve'] and w['scents']['20,163']['strength']==6 and abs(w['energy']-(90-8*(4-w['ap'])*100/288))<1e-7
     w.update(turn=5,dogs=[dict(x=20,y=164,home='19,165',memory=0,hp=45)])
     load_map(w)
     page.evaluate('Math.random = () => 0.5')
@@ -617,6 +617,28 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(905,190,'vehicle')
     cart=saved()['world']['ground']['20,164'][0]
     assert cart['id']=='3.0' and cart['inside'][0]['id']=='4.2'
+    # Story-only talents survive reload without changing the new character roster.
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'traits',skills:['91.10','91.17','91.6','96.1'],event:2115,visited:[2],selected:[]}))""")
+    click(740,51,'traits')
+    data=saved()
+    assert data['world']['reserve']==3 and data['world']['plot']['flags']['364']==-1
+    page.reload()
+    ready('menu2')
+    data['scene']='battle'
+    data['world']['gear']['载具']='3.0'
+    data['world']['loaded']['载具']=[dict(id='4.2',n=1,x=0,y=0)]
+    data['world']['fight']=dict(origin=[20,164],hp=60,range=3,round=1,visible=False,cover=False,choice='',last='')
+    page.evaluate("data=>localStorage.setItem('neo.story.v1',JSON.stringify(data))",data)
+    click(740,51,'battle')
+    click(330,390,'battle')
+    assert saved()['world']['fight']['choice']=='102'
+    click(1150,435,'battle')
+    w=saved()['world']
+    assert '载具' not in w['gear'] and next(a for a in w['ground']['20,164'] if a['id']=='3.0')['inside'][0]['id']=='4.2'
+    assert w['fight']['round']==2 and not errors,errors
     assert not errors,errors
     # Walk into Zom Zom's, leave, reload the token, then choose the queue.
     load_map(dict(x=20,y=149,spawned=['20,148']))

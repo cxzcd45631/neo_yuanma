@@ -1,3 +1,4 @@
+import { trait, effort, exertion } from './traits.ts';
 import type { Stack, World } from './exploration';
 // Set by exploration so node --experimental-strip-types can load this module alone.
 export let looterPack: () => { id: string; n: number }[] = () => [];
@@ -120,8 +121,7 @@ export function leaveTrail(s: World, to: Point, skills: string[]) {
     // AlignCreatureToHex deposits scent on arrival, before paying terrain cost.
     const scent =
         4 +
-        (s.running ? 3 : 0) + (s.gear['载具'] ? 3 : 0) -
-        (skills.includes('91.5') ? 2 : 0) +
+        exertion(s,'m_fScent',0,skills) +
         (s.wounds.some((w) => !w.dressed && w.bleed > 0) ? 2 : 0);
     const strength = arrivalScent(scent, s.ap, s.movesPerTurn ?? 4);
     if (strength > (s.scents[key(to)]?.strength ?? 0))
@@ -132,7 +132,7 @@ export function leaveTrail(s: World, to: Point, skills: string[]) {
 
 export function visibility(s: World, skills: string[]) {
     const lamp=['34.1','8.18','8.19'].includes(s.gear?.['照明']);
-    return (lamp?1:0.5) - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
+    return (lamp?1:0.5) + trait(s,'m_fVisibility',skills) - (s.hiding ? (skills.includes('91.2') ? 0.5 : 0.25) : 0);
 }
 
 export function canDetect(
@@ -149,13 +149,13 @@ export function movementCost(cost: number, hiding: boolean, running: boolean) {
     return cost * (1 + Number(hiding) - 0.5 * Number(running));
 }
 
-export function takeStep(s: World, to: Point, terrain: number, skills: string[]) {
+export function takeStep(s: World, to: Point, terrain: number, skills: string[], load = 0) {
     leaveTrail(s, to, skills);
     // Encounter trigger 7 is a return to the starting hex, not character creation.
     if (to.x === 20 && to.y === 164 && (s.x !== 20 || s.y !== 164)) s.returnedToCryo = true;
     s.ap = Math.max(0, s.ap - movementCost(terrain, s.hiding, s.running));
+    s.energy = Math.max(0,s.energy - effort(s,terrain,load));
     if (s.running) {
-        s.energy = Math.max(0, s.energy - terrain * 4);
         s.reserve = Math.max(0, s.reserve - 1);
         if (!s.reserve) s.running = false;
     }
@@ -337,7 +337,7 @@ export function patrol(
     }
     s.inspected = '';
     s.aiming = false;
-    const radius =
+    const baseRadius =
         s.fires[key(s)] || s.running
             ? 4
             : s.hiding
@@ -347,6 +347,7 @@ export function patrol(
               : night || s.cloud === 2
                 ? 1
                 : 2;
+    const radius = Math.max(0,baseRadius + 2*trait(s,"m_fVisibility",skills));
     let attacker: Dog | Roamer | undefined;
     if (rules) attacker = roam(s, passable, radius, rules, roll);
     const occupied = new Set([...s.dogs, ...(s.roamers ?? [])].map(key));
