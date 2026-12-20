@@ -336,12 +336,13 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & Injuries & { awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & Injuries & { core?:number; awakeHours?:number; sleepLeft?:number; loadout?:Record<string,number>; embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: (Pick<Stack,"id"|"n"> & Partial<Stack>)[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {
     cost: (p: Point) => number;
     value: (item: Stack) => number;
+    canCarry?: (a:Roamer,item:Stack)=>boolean;
     deposit: (tile: Point, item: Stack) => boolean;
     threat: number;
     canShoot?: (a:Roamer,range:number)=>boolean;
@@ -405,6 +406,14 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
                     break;
                 }
                 dest=heading(a,rival,allowed,flee);
+            } else if ((a.waterDebt??0)>=11 || (a.foodDebt??0)>=23) {
+                const food=(item:Stack)=>!item.inside?.length && ((a.waterDebt??0)>=11 && item.id==='98.1' ||
+                    (a.foodDebt??0)>=23 && (a.kind===8 ? item.id==='101.12' : ['101.13','101.11'].includes(item.id)));
+                dest=[a,...options].find(tile=>s.ground[key(tile)]?.some(food));
+                if (dest) {
+                    a.activity='寻找补给';
+                    if (key(dest)===key(a)) break;
+                } else if (a.cargo) dest=heading(a,a.home,allowed);
             } else if (peaceful && !a.cargo) {
                 a.activity='友好巡逻';
                 dest=distance(a,a.home)>2 ? heading(a,a.home,allowed) : options[Math.floor(roll()*options.length)];
@@ -434,6 +443,7 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             occupied.add(key(a));
             ap -= Math.max(1, rules.cost(a));
             if (a.activity === '逃跑' && distance(a, s) > radius) break;
+            if (a.activity==='寻找补给') break;
             if (danger || rival || peaceful || !loots) continue;
             if (a.sleepLeft && distance(a,s)>1) {a.activity='睡眠';continue;}
         if (a.sleepLeft) a.sleepLeft=0;
@@ -443,7 +453,9 @@ function roam(s: World, passable: Passable, radius: number, rules: Rules, roll: 
             }
             const loot = s.ground[key(a)];
             if (!a.cargo && loot?.length && key(a) !== key(a.home) && s.scents[key(a)]) {
-                const best = loot.reduce((x, y) => (rules.value(x) > rules.value(y) ? x : y));
+                const available=loot.filter(item=>rules.canCarry?.(a,item)??true);
+                if (!available.length) continue;
+                const best = available.reduce((x, y) => (rules.value(x) > rules.value(y) ? x : y));
                 if (rules.value(best) > 0) a.cargo = loot.splice(loot.indexOf(best), 1)[0];
             }
         }

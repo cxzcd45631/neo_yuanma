@@ -194,6 +194,22 @@ function takeProjectiles(pack: {id:string; n:number}[], id:string, count:number)
     return taken;
 }
 
+function wearWeapon(actor:Roamer,name:string) {
+    for (const list of inventories(actor.pack??[])) {
+        const a=list.find(item=>kinds[item.id]?.use && itemAttackModes.get(item.id)?.some(id=>attackModes.get(id)?.name===name));
+        if (!a) continue;
+        const left=(a.condition??1)-kinds[a.id].use;
+        if (left>1e-8) {
+            a.condition=left;
+            if (a.durability) a.durability[0]=left;
+        } else {
+            consumeUnits(a,1);
+            if (!a.n) list.splice(list.indexOf(a),1,...a.inside??[]);
+        }
+        chooseLoadout(actor);
+        return;
+    }
+}
 function expendAmmo(actor: Roamer, mode: NonNullable<ReturnType<typeof npcShot>>) {
     const used:Stack[]=[];
     for (const cost of mode.ammo) {
@@ -287,11 +303,12 @@ export function skirmish(s: World, a: Roamer, b: Roamer, roll = Math.random) {
     const shot = npcShot(a, range);
     if (range > 1 && !shot) return;
     const fired = shot ? expendAmmo(a,shot) : [];
+    const attack = shot ?? a.attack ?? foeAttack(2, a.pack);
+    wearWeapon(a,attack.name);
     if (shot) {
         a.activity = '射击';
         if (roll() > slingShot(range, false, 0, s.cloud === 2, 0, 0, shot.range).chance) return settleShot(s,fired,a,false,undefined,roll);
     }
-    const attack = shot ?? a.attack ?? foeAttack(2, a.pack);
     const raw = woundLevel(attack.cut, attack.blunt, (shot ? 1 : 0.5) * (a.weak ? 0.5 : 1), roll);
     const damage=actorHit(b,raw.cut,raw.blunt,attack.penetration??0,roll);
     for (const a of fired) a.lodgedAt=damage.site;
@@ -467,7 +484,7 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     const move = f.choice,
         round = f.round;
     const talk = resolveTarget(s, skills, roll);
-    if (!f.others?.length || !s.health || ['31','37','27','50','53','111'].includes(move) || (move==='94' && !s.fight)) return talk;
+    if (!f.others?.length || !s.health || ['31','37','38','50','53','111'].includes(move) || (move==='94' && !s.fight)) return talk;
     if (!s.fight) {
         f.round++;
         focus(s, f, true);
@@ -501,8 +518,9 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
                   shot.range,
               ).chance
             : meleeChance(protection, tileLight(s) - 0.1);
-        if (roll() > chance) { settleShot(s,fired,s,false,undefined,roll); continue; }
         const atk = shot ?? a.attack ?? foeAttack(a.kind, a.pack);
+        wearWeapon(a,atk.name);
+        if (roll() > chance) { settleShot(s,fired,s,false,undefined,roll); continue; }
         const wound = woundLevel(atk.cut, atk.blunt, a.weak ? 0.25 : 0.5, roll);
         const site=hitSite(wound.cut,wound.blunt,roll);
         const hit=protectedHit(s,site,wound.cut,wound.blunt,atk.penetration,1+trait(s,'DefDmgMult',skills));
@@ -569,14 +587,14 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     }
     const fatigue = actions.get(requested)?.fatigue ?? 0;
     if (move==='40') {f.down=false;log.push('站起身');}
-    if (move==='42'||move==='108'||move==='38') {f.range++;log.push('拉开距离');}
+    if (move==='42'||move==='108'||move==='27') {f.range++;log.push('拉开距离');}
     if (move==='107'||move==='22') f.range=Math.max(1,f.range-1);
     if (move==='127') {
         f.hidden=roll()<(skills.includes('91.2')?0.8:0.45);
         log.push(f.hidden?'躲入暗处':'隐蔽失败');
     }
     if (move==='61') f.hidden=false;
-    if (move==='57') {f.obstacles=2;log.push('布置障碍，阻挡接近');}
+    if (move==='57') {f.cover=false;f.obstacles=2;log.push('布置障碍，阻挡接近');}
     if (move==='128') {f.opening=true; f.ambush=roll()<0.35;log.push(f.ambush?'发现破绽':'观察对手');}
     if (move==='87'||move==='105'||move==='120') {
         const n=s.roamers.length;
@@ -586,6 +604,15 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
             ally.peace=true;ally.activity='支援';
             f.foeRecovering=true;
             log.push(ally.name+'赶来支援');
+            const attack=ally.attack??foeAttack(ally.kind,ally.pack);
+            if (foe && f.range<=attack.range) {
+                const raw=woundLevel(attack.cut,attack.blunt,0.5,roll);
+                const hit=actorHit(foe,raw.cut,raw.blunt,attack.penetration??0,roll);
+                wearWeapon(ally,attack.name);
+                const damage=Math.round(100*(hit.cut+hit.blunt));
+                f.hp-=damage;
+                log.push('援军造成 '+damage+' 点伤害');
+            }
             if (move!=='87') s.plot.flags[729]=s.turn+1;
         } else log.push('没有援军回应');
     }
@@ -599,10 +626,13 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     }
     if (move==='94' && looter) {
         if (roll()<0.5) {
-            if (s.gear['手持'] && !removeGear(s,'手持',false)) {
-                log.push('地面已满，无法交出武器');
+            const surrendered:Stack[]=[];
+            if (s.gear['手持'] && !removeGear(s,'手持',false,surrendered)) {
+                log.push('无法交出武器');
             } else {
-                looter.peace=true;looter.hp=f.hp;s.fight=null;
+                (looter.pack??=[]).push(...surrendered);
+                chooseLoadout(looter);
+                looter.hostile=false;looter.peace=true;looter.hp=f.hp;s.fight=null;
                 s.message='对手接受了你的投降。';return;
             }
         } else log.push('对手拒绝了你的投降');
@@ -717,13 +747,15 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         : shot ? '41' : f.range > 1 ? decide('approach',roll) : '33';
     f.foeRecovering=false;
     const opposed = response === '43' || response === '44' ? defense[response] : 0;
-    if (['37','31','50','53','27','111'].includes(move)) {
+    if (['37','31','50','53','38','111'].includes(move)) {
         if (dog) {
             dog.hp = f.hp;
             dog.target = retreat ? undefined : { x: f.origin[0], y: f.origin[1] };
             dog.memory = retreat ? 0 : 3;
         } else if (looter) looter.hp = f.hp;
-        [s.x, s.y] = f.origin;
+        const exit=move==='50'?escapeTile(s,{x:f.origin[0],y:f.origin[1]},passable):undefined;
+        if (exit) Object.assign(s,{x:exit.x,y:exit.y});
+        else [s.x,s.y]=f.origin;
         s.fight = null;
         s.message = '你脱离了战斗，' + rival.name + '可能继续追击。';
         return;
@@ -843,6 +875,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
     } else {
         f.last = shot ? shot.name : '攻击';
         const fired = shot && looter ? expendAmmo(looter,shot) : [];
+        if (looter) wearWeapon(looter,foeAtk.name);
         const protection = (['35','36','32'].includes(move) ? 0.25 : flurry ? -0.5 : 0) + (guard ? defense[move] : 0) + (move === '102' ? 0.5 : 0) + exertion(s,'m_fDefense',burden(s),skills) - (s.searchAllergy ? 0.06 : 0);
         const chance=shot ? slingShot(f.range,false,light-0.5,s.cloud===2,protection,f.cover?0.5:0,shot.range).chance
             : meleeChance(protection, light - 0.1);

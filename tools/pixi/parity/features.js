@@ -1,3 +1,8 @@
+import {combatTick} from '../combat';
+import {applyCondition} from '../places';
+import {useItem,useResource,itemCue} from "../use";
+import {tickOwned,hourlyEquipmentAndWeather} from "../exploration";
+import {craft,planRecipe} from "../crafting";
 import {injure,treat} from '../medicine';
 import {emptyContainer,chooseLoadout,tendActor} from '../exploration';
 import {lidTarget} from '../devices';
@@ -94,18 +99,83 @@ window.features=async()=>{
     check('neutral',has(story,222) && triggerAt(story,20,4,()=>0)===250);
     story.plot.flags[225]=-1;
     check('moral gate',!has(story,222));
-    for(const choice of ['49','40','42','107','108','111','127','57','128','27','51','48','94']){
+    for(const choice of ['49','40','42','107','108','111','127','57','128','27','38','51','48','94']){
         const b=freshWorld();
         b.gear['手持']='28.0';
         b.loaded['手持']=[item('10.4',2)];
         b.fight={...encounter([20,164],2),choice,range:choice==='49'?1:3,
-            visible:!['49','51'].includes(choice),down:['40','42','107','108','111'].includes(choice),hidden:choice==='27',
+            visible:!['49','51'].includes(choice),down:['40','42','107','108','111'].includes(choice),hidden:['27','38'].includes(choice),
             home:'20,164'};
         b.roamers=[{kind:2,x:20,y:164,home:{x:20,y:164},hp:60,pack:[]}];
         const offered=moves(b.fight,b,[]).includes(choice);
         resolve(b,[],()=>0.1);
         check('extended/'+choice,offered && (!b.fight || b.fight.round===2));
+        if (choice==='94') check('surrender transfer',!b.fight&&!b.gear['手持']&&b.roamers[0].peace&&b.roamers[0].pack[0].inside[0].n===2);
+        if (choice==='27') check('hidden step',b.fight?.hidden);
+        if (choice==='38') check('hidden exit',!b.fight);
         if (choice==='48') check('double ammo',!b.loaded['手持'].length);
+    }
+    {
+        const w=freshWorld(), root=item('13.3',2);
+        w.pack=[root];
+        check('root once',!useItem(w,root,w.pack)&&root.n===1);
+        check('stale item',useItem(w,root,[root])&&root.n===1);
+        const pill=item('55.2'), left={site:'左上臂',cut:1,infection:1}, right={...left,site:'右上臂'};
+        w.pack=[pill]; w.wounds=[left,right];
+        check('local use',!useItem(w,pill,w.pack,right)&&right.infection===0.05&&left.infection===1&&!w.pack.length);
+        w.x=22;w.y=164;w.plot.terrainOverrides={'22,164':27};
+        check('lake',!useResource(w,'25.2')&&ground(w).some(a=>a.id.startsWith('98.')));
+        for (const [id,event] of [['99.2',1742],['99.3',1782],['8.3',1105]]) {
+            const v=freshWorld(),doc=item(id);
+            v.pack=[doc];
+            check('event '+id,!useItem(v,doc,v.pack)&&nextPlace(v)===event&&v.pack.includes(doc));
+        }
+        const actorWorld=freshWorld();
+        const cook={kind:2,x:22,y:164,home:{x:22,y:164},waterDebt:11,pack:['13.2','13.0','39.0','32.0','98.2'].map(id=>item(id))};
+        actorWorld.roamers=[cook];
+        hourlyEquipmentAndWeather(actorWorld,[],()=>{});
+        check('npc boil and drink',actorWorld.fires['22,164']&&cook.waterDebt<12&&cook.pack.length===2);
+        for(const [id,flag] of [['55.1',169],['55.5',351],['55.6',841],['55.7',851],['55.8',852],['44.0',630]]) {
+            const v=freshWorld(),pill=item(id);
+            v.pack=[pill];
+            check('drug '+id,!useItem(v,pill,v.pack)&&!v.pack.length&&has(v,flag));
+        }
+        const kit={...item('94.0'),inside:[item('94.1')]};
+        w.pack=[kit];w.poison=4;
+        check('nanokit',!useItem(w,kit,w.pack)&&kit.condition===0.95&&!kit.inside.length&&!w.poison&&has(w,64));
+        check('no refill',useItem(w,kit,w.pack)&&kit.condition===0.95);
+        for(const [id,event] of [['8.6',1080],['8.9',1083],['8.18',1083],['8.13',1084],['8.19',1084]]) {
+            const v=freshWorld(),device={...item(id),inside:[item('10.3',2),item('35.4')]};
+            v.pack=[device];
+            check(id,!useItem(v,device,v.pack)&&nextPlace(v)===event&&device.inside.length===2&&device.inside[0].n===2);
+        }
+        const clock=freshWorld(),food=item('101.6');
+        clock.plot.pending=[food];
+        combatTick(clock,[],[]);
+        check('36 seconds',clock.combatSeconds===36&&food.condition===undefined);
+        clock.combatSeconds=3564;
+        combatTick(clock,[],[]);
+        check('combat hour',clock.combatSeconds===0&&food.condition===1-kinds[food.id].decay);
+        const turn=clock.turn,weather=clock.front;
+        applyCondition(clock,626);
+        check('event clock',clock.turn===turn+24&&clock.front===weather&&(food.id!=='101.6'||food.condition<1-kinds[food.id].decay));
+        const dead=item('8.6');
+        w.pack=[dead];
+        check('no power',useItem(w,dead,w.pack)&&!w.plot.queue.length);
+        const meat=item('101.6');
+        w.pack=[{...item('78.2'),inside:[meat]}];w.locker=[meat];
+        tickOwned(w);
+        check('one clock',meat.condition===1-kinds[meat.id].decay);
+        const actor={waterDebt:15,pack:[]}, supplies=[item('98.1',2)];
+        feedRoamer(actor,supplies);
+        check('drink floor',supplies[0].n===1&&actor.waterDebt<16);
+        const first={...item('4.2'),condition:0.1},second={...first,condition:0.8};
+        const c=freshWorld(),recipe={parts:[{count:1,ids:['4.2']}],cost:0,output:'4.0',degrade:true};
+        c.pack=[first,second];
+        const plan=planRecipe(c,recipe,[],second);
+        check('preferred material',!craft(c,recipe,plan,[],second)&&c.pack[0].condition===0.1&&ground(c)[0].condition===0.8);
+        check('changed material',craft(c,recipe,plan,[],second)&&c.pack.length===1);
+        check('item cue',itemCue('94.0',0)==='plastic');
     }
     return results;
 };

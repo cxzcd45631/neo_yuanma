@@ -115,8 +115,12 @@ export function surroundings(s: World, skills: string[]) {
     if (fire) ids.push(fire < 0.1 ? '97.1' : '97.0');
     const terrain = terrainName(s);
     if (/树林|森林|林中/.test(terrain)) ids.push('25.3');
-    if (/沼泽/.test(terrain)) ids.push('25.1');
-    else if (/水源|平原\(水\)/.test(terrain)) ids.push('25.0');
+    // Prefer the actual source rolled by terrain tables 309 and 311.
+    const source=s.ground[location(s)]?.find(a=>/^25\.[012]$/.test(a.id));
+    if (source) ids.push(source.id);
+    else if (/湖|平原\(水\)/.test(terrain)) ids.push('25.2');
+    else if (/沼泽/.test(terrain)) ids.push('25.1');
+    else if (/水源/.test(terrain)) ids.push('25.0');
     if (!s.cloud && [1, 2].includes(sky(s).period)) ids.push('25.5');
     return ids;
 }
@@ -130,7 +134,8 @@ export function stock(s: World, skills: string[] = []) {
         counts.set(id, (counts.get(id) ?? 0) + n);
     }
     for (const item of flatten([...(s.ground[location(s)] ?? []), ...s.pack])) add(item.id, item.n);
-    for (const id of surroundings(s, skills)) add(id, 1);
+    for (const id of surroundings(s, skills))
+        if (!id.startsWith('25.') || !counts.has(id)) add(id, 1);
     return counts;
 }
 
@@ -143,7 +148,8 @@ export function toolStock(s: World, id: string) {
 
 // Augmenting paths let a scarce item move from a flexible slot to a strict one.
 // Tools may serve several different requirements, e.g. screwdriver and pliers.
-export function planRecipe(s: World, r: Recipe, skills: string[] = []) {
+export function planRecipe(s: World, r: Recipe, skills: string[] = [],preferred?:Stack) {
+    if (preferred) r={...r,parts:r.parts.map(p=>({...p,ids:p.ids.slice().sort((a,b)=>Number(b===preferred.id)-Number(a===preferred.id))}))};
     const counts = stock(s, skills);
     const consumable = new Map(counts);
     for (const item of flatten([...(s.ground[location(s)] ?? []), ...s.pack])) {
@@ -236,7 +242,7 @@ export function reverseRecipe(item: Stack): Recipe | undefined {
 }
 
 // Work against copies so a missing tool or a full output grid cannot eat inputs.
-export function craft(s: World, r: Recipe, groups: string[][], skills: string[] = []) {
+export function craft(s: World, r: Recipe, groups: string[][], skills: string[] = [],preferred?:Stack) {
     if (shopAt(s)) return '商店中不能制造。';
     if (s.ap < r.cost) return '行动点不足。';
     const key = location(s);
@@ -250,6 +256,15 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
     const tools = new Map<string, number>();
     let fire = s.fires[key] ?? 0;
     const undo = r.id?.startsWith('undo/');
+    if (preferred) {
+        const index=flatten([...(s.ground[key]??[]),...s.pack]).indexOf(preferred);
+        if (index<0 || !groups.flat().includes(preferred.id) || !preferred.n ||
+            (undo && reverseRecipe(preferred)?.preview!==r.preview) ||
+            (preferred.inside?.length && groups.some((g,i)=>!r.parts[i].tool && g.includes(preferred.id))) ||
+            (groups.some((g,i)=>r.parts[i].tool && g.includes(preferred.id)) && !powered(preferred)))
+            return '指定材料已移动或不适用。';
+        inputs.unshift(...inputs.splice(index,1));
+    }
     const find = (id: string) => inputs.find((a) => a.id === id && a.n > 0 && !a.inside?.length);
     for (const [i, part] of r.parts.entries()) {
         const group = groups[i];

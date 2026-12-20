@@ -64,11 +64,17 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root.paren
     page.reload()
     page.wait_for_selector('canvas[data-scene="menu2"]')
     page.evaluate('''const data=JSON.parse(localStorage['neo.story.v1']);
-        data.scene='map2';localStorage['neo.story.v1']=JSON.stringify(data)''')
+        data.scene='map2';data.world.plot.messages=Array.from({length:80},(_,i)=>'记录'+i);localStorage['neo.story.v1']=JSON.stringify(data)''')
     page.mouse.click(740,51)
     page.wait_for_selector('canvas[data-scene="map2"]')
     page.keyboard.press('b')
     page.wait_for_function("Object.keys(JSON.parse(localStorage['neo.story.v1']).world.plot.personalMarkers).length===1")
+    page.on('dialog',lambda dialog:dialog.accept('营地北'))
+    page.keyboard.press('Shift+b')
+    page.wait_for_function("Object.values(JSON.parse(localStorage['neo.story.v1']).world.plot.personalMarkers).includes('营地北')")
+    page.keyboard.press('j')
+    page.wait_for_selector('dialog[open]')
+    assert page.locator('dialog p').evaluate("p=>p.textContent.includes('记录0') && p.scrollHeight>p.clientHeight")
     assert not errors, errors
     browser.close()
     server.shutdown()

@@ -66,7 +66,7 @@ export function injure(s: World, site: Site, cut = site === '胸部' ? 0.1 : 0.2
 
 export function pain(s: World) {
     const total = s.wounds.reduce((n, w) => n + Math.min(1,w.cut + (w.blunt ?? 0) + w.infection) * 33, (s.abdominalPain ? 30 : 0) + (s.severePain ? 76 : 0));
-    return Math.max(0, total + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0)) / (1+trait(s,'m_fPainLeftBase'));
+    return Math.max(0, total - 100*trait(s,'m_fPainLeft') + (s.searchAllergy ? 15 : 0) - (s.analgesic ? 25 : s.fading ? 12 : 0)) / (1+trait(s,'m_fPainLeftBase'));
 }
 
 export const remedies: Record<string, string> = {

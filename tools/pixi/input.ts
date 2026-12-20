@@ -5,7 +5,7 @@ declare const BUTTONS: string[];
 const buttons = new Set(BUTTONS);
 const masks = new Map<string, Uint8ClampedArray>();
 const tip = document.querySelector('aside')!;
-type Action = { preview?:(x:number,y:number,rotation:number)=>boolean|undefined; context?:()=>void; tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number, rotation:number) => void };
+type Action = { hover?:()=>void; preview?:(x:number,y:number,rotation:number)=>boolean|undefined; context?:()=>void; tip: string; run: (shift: boolean, ctrl: boolean) => void; drop?: (x: number, y: number, rotation:number) => void };
 export type Actions = Map<Draw, Action>;
 type Target = {
     rotatable?:boolean;
@@ -122,6 +122,7 @@ export function input() {
         if (ghost) {ghost.position.copyFrom(cursor);preview();}
         const last = hover;
         hover = next;
+        if (last!==next && !ghost) next?.action.hover?.();
         if (last !== next || ghost) {
             if (last) paint(last);
             if (next) paint(next);

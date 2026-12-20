@@ -1,3 +1,5 @@
+import {generalUse,itemCue,useItem,useResource} from './use';
+import {surroundings} from './crafting';
 import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
 import { standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
@@ -138,13 +140,23 @@ let actions: Actions;
 let frame: Frame;
 let timer = 0,
     revision = 0;
+function recordMessage(message:string) {
+    if (!message || !game?.world?.plot) return;
+    const history=game.world.plot.messages??=[];
+    const line=game.world.turn+' · '+message;
+    if (history[history.length-1]!==line) history.push(line);
+    if (history.length>150) history.shift();
+}
 function notify(message: string) {
+    recordMessage(message);
     clearTimeout(timer);
     screen.textContent = message;
     timer = window.setTimeout(() => (screen.textContent = ''), 4200);
 }
 function modal(text: string, ok?: () => void) {
-    dialog.querySelector('p')!.textContent = text;
+    const body=dialog.querySelector('p')!;
+    body.style.maxHeight='60vh';body.style.overflowY='auto';
+    body.textContent=text;body.scrollTop=0;
     dialog.querySelectorAll('button')[1].hidden = !ok;
     dialog.returnValue = '';
     dialog.onclose = () => {
@@ -336,6 +348,7 @@ function shopPanel(view:TradeView) {
             action(row,name+' ×'+a.n+' · 单价 '+money(price(a,1,buy))+powerInfo(a),()=>{
                 view.selected={item:a,buy};view.count=1;refresh();
             });
+            actions.get(row)!.context=()=>{view.selected={item:a,buy};view.count=a.n;refresh();};
             const scale=48/Math.max(k.w,k.h);
             add(k.image,x+5+(48-k.w*scale)/2,y+5+(48-k.h*scale)/2,k.w*scale,k.h*scale).scaleImage=true;
             text(name.length>10?name.slice(0,9)+'…':name,x+61,y+2,245,31,22);
@@ -375,6 +388,8 @@ function shopPanel(view:TradeView) {
 }
 
 function go(id: string) {
+    if (id!=='craft') {preferred=craftFrom=undefined;sourceList=undefined;}
+    recordMessage(game.world?.message);
     if (id==='battle') engageGroup(game.world);
     market=undefined;
     const store=shopAt(game.world);
@@ -400,6 +415,7 @@ function go(id: string) {
     refresh();
 }
 function changed(continuing = false) {
+    recordMessage(game.world.message);
     audio();
     if (!continuing) stopSleep();
     syncSearch();
@@ -876,6 +892,7 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
         cost: point => terrainCost({...point,plot:s.plot}),
         threat: threatOf(s) + trait(s,'m_fMorale',game.skills),
         value: item => price(item),
+        canCarry:(a,item)=>mass(item)+(a.pack??[]).reduce((n,b)=>n+mass(b as Stack),0)<=100,
         deposit: (home, item) => {
             const floor = structuredClone(s.ground[key(home)] ?? []);
             if (!insert(floor, item.id, item.n, false, undefined, undefined, item)) return false;
@@ -1024,8 +1041,10 @@ function survival() {
                 if (item.n > 1) label(String(item.n), x, top, 40, 22).text!.size = 18;
                 action(icon, itemName(item) + (floor ? ' · 放进营地' : ' · 取回地面') + splitHint(item), (shift,ctrl) => {
                     if (!transferCamp(s, current.site, item, transferCount(item,shift,ctrl))) return notify('无法放置，请检查剩余空间。');
+                    cue(itemCue(item.id,1));
                     changed();
                 });
+                actions.get(icon)!.context=()=>itemMenu(s,item,list,icon);
             }
         }
         return;
@@ -1264,11 +1283,12 @@ async function searchPanel() {
         }
     }
 }
+let mapScale=0.25;
 function landscape(mini: boolean) {
     const s = game.world;
     const ui = frame.elements.filter((e) => e.order >= (mini ? 4 : 10));
     frame.elements = [];
-    const scale = mini ? 0.25 : 1;
+    const scale = mini ? mapScale : 1;
     const cells: NonNullable<Frame['maps']>[number]['cells'] = [];
     frame.maps = [
         {
@@ -1284,7 +1304,7 @@ function landscape(mini: boolean) {
     const detection = 0.5 + trait(s,'BaseDetectionLevel',game.skills);
     const minimum = minimumLight(s,game.skills);
     const period = sky(s).period;
-    for (const t of nearby(s, mini, game.skills)) {
+    for (const t of nearby(s, mini, game.skills,scale)) {
         const { dx, dy, code, type, distance } = t;
         const known = t.visible || s.seen.includes(key(t));
         if (known) cells.push({
@@ -1408,6 +1428,17 @@ function landscape(mini: boolean) {
         link.background='#35463b'; link.solid=true; link.text!.size=25;
         action(link,'打开商店',()=>{go('bag');});
     }
+    if (!mini) surroundings(s,[]).filter(id=>/^25\.[0-3]$/.test(id)).forEach((id,i)=>{
+        const title='使用'+kinds[id].name;
+        const button=label(title,490+i*210,462,205,42,0xffd079);
+        button.background='#253329';button.solid=true;button.text!.size=23;
+        action(button,title,()=>{
+            const error=useResource(s,id);
+            if (error) return notify(error);
+            s.message=title+(pendingPlotLoot(s).length?' · 地面已满':' · 请查看地面');
+            changed();
+        });
+    });
     const again=reentry(s);
     if (!mini && (again || pendingPlotLoot(s).length)) {
         const pending=!!pendingPlotLoot(s).length;
@@ -1475,7 +1506,7 @@ function eat(a: Stack, list: Stack[]) {
     changed();
 }
 
-let craftFrom='';
+let craftFrom:Stack|undefined,preferred:Stack|undefined,sourceList:Stack[]|undefined;
 let openBag: Stack | undefined;
 function parentOf(list: Stack[], target: Stack): Stack | undefined {
     for (const a of list) {
@@ -1525,6 +1556,7 @@ function cargoPanel() {
                 if (!equip(s,a)) return notify('无法装备载具。');
             } else if (into ? !container || !storeInside(container,a,list,col,row,count,rotation)
                             : !moveStack(a,list,floor,false,col,row,count,rotation)) return notify('容器不兼容或空间不足。');
+            cue(itemCue(a.id,1));
             changed();
         }
         action(icon,itemName(a)+' · '+mass(a).toFixed(2)+' kg · A/D 旋转'+splitHint(a),(shift,ctrl)=>transfer(outside,undefined,undefined,transferCount(a,shift,ctrl)),(px,py,rotation)=>{
@@ -1533,6 +1565,7 @@ function cargoPanel() {
             else if (px>=500 && px<860 && py>=150 && py<490)
                 transfer(true,Math.floor((px-500)/scale),Math.floor((py-150)/scale),a.n,rotation);
         });
+        actions.get(icon)!.context=()=>itemMenu(s,a,list,icon);
     }
 }
 function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
@@ -1551,12 +1584,25 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
         box.append(b);
     }
     const digital=digitalFile(a);
-    if (!digital) {
+    if (a.id in remedies) option('治疗',()=>useMedicine(list,a));
+    else if (/^(98|101)\./.test(a.id)) option('使用',()=>eat(a,list));
+    if (a.id==='55.2') for (const wound of s.wounds.filter(w=>w.cut))
+        option('消毒 · '+wound.site,()=>useMedicine(list,a,wound));
+    if (generalUse(a.id)) option('使用',()=>{
+        const error=useItem(s,a,list);
+        if (error) return notify(error);
+        s.message='已使用'+itemName(a);
+        cue(itemCue(a.id,0));
+        const event=nextPlace(s);
+        if (event) showPlace(event); else changed();
+    });
+    if (scene==='camp' || scene==='vehicle') {
+        option('转移',()=>actions.get(entry)?.run(false,false));
+        if (a.n>1) option('转移一个',()=>actions.get(entry)?.run(false,true));
+    } else if (!digital) {
         option(list===ground(s)?'拾取':'放下',()=>actions.get(entry)?.run(false,false));
         if (a.n>1) option('转移一个',()=>actions.get(entry)?.run(false,true));
         if (s.pack.includes(a) && capacity(a)) option('打开容器',()=>{openBag=a;refresh();});
-        if (a.id in remedies) option('治疗',()=>useMedicine(list,a));
-        else if (/^(98|101)\./.test(a.id)) option('使用',()=>eat(a,list));
         if (slotsByItem[a.id] && !openBag) {
             option('装备',()=>equip(s,a)?changed():notify('无法装备'));
             if (['手持','上衣'].includes(slotsByItem[a.id]))
@@ -1574,7 +1620,7 @@ function itemMenu(s:World,a:Stack,list:Stack[],entry:Draw) {
         });
         const lid=lidTarget(a.id);
         if (lid) option(['8.2','8.5'].includes(a.id)?'展开电脑':'合上电脑',()=>{a.id=lid;changed();});
-        option('用于合成',()=>{craftFrom=a.id;go('craft');});
+        option('用于合成',()=>{craftFrom=a;sourceList=list;go('craft');});
     }
     option(digital?'删除文件':'删除物品',()=>modal('永久删除 '+itemName(a)+' × '+a.n+' 及其内容？',()=>{
         const i=list.indexOf(a);
@@ -1743,7 +1789,7 @@ function inventory() {
                 itemName(a) + ' × ' + a.n + ' · ' + mass(a).toFixed(2) + ' kg' + freshness(a) + powerInfo(a)
                     + splitHint(a)+' · 拖动时 A/D 旋转 · 拖到副手或内衬换装',
                 (shift, ctrl) => {
-                    cue(/^(7|9)\./.test(a.id)?'paper':/^(4|78|95)\./.test(a.id)?'cloth':/^(8|33|34)\./.test(a.id)?'plastic':'metal');
+                    cue(itemCue(a.id,1));
                     if (pack && pocket && digitalFile(a)) return notify('请使用文件传输。');
                     const count = transferCount(a,shift,ctrl);
                     if (ctrl) shift = false;
@@ -1812,6 +1858,7 @@ function inventory() {
                     changed();
                 },
             );
+            actions.get(e)!.hover=()=>cue(itemCue(a.id,0));
             actions.get(e)!.context=()=>itemMenu(s,a,list,e);
             actions.get(e)!.preview=(px,py,turns)=>{
                 const dest=px>=925 && px<1125 && py>=39 && py<239;
@@ -1844,19 +1891,19 @@ async function crafting() {
         if (undo && !recipes.some((r) => r.id === undo.id && r.preview === undo.preview)) recipes.push(undo);
     }
     if (craftFrom) {
-        const id=craftFrom;
-        craftFrom='';
+        preferred=craftFrom;
+        const id=preferred.id;
+        craftFrom=undefined;
         const matches=recipes.filter(r=>r.parts.some(p=>p.ids.includes(id)));
-        const selected=matches.find(r=>planRecipe(s,r,skills))??matches[0];
+        const selected=matches.find(r=>planRecipe(s,r,skills,preferred)?.flat().includes(id))??matches[0];
         if (selected) {
             recipeIndex=recipes.indexOf(selected);
-            chosen=planRecipe(s,selected,skills)??[];
-            const slot=selected.parts.findIndex(p=>p.ids.includes(id));
-            chosen[slot]=Array(selected.parts[slot].count).fill(id);
+            chosen=planRecipe(s,selected,skills,preferred)??[];
         } else notify('没有对应配方。');
     }
     const recipe = recipes[recipeIndex];
     function select(index: number) {
+        if (index!==recipeIndex) preferred=undefined;
         recipeIndex = index;
         chosen = planRecipe(s, recipes[index], skills) ?? [];
         refresh();
@@ -2052,6 +2099,7 @@ async function crafting() {
                 const fits = (r: typeof recipe) => r.parts.some((p) => p.ids.includes(id));
                 const index = recipe && fits(recipe) ? recipeIndex : recipes.findIndex(fits);
                 if (index < 0) return notify('当前配方暂不使用该素材。');
+                if (index !== recipeIndex) preferred=undefined;
                 if (index !== recipeIndex) chosen = planRecipe(s, recipes[index], skills) ?? [];
                 recipeIndex = index;
                 const slot = recipes[index].parts.findIndex((p) => p.ids.includes(id));
@@ -2162,8 +2210,10 @@ async function crafting() {
     label('消耗 ' + recipe.cost + ' 行动点', 663, 291, 350, 28, 0xced7c7).text!.size = 26;
     button('自动配料', 1015, 286, 130, 30, '重新匹配可用材料', () => select(recipeIndex));
     const make = () => {
-        const error = craft(s, recipe, chosen, skills);
+        if (preferred && !sourceList?.includes(preferred)) return notify('指定材料已移动。');
+        const error = craft(s, recipe, chosen, skills,preferred);
         if (error) return notify(error);
+        preferred=undefined;
         if (recipe.id?.startsWith('undo/')) recipeIndex = -1;
         chosen = [];
         changed();
@@ -2283,6 +2333,12 @@ function battle() {
 let selectedWound: World['wounds'][number]|undefined;
 function useMedicine(list:Stack[], item:Stack, target?:World['wounds'][number]) {
     if (!list.includes(item)) return;
+    if (item.id==='55.2') {
+        if (!target) return notify('请选择伤口');
+        const error=useItem(game.world,item,list,target);
+        if (error) return notify(error);
+        return changed();
+    }
     const error=treat(game.world,item.id,target);
     if (error) return notify(error);
     consumeUnits(item,1);
@@ -2380,7 +2436,7 @@ function medicalPanel() {
     if (s.fading) line('止痛药效消退 ' + s.fading + 'h', 0xffad45);
     if (s.analgesic) line('止痛 ' + s.analgesic + 'h', 0x98cf84);
     if (painStage(pain(s)) || s.blood < 33) line(unconscious(s) ? '休克，失去意识' : '行动受限', 0xff764c);
-    const treatment = s.wounds.length ? { ...remedies, '98.1': '清洗伤口','98.8':'酒精消毒' } : remedies;
+    const treatment = s.wounds.length ? { ...remedies,'55.2':'净水片消毒', '98.1': '清洗伤口','98.8':'酒精消毒' } : remedies;
     for (const [id, name] of Object.entries(treatment)) {
         const list = s.pack.some(a => a.id === id) ? s.pack : ground(s);
         const item = list.find(a => a.id === id);
@@ -2556,13 +2612,21 @@ async function start() {
         }
         if (e.key==='F1') {
             e.preventDefault();
-            modal('物品右键打开菜单，Shift 点击使用或装备，Ctrl 点击转移一个，拖动时 A/D 或滚轮旋转。绿色可放置，红色空间不足。\nX 换手，M 切换弹药，Enter 确认战斗。\n医疗页选中伤口后点药品，或拖到右侧伤口行。右键伤口可取下绷带或夹板。\nJ 查看日志，地图上按 B 标记当前位置。');
+            modal('Shift+B 命名标记，小地图 +/- 缩放，J 查看消息。物品右键打开菜单，Shift 点击使用或装备，Ctrl 点击转移一个，拖动时 A/D 或滚轮旋转。绿色可放置，红色空间不足。\nX 换手，M 切换弹药，Enter 确认战斗。\n医疗页选中伤口后点药品，或拖到右侧伤口行。右键伤口可取下绷带或夹板。\nJ 查看日志，地图上按 B 标记当前位置。');
             return;
+        }
+        if (scene==='minimap' && ['+','=','-'].includes(e.key)) {
+            mapScale=Math.max(0.125,Math.min(0.5,mapScale*(e.key==='-'?0.5:2)));
+            return refresh();
         }
         if (e.key.toLowerCase()==='b' && ['map2','minimap'].includes(scene)) {
             const s=game.world, pos=tileKey(s);
             const markers=(s.plot.personalMarkers??={});
-            if (markers[pos]) delete markers[pos]; else markers[pos]='★ '+pos;
+            if (e.shiftKey) {
+                const name=window.prompt('地图标记名称（留空删除）',markers[pos]??'');
+                if (name===null) return;
+                if (name.trim()) markers[pos]=name.trim().slice(0,24); else delete markers[pos];
+            } else if (markers[pos]) delete markers[pos]; else markers[pos]='★ '+pos;
             return changed();
         }
         if (e.key.toLowerCase()==='j' && ['map2','camp','bag','cryo'].includes(scene)) {
@@ -2571,7 +2635,8 @@ async function start() {
             const timers=[[817,'日租'],[823,'周租'],[828,'月租'],[640,'隔离'],[710,'隔离'],[89,'咖啡因'],[167,'醉酒']] as const;
             const active=timers.filter(([id])=>s.plot.flags[id]>s.turn)
                 .map(([id,name])=>name+'剩余 '+(s.plot.flags[id]-s.turn)+' 小时');
-            modal([...active,'最近经历',...log.length?log:['暂无记录']].join('\n'));
+            recordMessage(s.message);
+            modal([...active,...(s.plot.messages??[]).slice().reverse(),'最近经历',...log.length?log:['暂无记录']].join('\n'));
             return;
         }
         if ((scene==='bag'||scene==='battle') && e.key.toLowerCase()==='x') {

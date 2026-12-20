@@ -1,3 +1,4 @@
+import { initUses } from './use';
 import { initForbidden } from './tracking';
 import { initEconomy } from './economy';
 import { initActors } from './actors.ts';
@@ -54,6 +55,7 @@ export async function initData() {
             'headlines', 'encountertriggers', 'creaturesources', 'creatures', 'dmcplaces', 'factions', 'battlemoves', 'barterhexes', 'forbiddenhexes',
         ].map(table),
     );
+    initUses(types);
     initDevices(types, charges, headlines, recipes);
     initMeals(types, conditions);
     await initWorld(types, maps, hex, recipes, ingredients, loot, camps, story, modes, conditions);

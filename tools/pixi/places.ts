@@ -1,3 +1,4 @@
+import { tickOwned } from './exploration';
 import { learnRecipe } from './crafting';
 import { shopEvent } from './economy';
 import { profile, standing } from './actors.ts';
@@ -690,6 +691,7 @@ function applyEffects(s:World,row:Row,rule:ConditionRule,isAdd:boolean,roll:()=>
                 const hours=Math.max(0,Math.min(168,Math.floor(Number(first) || 0)));
                 // PassTime calls EndDMTurn(hours, null, false): needs advance and
                 // the clock jumps, but weather, AI and encounter checks do not run.
+                for (let i=0;i<hours;i++) tickOwned(s);
                 s.turn+=hours;
                 s.food=clampPercent(s.food-hours*100/168);
                 s.water=clampPercent(s.water-hours*100/72);

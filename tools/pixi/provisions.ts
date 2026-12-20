@@ -60,11 +60,13 @@ export function consume(s: World, a: Stack, list: Stack[]) {
 }
 
 // Stack condition travels with items during sorting, transfers and saves.
-export function decay(list: Stack[], rates: Record<string, { decay: number }>) {
+export function decay(list: Stack[], rates: Record<string, { decay: number }>,seen=new Set<Stack>()) {
     let count = 0;
     for (let i = list.length - 1; i >= 0; i--) {
         const a = list[i];
-        if (a.inside) count += decay(a.inside, rates);
+        if (seen.has(a)) continue;
+        seen.add(a);
+        if (a.inside) count += decay(a.inside, rates,seen);
         const rate = rates[a.id].decay;
         if (!rate) continue;
         a.condition = (a.condition ?? 1) - rate;
@@ -138,18 +140,21 @@ export function illness(s: World, effects: string[], roll = Math.random) {
 }
 
 // Creature.EndTurn increases these debts even when food or water is carried.
-// AICreature has no autonomous eat/drink action; GUIInventory use belongs to the player.
-export function feedRoamer(actor: import('./tracking').Roamer) {
+// Simplified autonomous feeding uses one existing portion per hour.
+export function feedRoamer(actor: import('./tracking').Roamer, floor:Stack[]=[]) {
     actor.foodDebt = (actor.foodDebt ?? 0) + 1;
     actor.waterDebt = (actor.waterDebt ?? 0) + 1;
     if (actor.foodDebt<24 && actor.waterDebt<12) return;
-    for (const a of actor.pack??[]) {
+    for (const a of [...actor.pack??[],...floor]) {
         const meal=meals.get(a.id);
         if (!meal || a.inside?.length || meal.effects.has('77') || meal.effects.has('48') || ['98.2','98.10','98.11'].includes(a.id)) continue;
         if (!(actor.foodDebt>=24 && meal.food>0 || actor.waterDebt>=12 && meal.water>0)) continue;
         actor.foodDebt=Math.max(0,actor.foodDebt-meal.food);
         actor.waterDebt=Math.max(0,actor.waterDebt-meal.water);
-        if (!--a.n) actor.pack=actor.pack!.filter(b=>b!==a);
+        if (!--a.n) {
+            if (floor.includes(a as Stack)) floor.splice(floor.indexOf(a as Stack),1);
+            else actor.pack=actor.pack!.filter(b=>b!==a);
+        }
         actor.activity='进食';
         break;
     }

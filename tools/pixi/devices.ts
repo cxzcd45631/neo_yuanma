@@ -244,9 +244,11 @@ export function checkPower(list: Stack[]) {
     }
 }
 
-export function tickDevices(list: Stack[]) {
+export function tickDevices(list: Stack[],seen=new Set<Stack>()) {
     for (const a of list) {
-        if (a.inside) tickDevices(a.inside);
+        if (seen.has(a)) continue;
+        seen.add(a);
+        if (a.inside) tickDevices(a.inside,seen);
         const rate = Number(profile(a.id)?.fPerHour ?? 0);
         if (rate < 0 && kinds[a.id].capacity) {
             insert((a.inside ??= []), '10.3', -rate, kinds[a.id].capacity!);
@@ -280,15 +282,15 @@ export function prepareTester(a: Stack) {
 export function equipped(s: World, slot: string): Stack {
     return { id: s.gear[slot], identified: s.identifiedGear?.[slot], inside: s.loaded?.[slot], x: 0, y: 0, n: 1 };
 }
-export function tickEquipment(s: World) {
-    tickDevices(s.pack);
+export function tickEquipment(s: World,seen=new Set<Stack>()) {
+    tickDevices(s.pack,seen);
     for (const tile of Object.values(s.camps))
-        for (const site of tile.sites) tickDevices(site.items);
-    for (const list of Object.values(s.ground)) tickDevices(list);
+        for (const site of tile.sites) tickDevices(site.items,seen);
+    for (const list of Object.values(s.ground)) tickDevices(list,seen);
     for (const slot of Object.keys(s.loaded)) {
         if (!s.gear[slot]) continue;
         const a = equipped(s, slot);
-        tickDevices([a]);
+        tickDevices([a],seen);
         s.gear[slot] = a.id;
     }
 }

@@ -176,7 +176,7 @@ export function freshWorld() {
         shops: {} as Record<number,Inventory>,
         locker: [] as Stack[],
         plot: {
-            personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
+            messages:[] as string[], personalMarkers:{} as Record<string,string>, history: [] as number[], active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
             claimed: [] as number[], pending: [] as Stack[], pendingByLocation: {} as Record<string,Stack[]>,
             randomSites: {} as Record<number,string>, randomReady: false, terrainOverrides: {} as Record<string,number>,
@@ -405,7 +405,7 @@ function visibleTiles(s:World,skills:string[]) {
     return fieldOfView(s, sky(s).period, 2 + trait(s,'VisionRange',skills) + Number(!!s.gear['颈部']),
         minimumLight(s,skills), p => terrain[tileCode(s,p.x,p.y)]);
 }
-export function nearby(s: World, mini: boolean, skills: string[] = []) {
+export function nearby(s: World, mini: boolean, skills: string[] = [],scale=0.25) {
     const sight=visibleTiles(s,skills);
     const seen = new Set(s.seen);
     const result = [];
@@ -413,7 +413,7 @@ export function nearby(s: World, mini: boolean, skills: string[] = []) {
         for (let x = 0; x < map[y].length; x++) {
             const dx = 80 * (2 * (x - s.x) + (y & 1) - (s.y & 1)),
                 dy = 20 * (y - s.y);
-            if (Math.abs(dx) > (mini ? 2400 : 720) || Math.abs(dy) > (mini ? 1200 : 360)) continue;
+            if (Math.abs(dx) > (mini ? 600/scale : 720) || Math.abs(dy) > (mini ? 300/scale : 360)) continue;
             const key = x + ',' + y,
                 code = tileCode(s,x,y),
                 type = terrain[code];
@@ -522,12 +522,12 @@ export function unloadWeapon(s: World) {
     s.loaded['手持']=[];
     return true;
 }
-export function removeGear(s: World, slot: string, toPack: boolean) {
+export function removeGear(s: World, slot: string, toPack: boolean, recipient?:Stack[]) {
     const id = s.gear[slot];
     if (!id || (toPack && (slot === '背包' || !fitsPack(s,equipped(s,slot))))) return false;
     const contents = slot === '背包' ? s.pack : s.loaded[slot];
     if (
-        !insert(toPack ? s.pack : ground(s), id, 1, toPack ? packSize(s) : false, undefined, undefined, {
+        !insert(recipient ?? (toPack ? s.pack : ground(s)), id, 1, toPack ? packSize(s) : false, undefined, undefined, {
             identified: s.identifiedGear[slot],
             condition: s.condition[slot],
             components: s.components[slot],
@@ -984,7 +984,10 @@ function ageRoamers(s:World) {
         const human=profile(actor.creature??actor.kind)?.human;
         if (human) {
             actor.awakeHours=(actor.awakeHours??0)+1;
-            if (!actor.sleepLeft && actor.awakeHours>=18 && distance(actor,s)>1) actor.sleepLeft=6;
+            if (!actor.sleepLeft && actor.awakeHours>=18 && distance(actor,s)>1) {
+                actor.sleepLeft=6;
+                actor.activity=s.camps[key(actor)] || key(actor)===key(actor.home)?'营地休息':'露宿';
+            }
             if (actor.sleepLeft) {
                 actor.sleepLeft--;
                 actor.awakeHours=0;
@@ -1004,8 +1007,41 @@ function ageRoamers(s:World) {
             wound.blunt=Math.max(0,wound.blunt-(wound.splinted?0.08:0.03));
             if (!wound.blunt) wound.fractured=false;
         }
-        if (human) {feedRoamer(actor);chooseLoadout(actor);}
-        else if (actor.hp!==0) continue;
+        if (human) {
+            const tile=key(actor), pack=actor.pack??=[];
+            const get=(id:string)=>pack.find(a=>a.id===id && a.n && !a.inside?.length);
+            const use=(id:string)=>{
+                const item=get(id)!;
+                consumeUnits(item,1);
+                if (!item.n) pack.splice(pack.indexOf(item),1);
+            };
+            const hungry=(actor.foodDebt??0)>=23, thirsty=(actor.waterDebt??0)>=11;
+            const cold=sky(s).air<(actor.sleepLeft && s.camps[tile]?35:45) && !pack.some(a=>['外套','上衣'].includes(slotsByItem[a.id]));
+            if (!actor.sleepLeft && !s.fires[tile] && (cold || hungry || thirsty) && get('39.0') && get('13.2') && get('13.0')) {
+                use('13.2');use('13.0');
+                s.fires[tile]=2.5;
+                actor.activity='生火';
+            }
+            actor.core=Math.max(90,Math.min(98.6,(actor.core??98.6)+(cold&&!s.fires[tile]?-0.3:1)));
+            if (actor.core<95) actor.hp=Math.max(0,(actor.hp??60)-1);
+            if (!actor.sleepLeft) {
+                const recipe=cooking.find(r=>(thirsty && r.output==='98.1'||hungry && r.output.startsWith('101.')) &&
+                    (!r.tool || s.fires[tile] && get(r.tool)) && r.ids.every(get));
+                if (recipe) {
+                    recipe.ids.forEach(use);
+                    pack.push({id:recipe.output,n:1});
+                }
+            }
+            feedRoamer(actor,actor.sleepLeft?[]:s.ground[tile]);
+            chooseLoadout(actor);
+        }
+        else if (actor.kind===8) {
+            const floor=s.ground[key(actor)]??[];
+            // Deer forage in place and never equip or cook supplies.
+            const forage=floor.filter(a=>['98.1','101.12'].includes(a.id));
+            feedRoamer(actor,forage);
+            if (forage.length || floor.some(a=>!a.n)) s.ground[key(actor)]=floor.filter(a=>a.n);
+        } else if (actor.hp!==0) continue;
         if (actor.hp!==0 && actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
         leaveLoot(s,key(actor),remains(actor));
         s.roamers.splice(s.roamers.indexOf(actor),1);
@@ -1014,31 +1050,46 @@ function ageRoamers(s:World) {
     }
 }
 
+export function tickOwned(s:World,effects:string[]=[]) {
+    const powered=new Set<Stack>(), aged=new Set<Stack>();
+    tickEquipment(s,powered);
+    function visit(items:Stack[]) {
+        tickDevices(items,powered);
+        return decay(items,kinds,aged);
+    }
+    let spoiled=visit(s.pack)+visit(s.ground[location(s)]??[]);
+    for (const items of Object.values(s.loaded)) spoiled+=visit(items);
+    for (const items of [...Object.values(s.ground),s.locker,s.plot.pending,...Object.values(s.plot.pendingByLocation??{})]) visit(items??[]);
+    for (const tile of Object.values(s.camps)) for (const site of tile.sites) visit(site.items);
+    for (const shop of Object.values(s.shops??{})) visit(shop.items);
+    for (const wound of s.wounds) {
+        if (wound.embedded) visit(wound.embedded);
+    }
+    for (const a of [...s.roamers,...s.dogs]) {
+        if (a.embedded) visit(a.embedded);
+        if ('pack' in a && a.pack) visit(a.pack as Stack[]);
+        if ('cargo' in a && a.cargo) {
+            const items=[a.cargo];
+            visit(items);
+            if (!items.length) delete a.cargo;
+        }
+    }
+    for (const [slot, id] of Object.entries(s.gear)) {
+        const broken = wear(s, slot, kinds[id].hour);
+        if (broken) effects.push(broken);
+    }
+    return spoiled;
+}
+
 // Movement and a completed hour of combat tick these shared world clocks once.
 export function hourlyEquipmentAndWeather(s:World, effects:string[], updateWeather: (world: World) => void = weatherTick) {
     const previous = sky(s).weather;
     updateWeather(s);
     if (sky(s).weather !== previous) effects.push('转' + sky(s).weather);
-    for (const tile of Object.values(s.camps))
-        for (const site of tile.sites) decay(site.items, kinds);
-    tickEquipment(s);
-    for (const shop of Object.values(s.shops ?? {})) {
-        tickDevices(shop.items);
-        decay(shop.items,kinds);
-    }
+    const spoiled=tickOwned(s,effects);
     if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15/immuneScale(s));
-    let spoiled = decay(s.pack, kinds);
-    for (const list of Object.values(s.loaded)) spoiled += decay(list,kinds);
-    for (const [tile, list] of Object.entries(s.ground)) {
-        const count = decay(list, kinds);
-        if (tile === location(s)) spoiled += count;
-    }
     ageRoamers(s);
     if (spoiled) effects.push('食物变质 ×' + spoiled);
-    for (const [slot, id] of Object.entries(s.gear)) {
-        const broken = wear(s, slot, kinds[id].hour);
-        if (broken) effects.push(broken);
-    }
 }
 
 export type Activity = 'wait' | 'rest' | 'sleep';
