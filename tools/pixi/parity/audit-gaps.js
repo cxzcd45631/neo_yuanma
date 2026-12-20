@@ -4,7 +4,7 @@ import {book,craft,equip,freshWorld,ground,insert,shelter,tickOwned,useGear,wear
 import {planRecipe,reverseRecipe} from '../crafting';
 import {generateFinds,itemName} from '../devices';
 import {price} from '../economy';
-import {moves,encounter,attackOptions,activeMode,loadedShots} from '../combat';
+import {resolve,moves,encounter,attackOptions,activeMode,loadedShots} from '../combat';
 import {placeChoices,enterPlace} from '../places';
 
 window.auditGaps=async()=>{
@@ -47,6 +47,9 @@ window.auditGaps=async()=>{
         if(key==='camp')shelter(w).site.items.push(med);
         else { w.gear['载具']='3.4'; w.loaded['载具']=[{...item('11.0'),inside:[med]}]; }
         check('I04 '+key,!!planRecipe(w,recipe),true);
+        const result=craft(w,recipe,plan);
+        const remaining=key==='camp'?shelter(w).site.items:w.loaded['载具'][0].inside;
+        check('I04 consume '+key,!result&&!remaining.some(a=>a.id===med.id)&&!w.pack.length,true);
     }
     {
         const w=recipeWorld();
@@ -57,6 +60,8 @@ window.auditGaps=async()=>{
         const w=recipeWorld();
         w.ap=0.05;
         check('I06 positive AP',craft(w,recipe,plan)??'ok','ok');
+        const blocked=recipeWorld();blocked.ap=0;
+        check('I06 zero AP',!!craft(blocked,recipe,plan)&&blocked.pack.length===2,true);
     }
     {
         const w=recipeWorld(),site=shelter(w).site;
@@ -113,6 +118,24 @@ window.auditGaps=async()=>{
         ground(w).push(sling);
         const undo=reverseRecipe(sling);
         check('I16 dismantle '+(full?'loaded':'empty'),!!planRecipe(w,undo),true);
+    }
+    {
+        const w=freshWorld();
+        w.gear={'手持':'60.1','副手':'60.1'};
+        w.loaded={'手持':[item('10.0',3)],'副手':[item('10.0',3)]};
+        w.condition={'手持':1,'副手':1};
+        w.selectedMode={slot:'副手',id:2};
+        w.fight={...encounter([20,164]),range:1,visible:true,choice:'41',foeRecovering:true};
+        resolve(w,[],()=>0.75);
+        check('I14 ammo source',[w.loaded['手持'][0]?.n,w.loaded['副手'][0]?.n],[3,2]);
+        check('I14 wear source',w.condition['手持']===1&&w.condition['副手']<1,true);
+    }
+    {
+        const w=freshWorld(),sling={...item('29.0'),inside:[item('86.8')]};
+        ground(w).push(sling);
+        const undo=reverseRecipe(sling);
+        const result=craft(w,undo,planRecipe(w,undo),[],sling);
+        check('I16 return contents',!result&&ground(w).filter(a=>a.id==='86.8').reduce((n,a)=>n+a.n,0)===1,true);
     }
     return results;
 };

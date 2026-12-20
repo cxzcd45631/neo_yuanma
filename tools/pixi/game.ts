@@ -10,7 +10,7 @@ import { needStage, loadLimit, sleepQuality } from './needs';
 import { soundtrack } from './soundtrack';
 import { markCamp, selectCamp, campStats, transferCamp, wakeReason } from './camp';
 import { accepts, lidTarget, softwareVisible, fileDetails, digitalFile, sendFile, minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
-import { matchingYields, toolStock, stock, productList, reverseRecipe } from './crafting';
+import { canCraft,materials as craftMaterials,matchingYields, toolStock, stock, productList, reverseRecipe } from './crafting';
 import { cooking, consume } from './provisions';
 import { disabledLimb, injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
@@ -798,7 +798,7 @@ function confirmChoice() {
         if (s.plot.active) {
             const path=resolvePlace(placeChoices(s,game.event,game.skills),game.selected);
             if (!path) return notify('请选择有效的行动或技能组合。');
-            if (!enterPlace(s,path.target,path)) return notify(path.target===238 ? '这里没有更多营地空位。' : '请先清空需要交出的容器。');
+            if (!enterPlace(s,path.target,path)) return notify(path.target===238 ? '这里没有更多营地空位。' : '交付物品不足或无法使用。');
             game.visited.push(game.event);
             game.selected=[];
             if (path.target!==1) return showPlace(path.target);
@@ -2078,7 +2078,7 @@ async function crafting() {
     const counts = stock(s, skills);
     makeCurrent=undefined;
     const recipes = book.map(r=>r.secret && s.knownRecipes.includes(r.id!)?{...r,name:r.secret}:r);
-    for (const a of [...ground(s), ...s.pack]) {
+    for (const a of craftMaterials(s)) {
         const undo = reverseRecipe(a);
         if (undo && !recipes.some((r) => r.id === undo.id && r.preview === undo.preview)) recipes.push(undo);
     }
@@ -2172,7 +2172,7 @@ async function crafting() {
     }
     if (recipeTab) {
         const rows = recipes
-            .map((r, i) => ({ r, i, ready: s.ap >= r.cost && !!autoRecipe(s, r, skills) }))
+            .map((r, i) => ({ r, i, ready: canCraft(s) && !!autoRecipe(s, r, skills) }))
             .filter(({ r, ready }) => {
                 const type = categories[category];
                 if (type === '可制作' && !ready) return false;
@@ -2365,7 +2365,7 @@ async function crafting() {
         const x = 657 + (i % cols) * w,
             y = 26 + Math.floor(i / cols) * h;
         const available = (id: string) =>
-            part.tool && useCost(id) ? toolStock(s, id) : (counts.get(id) ?? 0) + (part.tool && Object.values(s.gear).includes(id) ? 1 : 0);
+            part.tool && useCost(id) ? toolStock(s, id) : (counts.get(id) ?? 0);
         const options = part.ids;
         const fallback = options.find((id) => available(id) >= part.count) ?? options[0];
         if (!fallback) {

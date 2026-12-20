@@ -59,9 +59,9 @@ export function encounter(origin: [number, number], kind = 1): Fight {
         last: '',
     };
 }
-export function loadedShots(s: World) {
-    if (!usableHand(s)) return [];
-    const held = equipped(s,'手持');
+export function loadedShots(s: World,slot='手持') {
+    if (!usableHand(s,slot)) return [];
+    const held = equipped(s,slot);
     const ids = new Set<number>();
     for (const id of itemAttackModes.get(held.id) ?? []) {
         const mode = attackModes.get(id);
@@ -72,10 +72,15 @@ export function loadedShots(s: World) {
     if (held.id==='29.0' && s.pack.some(a=>a.id==='86.8')) ids.add(34);
     return [...ids];
 }
-export function rangedMode(s:World) {
-    const ids=loadedShots(s);
-    const chosen=s.fight?.shotId??s.selectedMode?.id;
-    return attackModes.get(chosen && ids.includes(chosen) ? chosen : ids[0]);
+function shotChoice(s:World){
+    const options=attackOptions(s).filter(o=>attackModes.get(o.id)?.type===1);
+    const manual=s.selectedMode;
+    return options.find(o=>o.id===manual?.id && o.slot===manual.slot)
+        ??options.find(o=>o.id===s.fight?.shotId)??options[0];
+}
+export function rangedMode(s:World){
+    const choice=shotChoice(s);
+    return choice && attackModes.get(choice.id);
 }
 // Manual selection keeps the source hand, even when two weapons have the same mode.
 export function attackOptions(s:World) {
@@ -88,7 +93,7 @@ export function attackOptions(s:World) {
         }
     }
     if (s.gear['头巾']==='102.1') options.push({id:16,slot:'头巾'});
-    for (const id of loadedShots(s)) options.push({id,slot:'手持'});
+    for(const slot of ['手持','副手'])for(const id of loadedShots(s,slot))options.push({id,slot});
     return options;
 }
 function selected(s:World) {
@@ -112,10 +117,11 @@ export function cycleAttack(s:World,step:1|-1) {
     return true;
 }
 export function cycleShot(s:World) {
-    const f=s.fight, ids=loadedShots(s);
-    if (!f || ids.length<2) return false;
-    const current=Math.max(0,ids.indexOf(f.shotId ?? s.selectedMode?.id ?? ids[0]));
-    chooseMode(s,{id:ids[(current+1)%ids.length],slot:'手持'});
+    const options=attackOptions(s).filter(o=>attackModes.get(o.id)?.type===1);
+    if(!s.fight || options.length<2)return false;
+    const current=shotChoice(s);
+    const index=options.findIndex(o=>o.slot===current?.slot && o.id===current.id);
+    chooseMode(s,options[(index+1)%options.length]);
     return true;
 }
 export function handWeapon(s:World,slot:string) {
@@ -133,7 +139,17 @@ export function meleeMode(s: World) {
 export function activeMode(s: World) {
     const choice=selected(s);
     if (choice) return attackModes.get(choice.id)!;
-    if (s.fight && s.fight.range>1 && !['33','47'].includes(s.fight.choice))
+    if(!s.fight){
+        let best=attackModes.get(1)!;
+        for(const option of attackOptions(s)){
+            const mode=attackModes.get(option.id)!;
+            if(mode.cut+mode.blunt<=best.cut+best.blunt)continue;
+            best=mode;
+            if(mode.ammo[0]?.id===s.gear[option.slot] && mode.ammo.length)break;
+        }
+        return best;
+    }
+    if (s.fight && s.fight.range>=1 && !['33','47'].includes(s.fight.choice))
         return rangedMode(s) ?? meleeMode(s);
     return meleeMode(s);
 }
@@ -507,10 +523,11 @@ export function moves(f:Fight,s:World,skills:string[]=[]) {
         if (!row) return true;
         if (manual && +row.nAttackModeType>=0 && +row.nAttackModeType!==attackModes.get(manual.id)?.type) return false;
         if (+row.nMinCharges>0 && ['41','48','51'].includes(id)) {
+            const slot=shotChoice(s)?.slot??'手持';
             const mode=rangedMode(s);
-            if (!mode || !mode.ammo.every(c=>c.id===s.gear['手持']?+row.nMinCharges===1:
-                enough(equipped(s,'手持'),c.id,c.count*Number(row.nMinCharges)) ||
-                (s.gear['手持']==='29.0' && enough({id:'29.0',inside:s.pack,n:1,x:0,y:0},c.id,c.count*Number(row.nMinCharges))))) return false;
+            if (!mode || !mode.ammo.every(c=>c.id===s.gear[slot]?+row.nMinCharges===1:
+                enough(equipped(s,slot),c.id,c.count*Number(row.nMinCharges)) ||
+                (s.gear[slot]==='29.0' && enough({id:'29.0',inside:s.pack,n:1,x:0,y:0},c.id,c.count*Number(row.nMinCharges))))) return false;
         }
         if (row.bAllOutOfRange==='1') {
             const pairs=[f,...f.others??[]];
@@ -523,7 +540,7 @@ export function moves(f:Fight,s:World,skills:string[]=[]) {
         }
         return (+row.nSeeThem===2||!!+row.nSeeThem===f.visible) &&
             (+row.nSeeUs===2||!!+row.nSeeUs===!(f.hidden || sightLost)) &&
-            (+row.nMinRange<0||f.range>=+row.nMinRange) && (+row.nMaxRange<0||f.range<=(+row.nMaxRange===0?1:+row.nMaxRange)) &&
+            (+row.nMinRange<0||f.range>=+row.nMinRange) && (+row.nMaxRange<0||f.range<=+row.nMaxRange) &&
             matches(row.vUsPreConditions,us,true) && matches(row.vThemPreConditions,them);
     });
 }
@@ -538,11 +555,11 @@ function candidates(f: Fight, s: World, skills: string[]) {
     const support=[...(has(s,392)?['87']:[]),...(has(s,558)&&!has(s,729)?[f.visible?'105':'120']:[])];
     if (!f.visible) return ['37','32','34','wait',...drop,...support,
         ...(f.range<=Math.max(1,meleeMode(s).range)?['49']:[]),
-        ...(mode && f.range>1 && slingShot(f.range,skills.includes('91.16'),0,false,0,0,mode.range).allowed?['51']:[]),'50','121'];
+        ...(mode && f.range>=1 && slingShot(f.range,skills.includes('91.16'),0,false,0,0,mode.range).allowed?['51']:[]),'50','121'];
     return [
-        ...(mode && f.range>1 && slingShot(f.range, skills.includes('91.16'), 0, false,0,0,mode.range).allowed ? ['41'] : []),
+        ...(mode && f.range>=1 && slingShot(f.range, skills.includes('91.16'), 0, false,0,0,mode.range).allowed ? ['41'] : []),
         ...(f.range <= Math.max(1,meleeMode(s).range) ? ['33'] : []),
-        ...(f.range > 1 ? ['28','109','30'] : []),
+        ...(f.range>=1?['28','109','30']:[]),
         ...(f.range <= 3 ? ['44'] : []), '43',
         '29',
         '32',
@@ -563,7 +580,7 @@ function candidates(f: Fight, s: World, skills: string[]) {
         ...(has(s,464)&&!f.blinded&&f.range<=1?['95']:[]),
         ...(has(s,781)&&f.range<=4?['130']:[]),
         ...(mode && mode.ammo.length
-             && f.range>1 && slingShot(f.range,skills.includes('91.16'),0,false,0,0,mode.range).allowed?['48']:[]),
+             && f.range>=1 && slingShot(f.range,skills.includes('91.16'),0,false,0,0,mode.range).allowed?['48']:[]),
         ...['45','39','55','54'].filter(id=>{
             const rule=actions.get(id);
             return rule && f.range>=rule.min && f.range<=rule.max ;
@@ -625,8 +642,9 @@ export function switchOpponent(s: World,previous=false) {
 }
 
 function reloadPlan(s: World) {
-    if (!usableHand(s)) return;
-    const held = equipped(s, '手持');
+    const slot=s.selectedMode?.slot==='副手'||!s.gear['手持']?'副手':'手持';
+    if (!usableHand(s,slot)) return;
+    const held = equipped(s,slot);
     if (!held.id) return;
     const grid = capacity(held);
     if (!grid) return;
@@ -638,7 +656,7 @@ function reloadPlan(s: World) {
             const ammo = s.pack.find((a) => a.id === cost.id && accepts(held, a));
             if (!ammo) continue;
             const next = structuredClone(held.inside ?? []);
-            if (insert(next, ammo.id, 1, grid, undefined, undefined, ammo)) return { ammo, next };
+            if (insert(next, ammo.id, 1, grid, undefined, undefined, ammo)) return { ammo, next, slot };
         }
     }
 }
@@ -881,7 +899,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         delete f.offer;
         if (move==='reload') {
             const plan=reloadPlan(s)!;
-            s.loaded['手持']=plan.next;
+            s.loaded[plan.slot]=plan.next;
             consumeUnits(plan.ammo,1);
             if (!plan.ammo.n) s.pack.splice(s.pack.indexOf(plan.ammo),1);
             log.push('装填了一发弹药');
@@ -1092,23 +1110,24 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         if (move==='36') f.range=Math.max(0,f.range-1);
         if (move === '34' || f.round >= 2) f.visible = true;
         if (move === '29') withdraw(1);
-        if (move === '28' || move === '30') f.range = Math.max(1, f.range - (move === '30' ? 2 : 1));
+        if (move === '28' || move === '30') f.range = Math.max(0, f.range - (move === '30' ? 2 : 1));
         if (attack) {
             const melee = meleeMode(s);
             const hand=selected(s)?.slot??(handWeapon(s,'手持')?'手持':'副手');
             const mode = move==='41' ? rangedMode(s) : undefined;
             weaponEffects(s,mode??melee,roll);
+            const shotSlot=mode?shotChoice(s)!.slot:hand;
             const projectiles:Stack[]=[];
             if(mode){
-                const held=equipped(s,'手持');
+                const held=equipped(s,shotSlot);
                 for(const cost of mode.ammo){
                     if(cost.id===held.id) {
-                        projectiles.push({...held, condition:s.condition['手持'],components:s.components['手持']});
-                        delete s.gear['手持'];
-                        delete s.loaded['手持'];
-                        delete s.condition['手持'];
-                        delete s.identifiedGear['手持'];
-                        delete s.components['手持'];
+                        projectiles.push({...held, condition:s.condition[shotSlot],components:s.components[shotSlot]});
+                        delete s.gear[shotSlot];
+                        delete s.loaded[shotSlot];
+                        delete s.condition[shotSlot];
+                        delete s.identifiedGear[shotSlot];
+                        delete s.components[shotSlot];
                         continue;
                     }
                     const source=enough(held,cost.id,cost.count) ? held : {...held,inside:s.pack};
@@ -1133,7 +1152,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
                 return wound;
             };
             let hit = 20 + (trained ? 6 : 0);
-            if (mode && s.gear['手持'] !== '29.0') {
+            if (mode && s.gear[shotSlot] !== '29.0') {
                 const wound=impact(woundLevel(mode.cut,mode.blunt,1,roll));
                 piercing = wound.cut>0;
                 hit=Math.round((wound.cut+wound.blunt)*100);
@@ -1144,7 +1163,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
             }
             if (requested==='48' && mode) {
                 f.recovering=true;
-                const held=equipped(s,'手持');
+                const held=equipped(s,shotSlot);
                 for (let burst=1;burst<Number(moveRows.get(requested)!.nMinCharges);burst++) {
                     const second:Stack[]=[];
                     for (const cost of mode.ammo) {
@@ -1188,7 +1207,7 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
             }
             settleShot(s,projectiles,s,landed,piercing && f.hp>0 ? looter ?? dog : undefined,roll);
             if (mode || melee !== attackModes.get(1)) {
-                const broken = useGear(s, mode?'手持':hand, trained ? 1 : 2);
+                const broken = useGear(s, shotSlot, trained ? 1 : 2);
                 if (broken) log.push(broken);
             }
             log.push(landed ? '击中' + rival.name + '，造成 ' + hit + ' 点伤害' : '没有击中' + rival.name);

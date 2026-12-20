@@ -463,7 +463,7 @@ window.features=async()=>{
         check('event stays at origin',!nextPlace(localized)&&localized.plot.queue.includes(1742));
         localized.x=20;check('event resumes at origin',nextPlace(localized)===1742);
         const timed=freshWorld(),entered=enterPlace(timed,1742,{requires:[],counts:[],target:1,chance:1,uses:0,hours:1,hexes:0,complexity:0});
-        check('event hours tick world',entered&&timed.turn>=1);
+        check('charge hours leave world clock unchanged',entered&&timed.turn===1);
         const neutral=freshWorld();check('neutral gate closed',!has(neutral,222));
         neutral.plot.flags[212]=-1;check('neutral gate open',has(neutral,222)&&has(neutral,861));
         const crowd=freshWorld(),a={kind:2,x:20,y:164,home:{x:20,y:164},hp:60,pack:[],hostile:true,uid:'a'},b={...a,uid:'b'};
@@ -550,7 +550,7 @@ window.features=async()=>{
         skirmish(missile,gun,victim,()=>0.99);
         check('missile conserved',Object.values(missile.ground).flat().some(a=>a.id==='10.4'));
         const loot=freshWorld(),surrenderer={kind:2,x:20,y:164,home:{x:20,y:164},hp:60,uid:'loot',locked:[1],pack:[item('31.0'),item('13.0'),{...item('5.5'),inside:[item('98.1')]}],cargo:item('78.2')};
-        loot.roamers=[surrenderer];loot.fight={...encounter([20,164],2),kind:2,uid:'loot',home:'20,164',visible:true,choice:'89',range:1,yielding:true,prone:true,stunned:true};
+        loot.roamers=[surrenderer];loot.fight={...encounter([20,164],2),kind:2,uid:'loot',home:'20,164',visible:true,choice:'89',range:0,yielding:true,prone:true,stunned:true};
         resolve(loot,[],()=>0.99);
         check('surrender preserves locked slot',surrenderer.locked[0]===0 && surrenderer.pack.length===1 && surrenderer.pack[0].id==='13.0'&&!surrenderer.cargo&&JSON.stringify([loot.ground,loot.plot.pending,loot.plot.pendingByLocation]).includes('98.1'));
         for (const [id,amount] of [['10.6',0.2],['31.2',0.2]]) {

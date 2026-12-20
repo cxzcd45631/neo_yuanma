@@ -1,6 +1,7 @@
 import { shopAt } from './economy';
-import { powered, useCost, discharge } from './devices';
-import { consumeUnits, unitWear, kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
+import {disabledLimb} from './medicine';
+import { powered, markIdentified, useCost, discharge } from './devices';
+import { shelter,degradeParts,consumeUnits, unitWear, kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
 import { sky } from './climate';
 
 type Row = Record<string, string>;
@@ -9,6 +10,7 @@ type Recipe = {
     secret?:string; alternatives?:string[]; temporary?:string;
     id?: string;
     name: string;
+    identify?:boolean;
     cost: number;
     parts: Part[];
     output: string;
@@ -91,7 +93,7 @@ export function readRecipes(types: Row[], recipes: Row[], rules: Row[], loot: Ro
             hidden: +r.nHiddenID > 0 ? r.nHiddenID : undefined,
             name: r.strName,
             category: r.strType || '其他',
-            cost: +r.fHours,
+            identify:r.bIdentify==='1',cost: +r.fHours,
             parts: [...parse(r.strConsumed, false), ...parse(r.strTools, true)],
             output: preview.split('x')[0],
             preview,
@@ -130,19 +132,33 @@ export function surroundings(s: World, skills: string[]) {
 function flatten(list: Stack[]): Stack[] {
     return list.flatMap((item) => [item, ...flatten(item.inside ?? [])]);
 }
+function equippedMaterials(s:World){
+    return Object.entries(s.gear).filter(([,id])=>!kinds[id].locked).map(([slot,id])=>({
+        slot,id,n:1,x:0,y:0,inside:slot==='背包'?s.pack:s.loaded[slot],condition:s.condition[slot],
+        components:s.components[slot],identified:s.identifiedGear[slot]
+    }));
+}
+export function materials(s:World){
+    const camp=s.camps[location(s)];
+    const roots=[s.ground[location(s)]??[],s.pack,...Object.values(s.loaded),camp?.sites[camp.selected]?.items??[]];
+    return [...new Set(flatten(roots.flat())),...equippedMaterials(s)];
+}
+export function canCraft(s:World){
+    return s.ap>0 && !(disabledLimb(s,'左臂') && disabledLimb(s,'右臂'));
+}
 export function stock(s: World, skills: string[] = []) {
     const counts = new Map<string, number>();
     function add(id: string, n: number) {
         counts.set(id, (counts.get(id) ?? 0) + n);
     }
-    for (const item of flatten([...(s.ground[location(s)] ?? []), ...s.pack])) add(item.id, item.n);
+    for (const item of materials(s)) add(item.id, item.n);
     for (const id of surroundings(s, skills))
         if (!id.startsWith('25.') || !counts.has(id)) add(id, 1);
     return counts;
 }
 
 export function toolStock(s: World, id: string) {
-    return flatten([...(s.ground[location(s)] ?? []), ...s.pack]).reduce(
+    return materials(s).reduce(
         (n, a) => n + (a.id === id && powered(a) ? a.n : 0),
         0,
     );
@@ -154,10 +170,10 @@ export function planRecipe(s: World, r: Recipe, skills: string[] = [],preferred?
     if (preferred) r={...r,parts:r.parts.map(p=>({...p,ids:p.ids.slice().sort((a,b)=>Number(b===preferred.id)-Number(a===preferred.id))}))};
     const counts = stock(s, skills);
     const consumable = new Map(counts);
-    for (const item of flatten([...(s.ground[location(s)] ?? []), ...s.pack])) {
-        if (item.inside?.length) consumable.set(item.id, consumable.get(item.id)! - item.n);
+    for (const item of materials(s)) {
+        if (r.id?.startsWith('undo/') ? reverseRecipe(item)?.preview!==r.preview : item.inside?.length) consumable.set(item.id, consumable.get(item.id)! - item.n);
     }
-    const tools = new Set(Object.values(s.gear));
+
     const plan: string[][] = r.parts.map(() => []);
     const owners = new Map<string, number[]>();
     function assign(i: number, seen: Set<string>): boolean {
@@ -187,7 +203,7 @@ export function planRecipe(s: World, r: Recipe, skills: string[] = [],preferred?
             for (const id of p.ids) {
                 const n = Math.min(
                     p.count - plan[i].length,
-                    (useCost(id) ? toolStock(s, id) : (counts.get(id) ?? 0) + Number(tools.has(id))) -
+                    (useCost(id) ? toolStock(s, id) : (counts.get(id) ?? 0)) -
                         (owners.get(id)?.length ?? 0),
                 );
                 for (let j = 0; j < n; j++) plan[i].push(id);
@@ -283,23 +299,24 @@ export function reverseRecipe(item: Stack): Recipe | undefined {
 // Work against copies so a missing tool or a full output grid cannot eat inputs.
 export function craft(s: World, r: Recipe, groups: string[][], skills: string[] = [],preferred?:Stack) {
     if (shopAt(s)) return '商店中不能制造。';
-    if (s.ap < r.cost) return '行动点不足。';
+    if (!canCraft(s)) return s.ap<=0?'行动点不足。':'双臂失能，无法制作。';
     const key = location(s);
-    const floor = structuredClone(s.ground[key] ?? []);
-    const pack = structuredClone(s.pack);
+    const tile=s.camps[key],site=tile?.sites[tile.selected];
+    const [floor,pack,loaded,camp,components]=structuredClone([s.ground[key]??[],s.pack,s.loaded,site?.items??[],s.components] as const);
     const gear = { ...s.gear },
         condition = { ...s.condition };
     const virtual = surroundings(s, skills);
-    const inputs = flatten([...floor, ...pack]);
+    const equipped=equippedMaterials({...s,pack,loaded,components});
+    const inputs:Stack[]=[...new Set(flatten([...floor,...pack,...Object.values(loaded).flat(),...camp])),...equipped];
     const used: Stack[] = [];
     const tools = new Map<string, number>();
     let fire = s.fires[key] ?? 0;
     const undo = r.id?.startsWith('undo/');
     if (preferred) {
-        const index=flatten([...(s.ground[key]??[]),...s.pack]).indexOf(preferred);
+        const index=materials(s).indexOf(preferred);
         if (index<0 || !groups.flat().includes(preferred.id) || !preferred.n ||
             (undo && reverseRecipe(preferred)?.preview!==r.preview) ||
-            (preferred.inside?.length && groups.some((g,i)=>!r.parts[i].tool && g.includes(preferred.id))) ||
+            (!undo && preferred.inside?.length && groups.some((g,i)=>!r.parts[i].tool && g.includes(preferred.id))) ||
             (groups.some((g,i)=>r.parts[i].tool && g.includes(preferred.id)) && !powered(preferred)))
             return '指定材料已移动或不适用。';
         inputs.unshift(...inputs.splice(index,1));
@@ -323,25 +340,28 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
             const a = undo
                 ? inputs.find(
                       (v) =>
-                          v.id === id && v.n && !v.inside?.length && reverseRecipe(v)?.preview === r.preview,
+                          v.id === id && v.n && reverseRecipe(v)?.preview === r.preview,
                   )
                 : find(id);
             if (!a) return '材料不足：' + kinds[id].name;
             used.push({ ...a, n: 1, durability:undefined, components: a.components ?? defaults.get(id) });
             consumeUnits(a,1);
+            const source=equipped.find(v=>v===a);
+            if(source){delete gear[source.slot];delete condition[source.slot];}
         }
         for (const [id, n] of counts) tools.set(id, Math.max(tools.get(id) ?? 0, n));
     }
     const worn: Stack[] = [];
     for (const [id, n] of tools) {
         if (n === 1 && virtual.includes(id)) continue;
-        const candidates = inputs.filter((a) => a.id === id && a.n > 0 && powered(a));
+        const candidates = inputs.filter((a) => a.id === id && a.n > 0 && powered(a) && !('slot' in a));
         const slot = Object.keys(gear).find((k) => gear[k] === id);
         let remaining = n;
         for (const a of candidates) {
             if (!remaining) break;
             const count = Math.min(remaining, a.n);
             if (useCost(id) && !discharge(a)) return '需要电池电量。';
+            degradeParts(a.components,'use');
             if (kinds[id].use) {
                 if (a.durability) {
                     const left=unitWear(a,a.n).map((v,i)=>i<count?v-kinds[id].use:v).filter(v=>v>0);
@@ -361,7 +381,8 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
             }
             remaining -= count;
         }
-        if (remaining && slot && !useCost(id)) {
+        if (remaining && slot && (!useCost(id)||discharge({id,n:1,x:0,y:0,inside:loaded[slot]}))) {
+            degradeParts(components[slot],'use');
             condition[slot] = (condition[slot] ?? 1) - kinds[id].use;
             if (condition[slot] <= 0) {
                 if (slot === '背包' ? pack.length : s.loaded[slot]?.length) return '请先清空即将损坏的装备。';
@@ -376,7 +397,8 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
         for (const a of items) if (a.inside) a.inside = clean(a.inside);
         return items.filter((a) => a.n > 0);
     }
-    const output = clean(floor);
+    let output = clean(floor);
+    let reserve=clean(camp);
     const durability = r.degrade ? Math.min(1, ...used.map((a) => a.condition ?? 1)) : undefined;
     const parts = used
         .flatMap((a) => (r.transfer && a.components ? a.components : [a]))
@@ -392,15 +414,30 @@ export function craft(s: World, r: Recipe, groups: string[][], skills: string[] 
               components: r.reverse ? parts : undefined,
           }));
     if (!drops.length) return '未获得产物。';
-    for (const item of [...worn, ...drops]) {
+    if(!undo && r.identify)markIdentified(drops);
+    const returned=undo?used[0].inside??[]:[];
+    for (const item of [...worn, ...drops,...returned]) {
         if (item.id === '97.0' || item.id === '97.1') {
             fire = Math.max(fire, item.id === '97.0' ? 2.5 : 1 / 12);
-        } else if (!insert(output, item.id, item.n, false, undefined, undefined, item))
-            return '地面空间不足，请先整理。';
+        } else {
+            // insert may partially merge before reporting failure.
+            const next=structuredClone(output);
+            if(insert(next,item.id,item.n,false,undefined,undefined,item))output=next;
+            else {
+                const target=shelter(s);
+                if(!site && !reserve.length)reserve=structuredClone(target.site.items);
+                if(!insert(reserve,item.id,item.n,target.size,undefined,undefined,item))
+                    return '地面和营地空间不足，请先整理。';
+            }
+        }
     }
     s.ground[key] = output;
     s.pack = clean(pack);
-    for (const slot of Object.keys(s.gear)) if (!gear[slot]) { delete s.components[slot]; delete s.loaded[slot]; }
+    if(site || reserve.length)(site??shelter(s).site).items=reserve;
+    for(const slot of Object.keys(loaded))loaded[slot]=clean(loaded[slot]);
+    s.loaded=loaded;
+    s.components=components;
+    for (const slot of Object.keys(s.gear)) if (!gear[slot]) { delete s.components[slot]; delete s.loaded[slot];delete s.identifiedGear[slot]; }
     s.gear = gear;
     s.condition = condition;
     if (fire) s.fires[key] = fire;

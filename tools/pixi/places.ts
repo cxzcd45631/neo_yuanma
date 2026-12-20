@@ -6,7 +6,7 @@ import {restock} from './economy';
 import { immuneScale, reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
 import type { Encounter, ResponsePath } from './story';
-import { terrainConditions, removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, advance, type Stack, type World } from './exploration';
+import { degradeParts,terrainConditions, removeGear, consumeUnits, leaveLoot, passable, terrainCost, exploreLab, campOptions, ground, initializeTerrainGround, insert, kinds, location, terrainCode, drawLoot, wear, attackModes, type Stack, type World } from './exploration';
 import { digitalFile, softwareVisible, units, generateFinds, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { discover } from './camp';
 import { disabledLimb, usableHand, injure, hitSite, fracture } from './medicine';
@@ -492,28 +492,27 @@ export function resolvePlace(paths:Route[],selected:string[],roll=Math.random) {
     return chance ? {requires:[],counts:[],target:1,chance:1,uses:0,hours:0,hexes:0,complexity:0} : undefined;
 }
 
-function remove(s:World,id:string,count:number) {
-    function take(list:Stack[]) {
-        for (const a of [...list]) {
-            if (a.inside) take(a.inside);
-            if (!count || a.id!==id || a.inside?.length) continue;
-            const n=Math.min(count,a.n);
-            consumeUnits(a,n);
+function remove(s:World,id:string,count:number,route?:Route) {
+    // Match the same inventory order and charge requirements as placeChoices.
+    for(const {item,list,slot,device} of heldItems(s)){
+        if(!count)break;
+        if(item.id!==id)continue;
+        if(route && !searchChargeRequirements(id,route.uses,route.hours,route.hexes)
+            .every(c=>enough(device??item,c.id,c.count)))continue;
+        if(slot){
+            if(!route && (s.loaded[slot]?.length || (slot==='背包'&&s.pack.length)))continue;
+            if(slot==='背包')s.pack=[];
+            delete s.gear[slot];delete s.loaded[slot];delete s.condition[slot];
+            delete s.components[slot];delete s.identifiedGear[slot];
+            count--;
+        }else if(list && (route || !item.inside?.length)){
+            const n=Math.min(count,item.n);
+            consumeUnits(item,n);
             count-=n;
-            if (!a.n) list.splice(list.indexOf(a),1);
+            if(!item.n)list.splice(list.indexOf(item),1);
         }
     }
-    take(s.pack);
-    for (const list of Object.values(s.loaded)) take(list);
-    take(ground(s));
-    const camp=s.camps[location(s)];
-    if (camp?.sites[camp.selected]) take(camp.sites[camp.selected].items);
-    for (const [slot,key] of Object.entries(s.gear)) {
-        if (!count || key!==id || s.loaded[slot]?.length || (slot==='背包' && s.pack.length)) continue;
-        delete s.gear[slot]; delete s.loaded[slot]; delete s.condition[slot];
-        delete s.components[slot]; delete s.identifiedGear[slot]; count--;
-    }
-    return !count;
+    return count===0;
 }
 function useRoute(s:World, route:Route) {
     for (const id of new Set(route.requires)) {
@@ -523,6 +522,9 @@ function useRoute(s:World, route:Route) {
         if (!held) return false;
         for (const charge of searchChargeRequirements(id,route.uses,route.hours,route.hexes))
             spendSearchCharge(held.device??held.item,charge.id,charge.count);
+        const parts=held.slot?s.components[held.slot]:held.item.components;
+        degradeParts(parts,'use',route.uses);
+        degradeParts(parts,'hour',route.hours);
         const loss=kinds[id].use*route.uses+kinds[id].hour*route.hours;
         if (held.slot) {
             s.condition[held.slot]=held.item.condition ?? 1;
@@ -1050,12 +1052,10 @@ export function enterPlace(s:World,id:number,route?:Route) {
         const copy=structuredClone(s);
         if (+row.bRemoveUsed) {
             for (const [i,key] of route.requires.entries())
-                if (!/^(90|91|96)\./.test(key) && !remove(copy,key,route.counts[i])) return false;
+                if (!/^(90|91|96)\./.test(key) && !remove(copy,key,route.counts[i],route)) return false;
         } else {
             if (!useRoute(copy,route)) return false;
-            // Response charge hours drive device wear themselves. Only complete
-            // world hours tick; never round 0.1/0.2/0.5 up to a full turn.
-            for (let hour=0;hour<Math.floor(route.hours) && copy.health>0;hour++) advance(copy,'wait');
+            // Charge hours belong to the equipment. Only PassTime advances the story clock.
         }
         Object.assign(s,copy);
     }

@@ -267,7 +267,11 @@ export function burden(s: World) {
     return n >= 100 ? 3 : n >= 50 ? 2 : n >= 25 ? 1 : 0;
 }
 function scraps(a:Stack) {
-    const result=[...a.inside??[],...a.components??[]];
+    const result=[...a.inside??[]];
+    for(const part of a.components??[]){
+        if((part.condition??1)>0)result.push(part);
+        else result.push(...scraps(part));
+    }
     const table=kinds[a.id].natural;
     if(a.id==='26.11')return result;
     if (table && +table>0) for(let i=0;i<a.n;i++) result.push(...generateFinds(table,Math.random,false,0,false));
@@ -291,8 +295,16 @@ export function wear(s: World, slot: string, loss: number) {
     delete s.identifiedGear[slot];
     return kinds[id].name + '已损坏。';
 }
+export function degradeParts(parts:Stack[]|undefined,field:'hour'|'use',amount=1){
+    for(const part of parts??[]){
+        degradeParts(part.components,field,amount);
+        const rate=kinds[part.id][field];
+        if(rate)part.condition=Math.max(0,(part.condition??1)-rate*amount);
+    }
+}
 export function useGear(s: World, slot: string, uses = 1) {
     const id = s.gear[slot];
+    if(id)degradeParts(s.components[slot],'use',uses);
     return id ? wear(s, slot, kinds[id].use * uses) : '';
 }
 export type Grid = boolean | [number, number];
@@ -1280,6 +1292,7 @@ export function tickOwned(s:World,effects:string[]=[]) {
                 if(!item)continue;
                 const rate=kinds[item.id]?.hour;
                 if(rate)item.condition=(item.condition??1)-rate;
+                degradeParts(item.components,'hour');
                 ageFilter(item);
             }
             for(const item of [...a.pack])if((item.condition??1)<=0){
@@ -1297,6 +1310,7 @@ export function tickOwned(s:World,effects:string[]=[]) {
         }
     }
     for (const [slot, id] of Object.entries(s.gear)) {
+        degradeParts(s.components[slot],'hour');
         const broken = wear(s, slot, kinds[id].hour+kinds[id].decay);
         if (broken) effects.push(broken);
     }

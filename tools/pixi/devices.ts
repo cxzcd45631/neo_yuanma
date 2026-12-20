@@ -32,7 +32,7 @@ export function identifyFinds(items: Stack[], skills: string[], conditions: numb
     markIdentified(items, known);
 }
 
-function markIdentified(items: Stack[], known?: Set<string>) {
+export function markIdentified(items: Stack[], known?: Set<string>) {
     for (const item of items) {
         const row = definitions.get(item.id);
         if (row?.strDescAlt && (!known || known.has(row.nCondID))) item.identified = true;
@@ -126,6 +126,16 @@ function foundItems(
             }
         }
         if (worn && degrades) item.condition = roll() * Number(row.fDurability || 1);
+        if(row.nComponentID && !['0','3'].includes(row.nComponentID) && depth<12){
+            const parts=generateFinds(row.nComponentID,roll,false,depth+1,false);
+            function inherit(part:Stack){
+                const k=kinds[part.id];
+                if(k.hour || k.decay || (k.use>0 && k.use<1))part.condition=item.condition??1;
+                part.components?.forEach(inherit);
+            }
+            parts.forEach(inherit);
+            if(parts.length)item.components=parts;
+        }
         result.push(item);
         n -= count;
     }
