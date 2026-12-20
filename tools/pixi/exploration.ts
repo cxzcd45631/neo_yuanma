@@ -3,8 +3,9 @@ import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality } from './needs';
 import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
 import { accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
-import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
-import { decay, illness, foodNames, cooking } from './provisions';
+import { profile } from './actors';
+import { distance, fieldOfView, trackingState, setLooterPack, key, species, type Roamer } from './tracking';
+import { feedRoamer, decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
 import { exposure, initLayers, sky, weatherTick } from './climate';
 import { readRecipes, craft } from './crafting';
@@ -390,6 +391,7 @@ export const slotsByItem: Record<string, string> = {
     '5.0': '肩背', '5.1': '肩背', '5.4': '手持', '5.6': '手持',
     '3.0': '载具', '3.1': '载具', '3.2': '载具', '3.3': '载具', '3.4': '载具',
     '16.1': '手持',
+    '19.3': '手持',
     '21.0': '手持',
     '29.0': '手持',
     ...Object.fromEntries(['34.0','34.1','8.8','8.9','8.12','8.13','8.18','8.19'].map(id=>[id,'照明'])),
@@ -845,6 +847,42 @@ export function metabolism(s: World, hours: number, out: boolean, resting: boole
     s.water = Math.max(0, s.water - hours * Math.max(0,rate + trait(s,'fWaterConsumptionRate') + sweat + dehydration + (bleeding ? 0.5 : 0)) * 100 / limits.water);
 }
 
+// insert may partly merge before failing. Preserve each whole rejected stack at its original hex.
+export function leaveLoot(s: World, tile: string, items: Stack[]) {
+    let complete = true;
+    for (const item of items) {
+        const next = structuredClone(s.ground[tile] ?? []);
+        if (insert(next,item.id,item.n,false,undefined,undefined,item)) s.ground[tile] = next;
+        else {
+            complete = false;
+            s.plot.pendingByLocation ??= {};
+            (s.plot.pendingByLocation[tile] ??= []).push(item);
+        }
+    }
+    return complete;
+}
+
+export function remains(actor: Roamer): Stack[] {
+    const items = [{id:actor.corpse ?? species[actor.kind].corpse,n:1}, ...(actor.pack ?? [])]
+        .map(a => ({...a,x:0,y:0}));
+    return actor.cargo ? [...items, actor.cargo] : items;
+}
+
+function ageRoamers(s:World) {
+    for (const actor of [...s.roamers]) {
+        if (actor.plotActor || !profile(actor.creature ?? actor.kind)?.human) continue;
+        // Active opponents remain owned by the battle until its resolution.
+        if (s.fight && [s.fight,...(s.fight.others ?? [])].some(f =>
+            f.uid ? actor.uid===f.uid : f.home===key(actor.home))) continue;
+        feedRoamer(actor);
+        if (actor.foodDebt! < limits.food && actor.waterDebt! < limits.water) continue;
+        leaveLoot(s,key(actor),remains(actor));
+        s.roamers.splice(s.roamers.indexOf(actor),1);
+        const home = key(actor.home);
+        if (!s.roamers.some(a=>key(a.home)===home) && !s.defeated.includes(home)) s.defeated.push(home);
+    }
+}
+
 // Movement and a completed hour of combat tick these shared world clocks once.
 export function hourlyEquipmentAndWeather(s:World, effects:string[], updateWeather: (world: World) => void = weatherTick) {
     const previous = sky(s).weather;
@@ -864,6 +902,7 @@ export function hourlyEquipmentAndWeather(s:World, effects:string[], updateWeath
         const count = decay(list, kinds);
         if (tile === location(s)) spoiled += count;
     }
+    ageRoamers(s);
     if (spoiled) effects.push('食物变质 ×' + spoiled);
     for (const [slot, id] of Object.entries(s.gear)) {
         const broken = wear(s, slot, kinds[id].hour);

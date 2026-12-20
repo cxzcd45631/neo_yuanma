@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-longrun = os.getenv('LONGRUN') == '1'
+longrun = os.getenv('LONGRUN') == '1' or os.getenv('DYNAMIC') == '1'
 
 def click(x, y):
     page.mouse.move(x,y)
@@ -56,7 +56,7 @@ with sync_playwright() as pw:
     click(760,293)
     wait(800)
     page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
-    suite = next((name for name in ('shops','actors','traits','story_effects','story_more','story','longrun','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
+    suite = next((name for name in ('shops','actors','traits','story_effects','story_more','story','dynamic','longrun','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
     if suite != 'reference':
         page.evaluate("name=>{window.probeReady=()=>window.startProbe?name:false}",suite)
     page.evaluate('window.startProbe=true')

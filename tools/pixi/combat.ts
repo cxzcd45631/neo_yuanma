@@ -1,10 +1,11 @@
+import { exposure } from './climate';
 import { distance, friendly, actions, profile, opinion, react } from './actors.ts';
 import { trait, effort, exertion } from './traits';
 import { fatigueTick } from './needs';
 import { illness } from './provisions';
 import {accepts, capacity, enough, equipped, spend, minimumLight, lighting} from './devices';
 import { healing, recover, injure, hitSite, fracture, pain, painMorale, unconscious } from './medicine';
-import { battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
+import { leaveLoot, remains, battleRange, passable, burden, removeGear, hourlyEquipmentAndWeather, metabolism, tileLight, useGear, wear, ground, insert, location, attackModes, itemAttackModes, type World } from './exploration';
 import { escapeTile, key, species, type Dog, type Roamer } from './tracking';
 export type Fight = {
     others?: Fight[];
@@ -117,11 +118,6 @@ function removeActor(s:World,a:Roamer) {
     if (!s.roamers.some(other=>key(other.home)===key(a.home))) s.defeated.push(key(a.home));
 }
 
-function dropActor(floor:ReturnType<typeof ground>,a:Roamer) {
-    for (const item of a.pack ?? []) insert(floor,item.id,item.n,false);
-    if (a.cargo) insert(floor,a.cargo.id,a.cargo.n,false,undefined,undefined,a.cargo);
-}
-
 function expendAmmo(actor: Roamer, mode: NonNullable<ReturnType<typeof npcShot>>) {
     if (!actor.pack) return;
     for (const cost of mode.ammo) {
@@ -151,9 +147,7 @@ export function skirmish(s: World, a: Roamer, b: Roamer, roll = Math.random) {
     b.hp = Math.max(0, (b.hp ?? 60) - Math.round(100 * (damage.cut + damage.blunt)));
     a.activity = '交战';
     if (b.hp) return;
-    const floor = (s.ground[key(b)] ??= []);
-    insert(floor, b.corpse ?? species[b.kind].corpse, 1, false);
-    dropActor(floor, b);
+    leaveLoot(s,key(b),remains(b));
     removeActor(s, b);
 }
 
@@ -353,6 +347,27 @@ export function resolve(s: World, skills: string[], roll = Math.random) {
     return talk;
 }
 
+export function combatTick(s:World, skills:string[], log:string[], roll = Math.random,
+                           updateWeather?: (world:World) => void) {
+    // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
+    s.combatSeconds = (s.combatSeconds ?? 0) + 36;
+    const hourElapsed = s.combatSeconds >= 3600;
+    if (hourElapsed) {
+        s.combatSeconds -= 3600;
+        s.turn++;
+        hourlyEquipmentAndWeather(s,log,updateWeather);
+    }
+    const out = unconscious(s);
+    const { rate, blood, immune } = healing(s, skills);
+    if (hourElapsed) illness(s, log, roll);
+    recover(s, rate, log, blood, 0.01, roll, hourElapsed, immune);
+    metabolism(s, 0.01, out, false);
+    fatigueTick(s,0.01);
+    exposure(s,0,location(s),log,undefined,out,0.01,hourElapsed);
+    s.health = s.food && s.water ? Math.max(0, s.health) : 0;
+    return hourElapsed;
+}
+
 function resolveTarget(s: World, skills: string[], roll = Math.random) {
     const f = s.fight!;
     const kind = f.kind ?? 1;
@@ -369,30 +384,17 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         s.message = '地面空间不足，无法扔下载具。';
         return;
     }
-    // EndDMTurn advances 0.01 hours even on withdrawal. Keep turn indices integral.
-    s.combatSeconds = (s.combatSeconds ?? 0) + 36;
-    const hourElapsed = s.combatSeconds >= 3600;
     const log: string[] = move === '102' ? ['你扔下了载具。'] : [];
-    if (hourElapsed) {
-        s.combatSeconds -= 3600;
-        s.turn++;
-        hourlyEquipmentAndWeather(s,log);
-    }
+    combatTick(s,skills,log,roll);
+    if (!s.health) return;
     if (move==='reload') {
         const plan=reloadPlan(s)!;
         s.loaded['手持']=plan.next;
         if (--plan.ammo.n===0) s.pack.splice(s.pack.indexOf(plan.ammo),1);
         log.push('装填了一发弹药');
     }
-    const out = unconscious(s);
-    const { rate, blood, immune } = healing(s, skills);
-    if (hourElapsed) illness(s, log, roll);
-    recover(s, rate, log, blood, 0.01, roll, hourElapsed, immune);
-    metabolism(s, 0.01, out, false);
-    fatigueTick(s,0.01);
     const fatigue = actions.get(move)?.fatigue ?? 0;
     s.energy = Math.max(0, s.energy - effort(s,fatigue,burden(s)));
-    if (!s.food || !s.water) s.health = 0;
     f.recovering=false;
     const flurry=move==='47';
     const attack = move === '33' || move === '41' || flurry;
@@ -541,9 +543,8 @@ function resolveTarget(s: World, skills: string[], roll = Math.random) {
         if (dog) s.dogs = s.dogs.filter(d => d.home !== home);
         if (looter) removeActor(s,looter);
         s.fight = null;
-        const loot = insert(ground(s), rival.corpse, 1, false);
-        if (looter) dropActor(ground(s),looter);
-        s.message = rival.name + '倒下了。' + (loot ? '战利品留在地上。' : '地面已满。');
+        const loot = leaveLoot(s,location(s),looter ? remains(looter) : [{id:rival.corpse,n:1,x:0,y:0}]);
+        s.message = rival.name + '倒下了。' + (loot ? '战利品留在地上。' : '地面已满，整理后可领取剩余物品。');
         return;
     }
     if (response === '33' || response==='41') f.visible = true;

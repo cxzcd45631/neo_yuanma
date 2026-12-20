@@ -23,6 +23,8 @@ if [[ ${CONSOLE:-0} == 1 ]]; then
     python3 "$root/tools/layout/console/inject.py" "$work/src"
 elif [[ ${EVENTS:-0} == 1 ]]; then
     : "${PROBE_OUT:?Set an absolute temporary output path}"
+    # Exercise Creature's sleep logic without starting the automatic map-turn loop.
+    sed -i '/public function Player()/i\      public function probeSleep(value:Boolean):void { super.Asleep = value; }' src/Player.as
     sed -i '/protected function Exposure/s/protected/public/' src/Creature.as
     sed -i '/private function ApproachHex/s/private/public/' src/AICreature.as
     sed -i "/private function GetRandomMove/s/private/public/" src/AICreature.as

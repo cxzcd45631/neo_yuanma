@@ -58,7 +58,7 @@ export function initLayers(types:Row[], conditions:Row[]) {
     }
 }
 
-export function exposure(s: World, cover: number, key: string, effects: string[], camp?: Record<string, number>, resting = false) {
+export function exposure(s: World, cover: number, key: string, effects: string[], camp?: Record<string, number>, resting = false, hours = 1, tickFires = true) {
     const { air } = sky(s);
     const wet = s.cloud === 2 ? Math.max(0, 15 + cover) : 0;
     let min = 82 + wet, max = 110 + wet, rate = 4;
@@ -80,14 +80,15 @@ export function exposure(s: World, cover: number, key: string, effects: string[]
     max += shift;
     // Creature.Exposure, one hour per turn.
     const limit = Math.min(min, s.core);
-    if (air < limit) s.core += Math.max(0, rate) * (1 - Math.exp((limit - air) / 40));
-    else s.core = Math.min(air < max ? 98.6 : Infinity, s.core + (s.core >= 100 ? 1.16 : 2.16));
+    if (air < limit) s.core += Math.max(0, rate) * hours * (1 - Math.exp((limit - air) / 40));
+    else s.core = Math.min(air < max ? 98.6 : Infinity, s.core + hours * (s.core >= 100 ? 1.16 : 2.16));
     if (s.core < 96.1 || s.core >= 100) {
         effects.push(thermalState(s.core));
     }
-    if (s.core < 90.1 || s.core >= 102) s.health -= 5;
-    if (s.core < 82.1 || s.core >= 106) s.health -= 10;
+    if (s.core < 90.1 || s.core >= 102) s.health -= 5 * hours;
+    if (s.core < 82.1 || s.core >= 106) s.health -= 10 * hours;
     if (s.core < 68.1 || s.core >= 108.6) s.health = 0;
+    if (!tickFires) return;
     for (const tile of Object.keys(s.fires)) {
         if (--s.fires[tile] <= 0) {
             delete s.fires[tile];

@@ -59,7 +59,7 @@ export function terrainFromRoll(n:number) {
 let mapHeight=0;
 let mapWidths:number[]=[];
 // Fixed locations and terrain discoveries. The opening and lab have their own UI.
-const supported = [3,4,5,6,9,10,11,12,13,15,17,18,19,114,115,117,118,119,123,124,125,126,132];
+const supported = [3,4,5,6,9,10,11,12,13,15,17,18,19,111,112,113,114,115,117,118,119,123,124,125,126,132];
 const numbers = (text:string) => (text || '').split(',').map(Number).filter(Boolean);
 function parseCondition(row:Row):ConditionRule {
     const modifiers=(row.aModifiers || '').split(',');

@@ -43,17 +43,18 @@ function pathToCamp(s) {
     throw Error('Grayling unreachable');
 }
 // Isolate the map, search and plot rules from random patrols and unrelated encounters.
-export function journey(check, checkpoint) {
+export function journey(check, checkpoint, routeName = "sprint") {
     const original = Math.random;
     try {
         Math.random = () => 0.96;
-        play((name, actual, expected) => check('journey/' + name, actual, expected), checkpoint);
+        play((name, actual, expected) => check('journey/' + routeName + '/' + name, actual, expected), checkpoint, routeName);
     } finally {
         Math.random = original;
     }
 }
-function play(check, checkpoint) {
-    const skills = ['91.6'],
+function play(check, checkpoint, routeName) {
+    const strong = routeName === 'strong', fatal = routeName === 'fatal';
+    const skills = [strong ? '91.9' : fatal ? '91.3' : '91.6'],
         visited = [];
     let s = freshWorld(),
         event = 2;
@@ -108,7 +109,7 @@ function play(check, checkpoint) {
         1908: '90.15',
         1912: '46.0',
         1929: '90.12',
-        1937: '91.6',
+        1937: strong ? '91.9' : fatal ? '90.30' : '91.6',
         1946: '90.31',
         1949: '90.31',
         1965: '90.34',
@@ -122,6 +123,14 @@ function play(check, checkpoint) {
         1908, 1910, 1912, 1914, 1926, 1929, 1937, 1940, 2186, 1936, 1945, 1946, 1949, 1953, 1965, 1967, 1971,
         1979, 1982, 2018, 2023, 2024, 2025, 2026, 2027, 2040, 2185, 2051, 2068, 2069, 2072, 2077, 2080, 2198,
     ];
+    if (strong) {
+        targets.splice(targets.indexOf(1926), 1, 1927);
+        targets.splice(targets.indexOf(1940), 2, 1941, 1944);
+    }
+    if (fatal) {
+        targets.splice(targets.indexOf(1940), 2, 1939, 2160);
+        targets.splice(targets.indexOf(1979) + 1);
+    }
     checkpoint?.(
         structuredClone({
             save: { scene: 'cryo', world: s, event, skills, visited, selected: [] },
@@ -133,14 +142,19 @@ function play(check, checkpoint) {
         const path = resolvePlace(
             placeChoices(s, event, skills),
             actions[event] ? [actions[event]] : [],
-            () => 0,
+            () => strong && event === 1914 ? 0.5 : 0,
         );
         check('event/' + event, path?.target, target);
         if (!path || !enterPlace(s, path.target, path)) throw Error('blocked ' + event);
         event = path.target;
-        if (!s.health) throw Error('dead ' + event + ' ' + s.message);
         s = JSON.parse(JSON.stringify(s));
+        if (fatal && event === 1979) {
+            check('death/reload', [s.health, s.plot.ending, placeChoices(s,event,skills).map(p=>p.target),
+                enterPlace(s,2198)], [0,0,[1],false]);
+            return;
+        }
+        if (!s.health) throw Error('dead ' + event + ' ' + s.message);
     }
     check('end', s.plot.ending, 2198);
-    check('survived', [s.health > 0, drinks > 0, s.turn], [true, true, 35]);
+    check('survived', [s.health > 0, drinks > 0, s.turn], [true, true, strong ? 36 : 35]);
 }

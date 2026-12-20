@@ -177,6 +177,35 @@
             recordEvent("done",true);
             return;
          }
+         if (ExternalInterface.call("probeReady") == "dynamic") {
+            var cycleWeather:Weather = grpWeatherNode.objWeatherLast;
+            var cycleHistory:Array = [];
+            p.fCoreTemp = 98.6;
+            p.fFoodDebt = p.fWaterDebt = p.fSleepDebt = 0;
+            for (var cycleHour:int=0; cycleHour<100; cycleHour++) {
+               var phaseNo:int = cycleHour % 20;
+               if (phaseNo == 0 && cycleHour > 0) {
+                  p.fSleepQuality = 0;
+                  p.probeSleep(false);
+                  p.fSleepQuality = 1;
+                  p.fWaterDebt -= 16;
+                  p.fFoodDebt -= 10;
+               }
+               cycleWeather.bPrecip = phaseNo == 2 || phaseNo == 3;
+               cycleWeather.fTemp = cycleWeather.bPrecip ? 72 : (phaseNo >= 11 ? 98 : 89);
+               if (phaseNo == 11) p.AddCondition(p.GetCondition(185));
+               if (phaseNo == 13) p.RemoveCondition(p.GetCondition(185));
+               if (phaseNo == 16) {
+                  p.probeSleep(true);
+                  p.fSleepQuality = 1;
+               }
+               p.EndTurn(phaseNo == 2 ? HOURS_PER_COMBAT_TURN : 1,cycleWeather);
+               cycleHistory.push([p.fFoodDebt,p.fWaterDebt,p.fSleepDebt,p.fCoreTemp]);
+            }
+            recordEvent("series",cycleHistory);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "longrun") {
             var stableWeather:Weather = grpWeatherNode.objWeatherLast;
             stableWeather.fTemp = 90;
