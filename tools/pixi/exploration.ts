@@ -1,6 +1,6 @@
 import type { Inventory } from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
-import { deprivation, fatigueTick, limits, loadLimit, sleepQuality } from './needs';
+import { deprivation, fatigueTick, limits, loadLimit, sleepQuality, thermalCondition } from './needs';
 import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
 import { accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { profile } from './actors';
@@ -16,6 +16,7 @@ type Kind = {
     value: number;
     decay: number;
     use: number;
+    onBreak?: string;
     hour: number;
     capacity?: [number, number];
     name: string;
@@ -108,6 +109,7 @@ export async function initWorld(
                 weight: +r.fWeight,
                 value: Number(r.fMonetaryValue) || 0,
                 use: +r.fDegradePerUse,
+                onBreak: r.vDegradeTreasureIDs?.split(',')[1],
                 hour: +r.fEquipDegradePerHour,
                 capacity: r.aCapacities
                     ? (r.aCapacities.split('x').map(Number) as [number, number])
@@ -867,10 +869,13 @@ export function metabolism(s: World, hours: number, out: boolean, resting: boole
     const rate = (out ? 0.5 : 1) - (resting ? 0.25 : 0) + (s.energy <= 50 && s.energy > 0 ? 0.25 : 0);
     const sweat = s.core >= 106 ? 1 : s.core >= 102 ? 0.5 : s.core >= 100 ? 0.25 : 0;
     const bleeding = s.wounds.some(w => !w.dressed && w.bleed > 0);
-    s.food = Math.max(0, s.food - hours * Math.max(0,rate+trait(s,'fFoodConsumptionRate')) * 100 / limits.food);
+    const simulated = [out ? 18 : 0, resting ? 185 : 0, s.energy<=50 && s.energy>0 ? 7 : 0,
+        thermalCondition(s.core), bleeding ? 106 : 0, s.diarrhea ? 65 : 0, s.vomiting ? 66 : 0,
+        s.choleraLate ? 41 : 0, s.choleraSevere ? 42 : 0];
+    s.food = Math.max(0, s.food - hours * Math.max(0,rate+trait(s,'fFoodConsumptionRate',[],simulated)) * 100 / limits.food);
     const dehydration = (s.diarrhea ? 1.5 : 0) + (s.vomiting ? 1.5 : 0)
         + (s.choleraLate ? 2.5 : 0) + (s.choleraSevere ? 5 : 0);
-    s.water = Math.max(0, s.water - hours * Math.max(0,rate + trait(s,'fWaterConsumptionRate') + sweat + dehydration + (bleeding ? 0.5 : 0)) * 100 / limits.water);
+    s.water = Math.max(0, s.water - hours * Math.max(0,rate + trait(s,'fWaterConsumptionRate',[],simulated) + sweat + dehydration + (bleeding ? 0.5 : 0)) * 100 / limits.water);
 }
 
 // insert may partly merge before failing. Preserve each whole rejected stack at its original hex.
@@ -889,7 +894,7 @@ export function leaveLoot(s: World, tile: string, items: Stack[]) {
 }
 
 export function remains(actor: Roamer): Stack[] {
-    const items = [{id:actor.corpse ?? species[actor.kind].corpse,n:1}, ...(actor.pack ?? [])]
+    const items = [{id:actor.corpse ?? species[actor.kind].corpse,n:1}, ...(actor.pack ?? []), ...(actor.embedded ?? [])]
         .map(a => ({...a,x:0,y:0}));
     return actor.cargo ? [...items, actor.cargo] : items;
 }

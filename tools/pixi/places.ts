@@ -899,7 +899,9 @@ export function enterPlace(s:World,id:number,route?:Route) {
     s.plot.money=Math.max(0,s.plot.money-eventPrice(id));
     const teleport=(row.ptTeleport||'').split(',');
     const [x,y]=teleport.map(Number);
-    if (teleport.length>1 && (x || y)) {
+    // ATN 192 -> 1500 can point back to the current tile. Rechecking that
+    // tile would enqueue the same arrival event on every exit.
+    if (teleport.length>1 && (x || y) && (s.x!==x || s.y!==y)) {
         s.x=x; s.y=y;
         initializeTerrainGround(s);
         // DM.ApplyEncounter calls EncounterCheck on the destination tile before
@@ -917,7 +919,12 @@ export function enterPlace(s:World,id:number,route?:Route) {
     }
     const key=location(s);
     s.plot.entrances[key]??=[];
+    const removeCamps:number[]=[];
     for (const [item,n] of drawLoot(row.nRemoveTreasureID)) {
+        if (item.startsWith('12.')) {
+            for (let i=0;i<n;i++) removeCamps.push(+item.slice(3));
+            continue;
+        }
         if (returns.has(item)) s.plot.entrances[key]=s.plot.entrances[key].filter(k=>k!==item);
         else remove(s,item,n);
     }
@@ -930,7 +937,19 @@ export function enterPlace(s:World,id:number,route?:Route) {
             if (!list.includes(a.id)) list.push(a.id);
         } else pendingPlotLoot(s).push(a);
     }
-    if (camps.length) discover(campOptions(s),camps,Infinity);
+    if (camps.length || removeCamps.length) {
+        const tile=campOptions(s);
+        const selected=tile.sites[tile.selected];
+        discover(tile,camps,Infinity);
+        // Rental encounters replace the default camp (table 517). Keep stored items at the hex.
+        for (const id of removeCamps) {
+            const index=tile.sites.findIndex(site=>site.id===id);
+            if (index<0 || tile.sites.length===1) continue;
+            leaveLoot(s,key,tile.sites.splice(index,1)[0].items);
+        }
+        tile.selected=Math.max(0,tile.sites.indexOf(selected));
+        s.shelters[key]=tile.sites[tile.selected].id;
+    }
     if (pendingPlotLoot(s).length) collectPlotLoot(s);
     return true;
 }

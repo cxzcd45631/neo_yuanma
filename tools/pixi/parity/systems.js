@@ -1,15 +1,111 @@
 import {exposure} from '../climate';
 import {inventoryAt,trade} from '../economy';
 import {transferCamp} from '../camp';
-import {startingWorld, removeGear, freshWorld, ground, equip, moveStack, shelter, slotsByItem, itemAttackModes, attackModes} from '../exploration';
-import {loadedShots, cycleShot, rangedMode, resolve, protectedHit, encounter, meleeMode, moves, threatOf} from '../combat';
+import {metabolism, startingWorld, removeGear, freshWorld, ground, equip, moveStack, shelter, slotsByItem, itemAttackModes, attackModes} from '../exploration';
+import {extractProjectile, skirmish, loadedShots, cycleShot, rangedMode, resolve, protectedHit, encounter, meleeMode, moves, threatOf} from '../combat';
 import {learnRecipe} from '../crafting';
-import {has, startingRecipes, applyCondition, triggerAt, enterPlace, removePlotCondition} from '../places';
+import {expirePlotConditions, has, startingRecipes, applyCondition, triggerAt, enterPlace, removePlotCondition} from '../places';
 import {trait} from '../traits';
 import {sleepQuality} from '../needs';
 
 export function systems(check) {
     const item = (id,n=1) => ({id,n,x:0,y:0});
+    const reload=s=>JSON.parse(JSON.stringify(s));
+    for (const [id,event,flag,pos] of [[14,1740,640,[56,193]],[131,1877,710,[57,192]]]) {
+        const s=Object.assign(freshWorld(),{x:57,y:192});
+        applyCondition(s,flag);
+        enterPlace(s,triggerAt(s,id));
+        enterPlace(s,1);
+        const back=Object.assign(reload(s),{x:57,y:192});
+        check('arrival/gate/'+id,[s.x,s.y,s.plot.active,triggerAt(back,id)],[...pos,false,event]);
+        back.turn=back.plot.flags[flag];
+        expirePlotConditions(back);
+        check('arrival/reopen/'+id,triggerAt(back,id),0);
+    }
+    for (const [id,flags,path] of [[110,[554,564,565],[1452]],[127,[554],[1500]],[128,[554,565],[1528,1529,1435]],[129,[551,554],[]]]) {
+        const s=Object.assign(freshWorld(),{x:26,y:104});
+        for (const flag of flags) s.plot.flags[flag]=-1;
+        const steps=[triggerAt(s,id,4),...path];
+        check('arrival/tribe/'+id,steps.every(n=>enterPlace(s,n)),true);
+        enterPlace(s,1);
+        const back=reload(s);
+        check('arrival/exit/'+id,[back.health===0,back.y,back.plot.queue.includes(192),back.plot.active],
+            [id===110,id===129?110:104,false,false]);
+    }
+    for (const [rent,renew,cost,camp] of [[2215,2222,20,11],[2216,2227,45,12],[2217,2230,120,13]]) {
+        const s=Object.assign(freshWorld(),{x:58,y:197});
+        s.plot.money=cost-1;
+        check('lease/short/'+rent,enterPlace(s,rent),false);
+        s.plot.money=cost*2;
+        s.camps['58,197']={selected:0,sites:[{id:1,items:[item('13.0')]}]};
+        enterPlace(s,rent);
+        enterPlace(s,1);
+        check('lease/start/'+rent,[s.plot.money,s.shelters['58,197'],ground(s).some(a=>a.id==='13.0'),triggerAt(s,133,4)],[cost,camp,true,0]);
+        s.turn+=24;
+        expirePlotConditions(s);
+        const back=reload(s);
+        check('lease/expired/'+rent,triggerAt(back,133,4),2219);
+        for (const n of [2219,2221,renew,1]) enterPlace(back,n);
+        check('lease/renew/'+rent,[back.plot.money,has(back,818),back.plot.flags[817],back.camps['58,197'].sites.length],[0,false,back.turn+24,1]);
+        back.turn+=24;
+        expirePlotConditions(back);
+        enterPlace(back,2220);
+        enterPlace(back,1);
+        check('lease/exit/'+rent,[back.y,has(back,818),has(back,827),triggerAt(back,133,4)],[198,false,false,0]);
+    }
+    for (const [values,ids] of [
+        [{diarrhea:2,vomiting:2,choleraLate:2},[65,66,41]],
+        [{choleraSevere:2},[42]], [{energy:35,searchAllergy:1},[7,621]],
+        [{core:101},[570]],[{core:103},[13]],[{core:107},[14]],[{core:94},[12]],
+    ]) {
+        const sample=flags=>{
+            const s=Object.assign(freshWorld(),{front:135,cloud:0},values);
+            for (const id of flags) s.plot.flags[id]=s.turn+1;
+            const quality=sleepQuality(s,0);
+            metabolism(s,1,false,false);
+            exposure(s,0,'room',[]);
+            return [s.food,s.water,s.core,quality];
+        };
+        check('overlap/'+ids,sample(ids),sample([]));
+    }
+    const shotPatient=freshWorld();
+    shotPatient.roamers=[{x:20,y:164,kind:2,home:{x:20,y:164},hp:100,hostile:true,pack:[item('31.0')]}];
+    shotPatient.fight={...encounter([20,164],2),home:'20,164',visible:true,choice:'wait',range:2};
+    resolve(shotPatient,[],()=>0.1);
+    const saved=reload(shotPatient);
+    const wound=saved.wounds.find(w=>w.embedded?.length);
+    check('shot/shotPatient',[saved.roamers[0].pack.length,wound?.embedded[0].id],[0,'31.0']);
+    if (wound) {
+        extractProjectile(saved,wound);
+        extractProjectile(saved,wound);
+        check('shot/extract',[wound.embedded.length,ground(saved).filter(a=>a.id==='31.0').length],[0,1]);
+    }
+    const duel=freshWorld();
+    duel.dogs=[{x:20,y:164,home:'20,164',hp:100}];
+    duel.gear['手持']='31.0';
+    duel.components['手持']=[item('13.0')];
+    duel.fight={...encounter([20,164]),home:'20,164',hp:100,visible:true,choice:'41',range:2};
+    resolve(duel,['91.16'],()=>0.01);
+    const spears=s=>Object.values(s.ground).flat().filter(a=>a.id==='31.0');
+    check('shot/living',[duel.dogs[0].embedded?.[0].condition,spears(duel).length],[0.91,0]);
+    duel.fight.choice='31';
+    resolve(duel,[],()=>0.01);
+    check('shot/escape',[!!duel.fight,duel.dogs[0].embedded?.length],[false,1]);
+    for (const full of [false,true]) {
+        const s=reload(duel);
+        if (full) s.ground['20,164']=Array.from({length:580},(_,i)=>({...item('13.0'),x:i%20,y:Math.floor(i/20)}));
+        s.fight={...encounter([20,164]),home:'20,164',hp:1,visible:true,choice:'33',range:1};
+        resolve(s,[],()=>0.4);
+        const pending=(s.plot.pendingByLocation['20,164']??[]).filter(a=>a.id==='31.0');
+        check('shot/reload/'+full,[s.dogs.length,spears(s).length,pending.length,(pending[0]??spears(s)[0])?.components?.[0].id],[0,+!full,+full,'13.0']);
+    }
+    for (const hit of [false,true]) {
+        const s=freshWorld();
+        const a={x:20,y:164,kind:2,pack:[item('31.0')]};
+        const b={x:22,y:164,kind:2,hp:100};
+        skirmish(s,a,b,()=>hit?0.01:0.99);
+        check('shot/npc/'+hit,[a.pack.length,b.embedded?.length??0,spears(s).length],[0,+hit,+!hit]);
+    }
     for (const [id,event,x,y,flags] of [
         [14,1740,57,192,[640]], [131,1877,57,192,[710]], [133,2219,58,197,[818]],
         [16,1764,20,164,[546,565]], [116,1761,20,164,[546,114]],

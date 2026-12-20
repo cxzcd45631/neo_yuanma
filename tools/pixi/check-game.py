@@ -303,7 +303,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     assert saved()['world']['pack'][0]['inside'][0]['n']==4
     click(30,430,'map2')
     click(680,320,'battle')
-    page.evaluate('Math.random = () => 0.49')
+    # Roll above the arm/head thresholds (0.1) and within chest coverage (0.25).
+    page.evaluate('Math.random = () => 0.2')
     move(210)
     move(90)
     w=saved()['world']

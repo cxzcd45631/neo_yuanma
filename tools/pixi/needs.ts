@@ -1,4 +1,4 @@
-import { trait } from './traits';
+import { trait } from './traits.ts';
 import type {World} from './exploration';
 
 // Creature stores hours of debt. The HUD and existing saves store percentages remaining.
@@ -14,10 +14,14 @@ export function loadLimit(s:World) {
     const loss = (value:number) => [0,0,25,45,45][needStage(value)];
     return Math.max(1,100 + bonus - loss(s.food) - loss(s.water) - (s.energy <= 50 ? 25 : 0));
 }
+export function thermalCondition(core:number) {
+    return core>=106 ? 14 : core>=102 ? 13 : core>=100 ? 570 : core>=90.1 && core<96.1 ? 12 : 0;
+}
 export function sleepQuality(s:World, camp:number) {
     const heat = s.core >= 102 && s.core < 106 ? 0.75 :
         (s.core >= 100 && s.core < 102) || (s.core >= 90.1 && s.core < 96.1) ? 0.35 : 0;
-    return Math.max(0,1 + trait(s,'fSleepQuality') + camp - heat - (s.searchAllergy ? 0.35 : 0) + (s.energy <= 0 ? 1 : s.energy <= 50 ? 0.35 : 0));
+    const simulated = [thermalCondition(s.core), s.searchAllergy ? 621 : 0, s.energy<=0 ? 6 : s.energy<=50 ? 7 : 0];
+    return Math.max(0,1 + trait(s,'fSleepQuality',[],simulated) + camp - heat - (s.searchAllergy ? 0.35 : 0) + (s.energy <= 0 ? 1 : s.energy <= 50 ? 0.35 : 0));
 }
 export function fatigueTick(s:World, hours:number, sleepHour = 0, quality = 1) {
     s.energy = sleepHour

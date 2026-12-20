@@ -38,14 +38,15 @@ export function initTraits(types:Row[], conditions:Row[]) {
     }
 }
 
-export function trait(s:World, field:string, skills:string[] = []) {
+// Some conditions also have dedicated simulation timers. Count their effect once.
+export function trait(s:World, field:string, skills:string[] = [], simulated:number[] = []) {
     const active = new Set(vehicles.get(s.gear?.['载具'] ?? ''));
     for (const skill of skills) for (const id of skillFlags.get(skill) ?? []) active.add(id);
     let sum = 0;
     for (const id of active) sum += effects.get(id)?.get(field) ?? 0;
     for (const [key, expiry] of Object.entries(s.plot?.flags ?? {})) {
         const id = Number(key);
-        if (active.has(id) || (expiry !== -1 && expiry <= s.turn)) continue;
+        if (simulated.includes(id) || active.has(id) || (expiry !== -1 && expiry <= s.turn)) continue;
         const count = stackable.has(id) ? s.plot.conditionStacks?.[id] ?? 1 : 1;
         sum += (effects.get(id)?.get(field) ?? 0) * count;
     }

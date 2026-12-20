@@ -10,6 +10,7 @@ export function setLooterPack(factory: (table?:string) => { id: string; n: numbe
 export type Point = { x: number; y: number };
 type Trail = { age: number; strength: number; to: Point };
 export type Dog = Point & {
+    embedded?: Stack[];
     home: string;
     hp: number;
     brave?: boolean;
@@ -332,7 +333,7 @@ export const species = {
     8: { name: '鹿', image: 'CreDeerDoe.png', moves: 5, threshold: 3, tracks: false, loots: false, attack: '脚踢', wield: '脚踢', corpse: '16.3' },
 } as const;
 
-export type Roamer = Point & { foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: { id: string; n: number }[]; avoid?: string; avoidTurns?: number;
+export type Roamer = Point & { embedded?: Stack[]; foodDebt?:number; waterDebt?:number; kind: 2 | 8; home: Point; cargo?: Stack; activity: string; hp?: number; timid?: boolean; mood?: number; weak?: boolean; pack?: { id: string; n: number }[]; avoid?: string; avoidTurns?: number;
     opinionDelta?:number; peace?: boolean; uid?:string; name?: string; image?: string; corpse?: string; moves?: number; hostile?: boolean; plotActor?: boolean; creature?: number;
     attack?: { penetration?: number; name: string; range: number; cut: number; blunt: number; morale: number } };
 type Rules = {

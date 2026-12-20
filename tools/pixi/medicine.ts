@@ -1,6 +1,6 @@
 import { trait, immuneScale } from './traits';
 import { deprivation } from './needs';
-import type { World } from './exploration';
+import type { Stack, World } from './exploration';
 
 // GUIInventory.AddWound order matters: each eligible slot gets its own roll.
 export const slots = [
@@ -12,7 +12,7 @@ export const slots = [
     [110,'左腿','LF',0.1],[116,'右腿','LF',0.1],
 ] as const;
 type Site = typeof slots[number][1] | '胸部' | '上臂';
-type Wound = { site: Site; dressed: boolean; cut: number; infection: number; bleed: number;
+type Wound = { embedded?: Stack[]; site: Site; dressed: boolean; cut: number; infection: number; bleed: number;
     blunt?: number; splinted?: boolean };
 
 export function bone(site: Site) {
@@ -144,7 +144,7 @@ export function settleWounds(s: World, rate: number, effects: string[], hours = 
         s.immunity -= w.infection * w.cut * 100 * hours / immuneScale(s);
         if (!w.cut && !w.blunt) effects.push(w.site + '伤口愈合');
     }
-    s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt);
+    s.wounds = s.wounds.filter(w => w.cut > 0 || !!w.blunt || !!w.embedded?.length);
 }
 
 export function recover(s: World, rate: number, effects: string[], bloodRate = 0.078125,

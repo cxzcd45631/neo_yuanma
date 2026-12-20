@@ -10,7 +10,7 @@ import { cooking, consume } from './provisions';
 import { injure, pain, remedies, treat, slots as woundSlots, bone, fracture, unconscious, painStage } from './medicine';
 import { sky, thermalState } from './climate';
 import { species, visibility, canDetect, inspect, movementCost, fieldAction, takeStep, refreshPopulation, populate, patrol, escapeTile, key } from './tracking';
-import { engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
+import { extractProjectile, engageGroup, switchOpponent, encounter as startFight, moves, activeMode, loadedShots, cycleShot, threatOf, rangedMode, npcShot, skirmish, foeAttack, resolve } from './combat';
 import {
     tendFire, cook, butcher,
     sites, openLockedSearch, searchToolApplies, refreshVisibleSearch,
@@ -177,7 +177,9 @@ function resume(manual = false) {
         chest.dressed = !!legacy?.bandaged;
         chest.cut *= 1 - (legacy?.recovery ?? 0) / 6;
     }
+    for (const actor of [...data.world.dogs,...data.world.roamers]) actor.embedded ??= [];
     for (const w of data.world.wounds) {
+        w.embedded ??= [];
         if (w.cut !== undefined) continue;
         w.cut = Math.max(0.01, 0.1 * (1 - w.healing / 6));
         w.bleed = w.cut;
@@ -2157,6 +2159,13 @@ function medicalPanel() {
         }
         const status = fracture(w) ? (w.splinted ? '骨折已固定' : '骨折') :
             w.dressed ? '已包扎' : w.bleed > 0 ? '出血' : w.cut ? '划伤' : '挫伤';
+        const lodged=w.embedded?.[0];
+        if (lodged) {
+            const button=line(w.site+' · 取出异物',0xffcc77);
+            button.solid=true;
+            action(button,'取出'+kinds[lodged.id].name+'并放到地面',()=>{extractProjectile(s,w);changed();});
+            if (!w.cut && !w.blunt) continue;
+        }
         line(w.site + ' ' + status + (compact && w.infection >= 0.1 ? '感染 ' : ' ') + Math.ceil(Math.max(w.cut,w.blunt ?? 0)*100) + '%',
             w.dressed || w.splinted ? 0x98cf84 : 0xff764c);
         if (!compact && w.infection >= 0.1) line(w.site + '感染', 0xffad45);
