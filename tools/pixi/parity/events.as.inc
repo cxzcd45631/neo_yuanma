@@ -9,6 +9,55 @@
          eventsRecorded = true;
          var p:Player = sprPlayer;
          var dt:Date = new Date(2020, 8, 1);
+         if (ExternalInterface.call("probeReady") == "shops") {
+            DM.RestockShops();
+            for each(var storeHex:BarterHex in DataHandler.GetAllBarterHexes()) {
+               var storeTile:FlxHexTile=MapUtils.GetTileByCoords(new FlxPoint(storeHex.m_nX,storeHex.m_nY));
+               recordEvent("shop/"+storeHex.m_nID,[storeHex.m_nX,storeHex.m_nY,storeTile.m_nBarterTile,storeHex.m_nTreasureID,storeTile.GroundObject.GetItems().length]);
+            }
+            for each(var stockID:String in ["4.2","21.0","5.0","89.1","101.5","101.12","98.11","55.3","3.0"]) {
+               var merchandise:ItemInstance=DataHandler.GetItem(stockID);
+               merchandise.fDurability=1;
+               merchandise.Identified=false;
+               var quote:Array=[merchandise.GetTotalValue(false)];
+               merchandise.fDurability=0.625;
+               quote.push(merchandise.GetTotalValue(false));
+               merchandise.Identified=true;
+               quote.push(merchandise.GetTotalValue(false));
+               recordEvent("price/"+stockID,quote);
+            }
+            var shelf:ItemInstance=p.m_tilCurrentHex.GroundObject;
+            var goods:ItemInstance=DataHandler.GetItem("5.0");
+            goods.fDurability=0.5;
+            goods.AddItem(DataHandler.GetItem("4.2"),new FlxPoint(0,0));
+            p.Money=0;
+            p.m_tilCurrentHex.m_nBarterTile=BarterHex.BARTER_BUYSELL;
+            shelf.AddItem(goods,new FlxPoint(0,0));
+            var balances:Array=[goods.GetTotalValue(),p.Money];
+            p.Money=1;
+            balances.push(shelf.RemoveItem(goods,true)==null,p.Money);
+            p.Money=20;
+            balances.push(shelf.RemoveItem(goods,true)!=null,p.Money);
+            recordEvent("trade",balances);
+            p.RemoveCondition(p.GetCondition(53));
+            var medForSale:ItemInstance=DataHandler.GetItem("55.4");
+            medForSale.Identified=false;
+            medForSale.fDurability=1;
+            p.Money=0;
+            shelf.AddItem(medForSale,new FlxPoint(0,0));
+            recordEvent("pill",[p.Money,medForSale.Identified,medForSale.GetTotalValue()]);
+            var phoneSale:ItemHardware=DataHandler.GetItem("8.12",false) as ItemHardware;
+            phoneSale.fDurability=1;
+            phoneSale.vItems.length=0;
+            phoneSale.bSoftwareAccessible=true;
+            var softwareSale:ItemInstance=DataHandler.GetItem("35.2");
+            softwareSale.fDurability=1;
+            phoneSale.AddItem(softwareSale,new FlxPoint(0,0));
+            phoneSale.CheckSoftwareAccessible();
+            recordEvent("device",[phoneSale.GetTotalValue(),phoneSale.GetTotalValueHidden()]);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "actors") {
             var repSequence:Array=[DataHandler.GetCreature(18).GetFactionRep(0)];
             p.AddCondition(p.GetCondition(604),false,false);

@@ -1,3 +1,4 @@
+import { shopEvent } from './economy';
 import { profile, standing } from './actors.ts';
 import { reserveLimit, skillFlags } from './traits';
 // Story encounters use a different response validator from combat and scavenging.
@@ -253,10 +254,13 @@ function preconditions(s:World,id:number) {
     const row = places.get(id)?.row;
     return !!row && numbers(row.aPreConditions).every(n=>n<0 ? !has(s,-n) : has(s,n));
 }
+export function eventPrice(id:number) {
+    return Number(places.get(id)?.row.fPrice || 0);
+}
 function allowed(s:World,id:number) {
     if (id===1) return true;
     const row = places.get(id)?.row;
-    return !!row && +row.fPrice<=s.plot.money && preconditions(s,id);
+    return !!row && eventPrice(id)<=s.plot.money+1e-9 && preconditions(s,id);
 }
 // GUIDMC builds its city buttons from dmcplaces and shows only entries whose
 // encounter passes the same price/precondition checks as any other story node.
@@ -760,7 +764,7 @@ export function enterPlace(s:World,id:number,route?:Route) {
         Object.assign(s,copy);
     }
     s.plot.active=true;
-    s.plot.money-=+row.fPrice;
+    s.plot.money=Math.max(0,s.plot.money-eventPrice(id));
     const teleport=(row.ptTeleport||'').split(',');
     const [x,y]=teleport.map(Number);
     if (teleport.length>1 && (x || y)) {
@@ -787,6 +791,7 @@ export function enterPlace(s:World,id:number,route?:Route) {
     }
     const camps:number[]=[];
     const drops=id===238 ? [] : generateFinds(row.nTreasureID,Math.random,false,0,false,false,camps);
+    if (shopEvent(s,id,drops)) return true;
     for (const a of drops) {
         if (returns.has(a.id)) {
             const list=s.plot.entrances[key];

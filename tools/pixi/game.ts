@@ -1,6 +1,7 @@
+import { shopAt, inventoryAt, personal, price, trade, isMarket, type Destination } from './economy';
 import { standing, friendly, affiliation } from './actors.ts';
 import { trait, exertion, reserveLimit, skillFlags } from './traits';
-import { talkTo, nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
+import { eventPrice, talkTo, nextPlace, seedPlot, beginPlace, reentry, placeChoices, resolvePlace, enterPlace, collectPlotLoot, pendingPlotLoot, expirePlotConditions, dmcChoices } from './places';
 import { needStage, loadLimit, sleepQuality } from './needs';
 import { campStats, transferCamp, wakeReason } from './camp';
 import { minimumLight, identifyFinds, itemName, navigation, equipped, flashlightMode, capacity, checkPower, powerInfo, prepareTester, storeInside, switchTarget, toggle as toggleDevice, useCost } from './devices';
@@ -241,7 +242,102 @@ function stopSleep() {
     clearTimeout(wakeTimer);
     sleepHours = 0;
 }
+type TradeView={dest:Destination;pages:number[];selected?:{item:Stack;buy:boolean};count:number};
+let market:TradeView|undefined;
+function openMarket() {
+    const s=game.world,stock=inventoryAt(s);
+    if (!stock) return;
+    identifyFinds([...stock,...s.pack,...ground(s)],game.skills,s.searchConditions);
+    market={dest:s.gear['背包']?'背包':'地面',pages:[0,0],count:1};
+}
+function closeMarket() {
+    market=undefined;
+    refresh();
+}
+function shopPanel(view:TradeView) {
+    const s=game.world,shop=shopAt(s)!,stock=inventoryAt(s)!;
+    const own=personal(s,view.dest)!;
+    frame.elements=[];
+    const gold=0xffce7b, pale=0xd9e4d6, green=0xa8da85;
+    function text(value:string,x:number,y:number,w:number,h:number,size=23,color=pale,bg='') {
+        const e=label(value,x,y,w,h,color);
+        e.text!.size=size;
+        if (bg) e.background=bg;
+        return e;
+    }
+    function button(value:string,x:number,y:number,w:number,run:()=>void,selected=false) {
+        const e=text('  '+value,x,y,w,40,23,selected?0x172219:gold,selected?'#b4cf91':'#35463b');
+        e.solid=true;
+        action(e,value,run);
+    }
+    const money=(amount:number)=>'$'+amount.toFixed(2);
+    text(' ',0,0,1360,768,22,pale,'#191e1c');
+    text(shop.name,35,17,530,51,36,gold);
+    text('现金  '+money(s.plot.money),556,24,445,46,30,green);
+    button('返回',1190,19,130,closeMarket);
+    text('商店货架',36,91,300,42,27);
+    text(shop.buys?'收购与出售':'只出售',330,94,155,39,22,gold);
+    for (const [i,dest] of (['背包','地面','载具'] as const).entries()) {
+        if (dest==='载具' && !s.gear['载具']) continue;
+        button(dest,888+i*147,85,137,()=>{
+            view.dest=dest; view.pages[1]=0; view.selected=undefined; refresh();
+        },dest===view.dest);
+    }
+    for (const [side,list] of [stock,own].entries()) {
+        const x=side?888:34,buy=side===0;
+        const pages=Math.max(1,Math.ceil(list.length/8));
+        const page=view.pages[side]=Math.min(view.pages[side],pages-1);
+        if (!list.length) text(buy?'暂无商品':'这里没有物品',x+90,342,345,50,25);
+        list.slice(page*8,page*8+8).forEach((a,i)=>{
+            const y=142+i*61,k=kinds[a.id];
+            const name=itemName(a),selected=view.selected?.item===a;
+            const row=text(' ',x,y,438,57,22,pale,selected?'#495c41':i%2?'#252f29':'#2c3630');
+            row.solid=true;
+            action(row,name+' ×'+a.n+' · 单价 '+money(price(a,1,buy))+powerInfo(a),()=>{
+                view.selected={item:a,buy};view.count=1;refresh();
+            });
+            const scale=48/Math.max(k.w,k.h);
+            add(k.image,x+5+(48-k.w*scale)/2,y+5+(48-k.h*scale)/2,k.w*scale,k.h*scale).scaleImage=true;
+            text(name.length>10?name.slice(0,9)+'…':name,x+61,y+2,245,31,22);
+            text('×'+a.n+'   '+Math.round(100*(a.condition??1))+'%',x+61,y+31,235,26,18,0xabbba9);
+            text(money(price(a,1,buy)),x+302,y+14,136,37,21,gold);
+        });
+        button('上一页',x,641,127,()=>{view.pages[side]=(page+pages-1)%pages;refresh();});
+        text((page+1)+' / '+pages,x+176,645,140,36);
+        button('下一页',x+311,641,127,()=>{view.pages[side]=(page+1)%pages;refresh();});
+    }
+    text(' ',495,142,370,540,22,pale,'#212924');
+    if (view.selected) {
+        const {item,buy}=view.selected;
+        const cost=price(item,view.count,buy);
+        text(buy?'买入 → '+view.dest:'← 售出',521,166,327,45,29,gold);
+        text(itemName(item),521,222,316,84,25);
+        const contents=item.inside?.map(a=>itemName(a)+' ×'+a.n).join('、');
+        text(contents?'含 '+contents.slice(0,29):'耐久 '+Math.round(100*(item.condition??1))+'%',521,306,318,83,20);
+        const set=(n:number)=>{view.count=Math.max(1,Math.min(n,item.n));refresh();};
+        button('−',519,405,58,()=>set(view.count-1));
+        text(String(view.count),596,410,86,34);
+        button('+',662,405,58,()=>set(view.count+1));
+        button('全部',734,405,105,()=>set(item.n));
+        text('合计  '+money(cost),522,473,315,42,28,gold);
+        text('交易后  '+money(s.plot.money+(buy?-cost:cost)),522,523,323,42,22,green);
+        button(buy?'确认购买':'确认出售',520,598,316,()=>{
+            const error=trade(s,buy,view.dest,item,view.count);
+            if (error) return notify(error);
+            view.selected=undefined;
+            changed();
+        },true);
+    } else {
+        text('选择物品',525,207,315,51,31,gold);
+        text('左侧查看商品，右侧选择自己的物品和收货位置。\n\n价格已计入耐久和容器内的物品。',525,285,304,294,23);
+    }
+    text(s.message || '选择物品后确认交易。按 Esc 返回。',35,711,1270,45,22,0xbacbb4);
+}
+
 function go(id: string) {
+    market=undefined;
+    const store=shopAt(game.world);
+    if (store && ((id==='cryo' && store.event===game.event && game.world.plot.active) || (id==='bag' && store.buys))) openMarket();
     cargoSlot = '载具';
     arranging = false;
     stopSleep();
@@ -575,13 +671,19 @@ async function encounter() {
         const balance=label('现金 $'+game.world.plot.money.toFixed(2),987,570,320,34,0xb3d29c);
         balance.text!.size=23;
     }
+    if (game.world.plot.active && shopAt(game.world)?.event===game.event) {
+        const link=label('  查看商品',985,513,285,42,0xffce7b);
+        link.text!.size=24; link.solid=true; link.background='#35463b';
+        action(link,'继续交易',()=>{openMarket();refresh();});
+    }
     const paths = available();
     const ids = [...new Set(paths.flatMap((p) => p.requires))];
     const chosen = match(paths, game.selected);
+    const fee=game.world.plot.active && chosen ? eventPrice(chosen.target) : 0;
     const prompt = chosen
         ? chosen.target === 1
             ? '进入世界地图'
-            : encounters.get(chosen.target)!.title
+            : encounters.get(chosen.target)!.title+(fee?'  $'+fee.toFixed(2):'')
         : game.world.plot.active ? event.title : '请选择行动';
     label('目前所选的应对行动:\n' + prompt, 977, 363, 383, 116, 0xcccc00);
     const confirm = frame.elements.find((e) => e.image?.startsWith('x2_btn_confirm'))!;
@@ -654,12 +756,12 @@ function endTurn(activity: Activity = 'wait', hour = 0) {
         modal('你在第 ' + s.turn + ' 回合死亡。\n' + s.message);
         return;
     }
-    populate(s, passable);
-    const foe = patrol(s, passable, sky(s).phase === 'Night', game.skills, {
+    populate(s, (x,y)=>passable(x,y) && !isMarket(x,y));
+    const foe = patrol(s, (x,y)=>passable(x,y) && !isMarket(x,y), sky(s).phase === 'Night', game.skills, {
         clash: (a,b)=>skirmish(s,a,b),
         cost: point => terrainCost({...point,plot:s.plot}),
         threat: threatOf(s) + trait(s,'m_fMorale',game.skills),
-        value: item => kinds[item.id].value * item.n * (item.condition ?? 1),
+        value: item => price(item),
         deposit: (home, item) => {
             const floor = structuredClone(s.ground[key(home)] ?? []);
             if (!insert(floor, item.id, item.n, false, undefined, undefined, item)) return false;
@@ -1053,7 +1155,7 @@ function landscape(mini: boolean) {
             cells,
         },
     ];
-    populate(s, passable);
+    populate(s, (x,y)=>passable(x,y) && !isMarket(x,y));
     const trackThreshold = 3 + exertion(s,'m_fTrackingThreshold',0,game.skills);
     const detection = 0.5 + trait(s,'BaseDetectionLevel',game.skills);
     const minimum = minimumLight(s,game.skills);
@@ -1175,6 +1277,11 @@ function landscape(mini: boolean) {
         if (left<105 || left>1240 || top<60 || top>620 || (!mini && position!==tileKey(s))) continue;
         const badge=label(title,left-65,top-56,200,30,0xffd079);
         badge.text!.size=20;
+    }
+    if (!mini && shopAt(s)?.buys) {
+        const link=label('  交易 · '+shopAt(s)!.name,490,518,420,43,0xffd079);
+        link.background='#35463b'; link.solid=true; link.text!.size=25;
+        action(link,'打开商店',()=>{go('bag');});
     }
     const again=reentry(s);
     if (!mini && (again || pendingPlotLoot(s).length)) {
@@ -1992,7 +2099,14 @@ async function world() {
         const gps=label('GPS  '+s.x+' / '+s.y,1100,20,232,38);
         gps.background='#263e35';
     }
-    if (scene === 'bag') inventory();
+    if (scene === 'bag') {
+        inventory();
+        if (shopAt(s)?.buys) {
+            const link=label('  交易  $'+s.plot.money.toFixed(2),485,15,350,44,0xffd079);
+            link.solid=true; link.background='#35463b'; link.text!.size=26;
+            action(link,'打开交易面板',()=>{openMarket();changed();});
+        }
+    }
     if (scene === 'vehicle') cargoPanel();
     for (const e of frame.elements) if (e.text?.value === '= 拳头') e.text.value = '= ' + (rangedMode(s)?.name ?? weapon(s));
     if (scene === 'body') medicalPanel();
@@ -2023,7 +2137,7 @@ async function world() {
             Math.round(s.energy) +
             '   健康 ' +
             s.health +
-            '   R 营地',
+            (s.plot.money?'   $'+s.plot.money.toFixed(2):'   R 营地'),
         68,
         724,
         850,
@@ -2050,8 +2164,9 @@ async function refresh() {
     try {
         frame = structuredClone(LAYOUTS[scene]);
         actions = new Map();
-        controls();
-        if (scene === 'new2') skillGrid();
+        if (!market) controls();
+        if (market) shopPanel(market);
+        else if (scene === 'new2') skillGrid();
         else if (scene === 'cryo') await encounter();
         else if (scene === 'battle') battle();
         else if (scene.startsWith('forest')) await searchPanel();
@@ -2122,6 +2237,10 @@ async function start() {
         if (incapacitated()) {
             if (e.key === ' ') { e.preventDefault(); waitForRecovery(); }
             else if (e.key === 'Escape') go('pause');
+            return;
+        }
+        if (market) {
+            if (e.key==='Escape' || e.key.toLowerCase()==='q') closeMarket();
             return;
         }
         if (e.key === 'Escape') leave();

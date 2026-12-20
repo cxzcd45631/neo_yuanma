@@ -1,7 +1,8 @@
+import type { Inventory } from './economy';
 import { trait, immuneScale, reserveLimit } from './traits';
 import { deprivation, fatigueTick, limits, loadLimit, sleepQuality } from './needs';
 import { campState, initCamps, drawCamps, visitCamp, campStats, discover } from './camp';
-import { accepts, identifyFinds, checkPower, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
+import { accepts, identifyFinds, checkPower, tickDevices, tickEquipment, generateFinds, lighting, minimumLight, requirements, enough, equipped, searchChargeRequirements, spendSearchCharge } from './devices';
 import { distance, fieldOfView, trackingState, setLooterPack } from './tracking';
 import { decay, illness, foodNames, cooking } from './provisions';
 import { healing, medicalState, recover, pain, painStage, unconscious, legPenalty, hitSite, injure } from './medicine';
@@ -142,6 +143,7 @@ export function freshWorld() {
         pack: [] as Stack[],
         ground: {} as Record<string, Stack[]>,
         seen: [] as string[],
+        shops: {} as Record<number,Inventory>,
         plot: {
             active: false, money: 0, queue: [] as number[], done: [] as number[], flags: {} as Record<number,number>,
             markers: {} as Record<string,string>, entrances: {} as Record<string,string[]>,
@@ -847,6 +849,10 @@ export function hourlyEquipmentAndWeather(s:World, effects:string[]) {
     for (const tile of Object.values(s.camps))
         for (const site of tile.sites) decay(site.items, kinds);
     tickEquipment(s);
+    for (const shop of Object.values(s.shops ?? {})) {
+        tickDevices(shop.items);
+        decay(shop.items,kinds);
+    }
     if (s.searchAllergy && --s.searchAllergy <= 0) s.immunity = Math.min(100, s.immunity + 15/immuneScale(s));
     let spoiled = decay(s.pack, kinds);
     for (const list of Object.values(s.loaded)) spoiled += decay(list,kinds);

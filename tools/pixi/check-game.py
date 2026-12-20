@@ -721,5 +721,39 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     click(740,51,'cryo')
     assert saved()['event']==1328 and saved()['world']['plot']['active']
     assert not errors,errors
+    # Sell a cloth, buy it back, and verify stock and cash survive a reload.
+    page.reload()
+    ready('menu2')
+    page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
+        scene:'bag',skills:[],event:2115,visited:[2],selected:[],
+        world:{x:57,y:194,plot:{money:10},shops:{1:{day:0,items:[]}},
+            pack:[{id:'4.2',n:2,x:0,y:0}]}}))""")
+    click(740,51,'bag')
+    click(1000,167,'bag')
+    click(645,618,'bag')
+    w=saved()['world']
+    assert w['plot']['money']==11 and w['pack'][0]['n']==1 and w['shops']['1']['items'][0]['n']==1
+    page.reload()
+    ready('menu2')
+    click(740,51,'bag')
+    click(130,167,'bag')
+    click(645,618,'bag')
+    w=saved()['world']
+    assert w['plot']['money']==10 and w['pack'][0]['n']==2 and not w['shops']['1']['items']
+    click(1240,36,'bag')
+    assert not errors,errors
+    # Visit each XML store through the encounter action, then return to the story.
+    for event,action_id,target,x,y,shop in [(65,'90.12',2262,57,194,'1'),(1227,'90.68',1241,58,192,'2'),(1500,'90.68',1518,26,104,'3')]:
+        page.reload()
+        ready('menu2')
+        page.evaluate("""a=>localStorage.setItem('neo.story.v1',JSON.stringify({
+            scene:'cryo',skills:[],event:a[0],visited:[2],selected:[a[1]],
+            world:{x:a[2],y:a[3],plot:{money:250,active:true}}}))""",[event,action_id,x,y])
+        click(740,51,'cryo')
+        page.keyboard.press('Enter')
+        page.wait_for_function("n=>document.querySelector('canvas').dataset.event==n",arg=target)
+        assert saved()['world']['shops'][shop]['items']
+        click(1240,36,'cryo')
+        assert saved()['event']==target and not errors,errors
     browser.close()
     server.shutdown()

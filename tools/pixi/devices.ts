@@ -188,6 +188,15 @@ export function useCost(id: string) {
     return Math.max(0, Number(profile(id)?.fPerUse ?? 0));
 }
 
+// ItemHardware.CheckSoftwareAccessible, also used when a shop appraises a device.
+export function softwareVisible(a:Stack) {
+    if (!a.id.startsWith('8.')) return true;
+    const row=definitions.get(a.id);
+    const cost=profile(a.id);
+    return !!(row?.vUseSlots && !row.strName.includes('locked') && units(a)>0 &&
+        cost && (+cost.fPerHour || +cost.fPerHourEquipped));
+}
+
 export function powered(a: Stack) {
     return units(a) >= useCost(a.id);
 }

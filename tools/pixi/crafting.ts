@@ -1,3 +1,4 @@
+import { shopAt } from './economy';
 import { powered, useCost, discharge } from './devices';
 import { kinds, location, terrainName, drawLoot, insert, type World, type Stack } from './exploration';
 import { sky } from './climate';
@@ -219,6 +220,7 @@ export function reverseRecipe(item: Stack): Recipe | undefined {
 
 // Work against copies so a missing tool or a full output grid cannot eat inputs.
 export function craft(s: World, r: Recipe, groups: string[][], skills: string[] = []) {
+    if (shopAt(s)) return '商店中不能制造。';
     if (s.ap < r.cost) return '行动点不足。';
     const key = location(s);
     const floor = structuredClone(s.ground[key] ?? []);
