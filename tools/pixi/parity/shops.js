@@ -1,5 +1,5 @@
 import samples from './shops.json';
-import {freshWorld,ground,hourlyEquipmentAndWeather} from '../exploration';
+import {freshWorld,ground,equip,advance,hourlyEquipmentAndWeather} from '../exploration';
 import {price,inventoryAt,shopAt,trade} from '../economy';
 import {applyCondition,enterPlace,placeChoices} from '../places';
 import {craft} from '../crafting';
@@ -50,6 +50,31 @@ export function checkShops(check) {
     inventoryAt(full).push(car);
     check('trade/no-space',[!!trade(full,true,'背包',car,1),full.plot.money,inventoryAt(full).includes(car)],[true,60,true]);
     check('trade/craft',craft(s,{},[],[]),'商店中不能制造。');
+    // Serialize between owners, then cross midnight while the vehicle is impounded.
+    let trip=market();
+    trip.turn=18;
+    trip.plot.money=10000;
+    inventoryAt(trip).length=0;
+    const cargoCart={...item('3.0'),inside:[{...item('86.8',3),condition:0.75}]};
+    ground(trip).push(cargoCart);
+    check('cargo/sell',!trade(trip,false,'地面',cargoCart,1),true);
+    trip=JSON.parse(JSON.stringify(trip));
+    const listing=inventoryAt(trip)[0];
+    check('cargo/buy',!trade(trip,true,'地面',listing,1),true);
+    check('cargo/replay',[!!trade(trip,true,'地面',listing,1),ground(trip).length,inventoryAt(trip).length],
+        [true,1,0]);
+    check('cargo/equip',equip(trip,ground(trip)[0]),true);
+    applyCondition(trip,811);
+    check('cargo/seized',[trip.locker.length,ground(trip).length,!!trip.loaded['载具']],[1,0,false]);
+    advance(trip,'wait');
+    trip=JSON.parse(JSON.stringify(trip));
+    inventoryAt(trip,()=>0.3);
+    applyCondition(trip,654);
+    applyCondition(trip,654);
+    const returned=ground(trip)[0];
+    check('cargo/returned',[trip.turn,trip.locker.length,ground(trip).length,returned?.id,
+        returned?.inside?.length,returned?.inside?.[0].n,returned?.inside?.[0].condition],
+        [19,0,1,'3.0',1,3,0.75]);
     const d=market(57,191);
     enterPlace(d,1227);
     enterPlace(d,1241);

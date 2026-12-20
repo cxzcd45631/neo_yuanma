@@ -1,3 +1,5 @@
+import {longrun} from './longrun';
+import {journey} from './journey';
 import {progression} from './progression';
 import {checkShops} from './shops';
 import {checkActors} from './actors';
@@ -30,6 +32,8 @@ window.compare = async (r, stages) => {
     check('complete',r.done,true);
     checkMedical(check);
     checkSurvival(check);
+    journey(check);
+    longrun(check);
     checkPlaces(check);
     checkTraits(check);
     checkActors(check);

@@ -4,7 +4,12 @@ cd "$(dirname "$0")/../.."
 web=$(mktemp -d)
 python3 tools/layout/samples-fixed/report.py > "$web/layout.html"
 ln -s "$PWD"/{img,data,getimages.php,getmods.php,NEOScavenger_Debug.swf,tools/layout/index.html,tools/layout/geometry.js} "$web/"
-if [[ ${CONSOLE:-0} == 1 ]]; then
+if [[ ${LONGRUN:-0} == 1 ]]; then
+    : "${PROBE_OUT:?Set the long-run event build path}"
+    ln -sfn "$(realpath "$PROBE_OUT")" "$web/NEOScavenger_Debug.swf"
+    # Give Ruffle time to initialize the full map on CPU-rendered machines.
+    sed 's/load({url/load({maxExecutionDuration:600,url/' tools/layout/index.html > "$web/longrun.html"
+elif [[ ${CONSOLE:-0} == 1 ]]; then
     : "${PROBE_OUT:?Set the console build path}"
     ln -sfn "$(realpath "$PROBE_OUT")" "$web/NEOScavenger_Debug.swf"
     rm "$web/index.html"

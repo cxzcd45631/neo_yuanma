@@ -1,10 +1,11 @@
 import native from './seizure.json';
-import { freshWorld, ground } from '../exploration';
+import { freshWorld, ground, moveStack } from '../exploration';
 import {
     travelPlotActors,
     applyCondition,
     unlockDevice,
     enterPlace,
+    placeChoices,
     pendingPlotLoot,
     collectPlotLoot,
 } from '../places';
@@ -49,6 +50,15 @@ export function progression(check) {
         [loaded.locker.length, ground(loaded).length, ground(loaded)[0]?.inside?.[0]?.n],
         [0, 1, 3],
     );
+    const nested = [item('5.0', 1, [item('60.1', 1, [item('10.0', 3)])])];
+    const inner = nested[0].inside[0].inside;
+    const before = JSON.stringify(nested);
+    check('inventory/cycle', moveStack(nested[0], nested, inner, false), false);
+    check('inventory/no-room', moveStack(inner[0], inner, nested, [0, 0]), false);
+    check('inventory/rollback', JSON.stringify(nested), before);
+    check('inventory/lift', moveStack(inner[0], inner, nested, false), true);
+    const restored = JSON.parse(JSON.stringify(nested));
+    check('inventory/conservation', [restored[0].inside[0].inside.length, restored[1]?.n], [0, 3]);
     const city = freshWorld();
     city.pack = [item('60.1', 1, [item('10.0', 3)])];
     enterPlace(city, 994);
@@ -73,6 +83,20 @@ export function progression(check) {
             ground(overflow).length + pendingPlotLoot(overflow).length,
         ],
         [true, true, 20],
+    );
+    const fatal = freshWorld();
+    enterPlace(fatal, 1939);
+    enterPlace(fatal, 1979);
+    check(
+        'grayling/fatal',
+        [
+            fatal.health,
+            placeChoices(fatal, 1979, []).map((p) => p.target),
+            enterPlace(fatal, 1982),
+            enterPlace(fatal, 2198),
+            fatal.plot.ending,
+        ],
+        [0, [1], false, false, 0],
     );
     const ending = freshWorld();
     enterPlace(ending, 2198);

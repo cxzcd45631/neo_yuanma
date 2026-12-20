@@ -8,6 +8,15 @@ import {fieldAction} from '../tracking';
 export function checkSurvival(check) {
     const item = id => ({id,x:0,y:0,n:1});
     check('survival/limits',Object.values(limits),samples.limits);
+    const overheated = freshWorld();
+    overheated.gear = {'护甲':'78.2'};
+    overheated.front = 120;
+    overheated.cloud = 0;
+    const water = overheated.water;
+    exposure(overheated,0,'20,164',[]);
+    check('survival/heat', [overheated.core>100, overheated.water], [true,water]);
+    metabolism(overheated,1,false,false);
+    check('survival/sweat', (water-overheated.water)*limits.water/100, 1.25);
     const patient = freshWorld();
     patient.food = 100-2400/limits.food;
     patient.water = 100-1200/limits.water;

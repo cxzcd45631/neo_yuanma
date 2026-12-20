@@ -58,10 +58,13 @@ export function capacity(a: Stack): [number, number] | undefined {
     return a.n === 1 ? grid : undefined;
 }
 
+function containsItem(root: Stack, target: Stack): boolean {
+    return root === target || !!root.inside?.some(child => containsItem(child, target));
+}
 export function accepts(parent: Stack, item: Stack) {
     const formats = definitions.get(parent.id)?.aContentIDs.split(',') ?? [];
     return (
-        parent !== item &&
+        !containsItem(item, parent) &&
         !!capacity(parent) &&
         formats.includes(definitions.get(item.id)!.nFormatID) &&
         (parent.id !== item.id || (item.id === '5.3' && !item.inside?.length))

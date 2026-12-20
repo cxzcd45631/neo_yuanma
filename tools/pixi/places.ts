@@ -359,6 +359,8 @@ function inventory(s:World, path?:Route) {
     return stock;
 }
 export function placeChoices(s:World,id:number,skills:string[]):Route[] {
+    // A fatal threshold can fire in the middle of an otherwise valid story route.
+    if (!s.health) return [{requires:[],counts:[],target:1,chance:1,uses:0,hours:0,hexes:0,complexity:0}];
     const event=places.get(id)!;
     const result:Route[]=[];
     for (const path of event.paths) {
@@ -835,7 +837,7 @@ export function enterPlace(s:World,id:number,route?:Route) {
         delete s.plot.flags[506];
         return true;
     }
-    if (!allowed(s,id)) return false;
+    if (!s.health || !allowed(s,id)) return false;
     const row=places.get(id)!.row;
     if (id===238 && !exploreLab(s)) return false;
     if (route && (+row.bRemoveUsed || route.uses || route.hours || route.hexes)) {

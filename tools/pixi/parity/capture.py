@@ -4,26 +4,29 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+longrun = os.getenv('LONGRUN') == '1'
+
 def click(x, y):
     page.mouse.move(x,y)
     wait(300)
     page.mouse.down()
-    wait(250)
+    wait(600 if longrun else 250)
     page.mouse.up()
-    wait(450)
+    wait(1200 if longrun else 450)
     page.mouse.move(1320,700)
 
 def image(name):
-    page.wait_for_function("n=>window.layout?.elements.some(e=>e.image===n)", arg=name, timeout=180000)
+    page.wait_for_function("n=>window.layout?.elements.some(e=>e.image===n)", arg=name, timeout=300000 if longrun else 180000)
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv("NEO_CHROMIUM", "/usr/bin/chromium") or None,args=['--enable-unsafe-swiftshader'])
     page=browser.new_page(viewport={'width':1360,'height':820})
-    page.route("**/NEOScavenger_Debug.swf",lambda r:r.fulfill(path=os.environ['PROBE_OUT']))
+    if not longrun:
+        page.route("**/NEOScavenger_Debug.swf",lambda r:r.fulfill(path=os.environ['PROBE_OUT']))
     page.add_init_script("""window.events={};window.probeReady=()=>!!window.startProbe;
         window.recordEvent=(k,v)=>{events[k]=JSON.parse(v);console.log(k,v)}""")
     page.on('console',lambda m:print(m.text[:300],flush=True) if m.type in ('log','error') else None)
-    page.goto('http://127.0.0.1:'+os.getenv('PORT','8765'))
+    page.goto('http://127.0.0.1:'+os.getenv('PORT','8765') + ('/longrun.html' if longrun else ''))
     wait=page.wait_for_timeout
     image('x2_btn_play_off.png')
     click(1000,320)
@@ -53,11 +56,11 @@ with sync_playwright() as pw:
     click(760,293)
     wait(800)
     page.evaluate("a=>events.spyClick=a",[before,aiming,ap()])
-    suite = next((name for name in ('shops','actors','traits','story_effects','story_more','story','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
+    suite = next((name for name in ('shops','actors','traits','story_effects','story_more','story','longrun','survival','medical') if os.getenv(name.upper()) == '1'), 'reference')
     if suite != 'reference':
         page.evaluate("name=>{window.probeReady=()=>window.startProbe?name:false}",suite)
     page.evaluate('window.startProbe=true')
-    page.wait_for_function('window.events.done',timeout=30000)
+    page.wait_for_function('window.events.done',timeout=120000 if longrun else 30000)
     data=page.evaluate('window.events')
     if suite=='story':
         image('x2_ItmEncEnter.png')

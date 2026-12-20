@@ -1,7 +1,13 @@
 // Run with node --experimental-strip-types check-climate.mjs (Node 22.6+).
 import assert from 'node:assert/strict';
-import { exposure, sky, weatherTick } from './climate.ts';
+import { initLayers, exposure, sky, weatherTick } from './climate.ts';
 
+// Standalone Node has no DOM loader. Use the thermal fields of XML rules 19, 37 and 528.
+const layers = [['4','19','-3.5,-3,-0.5'], ['7','37','-12,-9,-1.5'], ['2','528','-42,-15,-2.5']];
+initLayers(
+    layers.map(([nSubgroupID,id]) => ({nGroupID:'78', nSubgroupID, vEquipSlots:'11=0=0,21,20', aEquipConditions:'11='+id})),
+    layers.map(([,id,aModifiers]) => ({id, aFieldNames:'MinSafeTemp,MaxSafeTemp,BodyInsulation', aModifiers})),
+);
 const world = () => ({
     turn: 1, front: 70, precipChance: 40, cloudChance: 40, cloud: 1, core: 98.6,
     gear: { 上衣: '78.4' }, fires: {}, health: 100, energy: 90, water: 80,
@@ -25,7 +31,9 @@ assert.equal(warm.core, 97.16);
 assert.deepEqual(warm.fires, {});
 assert.ok(after({ core: 83 }).health < 100);
 const hot = after({ turn: 10, front: 120, cloud: 0, gear: { 护甲: '78.2' } });
-assert.ok(hot.core > 100 && hot.water < 80);
+// Exposure changes temperature. The next metabolism tick applies sweat (parity/survival.js).
+assert.ok(hot.core > 100);
+assert.equal(hot.water, 80);
 const next = world();
 const rolls = [0.25,0.5,0.5,0,0,0];
 weatherTick(next, () => rolls.shift());

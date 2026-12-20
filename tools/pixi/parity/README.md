@@ -161,3 +161,29 @@ actions.json 的最后一组回合来自开局逃离后生成一只鹿和一名�
 编译并启动 EVENTS=1 探针后，用 `SHOPS=1 PROBE_OUT=/tmp/events.swf python tools/pixi/parity/capture.py` 更新 shops.json。探针实际调用 DM.RestockShops，记录坐标、交易模式、补货表和一次随机抽样的物品数量。随机库存仅比较有无商品。另测 9 种物品的原价、62.5% 耐久及鉴定后价格。
 
 trade 样本在原版地面槽出售半耐久且装有干净布的背包，验证售价、现金不足拒绝及付款取回。pill 和 device 分别测试未鉴定药片及含软件的手机。移植端另测部分堆叠、背包和载具、地面满、跨日补货、腐败、禁止合成和剧情现金。check-game.py 验证三个剧情入口，以及售出、读档和买回。
+
+## 连续 100 回合与跨系统回归
+
+在仓库根目录准备上述 Flex 和 Ruffle 环境，使用独立终端启动采样服务。
+
+```sh
+EVENTS=1 PROBE_OUT=/tmp/events.swf bash tools/layout/build.sh
+LONGRUN=1 PROBE_OUT=/tmp/events.swf bash tools/layout/serve.sh
+```
+
+另一终端运行 `LONGRUN=1 python tools/pixi/parity/capture.py`，会覆盖 longrun.json。服务在本地直接提供探针 SWF，给软件渲染的初始化留出更长时间。仅运行回归无需重采。
+
+- **原版实测**。破窗离开冷冻机构后，保持同一角色，清零三种负债，初始体温 98.6°F，气温 90°F、无雨。连续调用 100 次 `Player.EndTurn(1, weather)`。在第 25、49、73、97 回合开始前各扣减食物负债 12 小时、水分负债 24 小时，模拟定量补给。首小时保留伤口导致的额外口渴。
+- **逐时对照**。`longrun.js` 通过 Pixi 的 `advance` 等待一小时，将百分比还原成负债小时。每小时核对饥饿、口渴、疲劳和体温，绝对误差须小于 1e-7。第 100 小时的实测值为 52、4.5、100、98.6。该对照隔离了天气随机性、地图人口和实际进食操作。
+- **Pixi 联调**。`journey.js` 从新角色选择破窗，步行 69 格，搜公寓、饮水、取得多功能刀，到格雷林后走冲刺、叉车、机库和终端路线。每个剧情节点执行 JSON 往返。地图段固定随机数，单独调用规则模块，跳过随机巡逻及沿途无关剧情。它不验证另一条通关路线。
+- **浏览器接力**。`check-journey.py` 以该次行程到达格雷林时生成的存档为起点，使用正式游戏页面的 L 键、选项按钮及 Enter 推进 34 次，检查结局 2198、角色存活和刷新后继续。浏览器使用独立配置，不接触个人存档。
+- **物品守恒**。`shops.js` 验证带货载具售卖、读档、买回、装备、扣留、午夜补货与重复返还。`progression.js` 检查多层容器上移、循环嵌套、空间不足回滚以及主动防御致死后的路线封锁。
+
+在 tools/pixi 下运行以下命令。
+
+```sh
+npm run build
+python parity/check.py --report /tmp/pixi-report.json
+python parity/check-journey.py
+python check-game.py
+```

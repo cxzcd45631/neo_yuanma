@@ -706,12 +706,21 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) a
     ready('menu2')
     # Exercise the ending through its real predecessor and resume the completed save.
     page.evaluate("""localStorage.setItem('neo.story.v1',JSON.stringify({
-        scene:'cryo',event:2080,skills:[],visited:[2],selected:[],world:{plot:{active:true,money:51}}}))""")
+        scene:'cryo',event:2080,skills:[],visited:[2],selected:[],world:{turn:19,plot:{active:true,money:51}}}))""")
     click(740,51,'cryo')
     click(1160,435,'menu2')
     page.locator('dialog.ending').wait_for()
     assert saved()['world']['plot']['ending']==2198
     assert '51.00' in page.locator('dialog.ending').inner_text()
+    recap = page.locator('dialog.ending').inner_text()
+    assert '第 2 天' in recap and '生存 18 小时' in recap
+    for width, height in [(390, 844), (640, 360), (1360, 768)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        assert page.locator('dialog.ending').evaluate("""d => {
+            const r = d.querySelector('button').getBoundingClientRect();
+            return d.scrollHeight <= d.clientHeight + 1 && r.bottom <= innerHeight &&
+                r.right <= innerWidth && r.top >= 0 && r.left >= 0;
+        }""")
     page.locator('dialog button[value=ok]').click()
     click(740,51)
     page.locator('dialog.ending').wait_for()

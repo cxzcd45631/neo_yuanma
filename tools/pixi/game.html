@@ -68,11 +68,23 @@
         button:hover {
             background: #50634f;
         }
+        dialog.reading { width: min(42rem, 92vw); white-space: normal; }
+        dialog.reading p { white-space: pre-line; overflow: auto; max-height: 65dvh; line-height: 1.65; }
+        dialog.reading p button { display: block; width: 100%; margin: .5rem 0; text-align: left; }
+        dialog.reading [aria-pressed=true] { color: #dfc985; border-color: currentColor; }
+        dialog.ending[open] { display:flex; flex-direction:column; white-space:normal; }
+        dialog.ending form { flex:none; }
         dialog.ending { width:min(720px,86vw); max-width:86vw; max-height:84vh; background:#192221; color:#ecede1; border:2px solid #817951; padding:2rem; }
-        dialog.ending p { white-space:pre-line; line-height:1.75; overflow:auto; max-height:65vh; }
+        dialog.ending p { white-space:pre-line; line-height:1.75; overflow:auto; min-height:0; max-height:65vh; }
         dialog.ending strong, dialog.ending small { display:block; color:#dfc985; margin:1rem 0; }
         dialog.ending img { float:right; width:45%; margin:0 0 1rem 1.5rem; image-rendering:pixelated; }
         dialog.ending strong { font-size:2rem; }
+        @media (max-width: 560px), (max-height: 480px) {
+            dialog.ending { padding: .75rem; }
+            dialog.ending p { margin: 0 0 .5rem; line-height: 1.5; }
+            dialog.ending strong { font-size: 1.35rem; }
+            dialog.ending img { margin: 0 0 .5rem .75rem; }
+        }
     </style>
     <body>
         <aside></aside>

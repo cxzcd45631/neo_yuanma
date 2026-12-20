@@ -310,13 +310,16 @@ export function insert(
     }
     return false;
 }
+function containsGrid(item: Stack, grid: Stack[]): boolean {
+    return item.inside === grid || !!item.inside?.some(child => containsGrid(child, grid));
+}
 export function moveStack(a: Stack, from: Stack[], to: Stack[], grid: Grid, x?: number, y?: number) {
-    if (
-        !from.includes(a) ||
-        a.inside === to
-    )
-        return false;
-    const next = structuredClone(to.filter((b) => b !== a));
+    const index = from.indexOf(a);
+    if (index < 0 || containsGrid(a, to)) return false;
+    // When lifting an item into an ancestor, remove it from the cloned tree
+    // before insertion. Otherwise the old nested copy survives the commit.
+    const {source, next} = structuredClone({source: from, next: to});
+    source.splice(index, 1);
     if (!insert(next, a.id, a.n, grid, x, y, a)) return false;
     from.splice(from.indexOf(a), 1);
     to.splice(0, to.length, ...next);
@@ -536,8 +539,8 @@ export function refreshVisibleSearch(s: World, skills: string[], roll = Math.ran
     }
 }
 
-export function sites(s: World) {
-    refreshTile(s, s.x, s.y, Math.random);
+export function sites(s: World, roll = Math.random) {
+    refreshTile(s, s.x, s.y, roll);
     return (s.searchLocations[location(s)] ?? []).map((id, index) => ({
         ...searchSites.get(id)!,
         id,
@@ -843,9 +846,9 @@ export function metabolism(s: World, hours: number, out: boolean, resting: boole
 }
 
 // Movement and a completed hour of combat tick these shared world clocks once.
-export function hourlyEquipmentAndWeather(s:World, effects:string[]) {
+export function hourlyEquipmentAndWeather(s:World, effects:string[], updateWeather: (world: World) => void = weatherTick) {
     const previous = sky(s).weather;
-    weatherTick(s);
+    updateWeather(s);
     if (sky(s).weather !== previous) effects.push('转' + sky(s).weather);
     for (const tile of Object.values(s.camps))
         for (const site of tile.sites) decay(site.items, kinds);
@@ -869,7 +872,7 @@ export function hourlyEquipmentAndWeather(s:World, effects:string[]) {
 }
 
 export type Activity = 'wait' | 'rest' | 'sleep';
-export function advance(s: World, activity: Activity, skills: string[] = [], sleepHour = 1) {
+export function advance(s: World, activity: Activity, skills: string[] = [], sleepHour = 1, updateWeather?: (world: World) => void) {
     const camp = shelter(s);
     const sleeping = activity === 'sleep' || !s.energy,
         resting = !sleeping && activity === 'rest';
@@ -880,7 +883,7 @@ export function advance(s: World, activity: Activity, skills: string[] = [], sle
     s.turn++;
     const effects: string[] = [];
     const quality = sleepQuality(s, camp.fSleepQuality);
-    hourlyEquipmentAndWeather(s,effects);
+    hourlyEquipmentAndWeather(s,effects,updateWeather);
     illness(s, effects);
     recover(s, healingRates.rate + Number(camp.m_fHealPerHourMod), effects, healingRates.blood, 1, Math.random, true, healingRates.immune);
     metabolism(s, 1, out || sleeping, resting && !out);

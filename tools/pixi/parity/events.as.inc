@@ -177,6 +177,25 @@
             recordEvent("done",true);
             return;
          }
+         if (ExternalInterface.call("probeReady") == "longrun") {
+            var stableWeather:Weather = grpWeatherNode.objWeatherLast;
+            stableWeather.fTemp = 90;
+            stableWeather.bPrecip = false;
+            p.fCoreTemp = 98.6;
+            p.fFoodDebt = p.fWaterDebt = p.fSleepDebt = 0;
+            var longHistory:Array = [];
+            for (var hourNo:int=1;hourNo<=100;hourNo++) {
+               if (hourNo % 24 == 1 && hourNo > 1) {
+                  p.fWaterDebt -= 24;
+                  p.fFoodDebt -= 12;
+               }
+               p.EndTurn(1,stableWeather);
+               longHistory.push([p.fFoodDebt,p.fWaterDebt,p.fSleepDebt,p.fCoreTemp]);
+            }
+            recordEvent("series",longHistory);
+            recordEvent("done",true);
+            return;
+         }
          if (ExternalInterface.call("probeReady") == "survival") {
             for each (var packID:String in ["5.0","5.1","5.2","5.3","5.4","5.5","5.6","3.0","3.1","3.2","3.3","3.4"]) {
                var bagProbe:ItemInstance = DataHandler.GetItem(packID);

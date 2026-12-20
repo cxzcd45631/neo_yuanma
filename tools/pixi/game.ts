@@ -597,12 +597,12 @@ function endingScreen(s: World) {
         body.appendChild(art);
     }
     for (const [tag, value] of [
-        ['small', '旅程结束  /  第 ' + Math.ceil(s.turn / 24) + ' 天'],
+        ['small', '旅程结束  /  第 ' + (1 + Math.floor((s.turn + 5) / 24)) + ' 天'],
         ['strong', ending?.title || '幸存者'],
         ['span', ending?.description || '你的旅程在这里告一段落。'],
         [
             'small',
-            '生存 ' + s.turn + ' 小时　探索 ' + s.seen.length + ' 格　现金 $' + s.plot.money.toFixed(2),
+            '生存 ' + (s.turn - 1) + ' 小时　探索 ' + s.seen.length + ' 格　现金 $' + s.plot.money.toFixed(2),
         ],
     ]) {
         const line = document.createElement(tag);
@@ -688,11 +688,34 @@ function confirmChoice() {
         }
     }
 }
+// The fixed canvas can clip long paragraphs and wrap large action sets below the grid.
+let readEncounter: () => void;
 async function encounter() {
+    const options: {id:string; title:string; choose:()=>void}[] = [];
     const event = encounters.get(game.event)!;
     add(event.image, 66, 2, 520, 360).scaleImage = true;
     const text=event.description;
     const description = label(text, 593, 1, 767, 358);
+    readEncounter = () => {
+        modal(text);
+        dialog.classList.add('reading');
+        dialog.onclose = () => dialog.classList.remove('reading');
+        const body = dialog.querySelector('p')!;
+        for (const option of options) {
+            const button = document.createElement('button');
+            button.dataset.item = option.id;
+            button.textContent = option.title;
+            button.setAttribute('aria-pressed', String(game.selected.includes(option.id)));
+            button.onclick = () => {
+                dialog.close();
+                option.choose();
+            };
+            body.appendChild(button);
+        }
+        body.scrollTop = 0;
+    };
+    description.solid = true;
+    action(description, '阅读完整剧情和选项（L）', readEncounter);
     // A few console logs include enough explicit line breaks to fill the panel.
     // Keep all paragraphs visible above the action slots.
     const lines = text.split('\n');
@@ -758,6 +781,7 @@ async function encounter() {
             };
             const outcome = paths.find((p) => p.requires.length === 1 && p.requires[0] === id);
             const detail = outcome ? encounters.get(outcome.target)?.title : '';
+            options.push({id, title: detail || item.name, choose});
             action(e, [item.name, detail, item.info].filter(Boolean).join('\n'), choose, (dx, dy) => {
                 const dest = selected ? 67 : 529;
                 if (dx >= dest && dx < dest + 440 && dy >= 362 && dy < 602) choose();
@@ -2305,8 +2329,13 @@ async function start() {
             return;
         }
         if (e.key === 'Escape') leave();
+        else if (scene === 'cryo' && e.key.toLowerCase() === 'l') readEncounter();
         else if (scene === 'battle' && e.key === 'Enter') fightTurn();
-        else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) confirmChoice();
+        else if (e.key === 'Enter' && ['new2', 'cryo'].includes(scene)) {
+            // Do not let the same Enter activate the button of a newly opened dialog.
+            e.preventDefault();
+            confirmChoice();
+        }
         else if (Object.values(panels).includes(scene)) {
             if (scene === 'map2' && e.key.toLowerCase() === 'e') return scavenge();
             if (scene === 'map2' && e.key === ' ') {
