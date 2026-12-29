@@ -30,9 +30,104 @@ export type MapCreature = {
     lastFail: { x: number; y: number } | null;
     lastFailTimer: number;
     waypoints: { x: number; y: number; encounterId: number }[];
+    // AICreature.Initialize: CauseWound(RAND_LOW, RAND_LOW, 0, "", "") is only
+    // recorded as an unresolved request; no wound slot/condition instance is created.
+    initialWound: AIInitialWound | null;
     // Starting treasure/equipment, medical, looting and combat are NOT resolved by this stage.
     equipmentUnresolved: boolean;
+    startingTreasureUnresolved: boolean;
 };
+export type AIInitialWound = {
+    slotId: number;
+    slotName: string;
+    branch: 'all' | 'cut' | 'blunt';
+    bluntSeverity: number;
+    cutSeverity: number;
+    infectRoll: number | null;
+    overlapSlot: number;
+    draws: number;
+    unresolved: true;
+    reason: string;
+};
+// AICreature.Initialize (src/AICreature.as:118-155) AddWound slot table.
+// Sorted by m_fProbability in SortWounds (src/Creature.as:814-824); ties keep
+// AddWound order (stable sort assumption only affects the recorded slot id,
+// not the number of RAND_LOW/RAND_FLAT draws consumed by GetWoundLocation).
+const AI_WOUND_SLOTS = [
+    { id: 100, name: '左上臂', probability: 0.1, cut: true, overlap: 11 },
+    { id: 111, name: '右上臂', probability: 0.1, cut: true, overlap: 11 },
+    { id: 101, name: '头部', probability: 0.1, cut: true, overlap: 17 },
+    { id: 102, name: '右下臂', probability: 0.1, cut: true, overlap: 11 },
+    { id: 112, name: '左下臂', probability: 0.1, cut: true, overlap: 11 },
+    { id: 103, name: '左臂', probability: 0.1, cut: false, overlap: 11 },
+    { id: 113, name: '右臂', probability: 0.1, cut: false, overlap: 11 },
+    { id: 104, name: '上胸部', probability: 0.25, cut: true, overlap: 11 },
+    { id: 105, name: '下胸部', probability: 0.35, cut: true, overlap: 11 },
+    { id: 106, name: '上腹部', probability: 0.3, cut: true, overlap: 11 },
+    { id: 107, name: '下腹部', probability: 0.25, cut: true, overlap: 11 },
+    { id: 108, name: '左大腿', probability: 0.1, cut: true, overlap: 4 },
+    { id: 114, name: '右大腿', probability: 0.1, cut: true, overlap: 4 },
+    { id: 109, name: '左小腿', probability: 0.1, cut: true, overlap: 4 },
+    { id: 115, name: '右小腿', probability: 0.1, cut: true, overlap: 4 },
+    { id: 110, name: '左腿', probability: 0.1, cut: false, overlap: 4 },
+    { id: 116, name: '右腿', probability: 0.1, cut: false, overlap: 4 },
+];
+const AI_AIRCRAFT_WOUND_SLOT = { id: 104, name: '（飞机的）机身', probability: 1, cut: true, overlap: 0 };
+const sortedAIWounds = (slots: typeof AI_WOUND_SLOTS, cut: boolean) => slots
+    .filter((s) => !cut || s.cut)
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => a.s.probability - b.s.probability || a.i - b.i)
+    .map((e) => e.s);
+// GetWoundLocation/Damage consume additional Math.random() calls beyond the two
+// RAND_LOW arguments (all-slot pick, cut/blunt probability loop, infect rate).
+// Replay the draw count without creating GUIInventoryWound/conditions.
+export function simulateAIInitialWound(conditions: number[], bluntRaw: number, cutRaw: number,
+    rng: () => number): AIInitialWound {
+    const aircraft = conditions.includes(725);
+    const slots = aircraft ? [AI_AIRCRAFT_WOUND_SLOT] : AI_WOUND_SLOTS;
+    const cutSlots = sortedAIWounds(slots as typeof AI_WOUND_SLOTS, true);
+    const bluntSlots = sortedAIWounds(slots as typeof AI_WOUND_SLOTS, false);
+    const bluntSeverity = bluntRaw * bluntRaw; // DM.Rand(RAND_LOW) arg 1
+    const cutSeverity = cutRaw * cutRaw; // DM.Rand(RAND_LOW) arg 2
+    let draws = 0;
+    const draw = () => {
+        draws++;
+        return roll(rng);
+    };
+    // src/Creature.as:830 all-slot draw always happens before the cut/blunt branch.
+    let selected = slots[Math.floor(draw() * slots.length)];
+    let branch: AIInitialWound['branch'] = 'all';
+    if (cutSeverity > 0 && cutSeverity >= bluntSeverity && cutSlots.length > 0) {
+        branch = 'cut';
+        for (let i = 0; i < cutSlots.length; i++) {
+            const value = draw();
+            if (value <= cutSlots[i].probability || i === cutSlots.length - 1) {
+                selected = cutSlots[i];
+                break;
+            }
+        }
+    }
+    if (bluntSeverity > 0 && bluntSeverity > cutSeverity && bluntSlots.length > 0) {
+        branch = 'blunt';
+        for (let i = 0; i < bluntSlots.length; i++) {
+            const value = draw();
+            if (value <= bluntSlots[i].probability || i === bluntSlots.length - 1) {
+                selected = bluntSlots[i];
+                break;
+            }
+        }
+    }
+    // src/Creature.as:867-880 recurses while asleep; Initialize has Asleep=false,
+    // so the recursion is unreachable here (and is not fabricated).
+    // src/GUIInventoryWound.as:733 Damage adds 0.05 * Math.random() when cut severity > 0.
+    const infectRoll = cutSeverity > 0 ? draw() : null;
+    return {
+        slotId: selected.id, slotName: selected.name, branch,
+        bluntSeverity, cutSeverity, infectRoll, overlapSlot: selected.overlap,
+        draws, unresolved: true,
+        reason: `AICreature.Initialize 初始伤口分支(${selected.id} ${selected.name})需要真实 GUIInventoryWound/CauseWound 与护甲/条件阈值结算，尚未移植`,
+    };
+}
 export type AIBlock = { kind: 'combat' | 'encounter' | 'unresolved'; creatureId: number; templateId: number; at: { x: number; y: number }; reason: string; encounterIds: number[] };
 export type AIPlan = { steps: { id: number; from: HexTile; to: HexTile; cost: number; activity: string;
     home?: { x: number; y: number }; blur?: 'add' | 'remove' }[]; block: AIBlock | null };
@@ -205,25 +300,33 @@ export class CreatureWorld {
             id: this.nextId++, templateId, sourceId, faction: def.faction,
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             conditions, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
-            activity: def.activities[0] ?? '', activities: [...def.activities], leader, asleep: false,
+            activity: '', activities: [...def.activities], leader, asleep: false,
             hoursSlept: 0, detectionLevel: detectionRoll ** 2, waypoints: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
-            headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
-            equipmentUnresolved: true,
+            initialWound: null, headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
+            equipmentUnresolved: true, startingTreasureUnresolved: true,
         };
         if (conditions.includes(473)) {
-            // AICreature.Initialize: RAND_LOW * aRestedStates[2][0] (96),
-            // aHungerStates[2][0] (168/3), aThirstStates[2][0] (72/3), then the
-            // random initial-wound branch. The two RAND_LOW wound-size draws are
-            // consumed only when the branch fires, matching AS3's stream order.
+            // AICreature.Initialize (src/AICreature.as:199-212):
+            // fSleepDebt = RAND_LOW * aRestedStates[2][0] (288/3=96; x2 if 492),
+            // fFoodDebt = RAND_LOW * aHungerStates[2][0] (168/3=56),
+            // fWaterDebt = RAND_LOW * aThirstStates[2][0] (72/3=24), then
+            // Math.random() > 0.95 -> CauseWound(RAND_LOW, RAND_LOW, 0, "", "").
             creature.sleepDebt = roll(rng) ** 2 * 96 * (conditions.includes(492) ? 2 : 1);
             creature.foodDebt = roll(rng) ** 2 * 56;
             creature.waterDebt = roll(rng) ** 2 * 24;
             if (roll(rng) > 0.95) {
+                const bluntRaw = roll(rng); // first DM.Rand(RAND_LOW) argument
+                const cutRaw = roll(rng); // second DM.Rand(RAND_LOW) argument
                 creature.initialWoundUnresolved = true;
-                roll(rng); roll(rng); // CauseWound(RAND_LOW, RAND_LOW, 0, "", "")
+                creature.initialWound = simulateAIInitialWound(conditions, bluntRaw, cutRaw, rng);
             }
         }
+        // AICreature.Spawn -> Move(false) (src/AICreature.as:246-251, 876-905):
+        // the activity roll is the first Move draw; equipment/morale/sleep
+        // branches remain deferred/blocked in later stages.
+        const activityRoll = roll(rng);
+        creature.activity = def.activities[Math.floor(activityRoll * def.activities.length)] ?? '';
         this.creatures.push(creature);
         this.leaveScentFor(creature, tile);
         return creature;
@@ -540,7 +643,7 @@ export class CreatureWorld {
 
     private unresolvedEndTurn(c: MapCreature): string | null {
         if (c.asleep) return '生物睡眠/清醒条件结算未移植';
-        if (c.initialWoundUnresolved) return '生物初始伤口 EndTurn 结算未移植';
+        if (c.initialWoundUnresolved) return c.initialWound?.reason ?? '生物初始伤口 EndTurn 结算未移植';
         for (const id of c.conditions) {
             const def = this.game.conditions.get(id);
             if (def && def.duration > 0) return `生物定时条件 ${id} 的 Update 结算未移植`;

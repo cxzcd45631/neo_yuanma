@@ -326,7 +326,10 @@ test('AICreature.Initialize survival debts and initial-wound branch follow XML b
                 for (const [, chance] of base) rolls.push(Math.max(0.01, chance - 0.01));
                 rolls.push(0.5, 0.7, 0.9); // sleep/food/water RAND_LOW
                 rolls.push(woundFire ? 0.99 : 0.5);
-                if (woundFire) rolls.push(0.4, 0.6); // CauseWound(RAND_LOW, RAND_LOW, 0, "", "")
+                // CauseWound(DM.Rand(RAND_LOW), DM.Rand(RAND_LOW), 0, "", ""):
+                // 2 severity raws + GetWoundLocation all-slot + cut loop + Damage infect.
+                if (woundFire) rolls.push(0.4, 0.6, 0.5, 0.05, 0.2);
+                rolls.push(0.5); // AICreature.Spawn -> Move(false) activity roll
             }
             const created = await page.evaluate((a) => window.__neoPort.debugCreatureGroup(14, a.x, a.y, a.rolls), { ...tile, rolls });
             assert.equal(created.length, 2);
@@ -339,8 +342,20 @@ test('AICreature.Initialize survival debts and initial-wound branch follow XML b
                 assert.equal(c.sleepDebt, 0.5 ** 2 * 96 * 2, 'aRestedStates[2][0]=96; condition 492 doubles it');
                 assert.equal(c.foodDebt, 0.7 ** 2 * 56, 'aHungerStates[2][0]=168/3');
                 assert.equal(c.waterDebt, 0.9 ** 2 * 24, 'aThirstStates[2][0]=72/3');
+                assert.equal(c.activity, def.vActivities.split(',')[Math.floor(0.5 * def.vActivities.split(',').length)]);
                 assert.equal(c.initialWoundUnresolved, woundFire);
+                if (woundFire) {
+                    assert.equal(c.initialWound.slotId, 100, 'cut list starts with 0.1-probability 左上臂');
+                    assert.equal(c.initialWound.branch, 'cut');
+                    assert.equal(c.initialWound.draws, 3, 'all-slot + cut loop stop + infect rate');
+                    assert.equal(c.initialWound.cutSeverity, 0.6 ** 2);
+                    assert.equal(c.initialWound.bluntSeverity, 0.4 ** 2);
+                    assert.equal(c.initialWound.infectRoll, 0.2);
+                } else {
+                    assert.equal(c.initialWound, null);
+                }
                 assert.equal(c.equipmentUnresolved, true);
+                assert.equal(c.startingTreasureUnresolved, true);
             }
         }
         assert.equal(w.creatures.length, 0);
@@ -472,13 +487,14 @@ test('AICreature.Initialize non-combat state, XML scent and CanEnterHex lastFail
         const base = (def.vBaseConditions ?? '').split(',').filter(Boolean).map((pair) => {
             const [id, chance] = pair.split('='); return [Number(id), Number(chance)];
         });
-        const rolls = [0.3, 0.6, ...base.map(([, chance]) => Math.max(0.01, chance - 0.01)), 0.5, 0.7, 0.9, 0.5];
+        const rolls = [0.3, 0.6, ...base.map(([, chance]) => Math.max(0.01, chance - 0.01)), 0.5, 0.7, 0.9, 0.5, 0.2];
         const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, p.rolls), { ...tile, rolls });
         assert.ok(c);
         const snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
         const activities = def.vActivities.split(',');
         assert.deepEqual(snap.activities, activities);
-        assert.equal(snap.activity, activities[0]);
+        assert.equal(snap.activity, activities[Math.floor(0.2 * activities.length)],
+            'AICreature.Spawn -> Move(false) rolls m_vActivities with RAND_FLAT');
         assert.equal(snap.leader, 0.6, 'Creature.Initialize m_fLeader = Math.random()');
         assert.equal(snap.detectionLevel, 0.3 ** 2, 'Creature.Initialize m_fDetectionLevel = RAND_LOW');
         assert.equal(snap.lastFailTimer, 2, 'AICreature constructor m_nLastFailTimer = 2');
@@ -506,6 +522,100 @@ test('AICreature.Initialize non-combat state, XML scent and CanEnterHex lastFail
         assert.equal(await page.evaluate((a) => window.__neoPort.debugCreatureCanEnterFor(a.id, a.x, a.y), probe), false);
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { lastFailTimer: -1 }), c.id);
         assert.equal(await page.evaluate((a) => window.__neoPort.debugCreatureCanEnterFor(a.id, a.x, a.y), probe), true);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('AICreature.Initialize duplicate base-condition draws, faction map, AP/scent init', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const tile = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                const t = window.__neoPort.debugCreatureTile(x, y);
+                if (window.__neoPort.debugCreatureCanEnter(x, y) && t && t.scent === 0) return { x, y };
+            }
+            return null;
+        });
+        assert.ok(tile);
+        const def2 = templates.find((t) => Number(t.id) === 2);
+        const base2 = (def2.vBaseConditions ?? '').split(',').filter(Boolean).map((pair) => {
+            const [id, chance] = pair.split('='); return [Number(id), Number(chance)];
+        });
+        assert.equal(base2.filter(([id]) => id === 210).length, 2, 'template 2 repeats 210=1');
+        const rolls2 = [0.2, 0.9, ...base2.map(() => 0.49), 0.5, 0.5, 0.5, 0.5, 0.9];
+        const c2 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, p.rolls), { ...tile, rolls: rolls2 });
+        assert.ok(c2);
+        const snap = (await state(page)).world.creatures.find((v) => v.id === c2.id);
+        const expectedConds = [...new Set(base2.map(([id]) => id))];
+        assert.deepEqual(snap.conditions, expectedConds);
+        const factionRow = factions.find((f) => Number(f.id) === Number(def2.nFaction));
+        const factionMap = Object.fromEntries((factionRow.dictFactions ?? '').split(',').filter(Boolean).map((p) => p.split('=').map(Number)));
+        assert.deepEqual(snap.factionRep, Object.fromEntries(Object.entries(factionMap).map(([k, v]) => [k, v])));
+        assert.equal(snap.movesLeft, Number(def2.nMovesPerTurn), 'Creature.Initialize m_fMovesLeft = m_nMovesPerTurn before condition modifiers');
+        assert.equal(snap.activity, def2.vActivities.split(',')[Math.floor(0.9 * def2.vActivities.split(',').length)],
+            'all 13 base-condition draws (including duplicate 210) precede the activity roll');
+        const scent = 4 + statMod(snap.conditions, 'm_fScent');
+        const divisor = Math.max(1, Number(def2.nMovesPerTurn) + statMod(snap.conditions, 'fMovesPerTurnModifier'));
+        const t2 = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), tile);
+        assert.ok(Math.abs(t2.scent - (scent - Number(def2.nMovesPerTurn) / divisor)) < 1e-9);
+        assert.equal(t2.owner, `ai:${c2.id}`);
+        assert.equal(snap.startingTreasureUnresolved, true);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('AICreature.Initialize initial wound branch replays draws without creating wounds and blocks the turn', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const tile = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                const t = window.__neoPort.debugCreatureTile(x, y);
+                if (window.__neoPort.debugCreatureCanEnter(x, y) && t && t.scent === 0) return { x, y };
+            }
+            return null;
+        });
+        assert.ok(tile);
+        const def1 = templates.find((t) => Number(t.id) === 1);
+        const base1 = (def1.vBaseConditions ?? '').split(',').filter(Boolean).map((pair) => {
+            const [id, chance] = pair.split('='); return [Number(id), Number(chance)];
+        });
+        const woundRolls = [0.3, 0.6, ...base1.map(([, chance]) => Math.max(0.01, chance - 0.01)),
+            0.5, 0.7, 0.9, 0.99, 0.4, 0.6, 0.5, 0.05, 0.2, 0.5];
+        const c1 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, p.rolls), { ...tile, rolls: woundRolls });
+        assert.ok(c1);
+        let snap = (await state(page)).world.creatures.find((v) => v.id === c1.id);
+        assert.equal(snap.initialWoundUnresolved, true);
+        assert.equal(snap.initialWound.slotId, 100);
+        assert.equal(snap.initialWound.branch, 'cut');
+        assert.equal(snap.initialWound.draws, 3);
+        assert.deepEqual(snap.conditions, [...new Set(base1.map(([id]) => id))],
+            'no fake wound conditions are applied to the creature');
+        const before = structuredClone((await state(page)).world);
+        const res = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.11, 0.22]));
+        assert.equal(res.blocked.kind, 'unresolved');
+        assert.match(res.blocked.reason, /初始伤口/);
+        assert.equal(res.rngCursor, 0);
+        const after = (await state(page)).world;
+        assert.deepEqual(after.date, before.date);
+        assert.equal(after.turns, before.turns);
+        assert.equal(after.player.ap.left, before.player.ap.left);
+        assert.deepEqual(after.inventory, before.inventory);
+        assert.deepEqual(after.creatures, before.creatures);
+
+        // Blunt branch: sorted blunt list starts with 0.1 slots; 0.5 then 0.05 -> second slot (111).
+        const bluntRolls = [0.3, 0.6, ...base1.map(([, chance]) => Math.max(0.01, chance - 0.01)),
+            0.5, 0.7, 0.9, 0.99, 0.6, 0.2, 0.5, 0.5, 0.05, 0.7, 0.5];
+        const cb = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, p.rolls), { ...tile, rolls: bluntRolls });
+        assert.ok(cb);
+        snap = (await state(page)).world.creatures.find((v) => v.id === cb.id);
+        assert.equal(snap.initialWound.branch, 'blunt');
+        assert.equal(snap.initialWound.slotId, 111);
+        assert.equal(snap.initialWound.draws, 4, 'all-slot + 2 blunt loop draws + infect rate (cut severity 0.04 > 0)');
+        assert.equal(snap.initialWound.bluntSeverity, 0.6 ** 2);
+        assert.equal(snap.initialWound.cutSeverity, 0.2 ** 2);
+        assert.equal(snap.initialWound.infectRoll, 0.7);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
