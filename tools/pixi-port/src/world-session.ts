@@ -1034,7 +1034,7 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = prepared ?? this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
         if (plan.block) {
             turnRng.restore(snap);
             this.blockCreature(plan.block);
@@ -1073,7 +1073,7 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const firstPlan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
         if (firstPlan.block) {
             turnRng.restore(snap);
             this.blockCreature(firstPlan.block);
@@ -1120,7 +1120,7 @@ export class WorldSession {
         if (!this.asleep) {
             const snap = turnRng.snapshot();
             const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, true, turnRng,
-                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
             if (preflight.block) {
                 turnRng.restore(snap);
                 this.blockCreature(preflight.block);
@@ -1154,7 +1154,7 @@ export class WorldSession {
         if (!this.resting) {
             const snap = turnRng.snapshot();
             const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep, turnRng,
-                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
             if (preflight.block) {
                 turnRng.restore(snap);
                 this.blockCreature(preflight.block);
@@ -1376,7 +1376,7 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
         if (plan.block) {
             turnRng.restore(snap);
             this.blockCreature(plan.block);
@@ -1384,7 +1384,7 @@ export class WorldSession {
         }
         this.dmRunning = true;
         try {
-            this.playerEndTurn(0, this.weather);
+            this.playerEndTurn(0, this.weather, turnRng);
             this.ai.applyPlan(plan);
             if (plan.steps.length) this.mapVersion++;
             this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);

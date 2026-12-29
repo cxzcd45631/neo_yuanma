@@ -175,7 +175,9 @@ test('AI passability uses XML forbidden/shop tiles; non-combat patrol advances o
         assert.equal(w.turns, initial.turns + 1);
         assert.equal(w.date.hour, (initial.date.hour + 1) % 24);
         assert.equal(distance({ x: c.col, y: c.row }, { x: w.creatures[0].col, y: w.creatures[0].row }), 1);
-        assert.equal(w.creatures[0].sleepDebt, 1);
+        const patrolDest = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y),
+            { x: w.creatures[0].col, y: w.creatures[0].row });
+        assert.equal(w.creatures[0].sleepDebt, 1 + patrolDest.cost * (1 + statMod([], 'm_fFatigueModifier')));
         assert.equal(w.creatures[0].equipmentUnresolved, true);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
@@ -270,7 +272,7 @@ test('Scent tracking and sleep-to-combat preflight preserve player state', async
         assert.equal(step.blocked, null);
         w = (await state(page)).world;
         assert.deepEqual([w.creatures[0].col, w.creatures[0].row], [track.x, track.y]);
-        assert.equal(w.creatures[0].activity, 'following tracks');
+        assert.equal(w.creatures[0].activity, 'following tracks of 你');
         assert.equal(typeof (await page.evaluate((id) => window.__neoPort.debugCreatureDetect(id), c.id)), 'boolean');
         let tile = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), track);
         assert.ok(tile.scent > 0);
@@ -396,10 +398,11 @@ test('EndDMTurn AI clock refills AP, resets detection and decays scent alongside
         assert.equal(now.date.hour, (before.date.hour + 1) % 24);
         assert.equal(distance(far, { x: moved.col, y: moved.row }), 1);
         assert.equal(moved.detectionLevel, 0.25, 'AICreature.EndTurn resets detectionLevel');
-        assert.equal(moved.sleepDebt, 1);
         const maxMoves = Number(templates.find((t) => Number(t.id) === 1).nMovesPerTurn);
         const dest = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), { x: moved.col, y: moved.row });
-        assert.equal(moved.movesLeft, Math.min(maxMoves, Math.max(1, 1 - dest.cost + maxMoves)));
+        assert.equal(moved.sleepDebt, 1 + dest.cost * (1 + statMod([], 'm_fFatigueModifier')),
+            'AICreature.Move adds terrainCost * m_fFatigueModifier; EndTurn then adds hours');
+        assert.equal(moved.movesLeft, Math.min(maxMoves, Math.max(0, 1 - dest.cost) + maxMoves));
         const decay = now.weather?.bPrecip ? 2 : 1;
         const expectedScent = Math.max(0, 4 - (1 - dest.cost) / maxMoves - decay);
         assert.ok(Math.abs(dest.scent - expectedScent) < 1e-9,
@@ -627,6 +630,133 @@ test('AICreature.Initialize initial wound branch replays draws without creating 
     } finally { await context.close(); }
 });
 
+test('AICreature.Move terrain cost, fatigue, waiting-for stop and EndTurn AP clamp/refill/reserve', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const pair = await page.evaluate(() => {
+            for (let y = 20; y < 158; y++) for (let x = 2; x < 45; x++) {
+                const w = window.__neoPort;
+                if (!w.debugCreatureCanEnter(x, y)) continue;
+                const aTile = w.debugCreatureTile(x, y);
+                if (!aTile || aTile.cost !== 1) continue;
+                if (!w.debugCreatureCanEnter(x, y + 2)) continue;
+                const b = w.debugCreatureTile(x, y + 2);
+                if (b && b.cost === 2) return { a: { x, y }, b: { x, y: y + 2 }, cost: b.cost };
+            }
+            return null;
+        });
+        assert.ok(pair, 'adjacent lit cost-1/cost-2 passable tiles (S direction)');
+        const f = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), pair.a);
+        const l = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), pair.b);
+        assert.ok(f && l);
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.f, { leader: 0.2, movesLeft: 5, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+            w.debugCreaturePatch(a.l, { leader: 0.9, movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+        }, { f: f.id, l: l.id });
+        const step = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        assert.equal(step.blocked, null);
+        const now = (await state(page)).world;
+        const follower = now.creatures.find((v) => v.id === f.id);
+        const leader = now.creatures.find((v) => v.id === l.id);
+        assert.deepEqual([follower.col, follower.row], [pair.b.x, pair.b.y]);
+        assert.equal(follower.activity, 'waiting for 陌生人.');
+        assert.equal(follower.home.x, leader.home.x);
+        assert.equal(follower.home.y, leader.home.y);
+        assert.equal(follower.sleepDebt, 1 + pair.cost * (1 + statMod([], 'm_fFatigueModifier')),
+            'Move adds terrainCost * fatigue; EndTurn adds one hour');
+        assert.equal(follower.movesLeft, 4, 'waiting sets AP 0; EndTurn refills to nMovesPerTurn');
+        assert.equal(follower.reserveRemaining, 1);
+        const dest = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), pair.b);
+        const scent = 4 + statMod([], 'm_fScent');
+        const divisor = Math.max(1, 4 + statMod([], 'fMovesPerTurnModifier'));
+        const decay = now.weather?.bPrecip ? 2 : 1;
+        const expectedScent = scent - (5 - pair.cost) / divisor - decay;
+        assert.ok(Math.abs(dest.scent - expectedScent) < 1e-9, `waiting must not re-align scent: ${dest.scent} vs ${expectedScent}`);
+
+        // Negative AP clamps to 0 before the refill (Creature.as:1087,1108-1126).
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: -2, conditions: [], sleepDebt: 0, detectionLevel: -999 }), l.id);
+        const neg = await page.evaluate(() => window.__neoPort.debugCreatureStep([]));
+        assert.equal(neg.blocked, null);
+        const leaderAfter = (await state(page)).world.creatures.find((v) => v.id === l.id);
+        assert.equal(leaderAfter.movesLeft, 4, 'clamp 0 then + nMovesPerTurn instead of -2 + 4 = 2');
+        assert.equal(leaderAfter.reserveRemaining, 1);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('AICreature.Move TimeToSleep draw gate and random target order follow AS3', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const farTile = async (minDist) => page.evaluate((d) => {
+            const w = window.__neoPort;
+            const p = w.getState().world.player.hex;
+            const dist = (x, y) => {
+                const dx = Math.abs(2 * x + (y % 2) - 2 * p.x - (p.y % 2));
+                const dy = Math.abs(y - p.y);
+                return dx + Math.max(0, dy - dx) / 2;
+            };
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                if (w.debugCreatureCanEnter(x, y) && dist(x, y) > d) return { x, y };
+            }
+            return null;
+        }, minDist);
+        const t1 = await farTile(8);
+        assert.ok(t1);
+        const c1 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), t1);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 1, conditions: [], sleepDebt: 100, detectionLevel: -999 }), c1.id);
+        // activity, RAND_MID, TimeToSleep (96..144 always draws even at hour-6 chance 0), random target
+        const s1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4, 0.5]));
+        assert.equal(s1.blocked, null);
+        assert.equal(s1.rngCursor, 4, 'TimeToSleep draws in the 96..144 band');
+        const snap1 = (await state(page)).world.creatures.find((v) => v.id === c1.id);
+        assert.ok(snap1.sleepDebt >= 101);
+
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 0, conditions: [], sleepDebt: 0 }), c1.id);
+        const t2 = await farTile(8);
+        const c2 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), t2);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 1, conditions: [], sleepDebt: 50, detectionLevel: -999 }), c2.id);
+        // activity, RAND_MID, random target (debt < 96 never calls TimeToSleep)
+        const s2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4]));
+        assert.equal(s2.blocked, null);
+        assert.equal(s2.rngCursor, 3, 'debt < 96 skips TimeToSleep without a draw');
+
+        // debt > 144: TimeToSleep true without a draw; move toward a different home tile.
+        const cur = (await state(page)).world.creatures.find((v) => v.id === c2.id);
+        const home2 = await page.evaluate((p) => {
+            const w = window.__neoPort;
+            for (const y of [p.y + 2, p.y - 2]) {
+                if (w.debugCreatureCanEnter(p.x, y)) return { x: p.x, y };
+            }
+            const odd = p.y % 2 === 1;
+            const ring = [[p.x, p.y - 2], [p.x + 0.5, p.y - 1], [p.x + 0.5, p.y + 1],
+                [p.x, p.y + 2], [p.x - 0.5, p.y + 1], [p.x - 0.5, p.y - 1]]
+                .map(([x, y]) => odd ? [Math.ceil(x), y] : [x, y])
+                .filter(([x]) => Number.isInteger(x));
+            for (const [x, y] of ring) if (w.debugCreatureCanEnter(x, y)) return { x, y };
+            return null;
+        }, { x: cur.col, y: cur.row });
+        assert.ok(home2);
+        await page.evaluate((a) => {
+            window.__neoPort.debugCreaturePatch(a.idle, { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+            window.__neoPort.debugCreaturePatch(a.id, { movesLeft: 1, conditions: [], sleepDebt: 145, detectionLevel: -999, home: a.home });
+        }, { id: c2.id, idle: c1.id, home: home2 });
+        const s3 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3]));
+        assert.equal(s3.blocked, null);
+        assert.equal(s3.rngCursor, 2, 'debt > 144 returns true without TimeToSleep draw; home target is deterministic');
+        const snap3 = (await state(page)).world.creatures.find((v) => v.id === c2.id);
+        assert.equal(snap3.headHomeSleep, true);
+        assert.deepEqual([snap3.col, snap3.row], [home2.x, home2.y]);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
 test('Creature.EndTurn safe subset: consumption rates, sleep debt, move refill and unresolved blocks', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
@@ -757,8 +887,11 @@ test('AICreature.Move leader adoption, waiting, home inheritance and condition 4
         assert.equal(follower.activity, `following ${leader.name}.`,
             JSON.stringify(snap.creatures.map((v) => ({ id: v.id, col: v.col, row: v.row, leader: v.leader, activity: v.activity, conditions: v.conditions }))));
         assert.deepEqual(follower.home, leader.home, 'adopting a leader inherits m_tilHome');
-        assert.equal(distance({ x: follower.col, y: follower.row }, spots.leader),
-            distance(spots.follower, spots.leader) - 1);
+        const firstStepCost = (await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y),
+            { x: spots.follower.x, y: spots.follower.y + 2 })).cost;
+        const expectedDistance = (2 - firstStepCost > 0) ? 0 : 1;
+        assert.equal(distance({ x: follower.col, y: follower.row }, spots.leader), expectedDistance,
+            'multi-step Move updates current hex between steps (first dest cost ' + firstStepCost + ')');
         // Co-located higher-leader creature: waiting, no movement.
         const same = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []),
             { x: follower.col, y: follower.row });

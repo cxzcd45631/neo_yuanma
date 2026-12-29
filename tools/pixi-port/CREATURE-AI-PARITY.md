@@ -21,6 +21,14 @@
 - **明确未重放**：`AICreature.Initialize` 的 `GetTreasure(nTreasureID).GenerateTreasure()`、`TakeItem`/`DropItem` 尚未创建真实实例，也不消耗其随机数；`startingTreasureUnresolved=true` 保留该事实。`Move(false)` 除活动抽签外的 `RAND_MID`、`TimeToSleep`、可见格扫描与目标随机在阶段二/三继续补齐。`SortWounds` 对相同概率槽位的稳定排序假设只影响记录的槽位 id，不影响抽签次数。
 - 复核修正：来源 14 双成员测试使用 `0.95`（不命中）与 `0.950001`（命中）验证严格 `>` 阈值与第二名成员的抽签位置；`data/creatures.xml:41` 中两个 `81` 与模板 2 的两个 `210` 都各自消耗抽签。
 
+## 阶段二：地图移动与 EndDMTurn
+
+- **单步移动抽签顺序（`AICreature.Move` `src/AICreature.as:876-1250`）**：活动抽签 → 暗处条件 109 与 `m_fMovesLeft = min(m_fMovesLeft, 1+terrainCost)` 钳制 → 可见格 → `DM.Rand(RAND_MID)` → 可见格气味追踪扫描（所有可见格都按顺序判定，不依赖条件 493；`Math.random()<0.85`）→ 同阵营领袖选择（367/464 观察者过滤）与 3 格回退 → `TimeToSleep`（`>144` 直接 true、`<96` 直接 false、`96..144` 即使时辰概率为 0 也消耗一次 `Math.random()`）→ 路径点 → `waiting for`/跟随 → 追踪/随机目标。随机目标不可进入时按 AS3 再抽一次并回退当前格。
+- **地形消耗与疲劳**：移动按目标格 `nTerrainCost` 扣 `m_fMovesLeft`，并把 `cost * m_fFatigueModifier` 加到 `fSleepDebt`（`src/AICreature.as:1216-1217`）；`AlignCreatureToHex` 在扣费后写气味。`waiting for` 分支（`src/AICreature.as:1150-1154`）设 `m_fMovesLeft=0` 并立即返回，不扣地形、不写气味、不重新对齐；`applyPlan` 仅在非 waiting 步骤清 `lastFail`（`m_nLastFailTimer<0`）。
+- **EndTurn 行动点回补（`src/Creature.as:1087-1126`）**：先把负 AP 钳到 0，再累加 `m_fMoveReserveRemaining`（上限 `m_fMoveReserve`）、按 `(nMovesPerTurn + fMovesPerTurnModifier) * hours / HOURS_PER_TURN` 回补并封顶；`< -50` 归 0、`< 1` 归 1；条件 376 跳过回补。条件 376 的 `fDuration=0.011` 会被现有定时条件预检阻断，不会偷偷跳过结算。`detectionLevel=0.25`、`lastFailTimer--`、食水债与睡眠债沿用 `Creature.EndTurn` 顺序；`EndDMTurn` 仍按雨天 -2/晴天 -1 每小时衰减气味并推进日期。
+- **测试**：`AI passability...non-combat patrol`、`EndDMTurn AI clock...`、`AICreature.Move terrain cost, fatigue, waiting-for stop and EndTurn AP clamp/refill/reserve`、`AICreature.Move TimeToSleep draw gate and random target order follow AS3`；阻断时随机游标与整个世界快照保持不变的断言沿用 `Blocked AI contact...`、`Creature.EndTurn safe subset...` 与 `Sleeping player...`。
+- **仍未覆盖**：`AICreature.Spawn -> Move(false)` 目前只重放首个活动抽签；其后的 `RAND_MID`、可见格气味扫描、`TimeToSleep`、目标随机抽签与出生即入睡分支仍待后续阶段补齐。AI 的 `UpdateStatus` 阈值条件、天气暴露 `Exposure`、同阵营 `ExchangeFactionInfo`、`LootHex`/`DepositLoot`（494 遇到地面/回巢时整回合阻断）、商店/战斗等仍明确阻断或不宣称 parity。
+
 ## 明确未移植/近似项
 
 - 生物 **真实起始装备、宝物归属、容器容量、医疗/伤口/死亡与战后掉落** 未实现。`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 显式保留此事实；不会生成假敌人或硬编码战利品。初始伤口只保留 `initialWound` 未解析记录并阻断，不创建真实伤口实例。中断时保留的 `InventorySystem.releaseItemToUnplaced` 暂不用于 AI 搜刮，以免制造无法核对的所有权转移。
