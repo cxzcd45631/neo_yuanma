@@ -29,6 +29,16 @@
 - **测试**：`AI passability...non-combat patrol`、`EndDMTurn AI clock...`、`AICreature.Move terrain cost, fatigue, waiting-for stop and EndTurn AP clamp/refill/reserve`、`AICreature.Move TimeToSleep draw gate and random target order follow AS3`；阻断时随机游标与整个世界快照保持不变的断言沿用 `Blocked AI contact...`、`Creature.EndTurn safe subset...` 与 `Sleeping player...`。
 - **仍未覆盖**：`AICreature.Spawn -> Move(false)` 目前只重放首个活动抽签；其后的 `RAND_MID`、可见格气味扫描、`TimeToSleep`、目标随机抽签与出生即入睡分支仍待后续阶段补齐。AI 的 `UpdateStatus` 阈值条件、天气暴露 `Exposure`、同阵营 `ExchangeFactionInfo`、`LootHex`/`DepositLoot`（494 遇到地面/回巢时整回合阻断）、商店/战斗等仍明确阻断或不宣称 parity。
 
+## 阶段三：领袖、路径点、禁格与阻断边界
+
+- **领袖与观察者（`AICreature.Move` `src/AICreature.as:1060-1160`）**：可见同阵营高 leader 优先（按 `m_fLeader` 降序），观察者带条件 367 不观察、带条件 464 只观察睡眠目标；没有可见同阵营时才在 3 格内回退找高 leader，条件 495 完全禁止跟随。跟随者继承 `m_tilHome`；同格等待写 `waiting for <名字>.` 且不移动。`Visible same-faction leader priority selects the highest leader` 与既有 `leader adoption...condition 495` 覆盖。
+- **路径点（`src/AICreature.as:1030-1060`）**：路径点在移动目标选择中优先；走向路径点的中间步正常提交；真正踏入路径点格时整回合以 `encounter` 阻断并携带 `encounterId`，不推进时间/AP/位置；路径点在地图外或已在路径点上仍按原阻断保留。`Waypoint arrival after movement blocks its encounter atomically; intermediate approach does not` 校验随机游标与整个世界快照不变。
+- **回巢睡眠/存放战利品（`src/AICreature.as:1120-1230`, 条件 494）**：`headHomeSleep` 或 `TimeToSleep` 命中后向巢穴移动并标记 `headHomeSleep`，到巢穴仍阻断 `unresolved`（`生物回巢睡眠/条件结算未移植`）；`headHomeLoot` 只向巢穴接近，到巢穴因 `DepositLoot` 未移植阻断（`生物回巢存放战利品；物品所有权/装备容量结算未移植`）。494 的离巢存取、目标格地面搜刮、到达巢穴存取仍整回合阻断；不创建物品所有权或假战利品。`headHomeLoot approach...` 与 `headHomeSleep approach...` 覆盖。
+- **lastFail 门控与重试计时（`src/AICreature.as:1252-1260`, `Creature.EndTurn`）**：`m_nLastFailTimer >= 0` 时 `CanEnterHex` 排除 `m_tilLastFail` 格；`EndTurn` 递减计时；`applyPlan` 在非 waiting 步骤且计时 `< 0` 时清除 `lastFail`。`lastFail tile gate and retry timer follow AICreature.Move` 验证。
+- **XML 禁格与商店格（`src/DataHandler.as:2970-3022`, `forbiddenhexes.xml`, `barterhexes.xml`）**：`Dynamic forbidden rings...` 逐行核对全部 `forbiddenhexes.xml`（`forbidden >= 1` 且不可进入）与全部 `barterhexes.xml`（`bBuys=1 -> 1`，其余 `2` 且不可进入），并保留活动触发器环与起始触发器 2 消耗断言。
+- **测试命令**：`node --test --test-name-pattern="Waypoint arrival|headHomeLoot approach|headHomeSleep approach|lastFail tile gate|Visible same-faction leader priority|Dynamic forbidden rings" tools/pixi-port/test/creature-ai.test.mjs`。
+- **仍未覆盖**：`AICreature.Spawn -> Move(false)` 目前仍只重放首个活动抽签；`Move` 后续 `RAND_MID`/气味扫描/`TimeToSleep`/目标随机在 `planTurn` 已覆盖，但出生瞬间的完整 `Move(false)` 流程、`ExchangeFactionInfo`、`HandleEncounter`、`LootHex`/`DepositLoot`、商店买卖与战斗结算仍明确阻断或不宣称 parity。
+
 ## 明确未移植/近似项
 
 - 生物 **真实起始装备、宝物归属、容器容量、医疗/伤口/死亡与战后掉落** 未实现。`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 显式保留此事实；不会生成假敌人或硬编码战利品。初始伤口只保留 `initialWound` 未解析记录并阻断，不创建真实伤口实例。中断时保留的 `InventorySystem.releaseItemToUnplaced` 暂不用于 AI 搜刮，以免制造无法核对的所有权转移。

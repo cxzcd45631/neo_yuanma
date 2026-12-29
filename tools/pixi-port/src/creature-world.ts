@@ -608,6 +608,16 @@ export class CreatureWorld {
                     specific = true;
                     const ownerName = this.ownerName(trail.scentOwner, playerName);
                     activity = 'following tracks' + (ownerName ? ` of ${ownerName}` : '');
+                } else if (c.conditions.includes(494) && c.headHomeLoot) {
+                    const homeCoords = adoptedHome ?? c.home;
+                    const home = this.grid.getTile(homeCoords.x, homeCoords.y);
+                    if (!home) return block(c, from, 'unresolved', '生物巢穴不存在');
+                    if (home === from) {
+                        return block(c, from, 'unresolved', '生物回巢存放战利品；物品所有权/装备容量结算未移植');
+                    }
+                    to = this.stepToward(from, home, passable);
+                    specific = true;
+                    activity = this.heading(from, to);
                 }
                 if (!to && !specific) {
                     const pick = roll(rng);
@@ -618,12 +628,6 @@ export class CreatureWorld {
                     to = passable.length ? passable[Math.floor(pick * passable.length)] : null;
                 }
                 if (!to || !this.canCreatureEnter(c, to)) to = from;
-                if (waypoint) {
-                    const destination = this.grid.getTile(waypoint.x, waypoint.y);
-                    if (destination && to === destination) {
-                        return block(c, to, 'encounter', '路径点到达触发专属遭遇尚未移植', [waypoint.encounterId]);
-                    }
-                }
                 if (to !== from && c.conditions.includes(494) && hasGround && hasGround(from) &&
                     from.col === c.home.x && from.row === c.home.y) {
                     return block(c, from, 'unresolved', '生物离巢可能存取战利品；物品所有权未移植');
@@ -637,6 +641,12 @@ export class CreatureWorld {
                 }
                 if (playerAsleep && hexDistance(point(to), point(player)) <= 1 && playerVisibleTiles.includes(to)) {
                     return block(c, to, 'unresolved', '睡眠时生物接近玩家邻格，惊醒/察觉与战斗边界尚未结算');
+                }
+                if (waypoint) {
+                    const destination = this.grid.getTile(waypoint.x, waypoint.y);
+                    if (destination && to === destination) {
+                        return block(c, to, 'encounter', '路径点到达触发专属遭遇尚未移植', [waypoint.encounterId]);
+                    }
                 }
                 // No progress is possible, but staying on the same tile still spends its terrain cost.
                 if (to === player) return block(c, to, 'combat', '进入玩家所在格将触发战斗/专属遭遇', def.encounterIds);

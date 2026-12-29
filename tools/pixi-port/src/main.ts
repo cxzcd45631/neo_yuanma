@@ -340,7 +340,7 @@ async function boot(): Promise<void> {
             return count;
         },
         debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; foodDebt?: number; waterDebt?: number;
-            hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; lastFailTimer?: number;
+            hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; headHomeLoot?: boolean; lastFailTimer?: number;
             lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number;
             waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number } }) => {
             const w = engine?.world;
@@ -354,6 +354,7 @@ async function boot(): Promise<void> {
             if (patch.detectionLevel != null) c.detectionLevel = patch.detectionLevel;
             if (patch.asleep != null) c.asleep = patch.asleep;
             if (patch.headHomeSleep != null) c.headHomeSleep = patch.headHomeSleep;
+            if (patch.headHomeLoot != null) c.headHomeLoot = patch.headHomeLoot;
             if (patch.lastFailTimer != null) c.lastFailTimer = patch.lastFailTimer;
             if (patch.lastFail !== undefined) c.lastFail = patch.lastFail ? { ...patch.lastFail } : null;
             if (patch.conditions) c.conditions = [...patch.conditions];
