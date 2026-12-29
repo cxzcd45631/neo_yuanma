@@ -447,6 +447,10 @@ export class CreatureWorld {
         const block = (c: MapCreature, at: HexTile, kind: AIBlock['kind'], reason: string, encounterIds: number[] = []): AIPlan => ({
             steps: [], block: { kind, creatureId: c.id, templateId: c.templateId, at: point(at), reason, encounterIds },
         });
+        // No actor may draw movement rolls while a spawn still needs CauseWound.
+        const wounded = this.creatures.find((c) => c.initialWoundUnresolved);
+        if (wounded) return block(wounded, positions.get(wounded.id)!, 'unresolved',
+            wounded.initialWound?.reason ?? '生物初始伤口 EndTurn 结算未移植');
         // PlayState sorts by m_fLeader ascending; DM.MoveCreatures processes last first.
         for (const c of [...this.creatures].sort((a, b) => b.leader - a.leader)) {
             const def = this.template(c);

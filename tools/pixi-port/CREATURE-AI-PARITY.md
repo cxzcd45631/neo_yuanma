@@ -8,17 +8,18 @@
 | `src/DataHandler.as:1681-1711,2822-2869` + `data/creaturesources.xml` | 事件专用坐标 -1 排除；地图来源按 `weight/distance²` 降序轮盘；源位置距离 0 的 `Infinity/Infinity` 回退到随机模板，排除 id 5；来源值从 XML 逐行读取 | 4 组固定位置/随机数与 XML 独立公式比对，零距离回退 |
 | `src/DataHandler.as:1559-1595,1597-1675` + `data/creatures.xml`, `factions.xml`, `attackmodes.xml` | 生物模板、基础攻击模式、阵营字典/初始关系、基础条件独立抽签、来源/生物实例 ID；阵营缺省关系按 `Creature.as:2216-2227` 的 151/默认 -100 | 阵营关系方向、模板/位置/数量/来源与 XML 比对；攻击表只解析，**不驱动战斗结算** |
 | `src/AICreature.as:22-48,74-212,246-251,876-905`, `src/Creature.as:287-380,814-903`, `src/GUIInventoryWound.as:141-260,651-791` + `data/creatures.xml`, `data/conditions.xml` | 初始 `detectionLevel=RAND_LOW²`、`m_fLeader=Math.random()`、活动表 `vActivities`、`m_nLastFailTimer=2`、`m_bHeadHomeSleep/Loot=false`、`m_fScent=4`、`m_fMovesLeft=nMovesPerTurn`；基础条件逐项抽签（重复项如 210 也耗签）；条件 473 的睡眠/饥饿/口渴债按 `RAND_LOW² * 96(492 翻倍)/56/24`；`Math.random()>0.95` 初始伤口分支按 `CauseWound(RAND_LOW,RAND_LOW)` 记录 `unresolved`，并重放 `GetWoundLocation`（全槽抽签 + 按概率升序的切割/钝击循环）与 `Damage` 感染率抽签次数，但不创建伤口/条件；`AICreature.Spawn -> Move(false)` 首个活动抽签 `Math.floor(RAND_FLAT * activities.length)`；`AlignCreatureToHex` 气味按条件修正后的 `m_fScent` 与 `max(1, nMovesPerTurn+fMovesPerTurnModifier)` 计算 | `AICreature.Initialize survival debts...`、`AICreature.Initialize non-combat state...`、`AICreature.Initialize duplicate base-condition draws...`、`AICreature.Initialize initial wound branch...` 用来源 14/13/模板 1/2 校验抽签位置、重复条件耗签、债务公式、活动抽签、lastFail 门控、初始伤口重放与阻断、气味算术 |
-
-## 阶段一初始化审计补充
-
-- **抽签顺序（`AICreature.Initialize` + `Spawn`）**：`Creature.Initialize` 先消耗 1 次 `RAND_LOW` 得 `m_fDetectionLevel`、1 次 `Math.random()` 得 `m_fLeader`；`AICreature.Initialize` 再按 `vBaseConditions` XML 行顺序逐项抽签（含重复项，负值走移除分支但当前 XML 无负值）；随后条件 473 依次 3 次 `RAND_LOW` 债务抽签、1 次 `Math.random()>0.95` 伤口分支判定；若命中，再消耗两次 `RAND_LOW` 参数，并继续重放 `GetWoundLocation`/`Damage` 的实际随机消耗（全槽 1 次、按 `SortWounds` 概率升序的切割/钝击循环若干次、切割严重度>0 时感染率 1 次）；最后 `AICreature.Spawn -> Move(false)` 消耗 1 次活动抽签。
-- **初始伤口阻断**：命中时只写入 `initialWound`（槽位、分支、严重度、感染率抽签、抽签次数、未解析原因）与 `initialWoundUnresolved=true`，不创建 `GUIInventoryWound`、不应用伤口阈值条件；`planTurn`/`endTurn` 在任何状态提交前返回 `unresolved` 并保持随机游标与整个世界不变。
-- **明确未重放**：`AICreature.Initialize` 的 `GetTreasure(nTreasureID).GenerateTreasure()`、`TakeItem`/`DropItem` 尚未创建真实实例，也不消耗其随机数；`startingTreasureUnresolved=true` 保留该事实。`Move(false)` 除活动抽签外的 `RAND_MID`、`TimeToSleep`、可见格扫描与目标随机在阶段二/三继续补齐。`SortWounds` 对相同概率槽位的稳定排序假设只影响记录的槽位 id，不影响抽签次数。
 | `src/DM.as:235-310` | `CreateTension` 从可见格外缘的已探索可通行非禁用格抽位置；安全区 >1、局部同阵营上限 6、全局 66；原版 `max-max` 固定为最小组数 | 代码对照 + 来源权重测试；外缘随机生成未覆盖全地图统计分布 |
 | `src/AICreature.as:876-1250,1252-1260,1410-1496`, `src/MapUtils.as:81-345` | 地图生物按 `m_fLeader` 逆序预检；按地形消耗行动点；暗处加条件 109 并把 `m_fMovesLeft` 限到 `1+terrainCost`，亮处移除 109；`TimeToSleep` 使用 `>144/<96` 与时辰门槛；可见同阵营高 leader 优先，无可见时才在 3 格内回退，条件 495 禁止跟随，跟随继承 `m_tilHome` 与 `waiting for`；`ApproachHex` 六方向顺序与 `GetHeading` 的 `vDirections`；`CanEnterHex` 的 `m_tilLastFail/m_nLastFailTimer` 门控；不能进入商店/禁止/不可通行格 | 巡逻推进一小时、邻格距离、不可通行/商店/禁格、路径点事件阻断；`low-light blur 109`、`leader adoption` 固定序列测试 |
 | `src/DataHandler.as:2970-3022`, `data/encountertriggers.xml`, `forbiddenhexes.xml`, `barterhexes.xml` | `bAIPassable=0` 的位置型触发器动态禁用**环**（半径 0 为中心），消耗后减计数；商店格 `BUYSELL=1`/`SELL=2`；XML 基础禁格 | `Dynamic forbidden rings...` 逐项核对 XML 活动触发器环、起始触发器 2 消耗后的计数归零、禁格与商店格 |
 | `src/Creature.as:1001-1155,1542-1559,2216-2227`, `src/PlayState.as:2046-2129,1409-1455`, `src/DM.as:625-730,1456-1475` | 侦测判据严格小于，不是小于等于；气味强度、所有者、雨天每小时 -2 / 晴天 -1；`Creature.EndTurn` 按条件修正的 `fFoodConsumptionRate/fWaterConsumptionRate/fSleepQuality/fMovesPerTurnModifier` 结算饥饿/口渴/睡眠债与行动点回补（cap < -50 归零），并重置 `m_fDetectionLevel=0.25`、`m_nLastFailTimer--`；`EndDMTurn` 推进 1 小时与气味衰减 | 严格不等号/睡眠观察者；固定轨迹追踪、晴雨衰减；`EndDMTurn AI clock` 与 `Creature.EndTurn safe subset` 校验消费率、债、回补、定时/睡眠阻断与随机游标 |
 | `src/AICreature.as:1410-1437`, `src/Creature.as:1524-1530,1567-1610`, `src/DM.as:508-608`, `src/PlayState.as:405-431` | 睡眠债 >144 的回巢睡眠分支、同格接触、敌对侦测、路径点遭遇触发预检；睡眠中生物接近至可见邻格会触发惊醒/战斗边界；不能准确结算则记录生物 id/模板/位置/原因，世界阻断，不扣玩家 AP、不推进时钟、不改物品与睡眠状态 | 睡眠债边界、玩家睡眠前战斗阻断、接触阻断、`Sleeping player: adjacent AI approach` 惊醒边界与物品/日期/AP 对照 |
+
+## 阶段一初始化审计补充
+
+- **抽签顺序（`AICreature.Initialize` + `Spawn`）**：`Creature.Initialize` 先消耗 1 次 `RAND_LOW` 得 `m_fDetectionLevel`、1 次 `Math.random()` 得 `m_fLeader`；`AICreature.Initialize` 再按 `vBaseConditions` XML 行顺序逐项抽签（含重复项，负值走移除分支但当前 XML 无负值）；随后条件 473 依次 3 次 `RAND_LOW` 债务抽签、1 次 `Math.random()>0.95` 伤口分支判定；若命中，再消耗两次 `RAND_LOW` 参数，并继续重放 `GetWoundLocation`/`Damage` 的实际随机消耗（全槽 1 次、按 `SortWounds` 概率升序的切割/钝击循环若干次、切割严重度>0 时感染率 1 次）；最后 `AICreature.Spawn -> Move(false)` 消耗 1 次活动抽签（`AICreature.as:250,898`），因此出生后 `activity` 即为该次抽取结果，而不是构造初值。
+- **初始伤口阻断**：命中时只写入 `initialWound`（槽位、分支、严重度、感染率抽签、抽签次数、未解析原因）与 `initialWoundUnresolved=true`，不创建 `GUIInventoryWound`、不应用伤口阈值条件；`planTurn`/`endTurn` 在任何状态提交前返回 `unresolved` 并保持随机游标与整个世界不变（整组先检查初始伤口，任何生物都不先消耗移动抽签）。
+- **明确未重放**：`AICreature.Initialize` 的 `GetTreasure(nTreasureID).GenerateTreasure()`、`TakeItem`/`DropItem` 尚未创建真实实例，也不消耗其随机数；`startingTreasureUnresolved=true` 保留该事实。`Move(false)` 除活动抽签外的 `RAND_MID`、`TimeToSleep`、可见格扫描与目标随机在阶段二/三继续补齐。`SortWounds` 对相同概率槽位的稳定排序假设只影响记录的槽位 id，不影响抽签次数。
+- 复核修正：来源 14 双成员测试使用 `0.95`（不命中）与 `0.950001`（命中）验证严格 `>` 阈值与第二名成员的抽签位置；`data/creatures.xml:41` 中两个 `81` 与模板 2 的两个 `210` 都各自消耗抽签。
 
 ## 明确未移植/近似项
 
@@ -37,3 +38,5 @@ npm --prefix tools/pixi-port run build
 node --test tools/pixi-port/test/creature-ai.test.mjs
 npm --prefix tools/pixi-port test
 ```
+
+在 Linux 双核环境执行浏览器测试时可选用 `PIXI_SERIAL=1` 串行启动浏览器套件，已有 X11 显示时可用 `PIXI_X11=1`。可选的 `PIXI_CACHE_PNG=1` 在测试服务内存中缓存原图，加载套件仍逐个请求，其余套件将 fetch 用的 PNG 合并传输后逐张解码。安全测试直接使用原服务。三项开关均不进入游戏构建。

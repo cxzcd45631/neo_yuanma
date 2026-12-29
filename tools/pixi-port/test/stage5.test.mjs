@@ -216,7 +216,8 @@ test('Opening wound model: condition 67 creates wound 102 and matches reference 
     // With condition 53 精通医学 active, PANEL_HEALTH shows the three GUITintBar
     // health meters instead of the no-medicine warning and renders the wound.
     await page.evaluate(() => window.__neoPort.clickWorldButton('conditions'));
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => window.__neoPort.getState().world.inventoryUI.wounds
+        .some(x => x.id === 102 && x.hitRects.length > 0));
     current = await state(page);
     const ui = current.world.inventoryUI;
     assert.equal(ui.mode, 'health');
@@ -479,7 +480,8 @@ test('Container capacity, layering, encumbrance and slot swap use independent it
     // Spawn three real memsticks (1.0, 20x40 stored) on the ground.
     const spawned = await page.evaluate(() => window.__neoPort.debugSpawnGroundItem('1.0', 3));
     assert.equal(spawned.placed.length, 3);
-    await page.waitForTimeout(250);
+    await page.waitForFunction(uids => uids.every(uid =>
+        window.__neoPort.getState().world.inventoryUI.items.some(item => item.uid === uid)), spawned.placed);
     current = await state(page);
     w = current.world;
     ui = w.inventoryUI;

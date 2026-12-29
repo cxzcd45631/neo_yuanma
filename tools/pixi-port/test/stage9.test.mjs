@@ -280,7 +280,7 @@ test('Camp discovery, active camp switching, item transfers with possess conditi
     const ragUid = (await page.evaluate(() => window.__neoPort.debugSpawnGroundItem('4.2', 1))).placed[0];
     const mIn = await page.evaluate(([u, c]) => window.__neoPort.debugMoveItemToContainer(u, c, { auto: true }), [ragUid, pouchUid]);
     assert.equal(mIn.ok, true, 'rag inside pouch');
-    await page.waitForTimeout(200);
+    await page.waitForFunction(uid => window.__neoPort.getState().world.inventoryUI.items.some(i => i.uid === uid), pouchUid);
     w = await world(page);
     const pouchEntry = w.inventoryUI.items.find((i) => i.uid === pouchUid);
     assert.ok(pouchEntry);
