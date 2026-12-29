@@ -14,6 +14,7 @@ import { buildGameData, type GameData } from './game-data';
 import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect, makeArrayRng } from './creature-world';
 import { sampleWoundLevel } from './combat-preflight';
 import { attackHitChance, retreatChance, previewAttackCheck, previewTripCheck } from './battle-runtime';
+import { mapCreatureEquipmentReadOnly, previewEquipBestWeaponReadOnly } from './creature-equipment';
 
 const WIDTH = 1360;
 const HEIGHT = 768;
@@ -418,6 +419,18 @@ async function boot(): Promise<void> {
             kind === 'hit' ? attackHitChance(input as Parameters<typeof attackHitChance>[0]) : retreatChance(input as Parameters<typeof retreatChance>[0]),
         debugBattleAttackCheck: (input: Parameters<typeof previewAttackCheck>[0]) => previewAttackCheck(input),
         debugBattleTrip: (input: Parameters<typeof previewTripCheck>[0]) => previewTripCheck(input),
+        debugCreatureEquipment: (id: number) => {
+            const w = engine?.world;
+            const c = w?.ai.creatures.find((v) => v.id === id);
+            return engine && c ? mapCreatureEquipmentReadOnly(engine.data, c.templateId) : null;
+        },
+        debugCreatureEquipmentByTemplate: (templateId: number) =>
+            engine ? mapCreatureEquipmentReadOnly(engine.data, templateId) : null,
+        debugEquipBestWeapon: (id: number, pairRange?: number | null, assumeAmmoLoaded?: boolean) => {
+            const w = engine?.world;
+            const c = w?.ai.creatures.find((v) => v.id === id);
+            return engine && c ? previewEquipBestWeaponReadOnly(engine.data, c.templateId, { pairRange, assumeAmmoLoaded }) : null;
+        },
         debugCombatWoundLevel: (modeId: number, multiplier: number, cutRoll: number, bluntRoll: number) => {
             const mode = engine?.data.creatures.attackModes.get(modeId);
             return mode ? sampleWoundLevel(mode, multiplier, cutRoll, bluntRoll) : null;

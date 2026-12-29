@@ -47,6 +47,12 @@
 - **睡眠边界**：玩家睡眠时 AI 接近可见邻格仍以 `unresolved` 整回合阻断（`Sleeping player: adjacent AI approach...`）；AI 自身 `asleep=true` 的 EndTurn/睡眠条件结算仍未移植并在 `unresolvedEndTurn` 阻断，因此 464 观察睡眠 AI 目标（带 460）在计划阶段会先被该睡眠阻断拦截，不宣称可观察。
 - **测试命令**：`node --test --test-name-pattern="Other-faction AI detection|Blind AI and observer|Scent tracking owner null|Resting stops when|Creature.CanSeeCreature" tools/pixi-port/test/creature-ai.test.mjs`。
 
+## 阶段六：装备/弹药只读映射
+
+- **`creature-equipment.ts` 只读映射**：按模板 `nTreasureID` 递归读取 `treasuretable.xml` 的逗号分组/竖线候选（无小数点 id 作为嵌套宝物表递归，缺失表回退 3，深度 >16 或循环标记 `unresolvedReason`），叶子物品映射 `itemtypes.xml` 的 `aAttackModes`（`槽位=模式ID`）、物品 `strChargeProfiles`、`attackmodes.xml` 模式数值与 `chargeprofiles.xml` 的 `strItemID/fPerUse/fPerHour/fPerHourEquipped/fPerHex/bDegrade`，并检查被引用弹药物品是否存在于物品表。同时映射模板 `vAttackModes` 基础模式。全程 `itemsCreated=0`、`rollsConsumed=0`、`equipmentUnresolved=true`；不调用 `GenerateTreasure`、不创建 `ItemInstance`、不装备、不改变世界状态。
+- **`EquipBestWeapon` 只读规则**：`previewEquipBestWeaponReadOnly` 复现条件 151 门槛（模板 1 无 151 → 立即返回；模板 2 基础条件 `151=1` 必定满足）、基础模式 0 为当前模式、远程模式在 `pairRange===0` 时跳过、候选按 `damageCut+damageBlunt` 严格大于当前伤害才替换；候选标注 `no-charge-profiles` / `assumed-loaded` / `unknown-ammo`。当更高伤害候选需要未实例化弹药或最高伤害并列（背包顺序未知）时返回 `deterministic=false`、`deterministicWinnerModeId=null`，不猜赢家。`AI equipment read-only mapping covers treasure, attack modes, charge profiles and EquipBestWeapon` 校验模板 1/2 与 XML 行、嵌套 60.1 步枪/30.0 手枪/21.0 刀具、4 号充能配置、`pairRange=0` 跳过与假定装填分支，并断言调用前后世界快照不变。
+- **仍未实例化**：真实 `GenerateTreasure(HasCondition(535))` 随机装备、`TakeItem`/`DropItem` 背包顺序、弹药堆叠数量、容器/槽位占用、护甲与 `EquipBestWeapon` 实际搬移物品仍未执行；`tryBattleMove` 继续在副作用前原子拒绝，不因映射存在而宣称装备或战斗可结算。
+
 ## 明确未移植/近似项
 
 - 生物 **真实起始装备、宝物归属、容器容量、医疗/伤口/死亡与战后掉落** 未实现。`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 显式保留此事实；不会生成假敌人或硬编码战利品。初始伤口只保留 `initialWound` 未解析记录并阻断，不创建真实伤口实例。中断时保留的 `InventorySystem.releaseItemToUnplaced` 暂不用于 AI 搜刮，以免制造无法核对的所有权转移。

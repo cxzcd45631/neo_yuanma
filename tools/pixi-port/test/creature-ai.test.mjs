@@ -1328,3 +1328,127 @@ test('Blocked AI contact preflight preserves random sequence and all world state
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
+
+test('AI equipment read-only mapping covers treasure, attack modes, charge profiles and EquipBestWeapon', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const spots = await page.evaluate(() => {
+            for (let y = 20; y < 156; y++) for (let x = 2; x < 45; x++) {
+                const w = window.__neoPort;
+                if (w.debugCreatureCanEnter(x, y) && w.debugCreatureCanEnter(x, y + 2))
+                    return { a: { x, y }, b: { x, y: y + 2 } };
+            }
+            return null;
+        });
+        assert.ok(spots);
+        const c1 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), spots.a);
+        const c2 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), spots.b);
+        const before = structuredClone((await state(page)).world);
+        const m1 = await page.evaluate(() => window.__neoPort.debugCreatureEquipmentByTemplate(1));
+        const m2 = await page.evaluate(() => window.__neoPort.debugCreatureEquipmentByTemplate(2));
+        assert.ok(m1 && m2);
+        assert.equal(m1.templateId, 1);
+        assert.equal(m1.name, '狗人');
+        assert.equal(m1.treasureIdRequested, 3);
+        assert.equal(m1.treasureIdResolved, 3);
+        assert.equal(m1.treasureFallback, false);
+        assert.equal(m1.treasure.name, '空白');
+        assert.equal(m1.treasure.groups.length, 1);
+        assert.deepEqual(m1.treasure.groups[0].entries[0].id, '0.0');
+        assert.equal(m1.treasure.groups[0].entries[0].chance, 0);
+        assert.equal(m1.treasure.groups[0].entries[0].kind, 'item');
+        assert.equal(m1.treasure.groups[0].entries[0].itemName, '空白');
+        assert.equal(m1.itemModes.length, 0);
+        assert.equal(m1.templateBase151Chance, null);
+        assert.equal(m1.templateGuaranteed151, false);
+        assert.equal(m1.equipmentUnresolved, true);
+        assert.equal(m1.itemsCreated, 0);
+        assert.equal(m1.rollsConsumed, 0);
+        const am7 = table('attackmodes').find((r) => r.id === '7');
+        assert.equal(m1.baseModes.length, 1);
+        assert.equal(m1.baseModes[0].modeId, 7);
+        assert.equal(m1.baseModes[0].name, am7.strName);
+        assert.equal(m1.baseModes[0].range, Number(am7.nRange));
+        assert.equal(m1.baseModes[0].damageCut, Number(am7.fDamageCut));
+        assert.equal(m1.baseModes[0].damageBlunt, Number(am7.fDamageBlunt));
+        assert.equal(m1.baseModes[0].totalDamage, Number(am7.fDamageCut) + Number(am7.fDamageBlunt));
+
+        const treasure70 = table('treasuretable').find((r) => r.id === '70');
+        assert.equal(m2.name, '掠夺者');
+        assert.equal(m2.treasureIdRequested, 70);
+        assert.equal(m2.treasureIdResolved, 70);
+        assert.equal(m2.treasure.name, treasure70.strName);
+        assert.equal(m2.treasure.groups.length, treasure70.aTreasures.split(',').filter(Boolean).length);
+        assert.equal(m2.templateBase151Chance, 1);
+        assert.equal(m2.templateGuaranteed151, true);
+        const am1 = table('attackmodes').find((r) => r.id === '1');
+        assert.equal(m2.baseModes[0].modeId, 1);
+        assert.equal(m2.baseModes[0].totalDamage, Number(am1.fDamageCut) + Number(am1.fDamageBlunt));
+        assert.equal(m2.baseModes[0].morale, Number(am1.fMorale));
+        assert.equal(m2.baseModes[0].type, Number(am1.nType));
+        const item601 = table('itemtypes').find((r) => r.nGroupID === '60' && r.nSubgroupID === '1');
+        const leaf601 = m2.leafItems.find((i) => i.itemId === '60.1');
+        assert.ok(leaf601, 'nested random weapons table maps 60.1 rifle');
+        assert.equal(leaf601.itemName, item601.strName);
+        const expectedPairs = item601.aAttackModes.split(',').map((p) => p.split('=').map(Number));
+        assert.deepEqual(leaf601.attackModes.map((m) => [m.slotIndex, m.modeId]),
+            expectedPairs, 'item aAttackModes pairs match XML');
+        const mode2 = m2.itemModes.find((m) => m.itemId === '60.1' && m.slotIndex === 20 && m.modeId === 2);
+        assert.ok(mode2);
+        const am2 = table('attackmodes').find((r) => r.id === '2');
+        assert.equal(mode2.name, am2.strName);
+        assert.equal(mode2.totalDamage, Number(am2.fDamageCut) + Number(am2.fDamageBlunt));
+        assert.deepEqual(mode2.chargeProfileIds, am2.strChargeProfiles.split(',').filter(Boolean).map(Number));
+        const cpRows = [...readFileSync(`${dataDir}chargeprofiles.xml`, 'utf8')
+            .matchAll(/<table name="chargeprofiles">([\s\S]*?)<\/table>/g)]
+            .map((m) => Object.fromEntries([...m[1].matchAll(/<column name="([^"]+)">([^<]*)<\/column>/g)].map((c) => [c[1], c[2]])));
+        const cp4 = cpRows.find((r) => r.nID === '4');
+        const profile4 = m2.chargeProfiles.find((p) => p.id === 4);
+        assert.ok(profile4);
+        assert.equal(profile4.itemId, cp4.strItemID);
+        assert.equal(profile4.perUse, Number(cp4.fPerUse));
+        assert.equal(profile4.exists, true);
+        assert.equal(profile4.itemExists, true);
+        assert.ok(m2.leafItems.some((i) => i.itemId === '30.0'), 'nested treasure maps 30.0 pistol');
+        assert.ok(m2.leafItems.some((i) => i.itemId === '21.0'), 'nested random weapon/tools maps 21.0 knife');
+        assert.ok(m2.chargeProfiles.some((p) => p.id === 4 && p.itemExists));
+
+        const viaCreature = await page.evaluate((id) => window.__neoPort.debugCreatureEquipment(id), c2.id);
+        assert.deepEqual(viaCreature, m2, 'debugCreatureEquipment uses the same read-only mapping');
+        assert.equal(await page.evaluate(() => window.__neoPort.debugCreatureEquipmentByTemplate(9999)), null);
+
+        const p1 = await page.evaluate((id) => window.__neoPort.debugEquipBestWeapon(id), c1.id);
+        assert.equal(p1.earlyReturn, true);
+        assert.equal(p1.condition151.satisfied, false);
+        assert.equal(p1.deterministic, true);
+        assert.deepEqual(p1.candidates, []);
+        assert.match(p1.reason, /151/);
+        const p2 = await page.evaluate((id) => window.__neoPort.debugEquipBestWeapon(id), c2.id);
+        assert.equal(p2.earlyReturn, false);
+        assert.equal(p2.condition151.satisfied, true);
+        const c601 = p2.candidates.find((c) => c.itemId === '60.1' && c.slotIndex === 20 && c.modeId === 2);
+        assert.ok(c601);
+        assert.equal(c601.betterThanCurrentBase, true);
+        assert.equal(c601.loaded, 'unknown-ammo');
+        assert.equal(p2.deterministic, false, 'higher-damage rifle ammo and inventory order are not materialized');
+        assert.equal(p2.deterministicWinnerModeId, null);
+        assert.match(p2.reason, /充能|弹药/);
+        const p2Range0 = await page.evaluate((id) => window.__neoPort.debugEquipBestWeapon(id, 0), c2.id);
+        const c601Range0 = p2Range0.candidates.find((c) => c.itemId === '60.1' && c.slotIndex === 20 && c.modeId === 2);
+        assert.equal(c601Range0.rangedZeroRangeSkip, true);
+        assert.equal(c601Range0.selectableIfLoaded, false);
+        const p2Loaded = await page.evaluate((id) => window.__neoPort.debugEquipBestWeapon(id, null, true), c2.id);
+        const c601Loaded = p2Loaded.candidates.find((c) => c.itemId === '60.1' && c.slotIndex === 20 && c.modeId === 2);
+        assert.equal(c601Loaded.loaded, 'assumed-loaded');
+        assert.equal(p1.itemsCreated, 0);
+        assert.equal(p2.itemsCreated, 0);
+        const after = (await state(page)).world;
+        assert.deepEqual(after.creatures, before.creatures);
+        assert.deepEqual(after.date, before.date);
+        assert.equal(after.turns, before.turns);
+        assert.equal(after.player.ap.left, before.player.ap.left);
+        assert.deepEqual(after.inventory, before.inventory);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
