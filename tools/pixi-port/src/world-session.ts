@@ -216,12 +216,11 @@ export class WorldSession {
         // StartGame messages: "游戏开始." and explicit port limitation notice.
         this.emit('游戏开始.');
         this.emit(
-            '移植说明: 搜寻/地面宝物与开场伤口模型已接入；医疗用品使用、条件持续时间、随机世界剧情/战斗、生物AI、天气粒子与音效尚未实现。',
+            '移植说明: 搜寻/地面宝物、开场伤口模型与基础医疗（包扎/夹板/清洗/消毒/止痛药等）已接入；复杂手术、战斗、死亡 EndGame、随机世界剧情、生物AI、天气粒子与音效尚未实现。',
             COLORS.important,
         );
-        this.noteOnce('医疗物品/包扎/夹板/手术未实现：WoundCut/WoundBruise/免疫/血液/耐痛字段效果与逐时伤口愈合已按模型运行');
+        this.noteOnce('复杂伤口治疗(手术/嵌物并发症)、战斗医疗与伤口EndGame死亡结算未实现（基础清洗/消毒/包扎/夹板/止痛药已实现）');
         this.noteOnce('物品磨损仅部分实现：宝物生成时的初始随机耐久与搜寻工具放电/磨损已实现；逐时 TimeDegrade/EquipDegrade 全局计时未实现');
-        this.noteOnce('条件持续时间与后续转换未实现');
         this.noteOnce('世界遭遇(战斗/搜索等 Encounter 结算)未实现：触发器命中时阻止继续结算并提示');
         this.noteOnce('生物 AI、CreateTension、商店补货(RestockShops)未实现');
         this.noteOnce('天气粒子与音效未实现（温度/降水/云量公式按 WeatherNode 实现）');
@@ -456,7 +455,12 @@ export class WorldSession {
         const to = target ?? from;
         const base: MoveResult = { result: 'ignored', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
         if (this.blocked) {
-            this.lastMove = { ...base, result: 'blocked' };
+            if (this.host.alive === false) {
+            this.emit('角色已死亡，无法移动。', COLORS.bad);
+            this.lastMove = { ...base, result: 'rejected', reason: 'dead', message: '角色已死亡，无法移动。' };
+            return this.lastMove;
+        }
+        this.lastMove = { ...base, result: 'blocked' };
             return this.lastMove;
         }
         if (!target) {
@@ -653,7 +657,7 @@ export class WorldSession {
 
     // PlayState.UpdateStatus bScavenge (lines 1738-1746) + !blocked.
     get canScavenge(): boolean {
-        if (this.blocked) return false;
+        if (this.blocked || this.host.alive === false) return false;
         return (
             this.movesLeft > 0 &&
             this.siteItemUids().length > 0 &&
@@ -664,14 +668,16 @@ export class WorldSession {
 
     private playerEndTurn(hours: number, weather: WeatherState | null): void {
         if (hours > 0) {
-            this.noteOnce('条件持续时间/后续转换未实现(Creature.EndTurn condition.Update)');
+            // Creature.EndTurn: condition.Update loop runs BEFORE RemoveCondition(106) and wound EndTurn.
+            this.host.onCreatureEndTurnConditions?.(hours, Math.random);
             // Creature.EndTurn: RemoveCondition(106) before wounds update; each
             // bleeding wound re-adds it through its own EndTurn.
             if (this.hasCondition(106)) {
                 this.rawRemove(106);
                 this.recomputeStats();
             }
-            this.host.wounds.endTurnAll(hours, Math.random);
+            this.host.wounds.endTurnAll(hours, Math.random, this.host.gameNowMs?.());
+            this.host.degradeWoundEquipmentForTurn?.(hours, Math.random);
             this.recomputeStats();
             const s = this.stats.stats;
             // Wound EndTurn adds condition 106 before debts accrue, so bleeding
@@ -683,18 +689,19 @@ export class WorldSession {
             this.sleepDebt += hours;
             if (weather) this.exposure(hours, weather);
             if (this.movesLeft < 0) this.movesLeft = 0;
-            // Creature.EndTurn blood / immune restore
-            const baseBlood = 1;
+            // Creature.EndTurn blood / immune restore against m_fBloodLeftBase / m_fImmuneLeftBase
+            const baseBlood = this.host.vitalsBase?.blood ?? 1;
             if (this.blood < baseBlood) {
                 let factor = 10 - 10 * (1 - (baseBlood - this.blood) / baseBlood);
                 if (factor < 1) factor = 1;
                 this.blood += hours * s.m_fBloodRestoreRate * factor;
                 if (this.blood > baseBlood) this.blood = baseBlood;
             }
-            const baseImmune = 1;
+            const baseImmune = this.host.vitalsBase?.immune ?? 1;
             if (this.immune < baseImmune) {
                 this.immune += hours * s.m_fImmuneRestoreRate;
             }
+            if (this.blood > baseBlood) this.blood = baseBlood;
             if (!this.hasCondition(376)) {
                 this.reserveRemaining += this.movesLeft;
                 this.reserveRemaining = Math.min(s.m_fMoveReserve, this.reserveRemaining);
@@ -743,14 +750,18 @@ export class WorldSession {
         const key = map[pointer];
         const oldId = this[key];
         if (oldId === nextId) return;
-        if (this.hasCondition(oldId)) this.rawRemove(oldId);
+        if (this.hasCondition(oldId)) {
+            this.rawRemove(oldId);
+            this.host.applyPointerConditionFields?.(oldId, -1);
+        }
         this[key] = nextId;
         if (!this.hasCondition(nextId)) {
             this.rawAdd(nextId);
-            this.recomputeStats();
+            this.host.applyPointerConditionFields?.(nextId, 1);
             const desc = this.host.data.conditions.get(nextId)?.desc ?? '';
             if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
         }
+        this.recomputeStats();
     }
 
     // Creature.UpdateStatus thresholds (condition pointers + state conditions).
@@ -805,17 +816,20 @@ export class WorldSession {
         }
         // aBloodStates / aPainStates / aInfectionStates thresholds (Creature.
         // Initialize + UpdateStatus; IDs 173-184).
-        if (this.blood >= 0.66) this.setPointerCondition('blood', 173);
-        else if (this.blood >= 0.33) this.setPointerCondition('blood', 174);
-        else if (this.blood >= 0.1) this.setPointerCondition('blood', 175);
+        const bloodRatio = this.blood / (this.host.vitalsBase?.blood ?? 1);
+        const painRatio = this.pain / (this.host.vitalsBase?.pain ?? 1);
+        const immuneRatio = this.immune / (this.host.vitalsBase?.immune ?? 1);
+        if (bloodRatio >= 0.66) this.setPointerCondition('blood', 173);
+        else if (bloodRatio >= 0.33) this.setPointerCondition('blood', 174);
+        else if (bloodRatio >= 0.1) this.setPointerCondition('blood', 175);
         else this.setPointerCondition('blood', 176);
-        if (this.pain >= 0.75) this.setPointerCondition('pain', 177);
-        else if (this.pain >= 0.5) this.setPointerCondition('pain', 178);
-        else if (this.pain >= 0.25) this.setPointerCondition('pain', 179);
+        if (painRatio >= 0.75) this.setPointerCondition('pain', 177);
+        else if (painRatio >= 0.5) this.setPointerCondition('pain', 178);
+        else if (painRatio >= 0.25) this.setPointerCondition('pain', 179);
         else this.setPointerCondition('pain', 180);
-        if (this.immune >= 0.65) this.setPointerCondition('infection', 181);
-        else if (this.immune >= 0.35) this.setPointerCondition('infection', 182);
-        else if (this.immune >= 0.05) this.setPointerCondition('infection', 183);
+        if (immuneRatio >= 0.65) this.setPointerCondition('infection', 181);
+        else if (immuneRatio >= 0.35) this.setPointerCondition('infection', 182);
+        else if (immuneRatio >= 0.05) this.setPointerCondition('infection', 183);
         else this.setPointerCondition('infection', 184);
         if (s.m_nMorality >= 3) this.setPointerCondition('morality', 862);
         else if (s.m_nMorality >= -3) this.setPointerCondition('morality', 861);
@@ -837,10 +851,25 @@ export class WorldSession {
         }
     }
 
+    // Deterministic EndDMTurn settlement for condition-duration tests: advances date and runs
+    // the exact playerEndTurn body, skipping random EncounterCheck trigger checks so test
+    // timelines do not depend on unimplemented world-encounter triggers.
+    advanceTurnForTest(hours: number): void {
+        this.advanceDate(hours);
+        this.updateDate();
+        this.playerEndTurn(hours, this.weather);
+        this.centerCameraOnHex(this.currentHex);
+        this.updateStatus();
+    }
+
     // PlayState.EndPlayerTurn(hours) followed by the DMRUNNING/EndDMTurn
     // settlement (no AI creatures in this port, MoveCreatures returns DONE).
     endTurn(): void {
         if (this.blocked) return;
+        if (this.host.alive === false) {
+            this.emit('角色已死亡，回合推进已安全停止（EndGame 结算未移植）。', COLORS.bad);
+            return;
+        }
         this.playerEndTurn(0, this.weather);
         this.endDMTurn(HOURS_PER_TURN, true, true);
     }

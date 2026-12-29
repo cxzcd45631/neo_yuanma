@@ -11,6 +11,7 @@ export type ItemDef = {
     capacities: { w: number; h: number }[];
     possessConditions: { slot: number | null; condition: number }[];
     equipConditions: { slot: number; condition: number }[];
+    useConditions: { slot: number | null; condition: number }[];
     spriteList: { slot: number; image: string }[];
     imageNames: string[];
     imageUsage: [number, number];
@@ -108,6 +109,13 @@ export type ConditionDef = {
     displayOther: boolean;
     displayGameOver: boolean;
     colorIndex: number;
+    effects: { method: string; params: string[] }[];
+    // PlayerCondition.m_vIDNext: signed condition IDs, "0"/"" entries filtered out.
+    idNext: number[];
+    chanceNext: number[];
+    resetTimer: boolean; // bResetTimer -> m_bReset
+    removeAll: boolean; // bRemoveAll -> m_bRemoveAll
+    thresholds: { stack: number; conditions: number[] }[]; // aThresholds
 };
 export type HexTypeDef = {
     id: number;
@@ -369,6 +377,7 @@ export function buildGameData(dh: DataHandler): GameData {
             possessConditions: parsePossess(row.aPossessConditions),
             equipConditions: parsePossess(row.aEquipConditions)
                 .filter((entry): entry is { slot: number; condition: number } => entry.slot !== null),
+            useConditions: parsePossess(row.aUseConditions),
             spriteList: parseSpriteList(row.vSpriteList),
             imageNames,
             imageUsage,
@@ -437,6 +446,36 @@ export function buildGameData(dh: DataHandler): GameData {
             displayOther: row.bDisplayOther === '1',
             displayGameOver: row.bDisplayGameOver === '1',
             colorIndex: Number(row.nColor ?? 0) || 0,
+            effects: (row.aEffects ?? '')
+                .split(';')
+                .filter((part) => part.includes('='))
+                .map((part) => {
+                    const eq = part.indexOf('=');
+                    const method = part.slice(0, eq);
+                    const params = part.slice(eq + 1).split(',').map((p) => p.trim());
+                    return { method, params };
+                }),
+            idNext: (row.vIDNext ?? '')
+                .split(',')
+                .filter((part) => part !== '' && part !== '0')
+                .map(Number)
+                .filter(Number.isFinite),
+            chanceNext: (row.vChanceNext ?? '')
+                .split(',')
+                .filter((part) => part !== '')
+                .map(Number),
+            resetTimer: row.bResetTimer === '1',
+            removeAll: row.bRemoveAll === '1',
+            thresholds: (row.aThresholds ?? '')
+                .split(';')
+                .filter((part) => part.includes('='))
+                .map((part) => {
+                    const [stackRaw, listRaw] = part.split('=');
+                    return {
+                        stack: Number(stackRaw),
+                        conditions: (listRaw ?? '').split(',').filter((v) => v !== '').map(Number),
+                    };
+                }),
         });
     }
 

@@ -17,6 +17,7 @@ import { computePlayerStats, hexDistance, type WorldHost, type WorldMessage } fr
 import { InventorySystem, type ItemInstance, type InventoryHost } from './inventory';
 import { WoundSystem } from './wounds';
 import { generateTreasureLoot, applyToolWearAndDischarge } from './loot';
+import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, type UseOutcome, type DressOutcome } from './medical';
 
 export type PoolEntry = {
     key: string;
@@ -66,10 +67,18 @@ export class EncounterEngine {
     readonly data: GameData;
     readonly skills: string[];
     readonly traits: string[];
-    readonly conditions = new Map<number, number>();
+    readonly conditions = new Map<number, number>(); // aCurrentStates (!bPermanent only): m_nStacked counts
+    readonly conditionStartMs = new Map<number, number>(); // active condition m_objDate
+    readonly immunities = new Set<number>(); // Creature.m_vImmunities
     readonly inv: InventorySystem;
     readonly wounds: WoundSystem;
+    readonly condEngine: CreatureConditionEngine;
+    readonly itemUse: ItemUseSystem;
     readonly vitals = { blood: 1, immune: 1, pain: 1, coreTemp: 98.6, foodDebt: 0, waterDebt: 0, sleepDebt: 0 };
+    readonly vitalsBase = { blood: 1, immune: 1, pain: 1 }; // m_fBloodLeftBase / m_fImmuneLeftBase / m_fPainLeftBase
+    alive = true;
+    deathReason = '';
+    private readonly unmodeledFieldsNoted = new Set<string>();
     readonly revealedHexes = new Set<string>();
     readonly mapLabels = new Map<string, string>();
     readonly teleportTrail: { x: number; y: number }[] = [];
@@ -80,6 +89,7 @@ export class EncounterEngine {
     startHex = { x: 20, y: 164 };
     world: WorldSession | null = null;
     money = 0;
+    morale = 0; // Creature.m_fMorale numeric var
     hex = { x: 0, y: 0 };
     date = { year: 2064, month: 9, day: 14, hour: 6 };
     currentEvent = 0;
@@ -106,10 +116,28 @@ export class EncounterEngine {
             message: (text, color) => this.message(text, color),
             noteUnsupported: (text) => (this.world ? this.noteWorldUnsupported(text) : this.noteUnsupported(text)),
             onInventoryChanged: () => this.onInventoryChanged(),
+            onWoundSlotEquipChange: (slotIndex, item, add) => this.applyWoundItemEquipConditions(slotIndex, item, add),
         };
         this.inv = new InventorySystem((id) => this.data.items.get(id), invHost);
+        this.condEngine = new CreatureConditionEngine(
+            { conditions: this.conditions, startMs: this.conditionStartMs, immunities: this.immunities },
+            {
+                data: this.data,
+                getNowMs: () => this.gameNowMs(),
+                applyFields: (id, sign, rng) => this.wounds.applyConditionFieldEffects(id, sign, rng),
+                onUnsupportedEffect: (cid, detail) => this.noteConditionSideEffectOnce(cid, detail),
+                applyArmorWound: (params, positive) => this.wounds.armorWound(params, positive),
+                onConditionFatal: (cid) => this.markPlayerDead(`致命条件 ${cid}`),
+                announceCondition: (cid) => {
+                    const d = this.data.conditions.get(cid);
+                    if (!d) return;
+                    const colors = [0xffffff, 0xff5d37, 0x00ff00, 0xffc600];
+                    this.message(d.desc.replace(/<us>/gi, this.playerName), colors[d.colorIndex] ?? 0xffffff);
+                },
+            },
+        );
         this.wounds = new WoundSystem({
-            addCondition: (id) => this.addCondition(id),
+            addCondition: (id, opts) => this.addCondition(id, opts),
             removeCondition: (id) => this.removeCondition(id),
             hasCondition: (id) => (this.conditions.get(id) ?? 0) > 0,
             getConditionDesc: (id) => this.data.conditions.get(id)?.desc ?? '',
@@ -133,6 +161,24 @@ export class EncounterEngine {
             noteUnsupported: (text) => (this.world ? this.noteWorldUnsupported(text) : this.noteUnsupported(text)),
             onWoundsChanged: () => this.onWoundsChanged(),
             ownerName: () => this.playerName,
+            getConditionDef: (id) => this.data.conditions.get(id),
+            gameNowMs: () => this.gameNowMs(),
+            applyCreatureField: (field, delta) => this.applyCreatureField(field, delta),
+            hasWoundSocketedItem: (woundId) => this.inv.slotItems(woundId).length > 0,
+            removeWoundDressing: (woundId, reason) => this.itemUse.removeWoundDressingRetained(woundId, reason),
+            socketGeneratedOnWound: (woundId, defId) => this.itemUse.socketGeneratedOnWound(woundId, defId),
+            onOwnerUpdateStatus: () => { if (this.world) this.world.updateStatus(); },
+            equipDegradeInSlot: (slotIndex, amount) => this.equipDegradeInSlotForArmor(slotIndex, amount),
+        });
+        this.itemUse = new ItemUseSystem(this.data, this.inv, this.wounds, {
+            aliveFlag: () => this.alive,
+            captureMedicalState: () => this.captureMedicalState(),
+            restoreMedicalState: (snap) => this.restoreMedicalState(snap),
+            afterMedicalChange: () => this.afterMedicalChange(),
+            noteMedicalUnsupported: (text) => (this.world ? this.noteWorldUnsupported(text) : this.noteUnsupported(text)),
+            onWoundDressingRetainedMessage: (text) => this.message(text, 0xffc600),
+            worldHexKey: () => (this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey()),
+            activeConditionCount: (id) => this.conditions.get(id) ?? 0,
         });
         this.initState();
         const opening = this.findOpeningEncounter();
@@ -225,24 +271,145 @@ export class EncounterEngine {
         );
     }
 
-    addCondition(id: number): void {
+    addCondition(id: number, opts?: { announce?: boolean; rng?: () => number }): void {
         if (id <= 0) return;
-        const next = (this.conditions.get(id) ?? 0) + 1;
-        this.conditions.set(id, next);
-        const def = this.data.conditions.get(id);
-        // PlayerCondition.ApplyEffects runs when stacked reaches 1 or condition is stackable.
-        if (def && (next === 1 || def.stackable)) this.wounds?.applyConditionFieldEffects(id, 1);
-        if (this.world) this.world.onExternalConditionsChanged();
+        this.condEngine.add(id, opts);
+        this.afterConditionBatch();
     }
 
-    removeCondition(id: number): void {
-        const current = this.conditions.get(id) ?? 0;
-        if (current <= 1) this.conditions.delete(id);
-        else this.conditions.set(id, current - 1);
-        const def = this.data.conditions.get(id);
-        const remaining = this.conditions.get(id) ?? 0;
-        if (def && (remaining === 0 || def.stackable)) this.wounds?.applyConditionFieldEffects(id, -1);
-        if (this.world) this.world.onExternalConditionsChanged();
+    removeCondition(id: number, opts?: { rng?: () => number }): void {
+        if (id <= 0) return;
+        this.condEngine.remove(id, opts);
+        this.afterConditionBatch();
+    }
+
+    private afterConditionBatch(): void {
+        if (this.condEngine.batchDepth > 0) return;
+        if (this.world) {
+            this.world.onExternalConditionsChanged();
+            this.world.updateStatus();
+        }
+    }
+
+    private afterMedicalChange(): void {
+        if (this.world) {
+            this.world.onExternalConditionsChanged();
+            this.world.updateStatus();
+        }
+    }
+
+    gameNowMs(): number {
+        const d = this.date;
+        return Date.UTC(d.year, d.month - 1, d.day, d.hour);
+    }
+
+    // Immediate non-stat Creature fields (stat modifiers are handled by computePlayerStats).
+    applyCreatureField(field: string, delta: number): boolean {
+        if (!field) return true;
+        if (field === 'fFoodDebt') { this.vitals.foodDebt += delta; return true; }
+        if (field === 'fWaterDebt') { this.vitals.waterDebt += delta; return true; }
+        if (field === 'fSleepDebt') { this.vitals.sleepDebt += delta; return true; }
+        if (field === 'fCoreTemp') { this.vitals.coreTemp += delta; return true; }
+        if (field === 'm_fBloodLeftBase') { this.vitalsBase.blood += delta; return true; }
+        if (field === 'm_fImmuneLeftBase') { this.vitalsBase.immune += delta; return true; }
+        if (field === 'm_fPainLeftBase') { this.vitalsBase.pain += delta; return true; }
+        if (field === 'm_fMovesLeft') {
+            if (this.world) { this.world.movesLeft += delta; return true; }
+            if (!this.unmodeledFieldsNoted.has(field)) {
+                this.unmodeledFieldsNoted.add(field);
+                this.noteUnsupported('条件字段 m_fMovesLeft 在世界地图外未持久存储（仅记录）');
+            }
+            return false;
+        }
+        if (field === 'Money') { this.money += delta; return true; }
+        if (field === 'm_fMorale') { this.morale += delta; return true; }
+        if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
+        if (field === 'Crippled') {
+            if (!this.unmodeledFieldsNoted.has(field)) {
+                this.unmodeledFieldsNoted.add(field);
+                this.noteUnsupported('条件字段 Crippled 已用于手臂失能搜寻限制，但持物掉落与腿部移动力副作用未完整建模');
+            }
+            return true;
+        }
+        if (!this.unmodeledFieldsNoted.has(field)) {
+            this.unmodeledFieldsNoted.add(field);
+            this.noteUnsupported(`条件字段 ${field} 的直接副作用未完整建模`);
+        }
+        return false;
+    }
+
+    private noteConditionSideEffectOnce(cid: number, detail: string): void {
+        const key = `cond-side:${cid}:${detail}`;
+        if (this.unmodeledFieldsNoted.has(key)) return;
+        this.unmodeledFieldsNoted.add(key);
+        const text = `条件 ${cid} 的效果/字段未实现已跳过: ${detail}`;
+        if (this.world) this.noteWorldUnsupported(text);
+        else this.noteUnsupported(text);
+    }
+
+    markPlayerDead(reason: string): void {
+        if (!this.alive) return;
+        this.alive = false;
+        this.deathReason = reason;
+        this.message(`你 死亡（${reason}）。原版 KillCreature/CheckPlayerDeath 触发；EndGame 结算画面未移植，后续操作已安全停止。`, 0xff5d37);
+        const msg = `玩家死亡已发生(${reason})：EndGame 死亡结算未移植，已安全阻断世界移动/回合/搜寻/医疗`;
+        this.noteUnsupported(msg);
+        if (this.world) this.noteWorldUnsupported(msg);
+    }
+
+    private applyWoundItemEquipConditions(slotIndex: number, item: ItemInstance, add: boolean): void {
+        const w = this.wounds.getWound(slotIndex);
+        if (!w) return;
+        for (const entry of item.def.equipConditions) {
+            if (entry.slot !== slotIndex) continue;
+            let c = entry.condition;
+            if (!add) c = -c;
+            if (c > 0) this.wounds.addWoundCondition(w, c);
+            else if (c < 0) this.wounds.removeWoundCondition(w, -c);
+        }
+        if (this.world) this.world.updateStatus();
+    }
+
+    // PlayerCondition.Update loop for WorldSession.playerEndTurn (hours > 0).
+    onCreatureEndTurnConditions(_hours: number, rng: () => number): void {
+        this.condEngine.updateAll(this.gameNowMs(), rng);
+        this.afterConditionBatch();
+    }
+
+    degradeWoundEquipmentForTurn(hours: number, rng: () => number): void {
+        const n = this.itemUse.degradeWoundEquipment(hours, rng);
+        if (n > 0) this.afterConditionBatch();
+        this.inv.snapshot();
+        if (this.world) this.world.updateStatus();
+    }
+
+    private equipDegradeInSlotForArmor(slotIndex: number, amount: number): void {
+        // GUIInventoryWound.Damage calls _loc13_.EquipDegrade(amount) on the overlap slot item.
+        for (const uid of this.inv.slotItems(slotIndex)) {
+            const inst = this.inv.items.get(uid);
+            if (!inst || inst.slotIndex == null) continue;
+            let nd = inst.durability - inst.def.degradePerEquipHour * amount;
+            if (!Number.isFinite(nd)) nd = 1;
+            if (nd < 0) nd = 0;
+            inst.durability = nd;
+            if (inst.durability <= 0) this.itemUse.replaceDegradedGuaranteed(inst.uid, 0, Math.random);
+        }
+    }
+
+    applyPointerConditionFields(id: number, sign: number): void {
+        this.wounds.applyConditionFieldEffects(id, sign);
+    }
+
+    useItemNew(uid: number, targetSlot: number, opts: { rng?: () => number } = {}): UseOutcome {
+        return this.itemUse.useItemNew(uid, targetSlot, opts);
+    }
+
+    dressWound(uid: number, woundId: number): DressOutcome {
+        return this.itemUse.dressWound(uid, woundId);
+    }
+
+    undressWoundToGround(uid: number): ReturnType<ItemUseSystem['undressWoundToGround']> {
+        return this.itemUse.undressWoundToGround(uid, this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey());
     }
 
     private onInventoryChanged(): void {
@@ -333,6 +500,175 @@ export class EncounterEngine {
 
     debugEnterEncounterForTest(id: number, selectedForRemoval: { id: string; count: number; uid?: number }[]) {
         this.enterEncounter(id, { selectedForRemoval });
+    }
+
+    captureMedicalState() {
+        return {
+            conditions: [...this.conditions.entries()],
+            startMs: [...this.conditionStartMs.entries()],
+            immunities: [...this.immunities],
+            vitals: { ...this.vitals },
+            vitalsBase: { ...this.vitalsBase },
+            money: this.money,
+            morale: this.morale,
+            alive: this.alive,
+            deathReason: this.deathReason,
+            messages: [...this.messages],
+            unsupported: [...this.unsupported],
+            unsupportedWorld: [...this.unsupportedWorld],
+            worldMovesLeft: this.world ? this.world.movesLeft : null,
+        };
+    }
+
+    restoreMedicalState(snap: unknown): void {
+        const s = snap as ReturnType<EncounterEngine['captureMedicalState']>;
+        this.conditions.clear();
+        for (const [k, v] of s.conditions) this.conditions.set(k, v);
+        this.conditionStartMs.clear();
+        for (const [k, v] of s.startMs) this.conditionStartMs.set(k, v);
+        this.immunities.clear();
+        for (const v of s.immunities) this.immunities.add(v);
+        Object.assign(this.vitals, s.vitals);
+        Object.assign(this.vitalsBase, s.vitalsBase);
+        this.money = s.money;
+        this.morale = s.morale;
+        this.alive = s.alive;
+        this.deathReason = s.deathReason;
+        this.messages.splice(0, this.messages.length, ...s.messages);
+        this.unsupported.splice(0, this.unsupported.length, ...s.unsupported);
+        this.unsupportedWorld.splice(0, this.unsupportedWorld.length, ...s.unsupportedWorld);
+        if (this.world && s.worldMovesLeft != null) this.world.movesLeft = s.worldMovesLeft;
+    }
+
+    // ---- Stage 7 medical / probe test helpers (real engine paths, no fake state) ----
+    debugUseItemNew(uid: number, targetSlot: number): UseOutcome {
+        return this.itemUse.useItemNew(uid, targetSlot, { rng: Math.random });
+    }
+
+    debugDressWound(uid: number, woundId: number): DressOutcome {
+        return this.itemUse.dressWound(uid, woundId);
+    }
+
+    debugUndressWoundToGround(uid: number) {
+        return this.undressWoundToGround(uid);
+    }
+
+    canUseItemOnSlot(uid: number, targetSlot: number): boolean {
+        return this.itemUse.canUseOnSlot(uid, targetSlot);
+    }
+
+    preflightUseItem(uid: number, targetSlot: number) {
+        return this.itemUse.preflightUse(uid, targetSlot);
+    }
+
+    debugCanUseOnSlot(uid: number, targetSlot: number): boolean {
+        return this.canUseItemOnSlot(uid, targetSlot);
+    }
+
+    debugCreateItemForTest(defId: string, count = 1): number[] {
+        return this.inv.createInstance(defId, count).map((i) => i.uid);
+    }
+
+    debugSetWoundFieldsForTest(woundId: number, patch: { cut?: number; blunt?: number; bleed?: number; infection?: number; pain?: number; staunched?: boolean }): boolean {
+        const w = this.wounds.getWound(woundId);
+        if (!w) return false;
+        if (patch.cut !== undefined) w.cut = patch.cut;
+        if (patch.blunt !== undefined) w.blunt = patch.blunt;
+        if (patch.bleed !== undefined) w.bleed = patch.bleed;
+        if (patch.infection !== undefined) w.infection = patch.infection;
+        if (patch.pain !== undefined) w.pain = patch.pain;
+        if (patch.staunched !== undefined) w.staunched = patch.staunched;
+        w.healed = !(w.cut > 0 || w.blunt > 0 || (!w.staunched && w.bleed > 0) || w.infection > 0 || w.pain > 0);
+        this.onWoundsChanged();
+        if (this.world) this.world.updateStatus();
+        return true;
+    }
+
+    debugWoundEndTurnOneForTest(woundId: number, hours = 1, rng?: () => number): { bloodLoss: number; immuneLoss: number; healed: boolean } | null {
+        const w = this.wounds.getWound(woundId);
+        if (!w) return null;
+        const res = this.wounds.endTurnOne(w, hours, this.gameNowMs(), rng ?? Math.random);
+        if (this.world) this.world.updateStatus();
+        return res;
+    }
+
+    debugSocketItemDefOnWoundForTest(defId: string, woundId: number): { ok: boolean; uid?: number; message?: string } {
+        const created = this.inv.createInstance(defId, 1);
+        if (created.length === 0) return { ok: false, message: '物品定义不存在 ' + defId };
+        const inst = created[0];
+        // Direct SocketItem on wound slot: use inventory moveToSlot so equip conditions
+        // apply to creature and wound exactly like SocketItem.
+        const res = this.inv.moveToSlot(inst.uid, woundId);
+        if (!res.ok) {
+            this.inv.discardGenerated([inst.uid]);
+            return { ok: false, message: res.message };
+        }
+        if (this.world) this.world.updateStatus();
+        return { ok: true, uid: inst.uid };
+    }
+
+    debugItemUseForTest(itemId: string, slotIndex: number, useItemOnly = false): { ok: boolean; uid: number; message?: string } {
+        const created = this.inv.createInstance(itemId, 1);
+        if (created.length === 0) return { ok: false, uid: 0, message: '物品定义不存在 ' + itemId };
+        const inst = created[0];
+        if (useItemOnly) {
+            // Direct GUIInventorySlot.UseItem / GUIInventoryWound.UseItem without consumption (probe calls).
+            if (slotIndex >= 100 && slotIndex <= 116 && this.wounds.getWound(slotIndex)) {
+                this.wounds.useItemOnWound(this.wounds.getWound(slotIndex)!, inst.def.useConditions);
+            } else {
+                this.wounds.useItemOnCreatureSlot(inst.def.useConditions, slotIndex);
+            }
+            // Probe GetItem instances are never placed anywhere; remove cleanly from tracking.
+            this.inv.discardGenerated([inst.uid]);
+            this.afterConditionBatch();
+            return { ok: true, uid: inst.uid };
+        }
+        // Place on ground so it has a real location, then run UseItemNew (consumes/degrades it).
+        const g = this.inv.groundContainer(this.hexKey(), true)!;
+        this.inv.moveToContainer(inst.uid, g.uid, { auto: true });
+        const r = this.itemUse.useItemNew(inst.uid, slotIndex);
+        return { ok: r.ok, uid: inst.uid, message: r.message };
+    }
+
+    afterMedicalChangeForProbe(): void {
+        this.afterMedicalChange();
+    }
+
+    debugAdvanceWorldTurnsForTest(hours: number): void {
+        this.initWorld().advanceTurnForTest(hours);
+        if (this.world) this.world.updateStatus();
+    }
+
+    debugAdvanceDateHoursForTest(hours: number): void {
+        const ms = this.gameNowMs() + hours * 3600000;
+        const d = new Date(ms);
+        this.date = { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours() };
+    }
+
+    debugUpdateOneConditionForProbe(id: number, nowMs: number, rng: () => number): void {
+        this.condEngine.updateOneForProbe(id, nowMs, rng);
+        this.afterConditionBatch();
+    }
+
+    debugTimedConditionUpdateForTest(elapsedHours: number, rng?: () => number): { expired: number[]; transitioned: number[] } {
+        const res = this.condEngine.updateAll(this.gameNowMs() + elapsedHours * 3600000, rng ?? Math.random);
+        this.afterConditionBatch();
+        return res;
+    }
+
+    debugConditionRemainingHours(id: number): number | null {
+        const start = this.conditionStartMs.get(id);
+        const def = this.data.conditions.get(id);
+        if (start == null || !def || !this.conditions.has(id)) return null;
+        return def.duration - (this.gameNowMs() - start) / 3600000;
+    }
+
+    debugDamageWoundForTest(woundId: number, blunt: number, cut: number, rng?: () => number): boolean {
+        const w = this.wounds.getWound(woundId);
+        if (!w) return false;
+        this.wounds.damageOnSlot(w, blunt, cut, rng ?? Math.random, { param6: true });
+        if (this.world) this.world.updateStatus();
+        return true;
     }
 
     debugInventoryInvariants(): string[] {
@@ -754,6 +1090,14 @@ export class EncounterEngine {
             groundContainers: this.inv.snapshot().ground,
             wounds: this.wounds.snapshot(),
             vitals: { ...this.vitals },
+            vitalsBase: { ...this.vitalsBase },
+            alive: this.alive,
+            deathReason: this.deathReason,
+            immunities: [...this.immunities].sort((a, b) => a - b),
+            conditionTimers: [...this.conditionStartMs.entries()].map(([id, start]) => {
+                const d = this.data.conditions.get(id);
+                return { id, remainingHours: d ? d.duration - (this.gameNowMs() - start) / 3600000 : 0, duration: d?.duration ?? 0 };
+            }).filter((t) => t.duration > 0),
             lastInventoryFailure: this.inv.lastFailure ? { ...this.inv.lastFailure } : null,
             unplacedItems: [...this.inv.unplaced],
             healPerHour: (() => {
@@ -761,6 +1105,7 @@ export class EncounterEngine {
                 return st.m_fHealPerHour + st.m_fHealPerHourMod;
             })(),
             money: this.money,
+            morale: this.morale,
             hex: { ...this.hex },
             date: { ...this.date },
             currentEvent: this.currentEvent,
@@ -786,8 +1131,8 @@ export class EncounterEngine {
             unsupported: [...this.unsupported],
             currentConditionsSatisfied: active,
             limitations: [
-                '伤口模型已实现 GUIInventoryWound 的切割/擦伤/感染/流血/疼痛与逐回合愈合、失血/免疫/耐痛与条件阈值；包扎/夹板/治疗物品/手术/死亡结算未实现',
-                '物品已改为独立 ItemInstance(uid)：地面/装备槽/容器容量与拖放/穿卸/自动拿起已实现；物品耐久与时间降解、充能、堆叠合并、右键使用/丢弃菜单、制作与交易未实现',
+                '伤口模型与基础医疗：17 部位切割/擦伤/感染/流血/疼痛/阈值、逐回合愈合，以及绷带/脏布/夹板装备到伤口槽、清洗消毒使用、止痛药/抗生素/纳米箱(211槽)、条件时效与后续转换、伤口装备磨损；复杂手术/战斗治疗/死亡EndGame画面未实现',
+                '物品为独立 ItemInstance(uid)：容量/拖放/穿卸/自动拿起及条件性使用已实现；bDegrade=1 充能使用放电、反向充能、手动堆叠合并/旋转、制作/交易未实现（使用路径预检拒绝）',
                 '世界地图已实现地形随机化/视野/移动/行动点/回合/天气温度、地块初始地面宝物与搜寻点刷新、搜寻事件与掉落/事故结算；随机剧情/战斗世界遭遇、AI生物与跨日补货仍未实现',
                 '含合成材料(ingredient)的响应规则未实现，会记录到 unsupported',
                 '冷冻机构链内不变更日期；离开机构后由世界地图 EndPlayerTurn 推进时间',

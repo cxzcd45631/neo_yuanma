@@ -10,8 +10,9 @@
 3. **第三阶段**：通用遭遇引擎与事件链，从事件 2 可一直交互推进到**离开盖吉斯人体冷冻机构**。
 4. **第四阶段**：离开设施后进入**真实可交互世界地图**（`PlayState`/`MapUtils`/`FlxHexmap`/`Creature`/`WeatherNode`/`DM` 对应规则）：真实 `maps.xml` 地形随机化与渲染、起点/传送与事件揭露、视野/探索/时间带换图、相邻移动与非法移动、行动点/奔跑/隐匿/侦查、结束回合与日期/天气/时间推进、原版 HUD/消息窗/攻击面板/天气图标布局、跨界面状态保持；未实现的世界遭遇会**阻止继续结算并明确提示**。
 5. **第五阶段**：把合并计数的物品/地面状态重构为**独立 `ItemInstance`（uid）**，实现地面/装备槽/容器容量、拾取/放下/穿卸/拖放/交换/整理、右键放下与双击自动装备、负重与非法操作安全拒绝；按 `GUIInventoryWound`/`Creature` 实现**开场伤口模型**（条件 67/69/75 的 `WoundCut`/`WoundBruise` 实际致伤、17 个身体部位、逐回合感染/愈合/流血/疼痛/失血/免疫/耐痛、条件阈值），并提供原版 `GUIInventory` 物品面板与角色/健康面板用于查看与拖放交互。
-6. **第六阶段（本轮）**：修复物品消耗/移除的原子性与指定 uid 语义；实现原版宝物表 `TreasureGroup.GenerateTreasure`（容器内容物、`bSuppress`/`bNested`/`bIdentify`、初始随机磨损、堆叠分组、报纸/配方提示/营地模板物品）与**地块初始地面战利品生成**、可见地块搜寻点池（`m_vScavengeItems`）刷新；实现世界地图搜寻（`btnScavenge`/E → 事件 42 选点/教程图文 → TYPE_SCAVENGE 事件及 1327 等中间普通事件 → `HandleScavengeResponse` 概率预览/工具技能加成/事故/保底与掉落/引怪提示/条件 99 扣 AP/工具放电与磨损替换 → 结果事件 → 返回地图），并提供原版坐标与 `GUITintBar` 风格搜寻条的搜寻面板。
-7. 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
+6. **第六阶段**：修复物品消耗/移除的原子性与指定 uid 语义；实现原版宝物表 `TreasureGroup.GenerateTreasure`（容器内容物、`bSuppress`/`bNested`/`bIdentify`、初始随机磨损、堆叠分组、报纸/配方提示/营地模板物品）与**地块初始地面战利品生成**、可见地块搜寻点池（`m_vScavengeItems`）刷新；实现世界地图搜寻（`btnScavenge`/E → 事件 42 选点/教程图文 → TYPE_SCAVENGE 事件及 1327 等中间普通事件 → `HandleScavengeResponse` 概率预览/工具技能加成/事故/保底与掉落/引怪提示/条件 99 扣 AP/工具放电与磨损替换 → 结果事件 → 返回地图），并提供原版坐标与 `GUITintBar` 风格搜寻条的搜寻面板。
+7. **第七阶段（本轮）**：在真实 `ItemInstance`、伤口与世界状态上实现**角色/健康面板医疗交互与基础物品使用**：完整 `PlayerCondition` 层数/一次性永久条件（`bPermanent` 不进 `aCurrentStates`）/计时器重置/堆叠与到期 `vIDNext` 转换/阈值与 `aEffects`（`SetImmunity`/`ChainCondition`/`ArmorWound`）与 `m_vImmunities` 免疫表；伤口槽（100–116）穿卸包扎/脏布/夹板与双侧装备条件、伤口清洗/消毒使用与槽 211 口服/全身使用严格分离；右键原版上下文菜单（Use 按 `ListUsableItems` 判定显示，Take 走拿取/放下）；部位选择、伤口状态与可用医疗操作按钮、消耗/放电/磨损/损坏替换与失败原子回滚；死亡安全阻断。
+8. 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
 
@@ -20,7 +21,7 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶段 + 7 第二阶段 + 4 第三阶段 + 7 第四阶段 + 5 第五阶段 + 7 第六阶段
+npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶段 + 7 第二阶段 + 4 第三阶段 + 7 第四阶段 + 5 第五阶段 + 7 第六阶段 + 8 第七阶段
 ```
 
 - `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
@@ -51,8 +52,9 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 | `src/world-session.ts` | 世界地图运行状态：起点/传送轨迹与 `RevealHex`、视野/迷雾、移动拒绝与费用、AP/预备行动点/奔跑/隐匿/侦查、`EndPlayerTurn(1)`+`EndDMTurn`、日期/天气/时间带换图、饥饿/口渴/睡眠/体温/状态阈值、`RandomizeEncounters`、真实地形/条件/日期的触发检查与未实现遭遇阻塞、状态快照数据 |
 | `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel` |
 | `src/inventory.ts` | 独立 `ItemInstance` 模型：uid/def/耐久/内容物/父容器/偏移/槽位深度；按地块地面容器 `93.4`、装备槽允许深度与携带标记、`AcceptsItem` 格式/容量/同 ID/嵌套、`TestItemInCapBox`/`FindSpaceInCapBox`（20px 网格）、`TestItemInSocket`、穿卸/交换/自动装备/右键放下/整理/销毁；重量与负重动态计算；容量失败/未放置保留实例并报告 |
-| `src/wounds.ts` | `GUIInventoryWound`/`Creature.CauseWound` 模型：17 个伤口槽定义（由 `GUIInventory.as` 生成的 `generated/wound-slots.json`）、`GetWoundLocation`、`Damage`、逐回合 `EndTurn`、阈值条件 `ApplyConditionThresholds`、流血/感染/疼痛/失血/免疫/耐痛、图像与描述索引、快照 |
-| `src/inventory-panel.ts` | `GUIInventory` `PANEL_ITEMS`/`PANEL_HEALTH` 界面：GUIBG 缩放背景、GUIGrid 地面/装备容器网格、按需加载的 x2 收纳/装备/伤口原图、身体槽位透明像素边界命中、拖放/双击/右键/整理按钮、物品与伤口 Tooltip、条件列表、医疗天赋健康条/警告、原版坐标快照 |
+| `src/medical.ts` | `CreatureConditionEngine`（`PlayerCondition.ApplyConditionEffects`/`RemoveConditionEffects`/`Update` 的 `m_nStacked` 层数、`bPermanent` 一次性效果、`bResetTimer`/`m_objDate` 计时、`bRemoveAll`/`bStackable`、`vIDNext`/`vChanceNext` 转换游标规则、`aThresholds` 及 `aEffects`）与 `ItemUseSystem`（`ListUsableItems`、`UseItemNew` 预检 + 快照原子回滚、`UseDegrade`/`Discharge`/`ReplaceDegradedItem`、伤口槽装备/卸下/损坏替换与穿戴磨损）；`isCreatureConditionFullySupported` 预检支持集合 |
+| `src/wounds.ts` | `GUIInventoryWound`/`Creature.CauseWound` 模型：17 个伤口槽定义（由 `GUIInventory.as` 生成的 `generated/wound-slots.json`）、`GetWoundLocation`、`Damage`、逐回合 `EndTurn`、阈值条件 `ApplyConditionThresholds`、流血/感染/疼痛/失血/免疫/耐痛、图像与描述索引、快照；第七阶段补充伤口自身条件包 `aCurrentStates`（`Bandaged`/`Splinted`/`Infected`/`Disinfected`/`m_fPain`/`ApplyCutDamage`/`ApplyBluntDamage`）、单部位 `Damage`/`EndTurn`、`CleanAndDress` 与衣物 `ArmorWound` 减伤/`overlap` 装备磨损 |
+| `src/inventory-panel.ts` | `GUIInventory` `PANEL_ITEMS`/`PANEL_HEALTH` 界面：GUIBG 缩放背景、GUIGrid 地面/装备容器网格、按需加载的 x2 收纳/装备/伤口原图、身体槽位透明像素边界命中、拖放/双击/右键/整理按钮、物品与伤口 Tooltip、条件列表、医疗天赋健康条/警告、原版坐标快照；第七阶段健康面板注册全部 17 个互不重叠部位槽位目标、点选部位、显示选中伤口详情与可用医疗操作按钮、拖放药品到部位按 `vUseSlots`/`vEquipSlots` 分流使用或装备、右键原版上下文菜单按钮与输入消费防穿透 |
 | `src/assets.ts` | 菜单/技能/遭遇/世界地图/HUD/消息窗/天气原图缓存；按需加载 `/img/*.png` 原图纹理与 alpha 边界缓存（物品/伤口/身体部件） |
 | `src/ui-kit.ts` | GUIValues 访问、网格裁切、Tooltip |
 | `src/main.ts` | 状态机 `loading → menu → newgame → encounter → world → menu/newgame`；测试接口 `window.__neoPort`（含 `clickWorldButton`、调试条件、`worldCore` 参考数据验证） |
@@ -62,7 +64,8 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 | `test/stage2.test.mjs` | 7 项技能选择/遭遇 2 入口/随机测试 |
 | `test/stage3.test.mjs` | 4 项冷冻机构事件链/分支/副作用/进入世界地图测试 |
 | `test/stage4.test.mjs` | 7 项世界地图测试（真实地图/布局参考、原版 clock/terrainSample/sight 对照、相邻与非法移动、回合/AP/时间与未实现遭遇阻塞、侦查/奔跑/隐匿、状态传递与重置、低光条件 109） |
-| `test/stage5.test.mjs` | 5 项物品/伤口测试（开场伤口对照 `actions.json` 逐回合变化、条件 75 擦伤、独立实例与拖放/穿卸/右键/双击/非法槽位、容器容量/叠穿/负重/交换、地面容量与未放置实例保留） |
+| `test/stage5.test.mjs` | 5 项物品/伤口测试（开场伤口对照 `actions.json` 逐回合变化、条件 75 擦伤、独立实例与拖放/穿卸/右键上下文菜单/双击/非法槽位、容器容量/叠穿/负重/交换、地面容量与未放置实例保留） |
+| `test/stage7.test.mjs` | 8 项医疗/条件/健康面板交互测试（见第七阶段第 5 节） |
 
 ## 本轮审核修复
 
@@ -179,7 +182,7 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 ### 本阶段明确未实现/不支持（不伪装结算）
 - 触发器驱动的世界遭遇（战斗/剧情/对话等面板结算）未实现：触发器真实评估并在命中时**阻止继续结算**（第六阶段的地块搜寻 `btnScavenge` 是独立 `PlayerScavenge` 入口，不走 `EncounterCheck` 触发器，已单独实现，见第六阶段）。
 - 健康/伤口数值：第四阶段初版仅保留条件标记；**第五阶段已补充真实伤口模型**（条件 67/69/75 的 `WoundCut`/`WoundBruise` 致伤、逐回合感染/愈合/流血/失血/疼痛及 HUD 伤势条/休养按钮）。包扎/夹板/治疗物品/手术/死亡结算仍未实现，见第五阶段。
-- 代谢/体温仅实现 `Creature.EndTurn` 中的食/水/睡眠债务、`Exposure` 体温公式、AP 预备公式以及 `UpdateStatus` 的饥饿/口渴/睡眠/负重/核心温度阈值条件；不含进食/饮水物品使用效果、条件 `fFoodDebt/fWaterDebt` 瞬时修饰、条件持续时间 `PlayerCondition.Update` 到期/后续转换、死亡与游戏结束界面。
+- 代谢/体温仅实现 `Creature.EndTurn` 中的食/水/睡眠债务、`Exposure` 体温公式、AP 预备公式以及 `UpdateStatus` 的饥饿/口渴/睡眠/负重/核心温度阈值条件；（进食/饮水 `UseItem`、条件 `fFoodDebt/fWaterDebt` 等瞬时修饰与 `PlayerCondition.Update` 条件持续时间/后续转换已在第七阶段实现；死亡仅做安全阻断，EndGame 界面仍未实现。）
 - 物品：第五阶段实现了独立实例、地面/装备/容器容量、拾取/放下/穿卸/拖放/交换/整理与重量；第五阶段初版未实现内容物自动生成/搜寻点生成；**第六阶段已补充宝物表 `nTreasureID` 内容物生成、搜寻工具 `Discharge`/`UseDegrade`/`EquipDegrade`/`ReplaceDegradedItem` 与地块初始地面宝物、搜寻点 `m_vScavengeItems` 刷新与搜寻面板**（详见第六阶段）。仍未实现全局逐时 `TimeDegrade`、物品右键使用/制作/Shop 补货（跨日仅记录 807）与拖拽堆叠合并 UI；地图格上的 `IcoSearch`/`IcoLoot` 小图标仍未绘制。
 - 生物与遭遇触发后的世界系统：AI 生物 `Populate/UpdateCreatures/CreateTension`、`RestockShops`、战场/阵营/侦测生物等未实现（地图不生成狗人等生物，截图与原版 map2 的狗人差异即来源）。
 - 天气粒子（雨/雪 VFX）与声音（`WeatherNode.UpdateSounds`、环境音）未实现；`SkyRain/SkySnow` 仅图标状态。
@@ -196,7 +199,7 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - **容量/适配/放置**：`CapacityPixel = Item.zoom(2) * 10 = 20px`；物品收纳尺寸取 `vImageList` 对应 `vImageUsage` 的 stored 索引、经 `x2_` PNG 头部尺寸得到（如 78.4 病服 stored 60×40、1.0 录像带 20×40、16.1 尸体 280×120、78.7 卫衣容量 2×3 格=40×60）。`ItemInstance.AcceptsItem` 检查内容物格式 `aContentIDs`、禁止自嵌套、同 ID 按 `bRigidContainer`/已有内容规则拒绝。显式 drop 位置按 `CapacityPixel` 取整，`TestItemInCapBox` 拒绝越界或与其它子实例矩形重叠；自动放置 `FindSpaceInCapBox` 与源码一致以 y 外层、x 内层、步长 20 扫描首个可放置格。`TestItemInSocket` 支持空槽 `CAN_SOCKET` 与已占且未 `bSocketLocked` 的 `CAN_SOCKET_SWAP`；交换时旧装备先无损移到来源（地面/容器/槽位），放不下则完整回滚，不丢物品。容器的容量框在装备槽位显示在 `GUIInventory.Body.CapTorso` 等原版坐标（卫衣在 (490,170) 40×60 格）并支持把物品拖入。
 - **拾取/放下/拖放/整理**：
   - 拖拽：从槽位/地面/容器拾起物品，跟随光标的虚影使用**收纳图像尺寸**（`UnSocketItem→SwapImage` 后如病服由 484×600 切为 60×40），落点按物品左上角计算；放入地面/容器失败（超界/重叠/格式不符/空间不足）显示明确消息并保持原槽/原偏移不变。
-  - 右键 `ContextTakeDrop` 简化实现：地面物品→按 `vInvCategories` 顺序自动穿/放到首个可接受且空余的槽位（`AddItemToSlot` 只接受 `CAN_SOCKET`，已占槽尝试放入该槽当前物品容量，否则保持地面）；已携带物品→自动寻找地面空位放下。
+  - 第五阶段初版右键 `ContextTakeDrop` 简化（**已由第七阶段右键原版上下文菜单 Take 按钮取代**）：地面物品→按 `vInvCategories` 顺序自动穿/放到首个可接受且空余的槽位（`AddItemToSlot` 只接受 `CAN_SOCKET`，已占槽尝试放入该槽当前物品容量，否则保持地面）；已携带物品→自动寻找地面空位放下。
   - 双击：与右键相同的 Take/Drop 行为；`GUIInventory.update` 双击触发 `ContextTakeDrop`。
   - `CompareItems` 按 `width+height` 降序 + `FindSpaceInCapBox` 实现地面容量框整理按钮（`btn_inv_sort.png`）。
   - 所有非法操作返回 `{ok:false, reason, message}` 并通过世界消息日志提示，同时记录 `state.lastInventoryFailure`；不会删除/合并/丢失实例。
@@ -221,9 +224,9 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 5. **地面容量与未放置**：4 个 16.1 依次自动占据 (0,0)/(0,120)/(0,240)/(0,360)；此时拖病服到地面任意点因重叠/空间不足被拒，仍穿在身上且条件 19 保持；再生成第 5 个 16.1 无法放置——保留为 `unplaced` 独立实例（uid、位置 `none`、进入 `items` 与 `inventory.unplaced`），消息「地面没有足够空间放置 尸体。」与 `world.unsupported` 记录，地面仍为 4 具，不合并/不丢失。
 
 ### 本阶段明确未实现/不支持（安全阻止或保留实例）
-- **物品**：不实现堆叠合并/拆分（`nStackLimit>1` 的物品仍按独立实例逐个寻找空间，不合并计数）；不实现旋转（A/D/滚轮/右键旋转），所有物品 angle=0；不实现右键上下文菜单的可视按钮（Take/Use/Delete/Craft/Pad），右键直接执行 Take/Drop，使用/摧毁/制作未实现并保持原状态；不实现物品使用效果、耐久消耗、充能/放电、时间降解 `TimeDegrade`/装备降解、物品 `nTreasureID` 内容物自动生成、容器内物品自动拾取到手里（hold 槽只按槽位规则装备）、武器攻击模式链接、防具减伤/装备磨损（Damage armor/overlap 项未应用）。物品交换/放入失败一律回滚，不会丢失实例。
+- **物品**：不实现堆叠合并/拆分（`nStackLimit>1` 的物品仍按独立实例逐个寻找空间，不合并计数）；不实现旋转（A/D/滚轮/右键旋转），所有物品 angle=0；右键上下文菜单已在第七阶段实现 Use（仅当 `ListUsableItems` 非空显示）与 Take 两个按钮，Delete/Craft/Pad 仍未实现并保持安全；不实现物品使用效果、耐久消耗、充能/放电、时间降解 `TimeDegrade`/装备降解、物品 `nTreasureID` 内容物自动生成、容器内物品自动拾取到手里（hold 槽只按槽位规则装备）、武器攻击模式链接、防具减伤/装备磨损（Damage armor/overlap 项未应用）。物品交换/放入失败一律回滚，不会丢失实例。
 - **界面**：未实现 MOUSE_TAKE/MOUSE_USE/MOUSE_DELETE 光标模式与数字键 1/2/3、Shift 整体堆栈、拖拽中实时源码红/绿 tint（本实现用拖拽虚影 tint 替代）、右键菜单边框、光标图标、物品图标堆叠数量（本模型无合并堆叠）、旋转后放置、容器展开/缩放的完整原版交互细节；拖拽虚影/命中采用原图 alpha 边界近似 `pixelsOverlapPoint` 边界；容量框排序仅地面按钮可点击，装备容器容量框的排序按钮仅显示不可点（记录为未实现）。
-- **伤口/医疗**：未实现包扎（4.2/绷带类）、夹板（22.0）、消毒清洗、止痛药/抗生素等药物、手术、伤口异物/嵌入物、感染疾病链、伤口槽上的物品 Socket（绷带槽）与相关条件持续期；`GUIInventoryWound.Damage` 的护甲/`m_nSlotOverlap` 装备磨损未应用（armor 系数设为 0），护甲物品目前只提供装备条件修正；致命条件（194 重度脑损失/197 肺部出血等）可被阈值添加并保留，但未实现死亡判定、GameOver/End 界面与 `Alive=false` 流程；`PlayerCondition.Update` 对所有条件（含伤口条件）的持续时间/后续转换仍未实现；条件阈值 186/187/190/191 等 Crippled/KnockDown 等效果字段目前仅作为条件存在性/世界统计白名单外的提示条件，未驱动肢体残废、倒地、无法移动等行为（属后续阶段）。
+- **伤口/医疗（以下为第五阶段初版限制，其中包扎/夹板/清洗/消毒/止痛药/抗生素/纳米箱、伤口槽装备与条件持续期已在第七阶段实现，详见第七阶段未实现清单）**：`GUIInventoryWound.Damage` 的护甲/`m_nSlotOverlap` 装备磨损未应用（armor 系数设为 0），护甲物品目前只提供装备条件修正；致命条件（194 重度脑损失/197 肺部出血等）可被阈值添加并保留，但未实现死亡判定、GameOver/End 界面与 `Alive=false` 流程；`PlayerCondition.Update` 对所有条件（含伤口条件）的持续时间/后续转换仍未实现；条件阈值 186/187/190/191 等 Crippled/KnockDown 等效果字段目前仅作为条件存在性/世界统计白名单外的提示条件，未驱动肢体残废、倒地、无法移动等行为（属后续阶段）。
 - **其他**：物品内容物容量嵌套 UI 仅支持已装备/手持槽位容器的容量框；地面上的容器物品内部不展开显示；容器内物品重量计入父物品负重；无存档/读档，刷新页面状态清零；未实现 `Reset`/`RemoveAll` 等条件修饰；Sound 事件未接入。
 
 ## 第六阶段：消耗原子性修复、地面战利品生成与世界地图搜寻
@@ -307,6 +310,64 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - **教程偏好与随机细节**：`bScavTut` 只在当前会话记忆（不写 FlxSave）；`UpdateResponseText` 的普通分支预览不消耗原版在预览时也调用的 `Math.random` 平局抽样（用确定性 `roll=0` 计算预览文本，正式确认时才用真实 `Math.random` 走概率分支）。
 - **触发器世界遭遇**：`EncounterCheck` 触发的非搜寻世界遭遇仍按第四阶段规则安全阻塞，不会混入搜寻会话。`Crippled` 字段已用于搜寻按钮的手臂失能判定，但肢体残废的移动/战斗行为仍属后续阶段。
 
+## 第七阶段：角色/伤口面板与基础医疗、物品使用与条件时效
+
+### 1. AS3 调用链与数据依据
+- **伤口槽物品固定（Socket）**：`GUIInventorySlot.AcceptsItem` 接受 `vEquipSlots` 或 `vUseSlots`；`ReleaseItem`（`GUIInventory.as:2617/2637`）只在目标是 `grpUseSlot`(211) 或 `vUseSlots` 含目标槽时调用 `UseItemNew`，否则走 `SocketItem`。`GUIInventoryWound` 构造时 `bHoldSlot=false`、`m_bCarried=true`、层宽 `m_vStackAllowances=[1]`（`IsSlotDepthFree` 看 `vSocketedItems[0]`），因此绷带/夹板物品的重量计入 `Encumberance`。
+  - `GUIInventoryWound.SocketItem` 先 `super.SocketItem`（对 `m_sprOwner` 角色施加匹配该槽的 `aEquipConditions`、加负重、攻击模式），再对**伤口自身** `UpdateEquipConditions(this, item)`（按 `m_nStacked` 层数对伤口 `ApplyConditionEffects`），随后 `UpdateImage`/`ValidateStats`；`UnSocketItem` 先移除角色侧条件再移除伤口侧条件。本移植在 `InventorySystem` 中把伤口槽作为 `slots` 的独立条目（槽号 100–116、深度 0、容量 1）存储真实 `ItemInstance`，通过 `onWoundSlotEquipChange` 回调同步伤口条件包，两个方向严格对称。
+  - 装备条件经 `PlayerCondition.ApplyEffects` 写入 `GUIInventoryWound` 字段（`PlayerCondition.as:323-356`）：
+    - `Bandaged`（条件 160，修饰 1）：getter 恒 0，setter `param==1` → `m_bStaunched`（加为 1 置 true，减为 -1 置 false）。
+    - `Splinted`（条件 206，修饰 1）：同理置 `m_bSplinted`。
+    - `Infected`（条件 161，修饰 0.01，`bPermanent=1`）：仅当 `m_fCutSeverity>0` 时把 `m_fInfectRate` 设为当前值+0.01（`Infected` getter 返回感染率故 `+=` 等价加 0.01）；脏布 4.0 包扎时加 +0.01 感染，脱下不再移除（永久一次性）。
+    - `Disinfected`（条件 162/164，修饰 0.5/0.95）：`m_fInfectRate *= (1 - 参数)`（如 0.2 → 0.1 / 0.01）。
+    - `ApplyCutDamage`/`ApplyBluntDamage`（如条件 414/415 箭头拔出伤害）：在**该伤口部位**调用 `Damage(0, p, 0, "", "", false)` / `Damage(p, 0, 0, ...)`，不随机重选部位、不因 `param6=false` 再扯掉当前固定物。
+  - 典型数据：`4.2` 干净布 `vEquipSlots` 含 100,101,102,104..109,111,112,114,115（不含 4 个纯骨部位 103/110/113/116）与 `100=160` 等条件，`fEquipDegradePerHour=0.025`；`4.0` 脏布同上再加 `=161` 感染；`22.0` 自制夹板 `vEquipSlots` 含 103/110/113/116 与 `=206` 夹板条件；`98.1` 水 `vUseSlots` 含 211 与 14 个非骨部位（`211=36` 喝水 -4 水债，部位槽 `=162` 消毒 50%，`fDegradePerUse=1`）；`98.2` 脏水部位为 `=161` 感染 +0.01。
+
+- **物品使用 `UseItemNew` 与消耗链（`GUIInventory.as:2705-2722`、`GUIInventorySlot.UseItem`/`GUIInventoryWound.UseItem`）**：
+  - `ListUsableItems`（`GUIInventory.as:2136`）：若物品自身被槽 `AcceptsItem` 且 `IsCharged(1,0,0)` 则只返回 `[自身]`；否则按递归子物 `GetItems()` 在前、自身在后的顺序筛出满足条件的内部组件。
+  - 目标槽的 `UseItem`：伤口槽先对**伤口**执行槽号匹配（`slot=0`/空为通配或 `==部位槽`）的 `aUseConditions` → `ApplyConditionEffects(伤口)`；随后 `super.UseItem` 对**角色**执行严格 `_loc2_[0]==nSlotIndex`（不含通配）的正加负减条件。因此水 98.1 用在部位 104 只消毒部位 104，不会触发 `211=36` 喝水；用在槽 211 则只喝水 -4 水债，不清洗伤口。
+  - 每个使用单元按顺序执行 `UseItem` → `UseDegrade()`（`fDurability -= fDegradePerUse`，最低 0）→ `Discharge(1,0,0)`（按充能表 `perUse` 扣除内部充能子物，非自耗型），耐久归零者收集进 `vDegradeCleanup` 在最后统一 `ReplaceDegradedItem(1, prop82)`：查 `vDegradeTreasureIDs[1]`（如 98.1/55.3/55.4 为表 3 `0.0x0.0x0` 生成 0 个实例）并把原内容物安全移出（原版 `GetDegradedItems` 把 `vItems` 追加到替换物重放；本实现先把子物移到当前地面、放不下转受管 `unplaced`，绝不随父物删除或留孤儿），替换物依次尝试原槽（仅空位 `CAN_SOCKET` 不强换）→ 原父容器 → 地面 → `unplaced`。
+  - 使用限制严格前置检查（`preflightUse`）：死亡、无效 uid、地面/搜寻容器根、非 211/伤口槽或目标不在 `vUseSlots`、充能不足（`not-charged`）、`bDegrade=1` 充能放电未实现、`q<0` 反向充能、自耗型放电、充能子物含内容物无法安全移除、角色侧 `aUseConditions` 及其 `vIDNext`/阈值链中的条件含未实现字段或 `aEffects` 方法——**任一命中都在改状态前拒绝**，不改物品、耐久、伤口或条件。
+
+- **条件引擎 `PlayerCondition`（`PlayerCondition.as:216-365` 与 `Player.AddCondition`）**：
+  - `m_nStacked` 每次 Add 加 1；`ApplyEffects` 仅在 `m_nStacked==1 || bStackable` 时运行（非堆叠条件叠到 2 层**不会重复施加属性加成**，如连吃两颗 55.3 只 `m_fPainLeft` +0.25 一次）；`bResetTimer`（XML `bResetTimer`）或首次进入非永久条件时把 `m_objDate` 设为当前游戏时间。`m_nStacked` 递减**总是发生并写回**，仅在降到 0 或 `bStackable` 时执行反向 `ApplyEffects(false)`（含 `bRemoveAll` 先压到 1 再减的逻辑与反向移除阈值分支 `m_nStacked == th-1` 的符号反转规则）。
+  - **`bPermanent=1` 一次性条件**（如 36 喝水、67/69/75 创伤触发、161/162/164 消毒、99 搜寻中）：只执行一次 `ApplyEffects(true)`，**不进入 `aCurrentStates`**（故 `HasCondition` 为 false、后续 Remove 找不到实例不反向撤销一次性效果，也不在 `activeConditionIds`/`state.conditions` 中出现）。条件 99 的 `m_fMovesLeft=-1` 现在走通用字段效果扣 1 AP，删掉了搜寻模块中的特判（搜寻测试同步保持 AP-1 与 `activeConditionIds` 不含 99）。67/69/75 每次事件触发都会真实致伤而不再被残留计数抑制（第 2–5 阶段相关断言已按 XML `bPermanent` 与 AS3 行为更正，并顺带接入衣物条件 19/20/37 等 `ArmorWound` 减伤与衣物磨损）。
+  - `PlayerCondition.Update`（`Creature.EndTurn` 在 `hours>0` 时先更新所有 `aCurrentStates` 条件，再移除 106、再跑各伤口 `EndTurn`；`GUIInventoryWound.EndTurn` 开头同样先跑伤口条件 `Update`）：到达 `fDuration` 小时后堆叠型逐层退、非堆叠型把层数归 1 后移除，再遍历 `m_vIDNext`（过滤掉 0）用 `Math.random() < m_vChanceNext[idx]` 判定加正/减负条件，`idx` 仅在 `chanceNext.length > idx+1` 时前进（对应 77 中毒 `idNext` 3 项共用 `chanceNext=['1']` 首项 1 的原版语义，`poison24` 样本精确复现）。伤口自身非永久条件（如嵌物条件 417）也按同样计时器在部位 `EndTurn` 推进。
+  - 字段与效果覆盖：
+    - 角色立即数值字段：`WoundCut`/`WoundBruise`（`CauseWound`）、`CleanAndDress`（条件 552：清该部位或全部部位的旧固定物、割伤清零→清空流血/感染后恢复原割伤、对 `blunt>=fractureMin` 部位自动创建 `22.0` 夹板装上；原版 `UnSocketItem` 返回值未引用的绷带会被 GC，本移植把旧固定物放入受管 `unplaced` 列表保留实例可追溯）、`m_fBloodLeft`/`m_fImmuneLeft`/`m_fPainLeft`（直接加减 `vitals`）、`fFoodDebt`/`fWaterDebt`/`fSleepDebt`/`fCoreTemp`（直接加减债务/体温，回合末再按原版夹 ≥0）、`m_fBloodLeftBase`/`m_fImmuneLeftBase`/`m_fPainLeftBase`（存入 `vitalsBase` 并用于 `UpdateStatus` 血/痛/免疫比例阈值与 `EndTurn` 血/免疫恢复及上限）、`m_fMovesLeft`（世界 `movesLeft`）、`Money`、`m_fMorale` 数值累加；纯属性字段交给 `computePlayerStats` 不重复应用（也不会误报未建模）。不存在于 AS3 `Creature` 的字段名（如 `m_fPain`、`Infected`、`Disinfected`、`Bandaged`、`fFatigueModifier` 等）按 `hasOwnProperty` 为 false 精确忽略。
+    - `aEffects` 方法：`SetImmunity`（维护 `m_vImmunities` 列表，添加/移除时正负号按 `param2` 取反；`Player.AddCondition` 对免疫列表中的条件直接返回，如纳米箱 64 的 `SetImmunity=40,48,198,303` 在 6h 内阻止这些疾病添加、6h 到期移除免疫）、`ChainCondition`（按正负号加/减条件，移除时正负反转）、`ArmorWound`（修改对应部位 `m_fCutArmor`/`m_fBluntArmor`）。其余 XML 中出现的效果方法（`AddItemGround`、`TriggerEncounter`/`SetPlayerCondition`/`PassTime`/`EndGame` 等）在非使用路径只记一次未支持说明并安全跳过，在物品 `UseItemNew` 预检中直接阻止使用。
+  - 新撕裂伤口时旧固定物：AS3 `Damage` 在 `param2>0` 且 `param6=true` 且伤口有 `SocketedItem()` 时调用 `UnSocketItem(true)` 且忽略返回值（原版即丢弃旧绷带）；本移植同样把固定物从伤口槽移除并反转 `Bandaged`/`Splinted`，但**不销毁物品实例**而是放入受管 `unplaced` 溢出列表并给出提示（差异明确说明，绝不留下无位置孤儿实例）。
+
+### 2. 面板与交互（`src/inventory-panel.ts`、`src/world-screen.ts`）
+- 角色/健康面板（`PANEL_HEALTH`）继续保留原地面网格/槽 20,21,22/身体图/伤口叠图/条件列表与医疗条；新增：
+  - **17 个部位槽目标**：原版 17 个 `GUIInventoryWound` 的 `btnSlot` 都位于 `GUIInventory.Body` 同一张全身画布靠逐像素 alpha 命中；本移植使用按身体轮廓划分的 **17 个互不重叠部位子矩形**（100–116 全部在 `woundSlots` 快照中提供），使未受伤部位也能稳定点选与接受拖放（界面命中近似差异已记录）。
+  - **点选部位**：左键点击未拖动的部位选择 `selectedWoundId`（拖放医疗物品到部位也会选中该部位）；右侧面板显示选中部位名称/槽号、切割/擦伤/流血/感染/疼痛三位小数、止血/固定状态与当前固定物名称，以及由真实引擎判定可执行的按钮（`取下 <固定物>`、`用于伤口: <清洗/消毒物>`（仅 `vUseSlots` 支持该部位且预检通过）与 `服用/全身: <物品>`（槽 211 可用））。
+  - **拖放**：拖到部位时若物品 `vUseSlots` 含该部位 → 走 `useItemNew(uid, woundId)`（清洗/消毒并消耗）；否则走 `dressWound(uid, woundId)`（`moveToSlot` 支持已占用槽替换并把旧固定物安全放回来源或失败完整回滚）。拖拽虚影 tint 用 `preflightUse`/`fitSocketSlot` 实时判绿/红。伤口槽上的固定物图标绘制在部位中央并加入 `meta.items`，可像普通物品一样拖动卸下或查看 Tooltip。
+  - **右键原版上下文菜单**：右键物品不再直接放下，而是按 `GUIInventory.as:1095-1130` 打开上下文菜单（贴图 `btn_context_use_up.png` / `btn_context_take_up.png`）：仅当 `ListUsableItems(item, grpUseSlot)` 非空（`canUseItemOnSlot(uid, 211)`）显示 **Use** 按钮（点击执行槽 211 `UseItemNew`），**Take** 按钮执行原版 Take/Drop 逻辑（地面→自动装备，携带/伤口上→放回地面并移除穿戴条件）。Delete/Craft 菜单按钮未实现不伪造。修复了点击上下文按钮/医疗按钮后 `pointerUp` 误触部位选择的穿透问题（`consumedPress`）。
+  - 右键不再触发世界左侧按钮或浏览器默认菜单；死亡时显示明确提示并阻止继续医疗/移动/搜寻/回合。
+
+### 3. 死亡安全处理
+- 添加 `bFatal=1` 条件时按 AS3 `Alive=false` 标记玩家死亡（原版由 `m_bKillQueue` 在 `EndTurn` 调 `KillCreature`，本移植立即置 `alive=false` 并给出明确中文提示，`deathReason` 与 `unsupported` 记录）。由于原版 `KillCreature` 尸体结算、`PlayState.CheckPlayerDeath` 淡出与 `EndGame` 游戏结束画面**尚未移植**，本移植安全阻断后续世界移动、回合推进（日期不变）、搜寻与医疗物品使用（`reason:'dead'`），绝不伪装继续正常存活游玩。`Crippled` 手臂失能条件继续驱动 `canScavenge` 禁用手臂判断；`Crippled` 的手持物掉落/腿部移动力、`KnockDown`/`Asleep` 复杂状态、`AddRecipe` 配方学习（`Player.set AddRecipe`）未完整建模并明确记录在 `unsupported`。
+
+### 4. 衣物减伤与伤口装备磨损
+- 因支持 `ArmorWound`，角色穿着的衣物条件（19 浅色T恤 `bluntArmor=0.01` 等、37 厚衬衫等）真实写入部位 `m_fCutArmor/m_fBluntArmor`，并在 `GUIInventoryWound.Damage` 中按原版公式减伤（`cutArmor<1` 不减切割，`cutArmor>=1` 按穿透比折算、`bluntArmor` 直接抵扣钝伤、`DefDmgMult` 默认 1），并对重叠装备槽 `m_nSlotOverlap` 物品触发 `EquipDegrade` 磨损/损坏替换。开场测试原先未计入 T 恤钝伤减免，现已改为按目标部位实际 `bluntArmor` 精确验证（如 `0.3-0.01=0.29`）。
+
+### 5. 自动测试与原版样本对照（`test/stage7.test.mjs`，8 项）
+1. **`reference.json` 医疗与条件样本**：复刻 `tools/pixi/parity/events.as.inc:608-652,771-778` 探针，**23 项全部一致**（误差 `<1e-9`，布尔精确）：`condition/{36,86,405,48,77,171,82}`（7）、`cut`、`dressing`、`wash`、`antibiotic`（`false`）、`use/{98.2,98.1,101.6,101.13,101.8,101.12,55.3,55.4}`（8）、`afterHour`（`[1,false]`：原生捕获时 429 的 `0.05,0.2` 两次 `vIDNext` 判定都未中，测试用固定 0.5 落点复现该分支，并在注释与探针记录 RNG 依赖）、`poison24`（`[false,true,true,true]`，`rng=0` 命中所有 `chance=1` 判定为确定性）、`armBlow`（`[0.75,0,0.2475]`）与 `armSplint`（`[true,0.17,0.68625]`：技能 91.1 与真实条件 72 `m_fHealPerHourMod+0.03` 共同得到 `HealPerHour=0.17`，非伪造参数）。
+2. **`medical.json` 三组 6 小时演化**：`untreated`/`washed`（98.1 条件 162 把 0.1 感染降至 0.05）/`dressed`（4.2 装备使 `staunched=true`、6 小时不失血）各 `0..6` 小时共 **21 行全部在 `<1e-12` 误差内一致**（仅调单部位 `endTurnOne`，与探针注释一致不混全身回血）。
+3. **止痛药**：干净条件探针验证精确 `m_fPainLeft` 算术（0.2→0.45→t2h 0.45→第二颗叠层到 2 不加成且计时重置 4h→4h 后 171 移除 -0.25 并转换 172 +0.12 得 0.32→再过 1h 172 移除回到 0.2），并用真实 `UseItemNew` 独立实例消耗与世界回合验证层数、计时器与世界 `EndTurn` 171→172 到期转换。
+4. **抗生素与纳米箱**：55.4 移除 40/48 并施加 12h 的 82（843 永久标记不进 `activeConditionIds`）；94.0 无 94.1 充能时 `not-charged` 拒绝且零状态改变，装入嵌套 94.1 后成功使用（扣内部 94.1、箱自身耐久 1→0.95、加 64 提升 `HealPerHour` +0.1、赋予 40/48/198/303 免疫且期间拒绝添加 48），6h 后 64 到期移除免疫并还原治疗加成。
+5. **清洗与口服分离**：98.1 用于伤口 104 感染减半、水债不变、消耗该 uid 且不生成表 3 空白幻影物品、净实例数恰好减 1；槽 211 口服水债 -4 且不改变伤口感染；98.2 脏水用于伤口按 161 加 +0.01 感染；骨槽 103 错用 `slot-reject` 与无效 uid 失败前后物品快照逐字节一致。
+6. **UI 健康面板交互**：17 部位目标注册、点击选 103/104、`4.2` 拖放至 104 装备止血并隐藏流血图、右键固定物出上下文菜单 `take` 取下到地面并反转 `staunched`/条件 160（含角色侧不可见 160 移除）、再次拖放后点 `undress` 操作按钮卸下、拖 98.1 水清洗消耗实例、非用品 22.0 右键菜单只有 Take、55.3 右键菜单点 Use 消耗并加 171。
+7. **夹板与新伤脱绷带**：22.0 放胸部 104 拒绝无变化、放骨槽 103 成功 `splinted=true` 且 `EndTurn` 不消耗骨折随机 roll 正常愈合；卸下后用 `rng=0.01` 精确验证未夹板骨折 `DM.Rand(RAND_MID)` 惩罚公式与恰好 1 次随机调用；重新包扎后再受切割伤按原版扯掉固定物并安全保留在 `unplaced`（不孤儿）。
+8. **死亡阻断与失败原子性**：非致命用前快照在无效 uid/无效槽使用后完全不变；致命条件 194 触发 `alive=false` 并记录 EndGame 未实现说明，随后结束回合日期不推进、搜寻关闭、药品使用返回 `dead` 且不消耗。
+
+### 6. 本阶段明确未实现/差异汇总（安全阻止或如实记录）
+- **充能与耐久**：`UseItemNew` 中 `bDegrade=1` 充能配置放电（XML 仅 CP 32）与 `q<0` 反向充能、`Discharge` 自耗型在预检直接拒绝使用；`m_vComponents` 部件未独立建模（只处理内容物与充能子物）；非伤口槽装备的全局逐时 `TimeDegrade`/回合 `EquipDegrade` 仍未做（搜寻工具与伤口槽固定物磨损已做，手电等不会随时间自动掉电）。
+- **医疗与身体复杂状态**：未实现战斗包扎/手术界面、`CleanAndDress` 之外的嵌物手术流程（嵌物条件 417/418 的计时转换本身按通用条件引擎支持）、`Crippled` 持物掉落与腿部行为、`KnockDown`/`Asleep` 复杂状态、配方学习 `AddRecipe`、物品右键 Delete/Craft/旋转/开关切换（`ChangeMode`）与堆叠合并/拆分；手动拖拽仍未做堆叠合并。
+- **一次性使用条件与死亡**：`AddCondition` 的 `m_bCondQueue` 初始队列主要发生在原版新游戏初始化阶段，本引擎在角色创建后直接结算（非初始队列净额排序差异已在简单加/减顺序上一致）；死亡只做安全阻断，未移植 `KillCreature` 尸体生成与 `EndGame` 画面。
+- **持久化与界面**：伤口槽固定物在 `FlxSave` 存档读写未实现（刷新即新开局）；部位命中框为互不重叠解剖子矩形而非原版逐像素 `pixelsOverlapPoint`；上下文菜单贴图加载中短暂用占位矩形回退、无原版 Tooltip 文案位置细节；药品对部位使用成功的提示为移植版清晰中文提示而非原版虚构固定文案。
+
 ## 已知差异（汇总）
 1. 数据加载 POST→GET、并发上限 16、非菜单贴图释放；JSON/文本渲染近似；音效表未移植；`FlxSave`→`localStorage`。本轮修正 XML 行提取只读取 `<database>` 下直接 `<table>`。
 2. 仅 1360×768；分辨率/全屏/过滤/拉伸未实现。
@@ -314,7 +375,7 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 4. 遭遇：无 FlxG.fade/cueSkillSelect；遭遇画面重建而非原版同一对象更新（状态一致）；物品响应池现在基于真实实例（`inventory:uid`/`ground:uid` 键，克隆显示物品仍以 id 选中）；第三阶段开场评估时 `bHexBased` 尚未判定（世界地图阶段才按真实地形评估剩余触发器）。
 5. 世界地图：地图/天气/`RandomizeEncounters` 在移植版于“离开设施打开世界地图”时生成，而原版在 StartGame 选技能期间先随机化地形/天气/商店/触发器；因此随机地形、天气、me_ 位置的具体随机序列与原版同种子运行不同（算法、权重、公式、调用结构按源码）。`RestockShops`、AI 生物与真实遭遇结算未执行，故触发器的世界遭遇被阻止而非继续。
 6. 世界地图界面为像素/文本近似；消息日志保留由事件/伤口条件产生的致伤消息（如「你的 左下臂 被 抓伤.」），再追加「游戏开始.」与限制说明（仍不重建开场技能/事件的全部历史消息）；天气图标与字体等按原图裁切；`CenterCamera` 在偶数行中心的可见环受源码非整数下标怪癖影响而保持原样。
-7. 第五阶段物品/伤口：界面为原图+GUI 坐标近似（命中框用 alpha 边界矩形而非逐像素）、面板每次状态变化重建而非原版单一显示对象；右键菜单简化为直接 Take/Drop、双击等效；物品/伤口图像按需加载 `/img/x2_*.png`；未实现堆叠合并/旋转/使用/耐久与医疗物品；伤口模型数值与参考样本精确一致，但护甲/包扎/手术治疗/死亡未实现；条件阈值只添加/移除条件，不驱动残废/倒地行为。
+7. 物品/伤口界面：为原图+GUI 坐标近似（普通物品命中用 alpha 边界矩形，健康面板 17 部位槽因原版共享全身画布逐像素判定而采用互不重叠部位子矩形近似，非逐像素 `pixelsOverlapPoint`）、面板每次状态变化重建而非原版单一显示对象；右键菜单实现 Use/Take（Delete/Craft/Pad 未实现）、双击 TakeDrop；衣物 `ArmorWound` 减伤与受击磨损已接入，但堆叠合并/旋转、复杂手术、战斗治疗与 EndGame 死亡结算画面仍未实现；残废/倒地复杂行为未完整建模。
 8. 随机工具测试通过替换 `Math.random` 固定序列/种子，只证明算法分支与调用顺序，不证明原版 Flash 随机分布。
 9. 第六阶段：地图生成时机差异（第 5 条）使本地图的随机地形/触发器序列仍非原版同种子序列，但搜寻概率、刷新、宝物表抽样与伤口演化算法本身已与原生样本精确对照；搜寻交互在响应框中使用点击移动而非原版拖放；奖励时钟用浏览器 `performance.now()` 对应 `getTimer()`。
 
@@ -326,11 +387,11 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - `bHexBased`/日期/位置触发器在完整游戏中的全部真实组合；多触发器同时命中队列（当前聚合报告/阻塞，不打开事件队列）；世界遭遇（战斗/搜寻/剧情）与存档读档。
 - 压力测试下的 Flash 帧率/输入手感；大雨/雪粒子与音效；条件持续期（nDuration/Next）到期转换与死亡结算。
 - 世界地图偶数行中心 `GetHexRing` 非整数下标行为在 Flash 播放器中的实际表现（本移植按 AS3 语义推导并以代码与参考可见性样本验证）；未在真实 Flash 环境中实拍确认。
-- 物品拖拽的逐像素 alpha 命中（`pixelsOverlapPoint`）与光标/右键菜单视觉；物品容量/穿卸/交换行为已按 AS3 与数据路径测试，但未与真实 Flash 逐帧对照拖拽手感；宝物生成堆叠已按实例同位置复现，但手动拖拽堆叠合并未实现；地面容器内物品不在世界面板展开查看（搜寻面板不嵌套显示地面容器内容物）。
+- 物品拖拽的逐像素 alpha 命中（`pixelsOverlapPoint`）与光标视觉；物品容量/穿卸/交换行为已按 AS3 与数据路径测试，但未与真实 Flash 逐帧对照拖拽手感；宝物生成堆叠已按实例同位置复现，但手动拖拽堆叠合并未实现；地面容器内物品不在世界面板展开查看（搜寻面板不嵌套显示地面容器内容物）。
 - 伤口：已对照 `actions.json` 初始伤口与 1 小时数值逐位一致；未实拍对比 Flash 的伤口图像叠加、疼痛 alpha、镜像与身体槽位精度，也未验证包扎/夹板/手术治疗与残废/倒地表现（未实现）。
 - 真实浏览器音频策略与音效。
 
-## 自动测试（`npm test`，43 项，约 125 秒）
+## 自动测试（`npm test`，51 项，约 145 秒）
 - `test/http-security.test.mjs`（3）：白名单/GET/HEAD/POST、原始 socket 穿越与畸形编码、非白名单目录。
 - `test/stage1.test.mjs`（7）：加载页/24 表回退/2326 图、缺失 getmods/gamevars/单图、`templateItems` 状态、菜单对照与交互/偏好/SaveTest。
 - `test/stage2.test.mjs`（7）：技能界面数据/布局、移动/点数/互斥/校验、随机算法（常数 0.4/0.9）、固定 15 步随机序列与 0.5 边界、6 种子重复随机守恒、事件 2 选项/预览/返回/SPACE、组合技能去重与基础条件 412。
@@ -339,3 +400,4 @@ npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - `test/stage5.test.mjs`（5）：开场条件67致伤与 `actions.json` before/after 精确对照及两回合演化、条件75擦伤、独立实例/拖放穿卸/右键放下/双击拿起/非法槽位拒绝/同格ShowItems/健康面板与悬停、卫衣容器容量/叠穿/交换/负重、地面容量与未放置实例保留。
 - `test/inventory-invariants.test.mjs`（3）：含内容物容器原子拒绝消耗、无效/不匹配 uid 不回退、批量预校验、地面容器不可消耗、玩家/地面/调用方失败安全与 `checkInvariants` 不变量。
 - `test/stage6.test.mjs`（7）：`search-refresh.json` 13 步与门控/300h 上限、`search-preview.json` 420 组与 `reference.json` 32 组搜寻概率、25 组 `search-drops.json` 与独立实例计数、地面初始宝物不重掷与搜寻点保持、真实点击搜寻全闭环与 AP/条件 99/站点移除、工具 Ingredient 匹配/预览加成/充能放电/磨损与损坏替换、事故 67+68 真实伤口/引怪提示差异/1327 与 90.10 分支/瘫痪与 AP 门控。
+- `test/stage7.test.mjs`（8）：`reference.json` 23 项医疗/使用/条件样本与 `medical.json` 21 行逐回合演化精确对照、止痛药干净条件生命周期精确数值+世界回合联动、抗生素与纳米医疗箱充能/放电/免疫表、伤口清洗与口服分离/独立实例消耗/原子拒绝、健康面板部位选择/拖放包扎与止血/上下文菜单取下与使用/操作按钮、夹板防骨折随机与错误部位拒绝/新伤扯掉包扎、致命条件死亡安全阻断与失败状态不变。

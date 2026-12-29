@@ -179,7 +179,7 @@ export class WorldMapScreen {
         private readonly handlers: { onReturnMenu: () => void },
     ) {
         this.inventoryPanelObj = new InventoryPanel(canvas, dh, engine, this.tooltip, () => {
-            // panel invalidated itself; next sync refreshes HUD/panel
+            // Image onReady callbacks only dirty `sig`; periodic world sync coalesces redraws.
         });
         this.scavengePanel = new ScavengePanel(this.canvas, this.dh, this.engine, this.world, {
             onShowItems: () => this.inventoryPanelObj.open('items'),
@@ -571,6 +571,9 @@ export class WorldMapScreen {
             if (this.scavengePanel.isOpen) return; // ScavengePanel listener handles hover/tooltip
             this.updateHover(pt.x, pt.y);
         }) as EventListener);
+        on(this.canvas, 'contextmenu', ((ev: Event) => {
+            ev.preventDefault();
+        }) as EventListener);
         on(this.canvas, 'pointerdown', ((ev: PointerEvent) => {
             const pt = toLogical(this.canvas, ev);
             this.pointer = pt;
@@ -580,7 +583,7 @@ export class WorldMapScreen {
                 this.messagePressed = false;
                 return;
             }
-            const button = this.buttonAt(pt.x, pt.y);
+            const button = ev.button === 0 ? this.buttonAt(pt.x, pt.y) : null;
             if (button) {
                 this.pressedButton = button;
                 button.pointerDown();
@@ -588,7 +591,7 @@ export class WorldMapScreen {
                 this.messagePressed = false;
                 return;
             }
-            const msgBtn = this.messageButtonAt(pt.x, pt.y);
+            const msgBtn = ev.button === 0 ? this.messageButtonAt(pt.x, pt.y) : null;
             if (msgBtn) {
                 this.pressedButton = msgBtn;
                 msgBtn.pointerDown();

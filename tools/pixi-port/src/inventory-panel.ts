@@ -12,10 +12,12 @@ import {
     itemImageIndex,
     itemImageName,
     itemSize,
+    GUIFIT_CAN_SOCKET,
+    GUIFIT_CAN_SOCKET_SWAP,
     type ItemInstance,
     type InventorySystem,
 } from './inventory';
-import { WOUND_SLOT_DEFS, type WoundRuntime } from './wounds';
+import { WOUND_SLOT_DEFS, WOUND_SLOT_IDS } from './wounds';
 
 export type InventoryPanelMode = 'none' | 'items' | 'health';
 
@@ -61,6 +63,36 @@ type SlotHitMeta = {
     capBox: CapBoxMeta | null;
 };
 
+export type WoundSlotMeta = {
+    id: number;
+    name: string;
+    rect: Rect;
+    hasInjury: boolean;
+    staunched: boolean;
+    splinted: boolean;
+    dressingUid: number | null;
+};
+
+export type MedicalActionMeta = {
+    key: string;
+    kind: 'use-wound' | 'use-oral' | 'undress';
+    uid: number;
+    label: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+};
+
+type ContextButtonMeta = {
+    key: 'use' | 'take';
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    label: string;
+};
+
 type WoundMeta = {
     id: number;
     name: string;
@@ -81,6 +113,20 @@ export type InventoryPanelSnapshot = {
     slotHits: SlotHitMeta[];
     items: RenderedItem[];
     wounds: WoundMeta[];
+    woundSlots: WoundSlotMeta[];
+    selectedWoundId: number | null;
+    medicalUI: {
+        panel: Rect;
+        lines: string[];
+        actions: MedicalActionMeta[];
+    } | null;
+    contextMenu: {
+        visible: boolean;
+        uid: number;
+        x: number;
+        y: number;
+        buttons: ContextButtonMeta[];
+    };
     conditions: { id: number; name: string; color: number; x: number; y: number }[];
     bars: { key: string; label: string; x: number; y: number; fill: number }[];
     warning: { text: string; x: number; y: number; visible: boolean } | null;
@@ -130,12 +176,36 @@ const SLOT_CAP_POINTS: Record<number, string> = {
     21: 'GUIInventory.HoldRight.Cap',
     22: 'GUIInventory.Backpack.Cap',
 };
+// Anatomical non-overlapping hit rectangles for the 17 wound slots on the body
+// diagram at BODY_X=418, BODY_Y=48. Original GUIInventoryWound slots all share the
+// full-body btnSlot canvas and pick by per-pixel alpha overlap; these sub-regions
+// provide deterministic click/drop targets for every body part (including healthy ones).
+const WOUND_SLOT_HIT_BOXES: Record<number, Rect> = {
+    101: { x: 636, y: 48, w: 48, h: 58 }, // 头部
+    100: { x: 706, y: 128, w: 38, h: 48 }, // 左上臂
+    103: { x: 712, y: 180, w: 38, h: 42 }, // 左臂(中段骨骼槽)
+    102: { x: 726, y: 224, w: 38, h: 56 }, // 左下臂
+    111: { x: 580, y: 128, w: 38, h: 48 }, // 右上臂
+    113: { x: 574, y: 180, w: 38, h: 42 }, // 右臂(中段骨骼槽)
+    112: { x: 560, y: 224, w: 38, h: 56 }, // 右下臂
+    104: { x: 624, y: 130, w: 76, h: 62 }, // 上胸部
+    105: { x: 628, y: 194, w: 68, h: 46 }, // 下胸部
+    106: { x: 628, y: 242, w: 68, h: 44 }, // 上腹部
+    107: { x: 628, y: 288, w: 68, h: 42 }, // 下腹部
+    108: { x: 668, y: 326, w: 36, h: 60 }, // 左大腿
+    110: { x: 666, y: 388, w: 34, h: 50 }, // 左腿(膝盖骨骼槽)
+    109: { x: 668, y: 440, w: 30, h: 64 }, // 左小腿
+    114: { x: 620, y: 326, w: 36, h: 60 }, // 右大腿
+    116: { x: 624, y: 388, w: 34, h: 50 }, // 右腿(膝盖骨骼槽)
+    115: { x: 626, y: 440, w: 30, h: 64 }, // 右小腿
+};
 const HEALTH_PANEL_SLOTS = new Set([20, 21, 22]);
 const COND_COLORS = [0xffffff, 0xff5d37, 0x00ff00, 0xffc600];
 
 export class InventoryPanel {
     readonly root = new Container();
     private readonly staticLayer = new Container();
+    private readonly contextLayer = new Container();
     private readonly dragLayer = new Container();
     private readonly dragSprite = new Sprite();
     private mode: InventoryPanelMode = 'none';
@@ -149,6 +219,7 @@ export class InventoryPanel {
         slotHits: [] as SlotHitMeta[],
         items: [] as RenderedItem[],
         wounds: [] as WoundMeta[],
+        woundSlots: [] as WoundSlotMeta[],
         conditions: [] as { id: number; name: string; color: number; x: number; y: number }[],
         bars: [] as { key: string; label: string; x: number; y: number; fill: number }[],
         warning: null as { text: string; x: number; y: number; visible: boolean } | null,
@@ -160,6 +231,11 @@ export class InventoryPanel {
     private lastClick: { uid: number; time: number } | null = null;
     private pressItem: { uid: number; startX: number; startY: number; button: number; moved: boolean } | null = null;
     private sortPressed = false;
+    private consumedPress = false;
+    private selectedWoundId: number | null = null;
+    private contextMenu: { uid: number; x: number; y: number } | null = null;
+    private contextButtons: ContextButtonMeta[] = [];
+    private medicalUI: InventoryPanelSnapshot['medicalUI'] = null;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -168,7 +244,7 @@ export class InventoryPanel {
         private readonly tooltip: Tooltip,
         private readonly onWorldRefresh: () => void,
     ) {
-        this.root.addChild(this.staticLayer, this.dragLayer);
+        this.root.addChild(this.staticLayer, this.contextLayer, this.dragLayer);
         this.dragLayer.addChild(this.dragSprite);
         this.dragSprite.visible = false;
         this.root.visible = false;
@@ -193,6 +269,11 @@ export class InventoryPanel {
         this.hoverWound = null;
         this.pressItem = null;
         this.sortPressed = false;
+        this.contextMenu = null;
+        if (mode === 'health' && (this.selectedWoundId == null || !this.engine.wounds.getWound(this.selectedWoundId))) {
+            const firstInjured = this.engine.wounds.slots.find((w) => !w.healed || w.conditions.size > 0);
+            this.selectedWoundId = firstInjured ? firstInjured.def.id : 104;
+        }
         this.tooltip.hide();
         this.root.visible = true;
         this.sig = '';
@@ -203,6 +284,10 @@ export class InventoryPanel {
         this.mode = 'none';
         this.drag = null;
         this.pressItem = null;
+        this.contextMenu = null;
+        this.contextButtons = [];
+        this.medicalUI = null;
+        this.contextLayer.removeChildren();
         this.hoverItem = null;
         this.hoverWound = null;
         this.root.visible = false;
@@ -214,6 +299,7 @@ export class InventoryPanel {
         this.meta.slotHits = [];
         this.meta.items = [];
         this.meta.wounds = [];
+        this.meta.woundSlots = [];
         this.meta.conditions = [];
         this.meta.bars = [];
         this.meta.warning = null;
@@ -277,9 +363,11 @@ export class InventoryPanel {
     private signature(): string {
         const invSnap = this.inv.snapshot();
         const cond = [...this.engine.conditions.entries()].filter(([, c]) => c > 0).map(([id, c]) => `${id}:${c}`);
-        const wounds = this.engine.wounds.snapshot().map((w) => [w.id, w.cut, w.blunt, w.bleed, w.infection, w.pain].map((v) => (typeof v === 'number' ? v.toFixed(6) : v)).join(','));
+        const wounds = this.engine.wounds.snapshot().map((w) => [w.id, w.cut, w.blunt, w.bleed, w.infection, w.pain, w.staunched ? 1 : 0, w.splinted ? 1 : 0].map((v) => (typeof v === 'number' ? v.toFixed(6) : v)).join(','));
         return JSON.stringify({
             mode: this.mode,
+            selectedWound: this.selectedWoundId,
+            contextMenu: this.contextMenu,
             imageVersion: this.imageVersion,
             v: this.engine.vitals,
             items: invSnap.items.map((i) => [i.uid, i.location, i.contents, i.equipped]),
@@ -371,11 +459,14 @@ export class InventoryPanel {
         this.meta.capBoxes = [];
         this.meta.slotHits = [];
         this.meta.wounds = [];
+        this.meta.woundSlots = [];
         this.meta.conditions = [];
         this.meta.bars = [];
         this.meta.warning = null;
         this.meta.texts = {};
         this.meta.groundBox = null;
+        this.medicalUI = null;
+        this.contextLayer.removeChildren().forEach((c) => c.destroy());
 
         // Background GUIInventory.sprBG: GUIBG.png scaled to 1297x625 at (63,0).
         const bgPos = point('GUIInventory.sprBG');
@@ -523,6 +614,193 @@ export class InventoryPanel {
                 warnPos.y,
             );
         }
+        if (isHealth) {
+            this.drawWoundDressings();
+            this.buildMedicalUI();
+        }
+        this.drawContextMenu();
+    }
+
+    private partRectForDef(wid: number): Rect {
+        return WOUND_SLOT_HIT_BOXES[wid] ?? { x: BODY_X + 210, y: BODY_Y + 120, w: 40, h: 40 };
+    }
+
+    private drawWoundDressings(): void {
+        for (const ws of this.meta.woundSlots) {
+            const uids = this.inv.slotItems(ws.id);
+            if (uids.length === 0) continue;
+            for (const uid of uids) {
+                const inst = this.inv.items.get(uid);
+                if (!inst || (this.drag && this.drag.uid === uid)) continue;
+                const size = itemSize(inst.def, { hasContents: inst.contents.length > 0 });
+                const maxDim = Math.max(28, Math.min(48, Math.min(ws.rect.w, ws.rect.h)));
+                const scale = Math.min(maxDim / Math.max(1, size.w), maxDim / Math.max(1, size.h), 1);
+                const w = size.w * scale;
+                const h = size.h * scale;
+                const x = ws.rect.x + (ws.rect.w - w) / 2;
+                const y = ws.rect.y + (ws.rect.h - h) / 2;
+                const tex = this.image(itemImageName(inst.def, itemImageIndex(inst.def, { hasContents: inst.contents.length > 0 })));
+                if (tex) {
+                    const sprite = new Sprite(tex);
+                    sprite.scale.set(scale);
+                    sprite.position.set(x, y);
+                    this.staticLayer.addChild(sprite);
+                }
+                this.meta.items.push({
+                    uid,
+                    defId: inst.defId,
+                    name: inst.def.name,
+                    desc: inst.desc,
+                    image: itemImageName(inst.def),
+                    x,
+                    y,
+                    w,
+                    h,
+                    hitX: x,
+                    hitY: y,
+                    hitW: w,
+                    hitH: h,
+                    source: 'slot',
+                    slotIndex: ws.id,
+                });
+            }
+        }
+    }
+
+    private buildMedicalUI(): void {
+        const panel: Rect = { x: 910, y: 232, w: 212, h: 378 };
+        const selectedId = this.selectedWoundId ?? 104;
+        this.selectedWoundId = selectedId;
+        const ws = this.engine.wounds.snapshot().find((w) => w.id === selectedId) ?? this.engine.wounds.snapshot()[0];
+        const dressingUids = this.inv.slotItems(ws.id);
+        const dressingUid = dressingUids.length > 0 ? dressingUids[dressingUids.length - 1] : null;
+        const dressingInst = dressingUid != null ? this.inv.items.get(dressingUid) ?? null : null;
+
+        const bg = new Graphics();
+        bg.rect(panel.x, panel.y, panel.w, panel.h).fill({ color: 0x0e141c, alpha: 0.88 }).stroke({ width: 1, color: 0x7c8b99 });
+        this.staticLayer.addChild(bg);
+        if (this.selectedWoundId != null) {
+            const wrect = this.meta.woundSlots.find((s) => s.id === selectedId)?.rect;
+            if (wrect) {
+                const hi = new Graphics();
+                hi.rect(wrect.x - 2, wrect.y - 2, wrect.w + 4, wrect.h + 4).stroke({ width: 2, color: 0xffc600 });
+                this.staticLayer.addChild(hi);
+            }
+        }
+
+        const lines = [
+            `部位: ${ws.name} (槽${ws.id})`,
+            `切割 ${ws.cut.toFixed(3)}  擦伤 ${ws.blunt.toFixed(3)}`,
+            `流血 ${ws.bleed.toFixed(3)}  感染 ${ws.infection.toFixed(3)}`,
+            `疼痛 ${ws.pain.toFixed(3)}`,
+            `状态: ${ws.staunched ? '已止血' : '未止血'} / ${ws.splinted ? '已固定' : '未固定'}`,
+            dressingInst ? `固定物: ${dressingInst.desc || dressingInst.def.name}` : '固定物: 无',
+            this.engine.alive ? '点选部位;拖放药品处理' : '角色已死亡,操作已停止',
+        ];
+        let ty = panel.y + 6;
+        lines.forEach((line, idx) => {
+            const size = idx === 0 ? 14 : 12;
+            this.addText(`med_line_${idx}`, tinyStyle(line, panel.w - 12, idx === 0 ? 0xffc600 : 0xffffff), panel.x + 6, ty);
+            ty += size + 5;
+        });
+
+        const actions: MedicalActionMeta[] = [];
+        if (dressingUid != null) {
+            actions.push({
+                key: `undress_${dressingUid}`,
+                kind: 'undress',
+                uid: dressingUid,
+                label: `取下 ${dressingInst?.def.name ?? '固定物'}`.slice(0, 15),
+                x: panel.x + 8,
+                y: 0,
+                w: panel.w - 16,
+                h: 26,
+            });
+        }
+        // Real wound-use candidates (UseItemNew on this wound slot) from carried and ground items.
+        const seen = new Set<number>();
+        const woundUseCandidates: number[] = [];
+        const oralCandidates: number[] = [];
+        for (const inst of this.inv.playerItemsRecursive()) {
+            if (seen.has(inst.uid)) continue;
+            seen.add(inst.uid);
+            if (this.engine.canUseItemOnSlot(inst.uid, ws.id)) woundUseCandidates.push(inst.uid);
+            else if (this.engine.canUseItemOnSlot(inst.uid, 211)) oralCandidates.push(inst.uid);
+        }
+        for (const inst of this.inv.groundInstances(this.hexKey())) {
+            if (seen.has(inst.uid)) continue;
+            seen.add(inst.uid);
+            if (this.engine.canUseItemOnSlot(inst.uid, ws.id)) woundUseCandidates.push(inst.uid);
+        }
+        for (const uid of woundUseCandidates.slice(0, 3)) {
+            const inst = this.inv.items.get(uid)!;
+            actions.push({
+                key: `use_wound_${uid}`,
+                kind: 'use-wound',
+                uid,
+                label: `用于伤口: ${inst.desc || inst.def.name}`.slice(0, 16),
+                x: panel.x + 8,
+                y: 0,
+                w: panel.w - 16,
+                h: 26,
+            });
+        }
+        for (const uid of oralCandidates.slice(0, 3 - woundUseCandidates.length)) {
+            const inst = this.inv.items.get(uid)!;
+            actions.push({
+                key: `use_oral_${uid}`,
+                kind: 'use-oral',
+                uid,
+                label: `服用/全身: ${inst.desc || inst.def.name}`.slice(0, 16),
+                x: panel.x + 8,
+                y: 0,
+                w: panel.w - 16,
+                h: 26,
+            });
+        }
+
+        let ay = ty + 4;
+        for (const action of actions.slice(0, 5)) {
+            action.y = ay;
+            const btnG = new Graphics();
+            btnG.rect(action.x, action.y, action.w, action.h).fill({ color: 0x2b3a4a, alpha: 0.95 }).stroke({ width: 1, color: 0x9fb2c4 });
+            this.staticLayer.addChild(btnG);
+            this.addText(`med_act_${action.key}`, tinyStyle(action.label, action.w - 8, 0xffffff), action.x + 4, action.y + 4);
+            ay += action.h + 5;
+        }
+        this.medicalUI = { panel, lines, actions };
+    }
+
+    private drawContextMenu(): void {
+        this.contextLayer.removeChildren().forEach((c) => c.destroy());
+        this.contextButtons = [];
+        if (!this.contextMenu || this.mode === 'none') return;
+        const inst = this.inv.items.get(this.contextMenu.uid);
+        if (!inst) {
+            this.contextMenu = null;
+            return;
+        }
+        const canUse = this.engine.canUseItemOnSlot(inst.uid, 211);
+        const defs: { key: 'use' | 'take'; img: string; label: string }[] = [];
+        if (canUse) defs.push({ key: 'use', img: 'btn_context_use_up.png', label: '使用(全身)' });
+        defs.push({ key: 'take', img: 'btn_context_take_up.png', label: '拿取/放下' });
+        let cy = this.contextMenu.y;
+        for (const d of defs) {
+            const tex = this.image(d.img);
+            const w = tex ? tex.width : 76;
+            const h = tex ? tex.height : 26;
+            if (tex) {
+                const sp = new Sprite(tex);
+                sp.position.set(this.contextMenu.x, cy);
+                this.contextLayer.addChild(sp);
+            } else {
+                const g = new Graphics();
+                g.rect(this.contextMenu.x, cy, w, h).fill({ color: 0x2b3a4a }).stroke({ width: 1, color: 0xffffff });
+                this.contextLayer.addChild(g);
+            }
+            this.contextButtons.push({ key: d.key, x: this.contextMenu.x, y: cy, w, h, label: d.label });
+            cy += h + 4;
+        }
     }
 
     private drawHealthBars(): void {
@@ -580,7 +858,6 @@ export class InventoryPanel {
                 if (!img) continue;
                 const alpha = key === 'pain' ? runtime.pain : 1;
                 this.addRaw(img, BODY_X, BODY_Y, { alpha, mirrored: def?.mirrored ?? false });
-                // Hit rectangles from original PNG alpha bounding boxes.
                 const bbox = rawTextureBBox(rawX2Name(img));
                 if (bbox) {
                     const rx = def?.mirrored ? BODY_X + (BODY_W - (bbox.x + bbox.w)) : BODY_X + bbox.x;
@@ -588,19 +865,34 @@ export class InventoryPanel {
                 }
             }
             const hasAnything = ws.cut > 0 || ws.blunt > 0 || ws.bleed > 0 || ws.infection > 0 || ws.pain > 0;
-            if (!hasAnything) continue;
-            this.meta.wounds.push({
+            if (hasAnything) {
+                this.meta.wounds.push({
+                    id: ws.id,
+                    name: ws.name,
+                    popup: desc.popup.trim(),
+                    hitRects,
+                    images: desc.images,
+                    cut: ws.cut,
+                    blunt: ws.blunt,
+                    bleed: ws.bleed,
+                    infection: ws.infection,
+                    pain: ws.pain,
+                });
+            }
+            const uids = this.inv.slotItems(ws.id);
+            const partRect = this.partRectForDef(ws.id);
+            this.meta.woundSlots.push({
                 id: ws.id,
                 name: ws.name,
-                popup: desc.popup.trim(),
-                hitRects,
-                images: desc.images,
-                cut: ws.cut,
-                blunt: ws.blunt,
-                bleed: ws.bleed,
-                infection: ws.infection,
-                pain: ws.pain,
+                rect: partRect,
+                hasInjury: hasAnything,
+                staunched: ws.staunched,
+                splinted: ws.splinted,
+                dressingUid: uids.length > 0 ? uids[uids.length - 1] : null,
             });
+        }
+        if (this.meta.woundSlots.length > 0 && !this.meta.woundSlots.some((s) => s.id === this.selectedWoundId)) {
+            this.selectedWoundId = this.meta.woundSlots[0].id;
         }
     }
 
@@ -643,6 +935,22 @@ export class InventoryPanel {
             }
         }
         return null;
+    }
+
+    private woundSlotAt(x: number, y: number): WoundSlotMeta | null {
+        let best: WoundSlotMeta | null = null;
+        let bestArea = Number.POSITIVE_INFINITY;
+        for (const ws of this.meta.woundSlots) {
+            const r = ws.rect;
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+                const area = r.w * r.h;
+                if (area < bestArea) {
+                    bestArea = area;
+                    best = ws;
+                }
+            }
+        }
+        return best;
     }
 
     private groundBoxAt(x: number, y: number): boolean {
@@ -725,8 +1033,30 @@ export class InventoryPanel {
     pointerDown(x: number, y: number, button: number): boolean {
         if (this.mode === 'none') return false;
         if (button === 2) {
-            this.handleContextAction(x, y);
+            this.consumedPress = true;
+            const hit = this.itemAt(x, y);
+            this.contextMenu = hit ? { uid: hit.uid, x: Math.min(x, 1140), y: Math.min(y, 540) } : null;
+            this.sig = '';
+            this.sync();
             return true;
+        }
+        if (this.contextMenu) {
+            this.consumedPress = true;
+            const btn = this.contextButtons.find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+            const uid = this.contextMenu.uid;
+            this.contextMenu = null;
+            if (btn) this.runContextButton(btn.key, uid);
+            this.sig = '';
+            this.sync();
+            return true;
+        }
+        if (button === 0 && this.mode === 'health' && this.medicalUI) {
+            const action = this.medicalUI.actions.find((a) => x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h);
+            if (action) {
+                this.consumedPress = true;
+                this.runMedicalAction(action);
+                return true;
+            }
         }
         const sortR = this.sortButtonRect();
         if (sortR && x >= sortR.x && x < sortR.x + sortR.w && y >= sortR.y && y < sortR.y + sortR.h) {
@@ -737,8 +1067,10 @@ export class InventoryPanel {
                 else this.failMessage('没有足够的空间整理该容器。');
                 this.onWorldRefresh();
             }
+            this.consumedPress = true;
             return true;
         }
+        this.consumedPress = false;
         const hit = this.itemAt(x, y);
         if (hit) {
             this.pressItem = { uid: hit.uid, startX: x, startY: y, button, moved: false };
@@ -750,6 +1082,12 @@ export class InventoryPanel {
 
     pointerUp(x: number, y: number, button: number): boolean {
         if (this.mode === 'none') return false;
+        if (this.consumedPress) {
+            this.consumedPress = false;
+            if (this.drag) { this.drag = null; this.dragSprite.visible = false; }
+            this.pressItem = null;
+            return true;
+        }
         if (this.drag) {
             const drag = this.drag;
             this.drag = null;
@@ -772,11 +1110,54 @@ export class InventoryPanel {
             }
             return true;
         }
+        if (this.mode === 'health' && button === 0) {
+            const wslot = this.woundSlotAt(x, y);
+            if (wslot && this.selectedWoundId !== wslot.id) {
+                this.selectedWoundId = wslot.id;
+                this.sig = '';
+                this.sync();
+            }
+        }
         return true;
+    }
+
+    private runContextButton(key: 'use' | 'take', uid: number): void {
+        if (key === 'use') {
+            const inst = this.inv.items.get(uid);
+            const res = this.engine.useItemNew(uid, 211);
+            if (!res.ok) this.failMessage(res.message ?? '无法使用该物品。');
+            else if (inst) this.engine.message(`使用 ${inst.def.name}（槽211）。`, 0xffffff);
+        } else {
+            this.handleDoubleClick(uid);
+        }
+        this.sig = '';
+        this.sync();
+        this.onWorldRefresh();
+    }
+
+    private runMedicalAction(action: MedicalActionMeta): void {
+        if (action.kind === 'undress') {
+            const res = this.engine.undressWoundToGround(action.uid);
+            if (!res.ok) this.failMessage(res.message ?? '无法取下固定物。');
+        } else if (action.kind === 'use-wound') {
+            const inst = this.inv.items.get(action.uid);
+            const res = this.engine.useItemNew(action.uid, this.selectedWoundId ?? 104);
+            if (!res.ok) this.failMessage(res.message ?? '无法在该部位使用该物品。');
+            else if (inst) this.engine.message(`已用 ${inst.def.name} 处理伤口部位（槽${this.selectedWoundId}）。`, 0xffffff);
+        } else if (action.kind === 'use-oral') {
+            const inst = this.inv.items.get(action.uid);
+            const res = this.engine.useItemNew(action.uid, 211);
+            if (!res.ok) this.failMessage(res.message ?? '无法使用该物品。');
+            else if (inst) this.engine.message(`使用 ${inst.def.name}（槽211）。`, 0xffffff);
+        }
+        this.sig = '';
+        this.sync();
+        this.onWorldRefresh();
     }
 
     pointerLeave(): void {
         if (this.drag) return;
+        this.consumedPress = false;
         this.pressItem = null;
         this.hoverItem = null;
         this.hoverWound = null;
@@ -807,6 +1188,20 @@ export class InventoryPanel {
     }
 
     private dropTargetValidity(uid: number, x: number, y: number): { target: string; valid: boolean } {
+        if (this.mode === 'health') {
+            const wslot = this.woundSlotAt(x, y);
+            if (wslot) {
+                const inst = this.inv.items.get(uid);
+                if (inst) {
+                    if (inst.def.useSlots.includes(wslot.id)) {
+                        return { target: 'wound-use-' + wslot.id, valid: this.engine.preflightUseItem(uid, wslot.id).ok };
+                    }
+                    const fit = this.inv.fitSocketSlot(uid, wslot.id);
+                    const valid = fit.result === GUIFIT_CAN_SOCKET || fit.result === GUIFIT_CAN_SOCKET_SWAP;
+                    return { target: 'wound-slot-' + wslot.id, valid };
+                }
+            }
+        }
         const g = this.meta.groundBox;
         if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
             return { target: 'ground', valid: this.inv.acceptsContainerItem(g.containerUid, uid) };
@@ -862,7 +1257,20 @@ export class InventoryPanel {
         const g = this.meta.groundBox;
         const curLoc = this.inv.locationOf(drag.uid);
         let outcome;
-        if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
+        const wslot = this.mode === 'health' ? this.woundSlotAt(x, y) : null;
+        if (wslot) {
+            this.selectedWoundId = wslot.id;
+            const inst = this.inv.items.get(drag.uid);
+            if (inst && inst.def.useSlots.includes(wslot.id)) {
+                const itemName = inst.def.name;
+                const res = this.engine.useItemNew(drag.uid, wslot.id);
+                outcome = null;
+                if (!res.ok) this.failMessage(res.message ?? '无法在该部位使用该物品。');
+                else this.engine.message(`已用 ${itemName} 处理 ${wslot.name}。`, 0xffffff);
+            } else {
+                outcome = this.engine.dressWound(drag.uid, wslot.id);
+            }
+        } else if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
             // Drop position is the dragged item's top-left inside the cap box.
             // Dropping into the same ground container allows rearrangement.
             outcome = this.inv.moveToContainer(drag.uid, g.containerUid, {
@@ -889,9 +1297,10 @@ export class InventoryPanel {
                 outcome = null;
             }
         }
-        if (outcome) {
-            if (!outcome.ok) this.failMessage(outcome.message ?? '无法移动该物品。');
+        if (outcome || wslot) {
+            if (outcome && !outcome.ok) this.failMessage(outcome.message ?? '无法移动该物品。');
             this.sig = '';
+            this.sync();
             this.onWorldRefresh();
         }
     }
@@ -943,6 +1352,24 @@ export class InventoryPanel {
         const tip = this.tooltip.snapshot();
         return {
             mode: this.mode,
+            woundSlots: this.meta.woundSlots.map((w) => ({ ...w, rect: { ...w.rect } })),
+            selectedWoundId: this.selectedWoundId,
+            medicalUI: this.medicalUI
+                ? {
+                      panel: { ...this.medicalUI.panel },
+                      lines: [...this.medicalUI.lines],
+                      actions: this.medicalUI.actions.map((a) => ({ ...a })),
+                  }
+                : null,
+            contextMenu: this.contextMenu
+                ? {
+                      visible: true,
+                      uid: this.contextMenu.uid,
+                      x: this.contextMenu.x,
+                      y: this.contextMenu.y,
+                      buttons: this.contextButtons.map((b) => ({ ...b })),
+                  }
+                : { visible: false, uid: 0, x: 0, y: 0, buttons: [] },
             groundBox: this.meta.groundBox ? { ...this.meta.groundBox, capacity: this.meta.groundBox.capacity ? { ...this.meta.groundBox.capacity } : null } : null,
             capBoxes: this.meta.capBoxes.map((b) => ({ ...b, items: [...b.items] })),
             slotHits: this.meta.slotHits.map((sl) => ({

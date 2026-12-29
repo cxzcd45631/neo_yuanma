@@ -1,4 +1,5 @@
 import type { ItemDef } from './game-data';
+import { WOUND_SLOT_IDS } from './wounds';
 
 // GUIInventorySlot.CapacityPixel = GUIValues.m_fItemZoom * 10; res2 has Item.zoom=2.
 export const ITEM_ZOOM = 2;
@@ -106,6 +107,7 @@ export type InventoryHost = {
     message(text: string, color?: number): void;
     noteUnsupported(text: string): void;
     onInventoryChanged(): void;
+    onWoundSlotEquipChange?(slotIndex: number, item: ItemInstance, add: boolean): void;
 };
 
 function imageSizeForSize(def: ItemDef, imageIndex: number): { w: number; h: number } {
@@ -164,6 +166,8 @@ export class InventorySystem {
             const allowances = SLOT_DEFS[slotIndex].allowances;
             this.slots.set(slotIndex, allowances.map(() => []));
         }
+        // GUIInventoryWound slots (100..116) are vSocketedItems[0] lists with allowance [1].
+        for (const woundId of WOUND_SLOT_IDS) this.slots.set(woundId, [[]]);
     }
 
     // ItemInstance constructor equivalent.
@@ -246,7 +250,9 @@ export class InventorySystem {
     private ensureSlotLevels(slotIndex: number): number[][] {
         let levels = this.slots.get(slotIndex);
         if (!levels) {
-            levels = SLOT_DEFS[slotIndex].allowances.map(() => []);
+            const allowances = SLOT_DEFS[slotIndex]?.allowances ?? (WOUND_SLOT_IDS.has(slotIndex) ? [1] : null);
+            if (!allowances) return [];
+            levels = allowances.map(() => []);
             this.slots.set(slotIndex, levels);
         }
         return levels;
@@ -338,7 +344,65 @@ export class InventorySystem {
             if (!SLOT_DEFS[slotIndex]?.carried) continue;
             for (const uid of this.slotItems(slotIndex)) total += this.weightPlusContents(uid);
         }
+        // Wound slots pass m_bCarried=true to GUIInventorySlot, so bandages/splints
+        // socketed on wounds also add WeightPlusContents to Encumberance.
+        for (const woundId of WOUND_SLOT_IDS) {
+            for (const uid of this.slotItems(woundId)) total += this.weightPlusContents(uid);
+        }
         return total;
+    }
+
+    // Unsocket/detach an item without placing it into another slot or box, and
+    // track it in `unplaced` (never leaves a detached item outside all indexes).
+    detachToUnplaced(uid: number): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('detachToUnplaced', uid, 'missing-item', '物品不存在。');
+        if (item.unplaced) return { ok: true, uid, oldLocation: this.locationOf(uid), newLocation: this.locationOf(uid) };
+        const oldLoc = this.locationOf(uid);
+        const oldSlot = item.slotIndex;
+        this.detach(uid);
+        if (oldSlot != null) this.commitEquipChange(uid, oldSlot, null);
+        item.unplaced = true;
+        if (!this.unplaced.includes(uid)) this.unplaced.push(uid);
+        this.host.onInventoryChanged();
+        return { ok: true, uid, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    captureState(): {
+        items: Map<number, ItemInstance>;
+        slots: [number, number[][]][];
+        groundContainers: [string, number][];
+        siteContainers: [string, number][];
+        unplaced: number[];
+        lastFailure: InventorySystem['lastFailure'];
+        nextUid: number;
+    } {
+        const cloned = new Map<number, ItemInstance>();
+        for (const [uid, it] of this.items) cloned.set(uid, { ...it, contents: [...it.contents] });
+        return {
+            items: cloned,
+            slots: [...this.slots.entries()].map(([k, lv]) => [k, lv.map((a) => [...a])] as [number, number[][]]),
+            groundContainers: [...this.groundContainers.entries()],
+            siteContainers: [...this.siteContainers.entries()],
+            unplaced: [...this.unplaced],
+            lastFailure: this.lastFailure ? { ...this.lastFailure } : null,
+            nextUid: this.nextUid,
+        };
+    }
+
+    restoreState(snap: ReturnType<InventorySystem['captureState']>): void {
+        this.items.clear();
+        for (const [uid, it] of snap.items) this.items.set(uid, { ...it, contents: [...it.contents] });
+        this.slots.clear();
+        for (const [k, lv] of snap.slots) this.slots.set(k, lv.map((a) => [...a]));
+        this.groundContainers.clear();
+        for (const [k, v] of snap.groundContainers) this.groundContainers.set(k, v);
+        this.siteContainers.clear();
+        for (const [k, v] of snap.siteContainers) this.siteContainers.set(k, v);
+        this.unplaced.length = 0;
+        this.unplaced.push(...snap.unplaced);
+        this.lastFailure = snap.lastFailure ? { ...snap.lastFailure } : null;
+        this.nextUid = snap.nextUid;
     }
 
     // ---- slot equipment condition helpers ----
@@ -354,6 +418,7 @@ export class InventorySystem {
                 else if (cond < 0) this.host.addCondition(-cond);
             }
         }
+        if (WOUND_SLOT_IDS.has(slotIndex)) this.host.onWoundSlotEquipChange?.(slotIndex, item, add);
     }
 
     // ---- pure structural detach/attach ----
@@ -413,7 +478,8 @@ export class InventorySystem {
     private attachSlot(uid: number, slotIndex: number): void {
         const item = this.items.get(uid)!;
         const levels = this.ensureSlotLevels(slotIndex);
-        const depth = item.def.slotDepth;
+        // GUIInventoryWound.SocketItem always pushes to vSocketedItems[0].
+        const depth = WOUND_SLOT_IDS.has(slotIndex) ? 0 : item.def.slotDepth;
         const arr = levels[Math.min(depth, levels.length - 1)];
         arr.push(uid);
         item.slotIndex = slotIndex;
@@ -539,7 +605,9 @@ export class InventorySystem {
         if (!item) return { result: GUIFIT_CANNOT_FIT };
         if (!this.acceptsSlot(item, slotIndex)) return { result: GUIFIT_CANNOT_FIT };
         const levels = this.ensureSlotLevels(slotIndex);
-        const depth = item.def.slotDepth;
+        if (levels.length === 0) return { result: GUIFIT_CANNOT_FIT };
+        // GUIInventoryWound.IsSlotDepthFree checks vSocketedItems[0].length < allowance.
+        const depth = WOUND_SLOT_IDS.has(slotIndex) ? 0 : item.def.slotDepth;
         if (depth < 0 || depth >= levels.length) return { result: GUIFIT_CANNOT_FIT };
         const arr = levels[depth];
         if (arr.length === 0 || (arr.length === 1 && arr[0] === uid)) return { result: GUIFIT_CAN_SOCKET };
@@ -604,7 +672,7 @@ export class InventorySystem {
         if (!placedExisting) {
             // rollback
             const movedLevels = this.ensureSlotLevels(slotIndex);
-            const mArr = movedLevels[item.def.slotDepth];
+            const mArr = movedLevels[WOUND_SLOT_IDS.has(slotIndex) ? 0 : item.def.slotDepth];
             const mi = mArr.indexOf(uid);
             if (mi >= 0) mArr.splice(mi, 1);
             item.slotIndex = null;

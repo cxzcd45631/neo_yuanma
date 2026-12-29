@@ -156,7 +156,7 @@ test('Opening wound model: condition 67 creates wound 102 and matches reference 
     assert.equal(currentWorld.phase, 'world');
     const conditionIds = currentWorld.world.state.activeConditionIds;
     assert.equal(conditionIds.includes(53), true);
-    assert.equal(conditionIds.includes(67), true);
+    assert.equal(conditionIds.includes(67), false); // bPermanent=1 not in aCurrentStates
     assert.equal(conditionIds.includes(212), true);
     const before = currentWorld.world.state.wounds.find((w) => w.id === 102);
     assert.ok(before, 'wound 102 should exist');
@@ -231,17 +231,33 @@ test('Condition 75 WoundBruise creates a real blunt wound on event 107', async (
     const { context, page, pageErrors } = await newPage(env);
     await gotoNewGame(page, ['91.3']);
     await clickBoxItem(page, 'encounter', '91.3');
+    const preWounds = (await state(page)).encounter.state.wounds;
+    const preCutSum = preWounds.reduce((sum, w) => sum + w.cut, 0);
+    const preBluntSum = preWounds.reduce((sum, w) => sum + w.blunt, 0);
     let current = await confirmEncounter(page, 107);
     const enc = current.encounter;
     assert.equal(enc.encounterName, '准备战斗吧！');
-    assert.equal(enc.activeConditions.includes(67), true);
-    assert.equal(enc.activeConditions.includes(75), true);
+    assert.equal(enc.activeConditions.includes(67), false); // bPermanent=1 one-shot triggers
+    assert.equal(enc.activeConditions.includes(75), false);
     const active = enc.state.wounds.filter((w) => w.cut > 0 || w.blunt > 0 || w.bleed > 0 || w.pain > 0);
     assert.ok(active.length >= 1);
     const totalCut = active.reduce((n, w) => n + w.cut, 0);
     const totalBlunt = active.reduce((n, w) => n + w.blunt, 0);
-    assert.ok(Math.abs(totalCut - 0.1) < 1e-12);
-    assert.ok(Math.abs(totalBlunt - 0.3) < 1e-12);
+    // bPermanent=1 conditions 67/75 fire each time event 107 applies them (not suppressed by aCurrentStates),
+    // so event 107 adds a fresh 0.1 cut and 0.3 blunt on top of prior injuries.
+    const allCut = enc.state.wounds.reduce((sum, w) => sum + w.cut, 0);
+    const allBlunt = enc.state.wounds.reduce((sum, w) => sum + w.blunt, 0);
+    assert.ok(Math.abs(allCut - preCutSum - 0.1) < 1e-12);
+    // New bruise adds 0.3 minus clothing bluntArmor on the target slot (condition 19 T-shirt gives 0.01 bluntArmor).
+    // Find the slot whose blunt increased and verify exact delta against its armor value.
+    const preById = new Map(preWounds.map((pw) => [pw.id, pw]));
+    const bruiseSlot = enc.state.wounds.find((w) => Math.abs(w.blunt - (preById.get(w.id)?.blunt ?? 0)) > 1e-9 && w.blunt > (preById.get(w.id)?.blunt ?? 0));
+    assert.ok(bruiseSlot, 'a wound slot gained blunt injury from event 75');
+    const deltaBlunt = bruiseSlot.blunt - (preById.get(bruiseSlot.id)?.blunt ?? 0);
+    assert.ok(Math.abs(deltaBlunt - (0.3 - bruiseSlot.bluntArmor)) < 1e-12, `delta=${deltaBlunt}, armor=${bruiseSlot.bluntArmor}`);
+    assert.ok([0, 0.01].includes(Number(bruiseSlot.bluntArmor.toFixed(4))));
+    void totalCut;
+    void totalBlunt;
     assert.ok(active.some((w) => w.blunt > 0 && w.pain >= w.blunt));
     // Injury messages were logged (condition 67 cut + condition 75 bruise).
     current = await confirmEncounter(page, 6);
@@ -329,10 +345,18 @@ test('Item instances, drag/drop equip/unequip, right-click drop, double-click ta
     assert.equal(w.player.stats.fMinSafeTemp, 78.5);
     assert.ok(Math.abs(w.player.encumberance - 0.165) < 1e-9);
 
-    // Right-click carried necklace: ContextTakeDrop moves it to ground and
-    // removes equip condition 136; double-click ground item auto-equips (slot 23).
+    // Right-click carried necklace opens original context menu (GUIInventory.as:1095-1130);
+    // clicking its ContextTake button moves it to ground and removes equip condition 136;
+    // double-click ground item auto-equips (slot 23).
     let neckMeta = panelItem(ui, neckUid);
     await page.mouse.click(hitCenter(neckMeta).x, hitCenter(neckMeta).y, { button: 'right' });
+    await page.waitForTimeout(180);
+    const ctxOpen = (await state(page)).world.inventoryUI.contextMenu;
+    assert.equal(ctxOpen.visible, true);
+    assert.equal(ctxOpen.uid, neckUid);
+    const takeBtn = ctxOpen.buttons.find((b) => b.key === 'take');
+    assert.ok(takeBtn);
+    await page.mouse.click(takeBtn.x + takeBtn.w / 2, takeBtn.y + takeBtn.h / 2);
     await page.waitForTimeout(180);
     current = await state(page);
     w = current.world;

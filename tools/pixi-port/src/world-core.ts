@@ -599,7 +599,17 @@ const FIELD_ALIAS: Record<string, keyof PlayerStats> = {
 
 // Fields with immediate side effects on other systems (wounds, recipes, debt
 // changes from consumed items, boolean flags) are not stat modifiers.
-const NON_STAT_FIELDS = new Set(['fFoodDebt', 'fWaterDebt', 'AddRecipe', 'WoundCut', 'WoundBruise', 'Asleep', 'Threat']);
+const NON_STAT_FIELDS = new Set([
+    'fFoodDebt', 'fWaterDebt', 'WoundCut', 'WoundBruise',
+    // Immediate Creature fields applied via applyConditionFieldEffects, not computePlayerStats:
+    'm_fBloodLeft', 'm_fImmuneLeft', 'm_fPainLeft',
+    'm_fBloodLeftBase', 'm_fImmuneLeftBase', 'm_fPainLeftBase', 'm_fMovesLeft', 'fSleepDebt', 'fCoreTemp', 'Money', 'CleanAndDress',
+]);
+
+export function isStatModifierField(field: string): boolean {
+    const key = FIELD_ALIAS[field] ?? field;
+    return Object.prototype.hasOwnProperty.call(STAT_BASE, key) && !NON_STAT_FIELDS.has(field);
+}
 
 export type ComputedStats = { stats: PlayerStats; ignoredFields: string[] };
 
@@ -647,6 +657,12 @@ export type WorldHost = {
     inv: InventorySystem;
     wounds: WoundSystem;
     vitals: { blood: number; immune: number; pain: number; coreTemp: number; foodDebt: number; waterDebt: number; sleepDebt: number };
+    vitalsBase?: { blood: number; immune: number; pain: number };
+    alive?: boolean;
+    gameNowMs?(): number;
+    onCreatureEndTurnConditions?(hours: number, rng: () => number): void;
+    degradeWoundEquipmentForTurn?(hours: number, rng: () => number): void;
+    applyPointerConditionFields?(id: number, sign: number): void;
     money: number;
     revealedHexes: Set<string>;
     mapLabels: Map<string, string>;

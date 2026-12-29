@@ -155,7 +155,7 @@ async function boot(): Promise<void> {
     });
 
     let probeGameData: GameData | null = null;
-    const probes = createScavengeProbes(() => (engine ? engine.data : (probeGameData ??= buildGameData(dh))));
+    const probes = createScavengeProbes(() => (engine ? engine.data : (probeGameData ??= buildGameData(dh))), () => dh);
 
     (window as unknown as { __neoPort: unknown }).__neoPort = {
         getState: snapshot,
@@ -240,6 +240,19 @@ async function boot(): Promise<void> {
         debugScavengeClose: () => { worldScreen?.debugScavengeClose(); return true; },
         debugScavengeEnterRow: (id: number) => (worldScreen ? worldScreen.debugScavengeEnterRow(id) : false),
         debugToolWearForTest: (uid: number, durability: number, uses: number, hours: number) => (engine ? engine.debugToolWearForTest(uid, durability, uses, hours) : false),
+        debugUseItemNew: (uid: number, targetSlot: number) => (engine ? engine.debugUseItemNew(uid, targetSlot) : null),
+        debugDressWound: (uid: number, woundId: number) => (engine ? engine.debugDressWound(uid, woundId) : null),
+        debugUndressWoundToGround: (uid: number) => (engine ? engine.debugUndressWoundToGround(uid) : null),
+        debugCanUseOnSlot: (uid: number, targetSlot: number) => (engine ? engine.canUseItemOnSlot(uid, targetSlot) : false),
+        debugCreateItemForTest: (defId: string, count = 1) => (engine ? engine.debugCreateItemForTest(defId, count) : []),
+        debugSetWoundFieldsForTest: (woundId: number, patch: Record<string, number | boolean>) => (engine ? engine.debugSetWoundFieldsForTest(woundId, patch as Parameters<EncounterEngine['debugSetWoundFieldsForTest']>[1]) : false),
+        debugDamageWoundForTest: (woundId: number, blunt: number, cut: number) => (engine ? engine.debugDamageWoundForTest(woundId, blunt, cut) : false),
+        debugWoundEndTurnOneForTest: (woundId: number, hours = 1) => (engine ? engine.debugWoundEndTurnOneForTest(woundId, hours) : null),
+        debugSocketItemDefOnWound: (defId: string, woundId: number) => (engine ? engine.debugSocketItemDefOnWoundForTest(defId, woundId) : null),
+        debugAdvanceDateHours: (hours: number) => { engine?.debugAdvanceDateHoursForTest(hours); return true; },
+        debugAdvanceWorldTurns: (hours: number) => { engine?.debugAdvanceWorldTurnsForTest(hours); return true; },
+        debugTimedConditionUpdate: (hours: number) => (engine ? engine.debugTimedConditionUpdateForTest(hours) : null),
+
         debugWorldSetMovesLeft: (v: number) => { worldScreen?.debugWorldSetMovesLeft(v); return true; },
         debugScavengeSetNow: (ms: number | null) => { worldScreen?.debugScavengeSetNow(ms); return true; },
         worldCore: {

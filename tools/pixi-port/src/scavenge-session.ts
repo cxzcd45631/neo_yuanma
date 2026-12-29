@@ -235,17 +235,10 @@ export class ScavengeSession {
 
         for (const v of view.conditionsRaw) {
             if (v > 1) {
-                if (v === 99) {
-                    // Condition 99 (拾荒中): bPermanent=1 so PlayerCondition is NOT pushed
-                    // into aCurrentStates; ApplyEffects adds m_fMovesLeft modifier (-1) once.
-                    const def = this.data.conditions.get(99);
-                    const idx = def ? def.fieldNames.indexOf('m_fMovesLeft') : -1;
-                    const mod = idx >= 0 ? Number(def!.modifiers[idx]) : -1;
-                    this.world.movesLeft += Number.isFinite(mod) ? mod : -1;
-                } else {
-                    this.engine.addCondition(v);
-                    conditionsAdded.push(v);
-                }
+                // bPermanent conditions (like 99 with m_fMovesLeft=-1) apply field effects
+                // once inside engine.addCondition without entering aCurrentStates.
+                this.engine.addCondition(v);
+                conditionsAdded.push(v);
             } else if (v < -1) {
                 this.engine.removeCondition(-v);
                 conditionsRemoved.push(-v);

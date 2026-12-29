@@ -422,7 +422,9 @@ test('Confirming skills enters the opening encounter 2 with data-driven response
     assert.deepEqual(current.encounter.state.visited, [2, 12]);
     assert.deepEqual(
         current.encounter.state.conditions.filter((c) => [67, 212].includes(c.id)).map((c) => c.id),
-        [67, 212],
+        // Condition 67 (轻微割伤) is bPermanent=1 in conditions.xml: ApplyConditionEffects
+        // runs WoundCut once and does NOT push it into aCurrentStates. 212 is bPermanent=0.
+        [212],
     );
     assert.deepEqual(current.encounter.state.hex, { x: 20, y: 163 });
     assert.equal(current.encounter.lastTransition.responseItems[0].desc, '从窗外跳出。');

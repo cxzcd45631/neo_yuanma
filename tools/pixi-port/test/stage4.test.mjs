@@ -180,12 +180,15 @@ test('World map loads the real MapMiniMichigan terrain, preserves opening state 
     assert.deepEqual(w.state.inventory.map((i) => i.id), ['78.4', '88.0', '89.0']);
     // 地面可能含地块初始宝物；摘要与当前地面容器物品数一致
     assert.equal(w.state.ground.length, (w.inventory.ground['20,163']?.items.length ?? 0));
-    assert.equal(w.state.activeConditionIds.includes(67), true);
+    // 67 is bPermanent=1: wound applied once, not in aCurrentStates (HasCondition 67 = false).
+    assert.equal(w.state.activeConditionIds.includes(67), false);
+    assert.ok(w.state.wounds.some((wd) => wd.cut > 0));
     assert.equal(w.state.activeConditionIds.includes(212), true);
     assert.equal(w.state.activeConditionIds.includes(412), true);
     assert.equal(w.state.activeConditionIds.includes(210), true);
-    assert.equal(w.state.unsupported.length, 1);
-    assert.match(w.state.unsupported[0], /bHexBased/);
+    const nonAddRecipe = w.state.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
+    assert.equal(nonAddRecipe.length, 1);
+    assert.match(nonAddRecipe[0], /bHexBased/);
 
     // RevealHex from encounter 2 (aMinimapHexes=20x164=盖吉斯人体冷冻机构=1).
     assert.deepEqual(w.labels, [{ key: '20,164', label: '盖吉斯人体冷冻机构' }]);

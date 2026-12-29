@@ -129,8 +129,12 @@ test('Normal window escape chain: 2 → 12 → 2117 → 2115 → leave facility 
     assert.deepEqual(enc.state.ground, []);
     assert.deepEqual(enc.state.hex, { x: 20, y: 164 });
     assert.deepEqual(enc.state.date, { year: 2064, month: 9, day: 14, hour: 6 });
-    assert.equal(enc.state.unsupported.length, 1);
-    assert.match(enc.state.unsupported[0], /bHexBased/);
+    // AddRecipe (Player.set AddRecipe recipe learning) is explicitly logged as unmodeled
+    // because crafting/recipe learning is not ported; bHexBased trigger note is the other entry.
+    const nonAddRecipe = enc.state.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
+    assert.equal(nonAddRecipe.length, 1);
+    assert.match(nonAddRecipe[0], /bHexBased/);
+    assert.equal(enc.state.unsupported.some((u) => u.startsWith('条件字段 AddRecipe')), true);
 
     await clickBoxItem(page, 'encounter', '90.1');
     current = await confirmEncounter(page, 12);
@@ -175,7 +179,7 @@ test('Normal window escape chain: 2 → 12 → 2117 → 2115 → leave facility 
     assert.equal(st.leftFacility, true);
     assert.deepEqual(st.visited, [2, 12, 2117, 2115]);
     assert.deepEqual(st.transitions.map((t) => t.targetId), [12, 2117, 2115, 1]);
-    assert.equal(conditionIds(current).includes(67), true);
+    assert.equal(conditionIds(current).includes(67), false); // bPermanent=1 one-shot trigger
     assert.equal(conditionIds(current).includes(212), true);
     assert.equal(conditionIds(current).includes(412), true);
     assert.deepEqual(st.hex, { x: 20, y: 163 });
@@ -183,8 +187,9 @@ test('Normal window escape chain: 2 → 12 → 2117 → 2115 → leave facility 
     assert.deepEqual(st.inventory.map((i) => i.id), ['78.4', '88.0', '89.0']);
     // 地面可能有地形初始宝物（石子等），验证摘要与实例地面容器一致即可
     assert.equal(st.ground.length, (current.world.inventory.ground['20,163']?.items.length ?? 0));
-    assert.equal(st.unsupported.length, 1);
-    assert.match(st.unsupported[0], /bHexBased/);
+    const stNonAddRecipe = st.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
+    assert.equal(stNonAddRecipe.length, 1);
+    assert.match(stNonAddRecipe[0], /bHexBased/);
     assert.deepEqual(current.world.player.hex, { x: 20, y: 163 });
     assert.equal(current.world.current.terrain, '平原');
     assert.deepEqual(current.world.state.visited, [2, 12, 2117, 2115]);
@@ -314,8 +319,9 @@ test('Multiple skill branches: hide/electrician/athletic/botany/hacking/mechanic
     current = await exitViaEvent16Window(page);
     assert.deepEqual(current.world.state.visited, [2, 14, 16, 19, 2116, 2115]);
     assert.deepEqual(pageErrors, []);
-    assert.equal(current.world.state.unsupported.length, 1);
-    assert.match(current.world.state.unsupported[0], /bHexBased/);
+    const nonAddRecipeWorld = current.world.state.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
+    assert.equal(nonAddRecipeWorld.length, 1);
+    assert.match(nonAddRecipeWorld[0], /bHexBased/);
     await context.close();
 });
 
@@ -487,11 +493,14 @@ test('Combat/strong branches add wounds, grant corpse/surveillance rewards and e
     current = await confirmEncounter(page, 107);
     enc = current.encounter;
     assert.equal(enc.encounterName, '准备战斗吧！');
-    assert.equal(enc.activeConditions.includes(67), true);
-    assert.equal(enc.activeConditions.includes(75), true);
+    // 67/75 are bPermanent=1 one-shot wound triggers: they cause real wounds but are
+    // not in aCurrentStates (HasCondition=false). Visit log records the raw triggers.
+    assert.equal(enc.activeConditions.includes(67), false);
+    assert.equal(enc.activeConditions.includes(75), false);
     assert.equal(enc.activeConditions.includes(69), false);
+    assert.ok(enc.state.wounds.some((w) => w.cut > 0 || w.blunt > 0));
     assert.deepEqual(
-        enc.state.visits.at(-1).conditionsAdded.map((id) => [id, enc.state.conditions.find((c) => c.id === id).name]),
+        enc.state.visits.at(-1).conditionsAddedNames.map((entry) => [entry.id, entry.name]),
         [
             [67, '轻微割伤'],
             [75, '中度擦伤'],
@@ -505,8 +514,10 @@ test('Combat/strong branches add wounds, grant corpse/surveillance rewards and e
     current = await exitViaEvent16Window(page);
     assert.deepEqual(current.world.state.visited, [2, 107, 6, 16, 19, 2116, 2115]);
     const cond2 = conditionIds(current);
-    assert.equal(cond2.includes(67), true);
-    assert.equal(cond2.includes(75), true);
+    // 67/75 are bPermanent=1 one-shot wound triggers: not stored in aCurrentStates.
+    assert.equal(cond2.includes(67), false);
+    assert.equal(cond2.includes(75), false);
+    assert.ok(current.world.state.wounds.some((wd) => wd.cut > 0 || wd.blunt > 0));
     assert.equal(cond2.includes(486), true);
     assert.equal(cond2.includes(212), true);
     assert.ok(current.world.state.ground.some((i) => i.id === '16.1'));
@@ -520,17 +531,19 @@ test('Combat/strong branches add wounds, grant corpse/surveillance rewards and e
     await clickBoxItem(page, 'encounter', '91.8');
     current = await confirmEncounter(page, 108);
     assert.equal(current.encounter.encounterName, '准备战斗吧！');
-    assert.equal(current.encounter.activeConditions.includes(69), true);
-    assert.equal(current.encounter.activeConditions.includes(75), true);
+    assert.equal(current.encounter.activeConditions.includes(69), false); // 69/75 bPermanent=1 not in aCurrentStates
+    assert.equal(current.encounter.activeConditions.includes(75), false);
     assert.equal(current.encounter.activeConditions.includes(67), false);
+    assert.ok(current.encounter.state.wounds.some((wd) => wd.cut > 0 || wd.blunt > 0));
     current = await confirmEncounter(page, 6);
     assert.deepEqual(current.encounter.state.ground.map((i) => i.id), ['16.1']);
     current = await confirmEncounter(page, 16);
     current = await exitViaEvent16Window(page);
     assert.deepEqual(current.world.state.visited, [2, 108, 6, 16, 19, 2116, 2115]);
     const cond3 = conditionIds(current);
-    assert.equal(cond3.includes(69), true);
-    assert.equal(cond3.includes(75), true);
+    assert.equal(cond3.includes(69), false); // bPermanent=1 one-shot triggers
+    assert.equal(cond3.includes(75), false);
+    assert.ok(current.world.state.wounds.some((wd) => wd.cut > 0 || wd.blunt > 0));
     assert.equal(cond3.includes(67), false);
     assert.equal(cond3.includes(486), true);
     assert.deepEqual(pageErrors, []);
