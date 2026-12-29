@@ -14,6 +14,37 @@ const sourceMove = (id) => {
         order: Number(field('fOrder')), fatigue: Number(field('fFatigue')),
         usPre: field('vUsPreConditions').split(',').filter(Boolean).map(Number) };
 };
+const num = (v, fallback = 0) => v === '' || v == null ? fallback : Number(v);
+const list = (v) => (v ?? '').split(',').filter(Boolean).map(Number);
+const nested = (v) => [...(v ?? '').matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].split(',').map(Number));
+const fullSourceMove = (id) => {
+    const rows = [...xml.matchAll(/<table name="battlemoves">([\s\S]*?)<\/table>/g)];
+    const row = rows.find((r) => r[1].includes(`<column name="strID">${id}</column>`));
+    assert.ok(row, `original XML move ${id}`);
+    const field = (name) => row[1].match(new RegExp(`<column name="${name}">([^<]*)<\\/column>`))?.[1] ?? '';
+    const text = (name) => field(name).replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+        .replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const ct = list(field('vChanceType'));
+    return {
+        id, name: text('strName'), success: text('strSuccess'), fail: text('strFail'), popUp: text('strPopUp'),
+        chanceType: ct.length === 3 ? ct : [0, 0, 0],
+        usPre: list(field('vUsPreConditions')), themPre: list(field('vThemPreConditions')),
+        seeThem: num(field('nSeeThem'), 2), seeUs: num(field('nSeeUs'), 2),
+        allOutOfRange: field('bAllOutOfRange') === '1', inAttackRange: field('bInAttackRange') === '1',
+        minCharges: num(field('nMinCharges')), minRange: num(field('nMinRange'), -1),
+        maxRange: num(field('nMaxRange'), -1), attackModeType: num(field('nAttackModeType'), -1),
+        hexTypes: list(field('vHexTypes')), chance: num(field('fChance'), 1),
+        priority: num(field('fPriority')), detect: num(field('fDetect'), 1),
+        order: num(field('fOrder'), 0.5), fatigue: num(field('fFatigue')),
+        groups: [['approach', 'bApproach'], ['fallBack', 'bFallBack'], ['offense', 'bOffense'],
+            ['retreat', 'bRetreat'], ['position', 'bPosition'], ['passive', 'bPassive']]
+            .filter(([, f]) => field(f) === '1').map(([g]) => g),
+        consequences: Object.fromEntries(['vUsConditions', 'vThemConditions', 'vPairConditions',
+            'vUsFailConditions', 'vThemFailConditions', 'vPairFailConditions']
+            .map((k) => [k, nested(field(k))])),
+    };
+};
 let env;
 before(async () => { env = await launch(); });
 after(async () => { await env.close(); });
@@ -135,6 +166,7 @@ test('real same-hex creature produces original sampled distance and XML-driven o
         assert.equal(battle.roundsResolved, 0);
         const options = await page.evaluate((id) => window.__neoPort.debugBattleOptions(id), creature.id);
         assert.equal(options.length, 63);
+        for (const opt of options) assert.deepEqual(opt.move, fullSourceMove(opt.move.id), 'all 63 BattleMove fields match XML: ' + opt.move.id);
         assert.deepEqual(options, await page.evaluate((id) => window.__neoPort.debugBattleOptions(id), creature.id),
             'read-only options never commit the chance roll');
         for (const id of ['90.33', '90.41', '90.44', '90.43', '90.10']) {
@@ -177,6 +209,84 @@ test('formula-only hit/miss and retreat probability keep all runtime state uncha
             { range: 3, min: 1, max: 5, actorMoves: 5, opponentMoves: 3, opponentEngages: true,
                 opponentSpottedActor: true, opponentConditions: new Set([143, 477]), actorConditions: new Set() }));
         assert.equal(retreat, 0.5 + 0.2 + 0.2 - 0.2);
+        assert.deepEqual(checkpoint((await state(page)).world), before);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Battle sight flags and CheckAttack/CheckTrip read-only preview formulas', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w0 = await openWorld(page);
+        const { x, y } = w0.player.hex;
+        const creature = await page.evaluate(([col, row]) => window.__neoPort.debugCreatureSpawn(1, col, row, []), [x, y]);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { conditions: [25], sleepDebt: 0, detectionLevel: 999 }), creature.id);
+        const before = checkpoint((await state(page)).world);
+        const battle = await page.evaluate(() => window.__neoPort.debugCreateBattleAtCurrentHex([0.2, 0.3, 0.4]));
+        assert.ok(battle);
+        const playerPair = battle.pairs.find((p) => p.us === 'player');
+        const aiPair = battle.pairs.find((p) => p.us === 'ai:' + creature.id);
+        assert.ok(playerPair && aiPair);
+        assert.equal(playerPair.them, 'ai:' + creature.id);
+        assert.equal(playerPair.themSpotted, true, 'player sees lit creature via CanSeeCreature');
+        assert.equal(playerPair.usSpotted, false, 'blind creature cannot see player');
+        assert.equal(aiPair.usSpotted, true, 'inverse pair mirrors spotted flag');
+        assert.equal(aiPair.themSpotted, false);
+        assert.equal(battle.pairs[0].range, battle.pairs[1].range);
+
+        const base = { defense: 0.2, light: 0.5, type: 0, range: 1, modeRange: 1,
+            precip: false, cover: 0, modifier: 1, targetAsleep: false, targetSleepAwareness: 0.1,
+            usSpotted: true, awarenessRoll: 0.5, hitRoll: 0.9 };
+        const normal = await page.evaluate((i) => window.__neoPort.debugBattleAttackCheck(i),
+            { ...base, hitRoll: 0.925 });
+        assert.equal(normal.branch, 'normal');
+        assert.ok(Math.abs(normal.chance - 0.925) < 1e-12);
+        assert.equal(normal.hit, true, 'CheckAttack uses <= for the hit roll boundary');
+        assert.equal(normal.draws, 1);
+        assert.equal(normal.awarenessRoll, null);
+        const normalMiss = await page.evaluate((i) => window.__neoPort.debugBattleAttackCheck(i),
+            { ...base, hitRoll: 0.9250001 });
+        assert.equal(normalMiss.hit, false);
+        const sleepAuto = await page.evaluate((i) => window.__neoPort.debugBattleAttackCheck(i),
+            { ...base, targetAsleep: true, awarenessRoll: 0.2, hitRoll: 0.999 });
+        assert.equal(sleepAuto.branch, 'sleep-awake');
+        assert.equal(sleepAuto.hit, true);
+        assert.equal(sleepAuto.draws, 1);
+        assert.equal(sleepAuto.chance, null);
+        assert.equal(sleepAuto.hitRoll, null);
+        const sleepAwake = await page.evaluate((i) => window.__neoPort.debugBattleAttackCheck(i),
+            { ...base, targetAsleep: true, awarenessRoll: 0.1, hitRoll: 0.9 });
+        assert.equal(sleepAwake.branch, 'normal', 'awareness roll <= threshold falls through to normal attack');
+        assert.equal(sleepAwake.draws, 2);
+        assert.equal(sleepAwake.hit, true);
+        assert.equal(sleepAwake.awarenessRoll, 0.1);
+        const unspotted = await page.evaluate((i) => window.__neoPort.debugBattleAttackCheck(i),
+            { ...base, usSpotted: false, hitRoll: 0.999 });
+        assert.equal(unspotted.branch, 'unspotted');
+        assert.equal(unspotted.hit, true);
+        assert.equal(unspotted.draws, 0);
+        assert.equal(unspotted.chance, null);
+        const sleepUnspotted = await page.evaluate((i) => window.__neoPort.debugBattleAttackCheck(i),
+            { ...base, targetAsleep: true, usSpotted: false, awarenessRoll: 0.05, hitRoll: 0.999 });
+        assert.equal(sleepUnspotted.branch, 'unspotted');
+        assert.equal(sleepUnspotted.draws, 1, 'sleeping awareness roll is consumed before unspotted auto-hit');
+        assert.equal(sleepUnspotted.hit, true);
+
+        const tripBase = await page.evaluate((i) => window.__neoPort.debugBattleTrip(i),
+            { ground: battle.ground, multiplier: 1, actorConditions: [], roll: 0 });
+        assert.ok(Math.abs(tripBase.chance - battle.ground / 16) < 1e-12);
+        assert.equal(tripBase.trip, true);
+        const tripHigh = await page.evaluate((i) => window.__neoPort.debugBattleTrip(i),
+            { ground: battle.ground, multiplier: 1, actorConditions: [], roll: 0.999 });
+        assert.equal(tripHigh.trip, false);
+        const tripHalf = await page.evaluate((i) => window.__neoPort.debugBattleTrip(i),
+            { ground: battle.ground, multiplier: 1, actorConditions: [52], roll: 0 });
+        assert.ok(Math.abs(tripHalf.chance - battle.ground / 32) < 1e-12);
+        const tripZero = await page.evaluate((i) => window.__neoPort.debugBattleTrip(i),
+            { ground: battle.ground, multiplier: 1, actorConditions: [370], roll: 0 });
+        assert.equal(tripZero.chance, 0);
+        assert.equal(tripZero.trip, false);
         assert.deepEqual(checkpoint((await state(page)).world), before);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }

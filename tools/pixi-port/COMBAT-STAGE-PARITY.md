@@ -14,3 +14,11 @@
 安全限制：没有 AI 实例装备或能够可靠创建真实伤口/掉落时，`tryBattleMove` 在任何副作用前返回 `ok:false`，记录 creature id、模板 id、XML 动作、格坐标和阻断原因；当前地图 `blocked` 继续阻止推进。战场模型本身只是内存中的只读入口，不代表实际发生战斗。真实世界状态未变，但建立同格战场模型会消耗 cover/ground/range 的随机数，故仅明确进入战场时建立；邻格接触不抽样。按钮布局是新加的保守只读面板，并非 SWF 战斗界面像素复刻。
 
 核验：`npm --prefix tools/pixi-port run build`；`node --test tools/pixi-port/test/battle-stage.test.mjs`；`npm --prefix tools/pixi-port test`。不要把公式测试或动作阻断测试称为真实攻防成功测试。
+
+## 阶段五：Battle/CombatPair 只读模型加深
+
+- **全部 63 个 `BattleMove` 字段对照**：`battlemoves.xml` 的 63 行全部由独立测试解析器逐字段比对 `strID/strName/strSuccess/strFail/strPopUp/vChanceType/vUsPreConditions/vThemPreConditions/nSeeThem/nSeeUs/bAllOutOfRange/bInAttackRange/nMinCharges/nMinRange/nMaxRange/nAttackModeType/vHexTypes/fChance/fPriority/fDetect/fOrder/fFatigue/bApproach/bFallBack/bOffense/bRetreat/bPosition/bPassive/六组条件数组`；解析器补齐 `fDetect` 与成功/失败/弹出文本。`IsAvailable` 的前置条件 `0` 改为无操作，`bAllOutOfRange` 的对手最长攻击范围按原版排除 `Asleep` 与条件 18（以及未知装备模式的 `unknown` 分支）。
+- **掩体/地面/视野标志**：`Battle.fCover`（`RAND_FLAT*0.33*(vizLimiter+terrainCost)` 上限 1）、`fGround`（雨天 +0.25 再 `+RAND_FLAT` 上限 1）与同格随机距离沿用；新增 `Battle sight flags...` 用带条件 25 的照明生物 + 盲目 AI 验证 `CombatPair.ThemSpotted`/`UsSpotted` 双向镜像：玩家可见生物为真、AI 不可见玩家为假；AI 对 AI 视野仍为 `null` 未知，不伪造。
+- **`CheckAttack` 完整只读分支**：新增 `previewAttackCheck`（调试 API `debugBattleAttackCheck`）覆盖原版 `CombatPair.CheckAttack`：目标睡眠时先消耗一次 `Math.random()`，严格 `>` 睡眠警觉值即自动命中（`sleep-awake`，1 次抽签）；未超过则继续，若 `UsSpotted=false` 直接自动命中（`unspotted`，已消耗的睡眠抽签保留）；否则按原公式计算并消耗命中抽签，命中判定为 `roll <= chance`（含 0.05 下限与乘数）。正常分支不睡眠时 1 次抽签，睡眠且未自动醒时 2 次抽签。仍不应用任何伤口。
+- **`CheckTrip` 完整只读公式**：新增 `previewTripCheck`（调试 API `debugBattleTrip`）按 `ground/16 * multiplier` 计算，条件 52 减半、条件 370 归零，严格 `roll < chance`；直接使用真实 `Battle.fGround` 断言。
+- **仍未结算**：所有战斗动作仍由 `tryBattleMove` 原子拒绝并记录原因；没有命中/伤口/死亡/掉落/时间推进。`CheckAttack`/`CheckTrip` 预览不消费真实世界随机数、不改变任何状态；`BattleMove` 的 `Execute`、AI 选招、移动/掩体效果、睡眠偷袭倍率、武器磨损/弹药消耗仍未接入。

@@ -17,11 +17,12 @@ export type BattleState = {
     settlement: 'blocked-unresolved-equipment';
 };
 export type BattleMoveDef = {
-    id: string; name: string; chanceType: [number, number, number];
+    id: string; name: string; success: string; fail: string; popUp: string;
+    chanceType: [number, number, number];
     usPre: number[]; themPre: number[]; seeThem: number; seeUs: number;
     allOutOfRange: boolean; inAttackRange: boolean; minCharges: number;
     minRange: number; maxRange: number; attackModeType: number; hexTypes: number[];
-    chance: number; priority: number; order: number; fatigue: number;
+    chance: number; priority: number; detect: number; order: number; fatigue: number;
     groups: ('approach' | 'fallBack' | 'offense' | 'retreat' | 'position' | 'passive')[];
     consequences: Record<string, [number, number, number][]>;
 };
@@ -31,14 +32,15 @@ const nested = (s: string | undefined): [number, number, number][] =>
     [...(s ?? '').matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].split(',').map(Number) as [number, number, number]);
 export function parseBattleMoves(rows: Record<string, string>[]): BattleMoveDef[] {
     return rows.filter((r) => r.strID).map((r) => ({
-        id: r.strID, name: r.strName ?? '', chanceType: (list(r.vChanceType).length === 3 ? list(r.vChanceType) : [0, 0, 0]) as [number, number, number],
+        id: r.strID, name: r.strName ?? '', success: r.strSuccess ?? '', fail: r.strFail ?? '', popUp: r.strPopUp ?? '',
+        chanceType: (list(r.vChanceType).length === 3 ? list(r.vChanceType) : [0, 0, 0]) as [number, number, number],
         usPre: list(r.vUsPreConditions), themPre: list(r.vThemPreConditions),
         seeThem: numeric(r.nSeeThem, 2), seeUs: numeric(r.nSeeUs, 2),
         allOutOfRange: r.bAllOutOfRange === '1', inAttackRange: r.bInAttackRange === '1',
         minCharges: numeric(r.nMinCharges), minRange: numeric(r.nMinRange, -1),
         maxRange: numeric(r.nMaxRange, -1), attackModeType: numeric(r.nAttackModeType, -1),
         hexTypes: list(r.vHexTypes), chance: numeric(r.fChance, 1),
-        priority: numeric(r.fPriority), order: numeric(r.fOrder, 0.5), fatigue: numeric(r.fFatigue),
+        priority: numeric(r.fPriority), detect: numeric(r.fDetect, 1), order: numeric(r.fOrder, 0.5), fatigue: numeric(r.fFatigue),
         groups: ([['approach', 'bApproach'], ['fallBack', 'bFallBack'], ['offense', 'bOffense'],
             ['retreat', 'bRetreat'], ['position', 'bPosition'], ['passive', 'bPassive']] as const)
             .filter(([, field]) => r[field] === '1').map(([group]) => group),
@@ -89,16 +91,19 @@ export function filterBattleMoves(battle: BattleState, pair: BattlePair, moves: 
     if (!us || !them) throw Error('pair occupant not found');
     const opposing = battle.pairs.filter((p) => p.us === us.id && battle.combatants.find((a) => a.id === p.them)?.faction !== us.faction);
     const shortest = opposing.length ? Math.min(...opposing.map((p) => p.range)) : -1;
-    const longestAttack = opposing.filter((p) => !battle.combatants.find((a) => a.id === p.them)?.asleep)
-        .map((p) => battle.combatants.find((a) => a.id === p.them)?.modeRange)
+    const longestAttack = opposing.filter((p) => {
+        const a = battle.combatants.find((v) => v.id === p.them);
+        return a && !a.asleep && !a.conditions.includes(18);
+    }).map((p) => battle.combatants.find((a) => a.id === p.them)?.modeRange)
         .filter((v): v is number => v != null);
     const maxAttack = longestAttack.length ? Math.max(...longestAttack) : -1;
     const opponentRangeUnknown = opposing.some((p) => {
         const actor = battle.combatants.find((a) => a.id === p.them);
-        return actor && !actor.asleep && actor.modeRange == null;
+        return actor && !actor.asleep && !actor.conditions.includes(18) && actor.modeRange == null;
     });
     const unavailable = (move: BattleMoveDef): string => {
-        const has = (actor: BattleActor, requirement: number) => requirement > 0 ? actor.conditions.includes(requirement) : !actor.conditions.includes(-requirement);
+        const has = (actor: BattleActor, requirement: number) => requirement > 0 ? actor.conditions.includes(requirement) :
+            requirement < 0 ? !actor.conditions.includes(-requirement) : true;
         if (us.asleep || us.conditions.includes(18)) return 'actor-asleep';
         if (!move.usPre.every((c) => has(us, c)) || !move.themPre.every((c) => has(them, c))) return 'condition';
         if (move.seeThem !== 2 && pair.themSpotted != null && Boolean(move.seeThem) !== pair.themSpotted ||
@@ -163,6 +168,43 @@ export function retreatChance(input: { range: number; min: number; max: number;
     if (input.opponentConditions.has(477)) value -= 0.2;
     if (input.actorConditions.has(477)) value += 0.2;
     return value; // AS3 does not clamp (and min==max can be NaN).
+}
+export type AttackCheckPreview = {
+    hit: boolean; branch: 'sleep-awake' | 'unspotted' | 'normal';
+    chance: number | null; awarenessRoll: number | null; hitRoll: number | null; draws: number;
+};
+// CombatPair.CheckAttack complete read-only branch, including sleeping awareness
+// (strict >) and unspotted auto-hit; the normal branch uses <= for the hit roll.
+export function previewAttackCheck(input: { defense: number; light: number; type: 0 | 1;
+    range: number; modeRange: number; precip: boolean; cover: number; modifier: number;
+    targetAsleep: boolean; targetSleepAwareness: number; usSpotted: boolean;
+    awarenessRoll: number; hitRoll: number }): AttackCheckPreview {
+    let draws = 0;
+    let awarenessRoll: number | null = null;
+    if (input.targetAsleep) {
+        draws++;
+        awarenessRoll = input.awarenessRoll;
+        if (awarenessRoll > input.targetSleepAwareness)
+            return { hit: true, branch: 'sleep-awake', chance: null, awarenessRoll, hitRoll: null, draws };
+    }
+    if (!input.usSpotted)
+        return { hit: true, branch: 'unspotted', chance: null, awarenessRoll, hitRoll: null, draws };
+    draws++;
+    const chance = attackHitChance(input);
+    return { hit: input.hitRoll <= chance, branch: 'normal', chance, awarenessRoll, hitRoll: input.hitRoll, draws };
+}
+export type TripCheckPreview = { chance: number; roll: number; trip: boolean };
+// CombatPair.CheckTrip: ground/16, condition 52 halves the multiplier, 370 zeroes it;
+// the roll comparison is strict < and the ground value is Battle.fGround.
+export function previewTripCheck(input: { ground: number; multiplier: number;
+    actorConditions: ReadonlySet<number> | readonly number[]; roll: number }): TripCheckPreview {
+    const has = (id: number) => input.actorConditions instanceof Set
+        ? input.actorConditions.has(id) : (input.actorConditions as readonly number[]).includes(id);
+    let multiplier = input.multiplier;
+    if (has(52)) multiplier *= 0.5;
+    if (has(370)) multiplier *= 0;
+    const chance = input.ground / 16 * multiplier;
+    return { chance, roll: input.roll, trip: input.roll < chance };
 }
 export function battleMoveForId(data: GameData, id: string): BattleMoveDef | undefined {
     return data.battleMoves.find((move) => move.id === id);

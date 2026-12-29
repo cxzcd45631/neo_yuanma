@@ -13,7 +13,7 @@ import { createScavengeProbes } from './probes';
 import { buildGameData, type GameData } from './game-data';
 import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect, makeArrayRng } from './creature-world';
 import { sampleWoundLevel } from './combat-preflight';
-import { attackHitChance, retreatChance } from './battle-runtime';
+import { attackHitChance, retreatChance, previewAttackCheck, previewTripCheck } from './battle-runtime';
 
 const WIDTH = 1360;
 const HEIGHT = 768;
@@ -416,6 +416,8 @@ async function boot(): Promise<void> {
         },
         debugBattleFormula: (kind: 'hit' | 'retreat', input: Parameters<typeof attackHitChance>[0] | Parameters<typeof retreatChance>[0]) =>
             kind === 'hit' ? attackHitChance(input as Parameters<typeof attackHitChance>[0]) : retreatChance(input as Parameters<typeof retreatChance>[0]),
+        debugBattleAttackCheck: (input: Parameters<typeof previewAttackCheck>[0]) => previewAttackCheck(input),
+        debugBattleTrip: (input: Parameters<typeof previewTripCheck>[0]) => previewTripCheck(input),
         debugCombatWoundLevel: (modeId: number, multiplier: number, cutRoll: number, bluntRoll: number) => {
             const mode = engine?.data.creatures.attackModes.get(modeId);
             return mode ? sampleWoundLevel(mode, multiplier, cutRoll, bluntRoll) : null;
