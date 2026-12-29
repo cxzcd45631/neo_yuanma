@@ -1,0 +1,21 @@
+{
+  "name": "neo-scavenger-pixi-port",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Stage 1 of the NEO Scavenger browser port: loading screen and main menu",
+  "scripts": {
+    "gen": "node scripts/gen.mjs",
+    "build": "node scripts/gen.mjs && tsc --noEmit && node build.mjs",
+    "start": "node start.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "pixi.js": "8.10.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.5",
+    "playwright-core": "1.66.1",
+    "typescript": "5.8.3"
+  }
+}

@@ -1,0 +1,902 @@
+[
+ {
+  "id": 100,
+  "name": "左上臂",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundUACCutMild.png",
+   "轻度割伤\n",
+   "WoundUACCut.png",
+   "中度割伤\n",
+   "WoundUACCutSevere.png",
+   "深度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundUACBloodMild.png",
+   "轻度流血\n",
+   "WoundUACBlood.png",
+   "中度流血\n",
+   "WoundUACBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundUACInfect.png",
+   "轻度感染\n",
+   "WoundUACInfect.png",
+   "中度感染\n",
+   "WoundUACInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundUACBruise.png",
+   "轻度擦伤\n",
+   "WoundUACBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundUACPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    186
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    186
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 111,
+  "name": "右上臂",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundUACCutMild.png",
+   "轻度割伤\n",
+   "WoundUACCut.png",
+   "中度割伤\n",
+   "WoundUACCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundUACBloodMild.png",
+   "轻度流血\n",
+   "WoundUACBlood.png",
+   "中度流血\n",
+   "WoundUACBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundUACInfect.png",
+   "轻度感染\n",
+   "WoundUACInfect.png",
+   "中度感染\n",
+   "WoundUACInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundUACBruise.png",
+   "轻度擦伤\n",
+   "WoundUACBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundUACPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    187
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    187
+   ]
+  ],
+  "mirrored": true,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 101,
+  "name": "头部",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundHCCutMild.png",
+   "轻度割伤\n",
+   "WoundHCCut.png",
+   "中度割伤\n",
+   "WoundHCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundHCBloodMild.png",
+   "轻度流血\n",
+   "WoundHCBlood.png",
+   "中度流血\n",
+   "WoundHCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundHCInfect.png",
+   "轻度感染\n",
+   "WoundHCInfect.png",
+   "中度感染\n",
+   "WoundHCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundHCBruise.png",
+   "轻度擦伤\n",
+   "WoundHCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundHCPain.png",
+  "bluntConditions": [
+   [
+    0.33,
+    195,
+    145
+   ],
+   [
+    0.5,
+    189
+   ],
+   [
+    0.66,
+    195,
+    145
+   ],
+   [
+    0.9,
+    194
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.9,
+    194
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 102,
+  "name": "左下臂",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundLACCutMild.png",
+   "轻度割伤\n",
+   "WoundLACCut.png",
+   "中度割伤\n",
+   "WoundLACCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundLACBloodMild.png",
+   "轻度流血\n",
+   "WoundLACBlood.png",
+   "中度流血\n",
+   "WoundLACBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundLACInfect.png",
+   "轻度感染\n",
+   "WoundLACInfect.png",
+   "中度感染\n",
+   "WoundLACInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundLACBruise.png",
+   "轻度擦伤\n",
+   "WoundLACBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundLACPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    187
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    187
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 112,
+  "name": "右下臂",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundLACCutMild.png",
+   "轻度割伤\n",
+   "WoundLACCut.png",
+   "中度割伤\n",
+   "WoundLACCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundLACBloodMild.png",
+   "轻度流血\n",
+   "WoundLACBlood.png",
+   "中度流血\n",
+   "WoundLACBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundLACInfect.png",
+   "轻度感染\n",
+   "WoundLACInfect.png",
+   "中度感染\n",
+   "WoundLACInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundLACBruise.png",
+   "轻度擦伤\n",
+   "WoundLACBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundLACPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    186
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    186
+   ]
+  ],
+  "mirrored": true,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 103,
+  "name": "左臂",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bloodImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bluntImages": [
+   "WoundAFBruiseMild.png",
+   "轻度擦伤\n",
+   "WoundAFBruise.png",
+   "重度擦伤\n",
+   "WoundAFBruiseSevere.png",
+   "Broken bone\n"
+  ],
+  "painImage": "WoundAFPain.png",
+  "bluntConditions": [
+   [
+    0.5,
+    189
+   ],
+   [
+    0.67,
+    186
+   ]
+  ],
+  "cutConditions": [],
+  "mirrored": false,
+  "fractureMin": 0.67
+ },
+ {
+  "id": 113,
+  "name": "右臂",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bloodImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bluntImages": [
+   "WoundAFBruiseMild.png",
+   "轻度擦伤\n",
+   "WoundAFBruise.png",
+   "重度擦伤\n",
+   "WoundAFBruiseSevere.png",
+   "Broken bone\n"
+  ],
+  "painImage": "WoundAFPain.png",
+  "bluntConditions": [
+   [
+    0.5,
+    189
+   ],
+   [
+    0.67,
+    187
+   ]
+  ],
+  "cutConditions": [],
+  "mirrored": true,
+  "fractureMin": 0.67
+ },
+ {
+  "id": 104,
+  "name": "上胸部",
+  "probability": 0.25,
+  "cutImages": [
+   "WoundUCCCutMild.png",
+   "轻度割伤\n",
+   "WoundUCCCut.png",
+   "中度割伤\n",
+   "WoundUCCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundUCCBloodMild.png",
+   "轻度流血\n",
+   "WoundUCCBlood.png",
+   "中度流血\n",
+   "WoundUCCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundUCCInfect.png",
+   "轻度感染\n",
+   "WoundUCCInfect.png",
+   "中度感染\n",
+   "WoundUCCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundUCCBruise.png",
+   "轻度擦伤\n",
+   "WoundUCCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundUCCPain.png",
+  "bluntConditions": [
+   [
+    0.4,
+    205,
+    204,
+    198
+   ],
+   [
+    0.5,
+    189
+   ],
+   [
+    0.67,
+    205,
+    204,
+    198
+   ],
+   [
+    0.9,
+    193
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.4,
+    204,
+    198
+   ],
+   [
+    0.67,
+    204,
+    198
+   ],
+   [
+    0.9,
+    193
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 105,
+  "name": "下胸部",
+  "probability": 0.35,
+  "cutImages": [
+   "WoundLCCCutMild.png",
+   "轻度割伤\n",
+   "WoundLCCCut.png",
+   "中度割伤\n",
+   "WoundLCCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundLCCBloodMild.png",
+   "轻度流血\n",
+   "WoundLCCBlood.png",
+   "中度流血\n",
+   "WoundLCCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundLCCInfect.png",
+   "轻度感染\n",
+   "WoundLCCInfect.png",
+   "中度感染\n",
+   "WoundLCCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundLCCBruise.png",
+   "轻度擦伤\n",
+   "WoundLCCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundLCCPain.png",
+  "bluntConditions": [
+   [
+    0.4,
+    205,
+    204,
+    198
+   ],
+   [
+    0.5,
+    189
+   ],
+   [
+    0.67,
+    205,
+    204,
+    198
+   ],
+   [
+    0.9,
+    197
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.4,
+    204,
+    198
+   ],
+   [
+    0.67,
+    204,
+    198
+   ],
+   [
+    0.9,
+    197
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 106,
+  "name": "上腹部",
+  "probability": 0.3,
+  "cutImages": [
+   "WoundUSCCutMild.png",
+   "轻度割伤\n",
+   "WoundUSCCut.png",
+   "中度割伤\n",
+   "WoundUSCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundUSCBloodMild.png",
+   "轻度流血\n",
+   "WoundUSCBlood.png",
+   "中度流血\n",
+   "WoundUSCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundUSCInfect.png",
+   "轻度感染\n",
+   "WoundUSCInfect.png",
+   "中度感染\n",
+   "WoundUSCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundUSCBruise.png",
+   "轻度擦伤\n",
+   "WoundUSCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundUSCPain.png",
+  "bluntConditions": [
+   [
+    0.5,
+    189,
+    204
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.5,
+    204
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 107,
+  "name": "下腹部",
+  "probability": 0.25,
+  "cutImages": [
+   "WoundLSCCutMild.png",
+   "轻度割伤\n",
+   "WoundLSCCut.png",
+   "中度割伤\n",
+   "WoundLSCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundLSCBloodMild.png",
+   "轻度流血\n",
+   "WoundLSCBlood.png",
+   "中度流血\n",
+   "WoundLSCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundLSCInfect.png",
+   "轻度感染\n",
+   "WoundLSCInfect.png",
+   "中度感染\n",
+   "WoundLSCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundLSCBruise.png",
+   "轻度擦伤\n",
+   "WoundLSCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundLSCPain.png",
+  "bluntConditions": [
+   [
+    0.5,
+    189,
+    204
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.5,
+    204
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 108,
+  "name": "左大腿",
+  "probability": 0.25,
+  "cutImages": [
+   "WoundULCCutMild.png",
+   "轻度割伤\n",
+   "WoundULCCut.png",
+   "中度割伤\n",
+   "WoundULCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundULCBloodMild.png",
+   "轻度流血\n",
+   "WoundULCBlood.png",
+   "中度流血\n",
+   "WoundULCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundULCInfect.png",
+   "轻度感染\n",
+   "WoundULCInfect.png",
+   "中度感染\n",
+   "WoundULCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundULCBruise.png",
+   "轻度擦伤\n",
+   "WoundULCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundULCPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    190
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    190
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 114,
+  "name": "右大腿",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundULCCutMild.png",
+   "轻度割伤\n",
+   "WoundULCCut.png",
+   "中度割伤\n",
+   "WoundULCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundULCBloodMild.png",
+   "轻度流血\n",
+   "WoundULCBlood.png",
+   "中度流血\n",
+   "WoundULCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundULCInfect.png",
+   "轻度感染\n",
+   "WoundULCInfect.png",
+   "中度感染\n",
+   "WoundULCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundULCBruise.png",
+   "轻度擦伤\n",
+   "WoundULCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundULCPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    191
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    191
+   ]
+  ],
+  "mirrored": true,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 109,
+  "name": "左小腿",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundLLCCutMild.png",
+   "轻度割伤\n",
+   "WoundLLCCut.png",
+   "中度割伤\n",
+   "WoundLLCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundLLCBloodMild.png",
+   "轻度流血\n",
+   "WoundLLCBlood.png",
+   "中度流血\n",
+   "WoundLLCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundLLCInfect.png",
+   "轻度感染\n",
+   "WoundLLCInfect.png",
+   "中度感染\n",
+   "WoundLLCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundLLCBruise.png",
+   "轻度擦伤\n",
+   "WoundLLCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundLLCPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    190
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    190
+   ]
+  ],
+  "mirrored": false,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 115,
+  "name": "右小腿",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundLLCCutMild.png",
+   "轻度割伤\n",
+   "WoundLLCCut.png",
+   "中度割伤\n",
+   "WoundLLCCutSevere.png",
+   "重度割伤\n"
+  ],
+  "bloodImages": [
+   "WoundLLCBloodMild.png",
+   "轻度流血\n",
+   "WoundLLCBlood.png",
+   "中度流血\n",
+   "WoundLLCBloodSevere.png",
+   "重度流血\n"
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   "",
+   "WoundLLCInfect.png",
+   "轻度感染\n",
+   "WoundLLCInfect.png",
+   "中度感染\n",
+   "WoundLLCInfect.png",
+   "重度感染\n"
+  ],
+  "bluntImages": [
+   "WoundLLCBruise.png",
+   "轻度擦伤\n",
+   "WoundLLCBruiseSevere.png",
+   "重度擦伤\n"
+  ],
+  "painImage": "WoundLLCPain.png",
+  "bluntConditions": [
+   [
+    0.8,
+    191
+   ]
+  ],
+  "cutConditions": [
+   [
+    0.95,
+    191
+   ]
+  ],
+  "mirrored": true,
+  "fractureMin": 1.0
+ },
+ {
+  "id": 110,
+  "name": "左腿",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bloodImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bluntImages": [
+   "WoundLFBruiseMild.png",
+   "轻度擦伤\n",
+   "WoundLFBruise.png",
+   "重度擦伤\n",
+   "WoundLFBruiseSevere.png",
+   "Broken bone\n"
+  ],
+  "painImage": "WoundLFPain.png",
+  "bluntConditions": [
+   [
+    0.5,
+    189
+   ],
+   [
+    0.67,
+    190
+   ]
+  ],
+  "cutConditions": [],
+  "mirrored": false,
+  "fractureMin": 0.67
+ },
+ {
+  "id": 116,
+  "name": "右腿",
+  "probability": 0.1,
+  "cutImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bloodImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "infectImages": [
+   "WoundBlank.png",
+   ""
+  ],
+  "bluntImages": [
+   "WoundLFBruiseMild.png",
+   "轻度擦伤\n",
+   "WoundLFBruise.png",
+   "重度擦伤\n",
+   "WoundLFBruiseSevere.png",
+   "Broken bone\n"
+  ],
+  "painImage": "WoundLFPain.png",
+  "bluntConditions": [
+   [
+    0.5,
+    189
+   ],
+   [
+    0.67,
+    191
+   ]
+  ],
+  "cutConditions": [],
+  "mirrored": true,
+  "fractureMin": 0.67
+ }
+]

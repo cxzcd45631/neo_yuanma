@@ -1,0 +1,11 @@
+{
+  "version": "v1.15 1/6/2017",
+  "copyright": "Copyright 2014  Blue Bottle Games. All Rights Reserved.",
+  "credits": "Daniel Fedor\n\nCameron Harris\nHarald Hagen\nJosh Culler\nPaul Csapo (PCDMS - UK)\nJordan Grimmer\nKlaus Pillon\nMax Antonov\n\nRochelle Fedor, Chris Fedor, Foster Stainthorpe, Kim Stainthorpe, Cole Dorchester, Brook Bakay, Henry Smith, Jack Nilssen, Gareth Fouche, Andrew Gardner, Jason Levine, Alf Pardo, Chris Blackbourne, Lars Doucet, David Fedor, Jan Salmanowicz (Kaaven), Markofbear, RJ Costanzo (Nickboom), Scavenger, Minister Max, Bernd Wahl, Dragoonseal, J.R. Rosello, Lina Lamprou, 还有来自所有玩家的建议和耐心，还有爸爸妈妈\n\nFlixel, FlashDevelop, TortoiseSVN, MySQL, Audacity, Chevy Ray's AssetBatcher\n",
+  "creditRoles": "Created By:\n\nAdditional Writing & Design:\n\nMusic:\nAdditional Audio:\nAdditional Art:\n\n\n\nSpecial Thanks:\n\n\n\n\n\n\n\nFree Tools that made\nN.E.O. Scavenger possible:\n",
+  "productURL": "http://bluebottlegames.com/main/node/2",
+  "saveBind": "nsSGv1",
+  "prefsBind": "nsPrefsv1",
+  "nFPS": 60,
+  "creditsSource": "src/DataHandler.as:117-121"
+}

@@ -1,0 +1,1322 @@
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import type { DataHandler } from './data-handler';
+import type { EncounterEngine } from './game-state';
+import { textureOf } from './assets';
+import { ImgButton, type ButtonTextures } from './img-button';
+import { FlxTextSprite, type TextSpec } from './text';
+import { bodyStyle, point, tinyStyle, toLogical, Tooltip } from './ui-kit';
+import {
+    END_TURN_MSG,
+    HEX_BLANKS,
+    HEX_SHEETS,
+    TILE_H,
+    TILE_W,
+    getHexRing,
+    getHexUnderPoint,
+    textHeight,
+    timeOfDayString,
+    type HexTile,
+} from './world-core';
+import type { WorldSession, BarInfo } from './world-session';
+import { InventoryPanel } from './inventory-panel';
+import { ScavengePanel } from './scavenge-panel';
+
+type CropKey = string;
+const cropCache = new Map<CropKey, Texture>();
+
+function cropTexture(dh: DataHandler, name: string, prefix: string, sx: number, sy: number, w: number, h: number): Texture {
+    const key = `${prefix}${name}:${sx},${sy},${w},${h}`;
+    const cached = cropCache.get(key);
+    if (cached) return cached;
+    const found = dh.getImage(name, prefix);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(found.image, sx, sy, w, h, 0, 0, w, h);
+    const tex = Texture.from(canvas);
+    tex.source.scaleMode = 'nearest';
+    cropCache.set(key, tex);
+    return tex;
+}
+
+function imageTexture(dh: DataHandler, name: string, prefix = ''): Texture {
+    const found = dh.getImage(name, prefix);
+    return textureOf(found.name, found.image);
+}
+
+function rawButtonTextures(dh: DataHandler, dn: string, off: string, over: string, on: string, prefix = ''): ButtonTextures {
+    return {
+        dn: imageTexture(dh, dn, prefix),
+        off: imageTexture(dh, off, prefix),
+        over: imageTexture(dh, over, prefix),
+        on: imageTexture(dh, on, prefix),
+        names: { dn, off, over, on },
+    };
+}
+
+function buttonTextures(dh: DataHandler, base: string, prefix = '', onFirst = false): ButtonTextures {
+    const files = (() => {
+        if (onFirst) {
+            return {
+                dn: base + '_on.png',
+                off: base + '.png',
+                on: base + '_on.png',
+                over: base + '_on.png',
+            };
+        }
+        return {
+            dn: base + '_dn.png',
+            off: base + '.png',
+            over: base + '_on.png',
+            on: base + '_on.png',
+        };
+    })();
+    return {
+        dn: imageTexture(dh, files.dn, prefix),
+        off: imageTexture(dh, files.off, prefix),
+        over: imageTexture(dh, files.over, prefix),
+        on: imageTexture(dh, files.on, prefix),
+        names: files,
+    };
+}
+
+const SCREEN_BUTTONS: { key: string; base: string; tip: string; label: string }[] = [
+    { key: 'mainMap', base: 'btn_main_hexmap', tip: '显示地图 (TAB)', label: '地图界面' },
+    { key: 'map', base: 'btn_main_map', tip: '显示大地图 (M)', label: '大地图界面' },
+    { key: 'encounter', base: 'btn_inv_menu_respond', tip: '打开/关闭对战界面 (E)', label: '对战界面' },
+    { key: 'skills', base: 'btn_inv_menu_skills', tip: '打开/关闭技能天赋界面', label: '技能天赋界面' },
+    { key: 'craft', base: 'btn_inv_menu_craft', tip: '打开/关闭制作界面 (X)', label: '制作界面' },
+    { key: 'items', base: 'btn_inv_menu_items', tip: '打开/关闭物品菜单 (Q)', label: '物品界面' },
+    { key: 'conditions', base: 'btn_main_cond', tip: '打开/关闭 角色菜单 (C)', label: '角色菜单' },
+    { key: 'camp', base: 'btn_inv_menu_camp', tip: '打开/关闭营地菜单 (R)', label: '营地菜单' },
+    { key: 'vehicle', base: 'btn_inv_menu_vehicle', tip: '打开/关闭载具菜单 (V)', label: '载具菜单' },
+];
+
+const ACTION_BUTTONS: { key: string; base: string; tip: string }[] = [
+    { key: 'wait', base: 'btn_main_wait', tip: '结束回合，回复行动点数 (空格键)' },
+    { key: 'sleep', base: 'btn_main_sleep', tip: '躺下休息，回复疲劳度\n\n(注意！睡眠期间是无防备的，所以要在安全点休息)' },
+    { key: 'wake', base: 'btn_main_wake', tip: '试着清醒起来.' },
+    { key: 'rest', base: 'btn_main_rest', tip: '休息直至重伤治愈 (环境有变化或者有生物出现会马上停止休息)' },
+    { key: 'run', base: 'btn_main_run', tip: '开始/停止奔跑.' },
+    { key: 'hide', base: 'btn_main_hide', tip: '开始/停止潜行 (会消耗更多行动点数)' },
+    { key: 'hideTracks', base: 'btn_main_hidetracks', tip: '掩盖此处的痕迹 (1行动点)' },
+    { key: 'spy', base: 'btn_main_spy', tip: '侦查该处或该处生物 (1行动点)' },
+    { key: 'scavenge', base: 'btn_main_scavenge', tip: '搜索周围，寻找有用的东西 (E)' },
+];
+
+type BarWidget = {
+    label: FlxTextSprite;
+    labelSpec: TextSpec;
+    bg: Graphics;
+    fill: Graphics;
+    overlay: Sprite;
+    arrow: Sprite;
+    y: number;
+    prevFill: number;
+    arrowState: 'green' | 'red' | 'none';
+};
+
+export class WorldMapScreen {
+    readonly root = new Container();
+    private readonly worldLayer = new Container();
+    private readonly tileLayer = new Container();
+    private readonly labelLayer = new Container();
+    private readonly creatureLayer = new Container();
+    private readonly highlightSprite = new Sprite();
+    private readonly gownSprite = new Sprite();
+    private readonly playerSprite = new Sprite();
+    private readonly hudLayer = new Container();
+    private readonly barsLayer = new Container();
+    private readonly msgLayer = new Container();
+    private readonly attackLayer = new Container();
+    private readonly tooltip = new Tooltip();
+    private readonly buttons = new Map<string, ImgButton>();
+    private readonly buttonTips = new Map<string, string>();
+    private readonly textWidgets = new Map<string, { flx: FlxTextSprite; spec: TextSpec }>();
+    private readonly bars: BarWidget[] = [];
+    private readonly barOrder: (keyof ReturnType<WorldSession['bars']>)[] = [
+        'hunger',
+        'thirst',
+        'sleep',
+        'load',
+        'bodyTemp',
+        'ambient',
+        'wound',
+    ];
+    private readonly skySprites: Record<string, Sprite> = {};
+    private readonly msgTextSprites: FlxTextSprite[] = [];
+    private readonly listeners: { target: EventTarget; type: string; fn: EventListener }[] = [];
+    private pressedButton: ImgButton | null = null;
+    private messagePressed = false;
+    private pressedMapTile: HexTile | null = null;
+    private messageFontBig = true;
+    private messageSig = '';
+    private mapSig = '';
+    private tileSprites: Sprite[] = [];
+    private labelVisibleKeys = new Set<string>();
+    private pointer = { x: -1, y: -1 };
+    private hideUsesUnhide = false;
+    private msgBgCollapsed!: Sprite;
+    private msgBgExpanded!: Sprite;
+    private readonly msgMask = new Graphics();
+    private readonly msgTextContainer = new Container();
+    private msgFontButton!: ImgButton;
+    private msgExpandButton!: ImgButton;
+    private msgCollapseButton!: ImgButton;
+    private attackModeUp!: ImgButton;
+    private attackModeDn!: ImgButton;
+    private readonly lastBarStrings: Record<string, string> = {};
+    private inventoryPanelObj!: InventoryPanel;
+    private scavengePanel!: ScavengePanel;
+
+    constructor(
+        private readonly canvas: HTMLCanvasElement,
+        private readonly dh: DataHandler,
+        private readonly engine: EncounterEngine,
+        private readonly world: WorldSession,
+        private readonly handlers: { onReturnMenu: () => void },
+    ) {
+        this.inventoryPanelObj = new InventoryPanel(canvas, dh, engine, this.tooltip, () => {
+            // panel invalidated itself; next sync refreshes HUD/panel
+        });
+        this.scavengePanel = new ScavengePanel(this.canvas, this.dh, this.engine, this.world, {
+            onShowItems: () => this.inventoryPanelObj.open('items'),
+            isUpperPanelOpen: () => this.inventoryPanelObj.panelMode !== 'none',
+        });
+        this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.tooltip.root);
+        this.worldLayer.addChild(this.tileLayer, this.labelLayer, this.highlightSprite, this.creatureLayer);
+        this.hudLayer.addChild(this.barsLayer);
+        this.buildWorldSprites();
+        this.buildHud();
+        this.buildMessageWindow();
+        this.buildAttackPanel();
+        this.bindInput();
+        this.sync();
+    }
+
+    private get hostSize() {
+        return { w: 1360, h: 768 };
+    }
+
+    // ---------- map/world sprites ----------
+    private buildWorldSprites() {
+        this.highlightSprite.visible = false;
+        this.creatureLayer.addChild(this.playerSprite, this.gownSprite);
+        this.playerSprite.texture = imageTexture(this.dh, 'Person.png');
+        const gown = this.engine.data.items.get('78.4');
+        const gownEntry = gown?.spriteList.find((s) => s.slot === 11);
+        if (gownEntry) {
+            this.gownSprite.texture = imageTexture(this.dh, gownEntry.image);
+            this.gownSprite.visible = true;
+        } else {
+            this.gownSprite.visible = false;
+        }
+        // RevealHex labels (grpLabels): tiny font, width 180, at hex.x / hex.y + 35.
+        for (const [key, label] of this.world.labels) {
+            const [x, y] = key.split(',').map(Number);
+            const tile = this.world.grid.getTile(x, y);
+            if (!tile) continue;
+            const spec = tinyStyle(label, 180, 0xffffff);
+            const flx = new FlxTextSprite(spec);
+            flx.sprite.position.set(tile.x, tile.y + 35);
+            this.labelLayer.addChild(flx.sprite);
+            this.labelVisibleKeys.add(key);
+        }
+        // World sky sprites on HUD (x2_ prefix, WeatherNode.SetRes).
+        const sky = point('WeatherNode');
+        for (const name of ['SkyDay', 'SkyNight', 'SkyCloud', 'SkyRain', 'SkySnow']) {
+            const sprite = new Sprite(imageTexture(this.dh, name + '.png', 'x2_'));
+            sprite.position.set(sky.x, sky.y);
+            sprite.visible = false;
+            this.skySprites[name] = sprite;
+            this.hudLayer.addChild(sprite);
+        }
+    }
+
+    private tileTexture(tile: HexTile): Texture {
+        if (tile.exploredState <= 1) {
+            const code = tile.code;
+            const srcX = (code * TILE_W) % 1300;
+            const srcY = Math.floor((code * TILE_W) / 1300) * TILE_H * 2 + tile.exploredState * TILE_H;
+            return cropTexture(this.dh, HEX_SHEETS[this.world.sheetIndex], '', srcX, srcY, TILE_W, TILE_H);
+        }
+        return cropTexture(this.dh, HEX_BLANKS[this.world.sheetIndex], '', 0, 0, TILE_W, TILE_H);
+    }
+
+    private mapSignature(): string {
+        const w = this.world;
+        return [
+            w.camera.scrollX,
+            w.camera.scrollY,
+            w.sheetIndex,
+            w.currentHex.index,
+            w.visibleTiles.length,
+            w.turns,
+            w.mapVersion,
+            w.timeOfDay,
+            w.labels.size,
+        ].join('|');
+    }
+
+    private rebuildTiles(): void {
+        for (const sprite of this.tileSprites) {
+            if (sprite.parent) sprite.parent.removeChild(sprite);
+        }
+        this.tileSprites = [];
+        const w = this.world;
+        const grid = w.grid;
+        const sx = w.camera.scrollX;
+        const sy = w.camera.scrollY;
+        const colMin = Math.max(0, Math.floor((sx - TILE_W) / 160) - 1);
+        const colMax = Math.min(grid.width - 1, Math.floor((sx + 1360) / 160) + 1);
+        const rowMin = Math.max(0, Math.floor((sy - TILE_H) / 20) - 1);
+        const rowMax = Math.min(grid.height - 1, Math.floor((sy + 768) / 20) + 2);
+        for (let row = rowMin; row <= rowMax; row++) {
+            for (let col = colMin; col <= colMax; col++) {
+                const tile = grid.getTile(col, row);
+                if (!tile) continue;
+                if (tile.x + TILE_W < sx || tile.x > sx + 1360 || tile.y + TILE_H < sy || tile.y > sy + 768) continue;
+                const sprite = new Sprite(this.tileTexture(tile));
+                sprite.position.set(tile.x, tile.y);
+                this.tileLayer.addChild(sprite);
+                this.tileSprites.push(sprite);
+                if (tile.exploredState === 0) {
+                    const ground = this.engine.groundFor(tile.col, tile.row);
+                    if (ground.length > 0) {
+                        const icon = new Sprite(imageTexture(this.dh, tile.visited ? 'IcoOldItems.png' : 'IcoNewItems.png'));
+                        icon.position.set(tile.x + 15, tile.y + 22);
+                        this.tileLayer.addChild(icon);
+                        this.tileSprites.push(icon);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- HUD ----------
+    private addButton(key: string, textures: ButtonTextures, tip: string, onClick: () => void): ImgButton {
+        const btn = new ImgButton(key, textures, () => onClick());
+        this.buttons.set(key, btn);
+        this.buttonTips.set(key, tip);
+        this.hudLayer.addChild(btn.container);
+        return btn;
+    }
+
+    private makeText(key: string, spec: TextSpec): FlxTextSprite {
+        const flx = new FlxTextSprite(spec);
+        this.textWidgets.set(key, { flx, spec });
+        this.hudLayer.addChild(flx.sprite);
+        return flx;
+    }
+
+    private buildHud() {
+        const offset = point('offset');
+        // btnMenu (SetupHUD: btn_main_help_dn/off/on/on, 63x26).
+        const menu = this.addButton('menu', buttonTextures(this.dh, 'btn_main_help'), '打开/关闭游戏菜单 (F1)', () => {
+            this.handlers.onReturnMenu();
+        });
+        menu.place(offset.x, offset.y);
+
+        // btnMovesBG (GUIMenuButton with dark 59x22 bitmap at y = offset.y+27).
+        const movesBg = new Graphics();
+        movesBg.rect(0, 27, 59, 22).fill({ color: 0x333333, alpha: 1 });
+        this.hudLayer.addChild(movesBg);
+        this.barsLayer.addChild(new Graphics()); // placeholder ordering; bars added below
+
+        // txtMovesLeft, txtVersion, txtHexInfo, txtPlayerMoney
+        this.makeText('movesLeft', tinyStyle('行动点: 0.00/0', 59, 0xffffff));
+        const version = dhVersion(this.dh);
+        this.makeText('version', tinyStyle(version, 59, 0xffffff));
+        const hexInfoSpec = bodyStyle('Hex Movement and Tracking Info', 400, 0xffffff);
+        hexInfoSpec.font = 'pixelmid';
+        hexInfoSpec.size = 32;
+        this.makeText('hexInfo', hexInfoSpec);
+        this.makeText('money', tinyStyle('$0.00', 680, 0xffffff));
+        this.makeText('reserve', tinyStyle('0/0', 30, 0xffffff));
+
+        // action buttons (grpBtnActions)
+        for (const def of ACTION_BUTTONS) {
+            const btn = this.addButton(def.key, buttonTextures(this.dh, def.base), def.tip, () => {
+                this.onActionButton(def.key);
+            });
+            void btn;
+        }
+        // screen buttons (grpBtnScreens)
+        for (const def of SCREEN_BUTTONS) {
+            const btn = this.addButton(def.key, buttonTextures(this.dh, def.base, '', true), def.tip, () => {
+                if (def.key === 'items') {
+                    this.inventoryPanelObj.toggle('items');
+                    return;
+                }
+                if (def.key === 'conditions') {
+                    this.inventoryPanelObj.toggle('health');
+                    return;
+                }
+                if (def.key === 'mainMap') {
+                    this.inventoryPanelObj.close();
+                    return;
+                }
+                this.world.logUnimplemented(def.label);
+            });
+            void btn;
+        }
+
+        // GUITintBar rows (label y, bg y+19, fill y+20 h8, overlay/arrow y+19).
+        const order = this.barOrder;
+        for (let i = 0; i < order.length; i++) {
+            const labelY = 50 + i * 30;
+            const spec = tinyStyle('', 118, 0xffffff);
+            const label = new FlxTextSprite(spec);
+            label.sprite.position.set(0, labelY);
+            this.hudLayer.addChild(label.sprite);
+            const bg = new Graphics();
+            bg.rect(0, labelY + 19, 59, 10).fill({ color: 0x333333, alpha: 1 });
+            this.hudLayer.addChild(bg);
+            const fill = new Graphics();
+            fill.position.set(0, labelY + 20);
+            this.hudLayer.addChild(fill);
+            const overlay = new Sprite(imageTexture(this.dh, 'GUINBar.png'));
+            overlay.position.set(0, labelY + 19);
+            this.hudLayer.addChild(overlay);
+            const arrow = new Sprite(imageTexture(this.dh, 'GUINBarArrowGreen.png'));
+            arrow.position.set(0, labelY + 19);
+            this.hudLayer.addChild(arrow);
+            this.bars.push({ label, labelSpec: spec, bg, fill, overlay, arrow, y: labelY, prevFill: 0, arrowState: 'green' });
+        }
+
+        // SetRes coordinates (GUIValues res '2').
+        this.buttons.get('wait')!.place(0, 250);
+        this.buttons.get('sleep')!.place(0, 270);
+        this.buttons.get('rest')!.place(0, 290);
+        this.buttons.get('run')!.place(0, 310);
+        this.textWidgets.get('reserve')!.flx.sprite.position.set(63, 314);
+        this.buttons.get('hide')!.place(0, 330);
+        this.buttons.get('hideTracks')!.place(0, 350);
+        this.buttons.get('spy')!.place(0, 370);
+        this.buttons.get('scavenge')!.place(0, 390);
+        const screenY: Record<string, number> = {
+            mainMap: 410,
+            map: 450,
+            encounter: 490,
+            skills: 530,
+            craft: 570,
+            items: 610,
+            conditions: 650,
+            camp: 690,
+            vehicle: 730,
+        };
+        for (const [key, y] of Object.entries(screenY)) this.buttons.get(key)!.place(0, y);
+
+        // Weapon/attack panel widgets (already constructed in buildAttackPanel).
+    }
+
+    private buildMessageWindow() {
+        const cam = point('PlayState.camMsg');
+        this.msgBgCollapsed = new Sprite(cropTexture(this.dh, 'GUIMessageFrameBig_1360x768.png', '', 0, 0, 899, 143));
+        this.msgBgExpanded = new Sprite(cropTexture(this.dh, 'GUIMessageFrameBig_1360x768.png', '', 0, 0, 899, 343));
+        this.msgBgExpanded.visible = false;
+        this.msgLayer.addChild(this.msgBgCollapsed, this.msgBgExpanded);
+        this.msgLayer.addChild(this.msgMask);
+        this.msgLayer.addChild(this.msgTextContainer);
+        this.msgTextContainer.mask = this.msgMask;
+        const fontTextures = rawButtonTextures(
+            this.dh,
+            'btn_font_dn.png',
+            'btn_font_up.png',
+            'btn_font_on.png',
+            'btn_font_on.png',
+            'x2_',
+        );
+        const upTextures = rawButtonTextures(
+            this.dh,
+            'btn_up_dn.png',
+            'btn_up_off.png',
+            'btn_up_on.png',
+            'btn_up_on.png',
+            'x2_',
+        );
+        const dnTextures = rawButtonTextures(
+            this.dh,
+            'btn_dn_dn.png',
+            'btn_dn_off.png',
+            'btn_dn_on.png',
+            'btn_dn_on.png',
+            'x2_',
+        );
+        this.msgFontButton = new ImgButton(
+            'msgFont',
+            fontTextures,
+            () => {
+                this.messageFontBig = !this.messageFontBig;
+                this.messageSig = '';
+                this.msgFontButton.setOn(false);
+                this.msgFontButton.setStatus('normal');
+            },
+        );
+        this.buttonTips.set('msgFont', '切换信息字体大小.');
+        this.msgExpandButton = new ImgButton('msgExpand', upTextures, () => {
+            if (this.world.messageCollapsed) this.world.toggleMessageCollapsed();
+            this.msgExpandButton.setOn(false);
+            this.msgExpandButton.setStatus('normal');
+        });
+        this.msgCollapseButton = new ImgButton('msgCollapse', dnTextures, () => {
+            if (!this.world.messageCollapsed) this.world.toggleMessageCollapsed();
+            this.msgCollapseButton.setOn(false);
+            this.msgCollapseButton.setStatus('normal');
+        });
+        this.msgLayer.addChild(this.msgFontButton.container, this.msgExpandButton.container, this.msgCollapseButton.container);
+        this.msgFontButton.place(cam.x + point('PlayState.camMsg.btnFont').x, cam.y + point('PlayState.camMsg.btnFont').y);
+    }
+
+    private buildAttackPanel() {
+        const corner = point('PlayState.sprCorner');
+        const bgPos = point('PlayState.sprAttackModeBG');
+        const blank = new Sprite(imageTexture(this.dh, 'GUIBlankBlock.png'));
+        blank.position.set(corner.x, corner.y);
+        this.attackLayer.addChild(blank);
+        const frame = new Sprite(imageTexture(this.dh, 'AModeFrame_1360x768.png'));
+        frame.position.set(bgPos.x, bgPos.y);
+        this.attackLayer.addChild(frame);
+        const punch = new Sprite(imageTexture(this.dh, 'AModePunch.png', 'x2_'));
+        punch.position.set(bgPos.x, bgPos.y + (frame.height - punch.height) / 2);
+        this.attackLayer.addChild(punch);
+        const upPos = point('PlayState.btnAmodeUp');
+        this.attackModeUp = new ImgButton(
+            'amodeUp',
+            rawButtonTextures(this.dh, 'btn_amode_up_dn.png', 'btn_amode_up.png', 'btn_amode_up_over.png', 'btn_amode_up.png', 'x2_'),
+            () => {
+            this.world.logUnimplemented('更改战斗方式 (L)');
+            this.attackModeUp.setOn(false);
+            this.attackModeUp.setStatus('normal');
+            },
+        );
+        this.attackModeUp.place(upPos.x, upPos.y);
+        const dnPos = point('PlayState.btnAmodeDn');
+        this.attackModeDn = new ImgButton(
+            'amodeDown',
+            rawButtonTextures(this.dh, 'btn_amode_dn_dn.png', 'btn_amode_dn.png', 'btn_amode_dn_over.png', 'btn_amode_dn.png', 'x2_'),
+            () => {
+            this.world.logUnimplemented('更改战斗方式 (O)');
+            this.attackModeDn.setOn(false);
+            this.attackModeDn.setStatus('normal');
+            },
+        );
+        this.attackModeDn.place(dnPos.x, dnPos.y);
+        this.buttonTips.set('amodeUp', '更改战斗方式 (O)');
+        this.buttonTips.set('amodeDown', '更改战斗方式 (O)');
+        this.attackLayer.addChild(this.attackModeUp.container, this.attackModeDn.container);
+        const spec = bodyStyle('= 拳头', 400, 0xffffff);
+        spec.font = 'pixelmid';
+        spec.size = 32;
+        const atkText = new FlxTextSprite(spec);
+        const tp = point('PlayState.txtAttackMode');
+        atkText.sprite.position.set(tp.x, tp.y);
+        this.attackLayer.addChild(atkText.sprite);
+    }
+
+    private onActionButton(key: string): void {
+        const w = this.world;
+        if (key === 'wait') {
+            w.endTurn();
+            const b = this.buttons.get('wait');
+            b?.setOn(false);
+            b?.setStatus('normal');
+        } else if (key === 'run') {
+            w.toggleRun();
+            this.buttons.get('run')?.setStatus('normal');
+        } else if (key === 'hide') {
+            w.toggleHide();
+            this.buttons.get('hide')?.setStatus('normal');
+        } else if (key === 'hideTracks') {
+            w.hideTracks();
+            const b = this.buttons.get('hideTracks');
+            b?.setOn(false);
+            b?.setStatus('normal');
+        } else if (key === 'spy') {
+            w.toggleSpy();
+            this.buttons.get('spy')?.setStatus('normal');
+        } else if (key === 'sleep') {
+            w.logUnimplemented('营地/睡眠界面 (btnSleep)');
+            this.buttons.get('sleep')?.setStatus('normal');
+        } else if (key === 'wake') {
+            this.buttons.get('wake')?.setStatus('normal');
+        } else if (key === 'rest') {
+            w.logUnimplemented('休息机制 (btnRest)');
+            this.buttons.get('rest')?.setStatus('normal');
+        } else if (key === 'scavenge') {
+            // PlayState.PlayerScavenge: gated by bScavenge (AP>0, site pool non-empty, arms not crippled).
+            if (w.canScavenge) {
+                this.tooltip.hide();
+                this.scavengePanel.openFromMap();
+            }
+            this.buttons.get('scavenge')?.setStatus('normal');
+        }
+    }
+
+    // ---------- input ----------
+    private bindInput(): void {
+        const on = (target: EventTarget, type: string, fn: EventListener) => {
+            target.addEventListener(type, fn);
+            this.listeners.push({ target, type, fn });
+        };
+        on(this.canvas, 'pointermove', ((ev: PointerEvent) => {
+            const pt = toLogical(this.canvas, ev);
+            this.pointer = pt;
+            if (this.inventoryPanelObj.panelMode !== 'none') {
+                this.inventoryPanelObj.pointerMove(pt.x, pt.y);
+                return;
+            }
+            if (this.scavengePanel.isOpen) return; // ScavengePanel listener handles hover/tooltip
+            this.updateHover(pt.x, pt.y);
+        }) as EventListener);
+        on(this.canvas, 'pointerdown', ((ev: PointerEvent) => {
+            const pt = toLogical(this.canvas, ev);
+            this.pointer = pt;
+            if (this.scavengePanel.isOpen && this.inventoryPanelObj.panelMode === 'none') {
+                this.pressedButton = null;
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                return;
+            }
+            const button = this.buttonAt(pt.x, pt.y);
+            if (button) {
+                this.pressedButton = button;
+                button.pointerDown();
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                return;
+            }
+            const msgBtn = this.messageButtonAt(pt.x, pt.y);
+            if (msgBtn) {
+                this.pressedButton = msgBtn;
+                msgBtn.pointerDown();
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                return;
+            }
+            if (this.inMessageRect(pt.x, pt.y)) {
+                this.messagePressed = true;
+                this.pressedMapTile = null;
+                return;
+            }
+            this.messagePressed = false;
+            this.pressedButton = null;
+            if (this.inventoryPanelObj.panelMode !== 'none') {
+                this.pressedMapTile = null;
+                this.inventoryPanelObj.pointerDown(pt.x, pt.y, ev.button);
+                return;
+            }
+            const tile = this.hexAtScreen(pt.x, pt.y);
+            this.pressedMapTile = tile;
+        }) as EventListener);
+        on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
+            const pt = toLogical(this.canvas, ev);
+            if (this.pressedButton) {
+                const b = this.pressedButton;
+                this.pressedButton = null;
+                if (b.contains(pt.x, pt.y)) b.pointerUp();
+                else b.cancelPress();
+                return;
+            }
+            if (this.messagePressed) {
+                this.messagePressed = false;
+                if (this.inMessageRect(pt.x, pt.y)) this.world.toggleMessageCollapsed();
+                return;
+            }
+            if (this.inventoryPanelObj.panelMode !== 'none') {
+                this.pressedMapTile = null;
+                this.inventoryPanelObj.pointerUp(pt.x, pt.y, ev.button);
+                return;
+            }
+            if (this.scavengePanel.isOpen) {
+                this.pressedMapTile = null;
+                return;
+            }
+            if (this.pressedMapTile) {
+                const pressed = this.pressedMapTile;
+                this.pressedMapTile = null;
+                if (this.isMapArea(pt.x, pt.y)) {
+                    const tile = this.hexAtScreen(pt.x, pt.y) ?? pressed;
+                    if (this.world.spyMode) this.world.spyClick(tile);
+                    else {
+                        const res = this.world.movePlayer(tile);
+                        if (res.result === 'show-items') this.inventoryPanelObj.open('items');
+                    }
+                }
+            }
+        }) as EventListener);
+        on(this.canvas, 'pointerleave', (() => {
+            if (this.pressedButton) {
+                this.pressedButton.cancelPress();
+                this.pressedButton = null;
+            }
+            this.pressedMapTile = null;
+            this.messagePressed = false;
+            this.inventoryPanelObj.pointerLeave();
+            this.tooltip.hide();
+            this.world.setHovered(null);
+        }) as EventListener);
+        on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
+        on(window, 'keydown', ((ev: KeyboardEvent) => {
+            const invOpen = this.inventoryPanelObj.panelMode !== 'none';
+            if (ev.key === 'F1') {
+                ev.preventDefault();
+                this.handlers.onReturnMenu();
+                return;
+            }
+            if (this.scavengePanel.isOpen && !invOpen) {
+                // ScavengePanel's window keydown handler manages Space/Esc/Q/I.
+                return;
+            }
+            if (invOpen) {
+                if (ev.code === 'Space') {
+                    ev.preventDefault();
+                    return;
+                }
+                if (ev.key === 'Escape' || ev.key === 'Tab') {
+                    ev.preventDefault();
+                    this.inventoryPanelObj.close();
+                    return;
+                }
+                if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
+                    ev.preventDefault();
+                    this.inventoryPanelObj.close();
+                    return;
+                }
+                if (ev.code === 'KeyC') {
+                    ev.preventDefault();
+                    this.inventoryPanelObj.close();
+                    return;
+                }
+                return;
+            }
+            if (ev.code === 'Space') {
+                ev.preventDefault();
+                this.onActionButton('wait');
+            } else if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
+                ev.preventDefault();
+                this.inventoryPanelObj.open('items');
+            } else if (ev.code === 'KeyC') {
+                ev.preventDefault();
+                this.inventoryPanelObj.open('health');
+            } else if (ev.code === 'KeyE') {
+                ev.preventDefault();
+                // PlayState justReleased("E"): btnScavenge alive -> PlayerScavenge; else btnEncounter (unimplemented).
+                if (this.world.canScavenge) this.scavengePanel.openFromMap();
+            } else if (ev.key === 'Escape') {
+                ev.preventDefault();
+                this.inventoryPanelObj.close();
+            }
+        }) as EventListener);
+    }
+
+    private isMapArea(x: number, y: number): boolean {
+        if (x < 63) return false;
+        if (y >= 625) return false; // message window strip
+        if (x >= 960 && y >= 625) return false; // attack panel
+        if (x >= 1278 && y < 82) return false; // weather icon
+        return true;
+    }
+
+    private hexAtScreen(sx: number, sy: number): HexTile | null {
+        const wp = this.world.screenToWorld(sx, sy);
+        return getHexAtWorld(this.world, wp.x, wp.y);
+    }
+
+    private updateHover(x: number, y: number): void {
+        let tile: HexTile | null = null;
+        if (this.isMapArea(x, y)) tile = this.hexAtScreen(x, y);
+        this.world.setHovered(tile);
+        const tip = this.tooltipAt(x, y);
+        if (tip) this.tooltip.show(tip, null, x, y);
+        else this.tooltip.hide();
+    }
+
+    private buttonAt(x: number, y: number): ImgButton | null {
+        // Buttons with visible/alive state; iterate reverse display priority.
+        const list: ImgButton[] = [...this.buttons.values(), this.attackModeUp, this.attackModeDn];
+        for (let i = list.length - 1; i >= 0; i--) {
+            const b = list[i];
+            if (b.visible && b.contains(x, y)) return b;
+        }
+        return null;
+    }
+
+    private messageButtonAt(x: number, y: number): ImgButton | null {
+        for (const b of [this.msgFontButton, this.msgExpandButton, this.msgCollapseButton]) {
+            if (b.visible && b.contains(x, y)) return b;
+        }
+        return null;
+    }
+
+    private msgGeometry() {
+        const cam = point('PlayState.camMsg');
+        const collapsed = this.world.messageCollapsed;
+        const h = collapsed ? 143 : 343;
+        return { x: cam.x, y: collapsed ? cam.y : cam.y - 200, w: 899, h };
+    }
+
+    private inMessageRect(x: number, y: number): boolean {
+        const g = this.msgGeometry();
+        return x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h;
+    }
+
+    private tooltipAt(x: number, y: number): string | null {
+        const msgBtn = this.messageButtonAt(x, y);
+        if (msgBtn) return this.buttonTips.get(msgBtn.key) ?? null;
+        const btn = this.buttonAt(x, y);
+        if (btn) {
+            if (btn.key === 'moves' || btn.key === 'wait') return this.buttonTips.get(btn.key) ?? null;
+            return this.buttonTips.get(btn.key) ?? null;
+        }
+        if (x >= 0 && x < 59 && y >= 27 && y < 49) {
+            let text = '行动点/回合: ' + this.world.movesPerTurn;
+            for (const [id, count] of this.engine.conditions) {
+                if (count <= 0) continue;
+                const def = this.engine.data.conditions.get(id);
+                if (!def) continue;
+                const idx = def.fieldNames.indexOf('fMovesPerTurnModifier');
+                if (idx >= 0) {
+                    let mod = def.modifiers[idx] ?? 0;
+                    if (def.stackable) mod *= count;
+                    text += '\n' + def.name + ': ' + mod.toString();
+                }
+            }
+            return text;
+        }
+        // bars
+        if (x >= 0 && x < 59) {
+            for (let i = 0; i < this.bars.length; i++) {
+                const bar = this.bars[i];
+                if (y >= bar.y + 19 && y < bar.y + 29) return this.barTooltip(this.barOrder[i]);
+            }
+        }
+        // weather icon: ptMouseScreen inside x..x+width square (width = cloud width 82)
+        const weatherPos = point('WeatherNode');
+        const w = this.world;
+        if (w.weather && x > weatherPos.x && y > weatherPos.y && x < weatherPos.x + 82 && y < weatherPos.y + 82) {
+            let text = w.weather.popup + '\n' + timeOfDayString(this.engine.date);
+            if (this.engine.conditions.has(836)) text += '\n室外温度: ' + w.weather.fTemp.toFixed(2) + 'F';
+            return text;
+        }
+        return null;
+    }
+
+    private barTooltip(key: keyof ReturnType<WorldSession['bars']>): string {
+        const nameOf = (id: number) => this.world.bars()[key].label || '';
+        void nameOf;
+        const data = this.engine.data;
+        const desc = (id: number) => (data.conditions.get(id)?.desc ?? '').replace(/<us>/gi, this.world.playerName);
+        const w = this.world;
+        if (key === 'hunger') return desc(104);
+        if (key === 'thirst') return desc(105);
+        if (key === 'sleep') return desc(103);
+        if (key === 'load') return desc(102);
+        if (key === 'bodyTemp') return desc(63);
+        if (key === 'wound') return w.bars().wound.label;
+        const adj = w.derivedStats;
+        const temp = w.weather?.fTemp ?? 0;
+        let text = '你感觉很舒服.';
+        if (temp < adj.fAdjMinSafeTemp) text = '你被冻的浑身发抖.';
+        else if (temp > adj.fAdjMaxSafeTemp) text = '你热的大汗淋漓.';
+        if (this.engine.conditions.has(836)) text += '\n(室外温度: ' + temp.toFixed(2) + 'F)';
+        return text;
+    }
+
+    // ---------- sync / render ----------
+    sync(): void {
+        const w = this.world;
+        this.scavengePanel.sync();
+        this.inventoryPanelObj.sync();
+        this.worldLayer.position.set(-w.camera.scrollX, -w.camera.scrollY);
+        const sig = this.mapSignature();
+        if (sig !== this.mapSig) {
+            this.mapSig = sig;
+            this.rebuildTiles();
+        }
+        // Labels visibility: labels sit in grpLabels on the main camera.
+        for (const [key, label] of w.labels) {
+            const [x, y] = key.split(',').map(Number);
+            const tile = w.grid.getTile(x, y);
+            void label;
+            void tile;
+        }
+        this.syncPlayer();
+        this.syncHighlight();
+        this.syncTexts();
+        this.syncBars();
+        this.syncButtons();
+        this.syncWeather();
+        this.syncMessages();
+        const scavOpen = this.scavengePanel.isOpen;
+        this.msgFontButton.visible = !scavOpen;
+        this.msgExpandButton.visible = !scavOpen && w.messageCollapsed;
+        this.msgCollapseButton.visible = !scavOpen && !w.messageCollapsed;
+        const cam = point('PlayState.camMsg');
+        const g = this.msgGeometry();
+        this.msgExpandButton.place(cam.x + point('PlayState.camMsg.btnExpand').x, g.y + 8);
+        this.msgCollapseButton.place(cam.x + point('PlayState.camMsg.btnExpand').x, g.y + 8);
+        this.msgFontButton.place(cam.x + point('PlayState.camMsg.btnFont').x, g.y + 42);
+    }
+
+    private syncPlayer(): void {
+        const w = this.world;
+        const hex = w.currentHex;
+        const px = hex.x + (TILE_W - 100) / 2;
+        const py = hex.y + (TILE_H - 77) / 2;
+        this.playerSprite.position.set(px, py);
+        this.gownSprite.position.set(px, py);
+        // When hidden (conditions 120/121) sprite isn't hidden in map view; only creature visibility.
+        void w;
+    }
+
+    private syncHighlight(): void {
+        const info = this.world.highlightInfo();
+        if (!info) {
+            this.highlightSprite.visible = false;
+            return;
+        }
+        this.highlightSprite.texture = imageTexture(this.dh, info.image);
+        this.highlightSprite.position.set(info.x, info.y);
+        this.highlightSprite.visible = true;
+    }
+
+    private syncTexts(): void {
+        const w = this.world;
+        const movesText = '行动点: ' + Math.max(0, w.movesLeft).toFixed(2) + '/' + w.totalMovesPerTurn;
+        this.setText('movesLeft', movesText, 0, 26, 59);
+        const version = this.textWidgets.get('version')!;
+        const vh = version.flx.height;
+        this.setText('version', dhVersion(this.dh), 0, 768 - vh - 14, 59);
+        this.setText('money', '$' + this.engine.money.toFixed(2), 0, 260, 680);
+        const reserve = Math.max(0, Math.ceil(w.reserveRemaining)) + '/' + Math.max(0, w.stats.stats.m_fMoveReserve).toFixed(0);
+        this.setText('reserve', reserve, 63, 314, 30);
+        this.setText('hexInfo', w.hexInfo.text, w.hexInfo.x, w.hexInfo.y, 400, 'pixelmid', 32);
+    }
+
+    private setText(key: string, text: string, x: number, y: number, width: number, font?: string, size?: number): void {
+        const widget = this.textWidgets.get(key);
+        if (!widget) return;
+        const next: TextSpec = { ...widget.spec, text, width };
+        if (font) next.font = font;
+        if (size) next.size = size;
+        widget.spec = next;
+        widget.flx.update(next);
+        widget.flx.sprite.position.set(x, y);
+    }
+
+    private syncBars(): void {
+        const w = this.world;
+        const info = w.bars();
+        for (let i = 0; i < this.bars.length; i++) {
+            const key = this.barOrder[i];
+            const bar = this.bars[i];
+            const value: BarInfo = info[key];
+            const spec = { ...bar.labelSpec, text: value.label };
+            bar.label.update(spec);
+            const prevTotal = bar.prevFill;
+            const pct = value.fill / (value.width || 1);
+            if (pct > prevTotal + 1e-9) bar.arrowState = 'green';
+            else if (pct < prevTotal - 1e-9) bar.arrowState = 'red';
+            else if (bar.arrowState === 'none' && pct === 0) bar.arrowState = 'none';
+            else if (bar.arrowState !== 'green' && bar.arrowState !== 'red') bar.arrowState = pct > 0 ? 'green' : 'none';
+            // track whether value actually changed for arrow alpha semantics
+            const lastKey = `${value.label}|${value.fill}|${value.color}`;
+            if (this.lastBarStrings[key] === lastKey) {
+                // no change -> arrow alpha hidden after first comparison (source UpdateBars)
+                if (bar.arrowState !== 'none') {
+                    // keep first-time green when initialised; subsequent identical frames hide
+                    if (this.world.turns > 0 || this.lastBarStrings[key + ':init'] === '1') bar.arrowState = 'none';
+                }
+                this.lastBarStrings[key + ':init'] = '1';
+            } else {
+                this.lastBarStrings[key] = lastKey;
+                if (this.lastBarStrings[key + ':init'] === '1' && bar.arrowState === 'none') bar.arrowState = 'green';
+                else if (bar.arrowState === 'none') bar.arrowState = pct > 0 ? 'green' : 'none';
+            }
+            bar.prevFill = pct;
+            bar.fill.clear();
+            bar.fill.rect(0, 0, value.fill, 8).fill({ color: value.color & 0xffffff, alpha: 1 });
+            if (bar.arrowState === 'green') {
+                bar.arrow.texture = imageTexture(this.dh, 'GUINBarArrowGreen.png');
+                bar.arrow.alpha = 1;
+            } else if (bar.arrowState === 'red') {
+                bar.arrow.texture = imageTexture(this.dh, 'GUINBarArrowRed.png');
+                bar.arrow.alpha = 1;
+            } else {
+                bar.arrow.alpha = 0;
+            }
+        }
+    }
+
+    private syncButtons(): void {
+        const w = this.world;
+        const invMode = this.inventoryPanelObj.panelMode;
+        const invOpen = invMode !== 'none';
+        const scavOpen = this.scavengePanel.isOpen;
+        const canAct = !w.blocked && !invOpen && !scavOpen;
+        const setVis = (key: string, visible: boolean) => {
+            const btn = this.buttons.get(key);
+            if (btn) btn.visible = visible && canAct;
+        };
+        {
+            const menu = this.buttons.get('menu');
+            if (menu) menu.visible = true;
+        }
+        setVis('run', w.movesLeft > 0 && w.reserveRemaining > 0 && w.stats.stats.m_fMoveReserve > 0);
+        setVis('hideTracks', w.movesLeft > 0);
+        setVis('spy', w.movesLeft > 0);
+        setVis('hide', w.movesLeft > 0 || w.hasCondition(120) || w.hasCondition(121));
+        setVis('wait', true);
+        setVis('sleep', w.sleepDebt > 16);
+        setVis('wake', false);
+        const bRest = w.pain + w.blood + w.immune < 3;
+        setVis('rest', bRest);
+        setVis('scavenge', w.canScavenge);
+        // Screen buttons stay visible in Mode(INVENTORY) / UpdateScreens(normal)
+        // except btnEncounter which is killed in STATE_NORMAL.
+        for (const def of SCREEN_BUTTONS) {
+            const btn = this.buttons.get(def.key);
+            if (!btn) continue;
+            const visible = def.key !== 'encounter' && !scavOpen;
+            btn.visible = visible;
+        }
+        const btnWait = this.buttons.get('wait')!;
+        btnWait.setOn(w.movesLeft <= 0);
+        const btnRun = this.buttons.get('run')!;
+        btnRun.setOn(w.hasCondition(123));
+        const btnHide = this.buttons.get('hide')!;
+        const hidden = w.hasCondition(120) || w.hasCondition(121);
+        btnHide.setOn(hidden);
+        if (hidden !== this.hideUsesUnhide) {
+            this.hideUsesUnhide = hidden;
+            btnHide.setTextures(buttonTextures(this.dh, hidden ? 'btn_main_unhide' : 'btn_main_hide'));
+        }
+        const btnSpy = this.buttons.get('spy')!;
+        btnSpy.setOn(w.spyMode);
+        const btnReserve = this.textWidgets.get('reserve')!;
+        btnReserve.flx.sprite.visible = !invOpen && w.movesLeft > 0 && w.reserveRemaining > 0 && w.stats.stats.m_fMoveReserve > 0;
+        // Screen panel button on states: GAMEREADY has mainMap on; INVENTORY sets
+        // mainMap off and the active panel button on (aPanels).
+        const mainMap = this.buttons.get('mainMap')!;
+        mainMap.setOn(!invOpen && !scavOpen);
+        const itemsBtn = this.buttons.get('items')!;
+        itemsBtn.setOn(invMode === 'items');
+        const condBtn = this.buttons.get('conditions')!;
+        condBtn.setOn(invMode === 'health');
+        if (!invOpen) {
+            for (const key of ['map', 'skills', 'craft', 'camp', 'vehicle']) this.buttons.get(key)?.setOn(false);
+        }
+        for (const b of this.buttons.values()) {
+            if (b.status === 'down') b.setStatus('normal');
+        }
+    }
+
+    private syncWeather(): void {
+        const wx = this.world.weather;
+        if (!wx) return;
+        const hideSky = this.inventoryPanelObj.panelMode !== 'none' || this.scavengePanel.isOpen;
+        this.skySprites.SkyDay.visible = !hideSky && wx.skyDay;
+        this.skySprites.SkyNight.visible = !hideSky && wx.skyNight;
+        this.skySprites.SkyCloud.visible = !hideSky && wx.skyCloud;
+        this.skySprites.SkyRain.visible = !hideSky && wx.skyRain;
+        this.skySprites.SkySnow.visible = !hideSky && wx.skySnow;
+    }
+
+    private syncMessages(): void {
+        const w = this.world;
+        const collapsed = w.messageCollapsed;
+        const g = this.msgGeometry();
+        const sig = [collapsed, this.messageFontBig, w.messages.length, w.messages.map((m) => m.text).join('\u0001')].join('|');
+        if (sig !== this.messageSig) {
+            this.messageSig = sig;
+            this.msgBgCollapsed.visible = collapsed;
+            this.msgBgExpanded.visible = !collapsed;
+            this.msgBgCollapsed.position.set(g.x, g.y);
+            this.msgBgExpanded.position.set(g.x, g.y);
+            for (const s of this.msgTextSprites) {
+                if (s.sprite.parent) s.sprite.parent.removeChild(s.sprite);
+            }
+            this.msgTextSprites.length = 0;
+            const shown = w.messages.slice(-22);
+            const font = this.messageFontBig ? 'pixelmid' : 'pixeltiny';
+            const size = this.messageFontBig ? 32 : 16;
+            const heights = shown.map((m) => textHeight(m.text, 899, { font, size }));
+            let totalBottom = 0;
+            let y = 0;
+            const ys: number[] = [];
+            for (let i = 0; i < shown.length; i++) {
+                ys.push(y);
+                totalBottom = y + heights[i];
+                y += heights[i] - 2;
+            }
+            if (shown.length > 0) {
+                const offset = g.h - totalBottom;
+                for (let i = 0; i < shown.length; i++) {
+                    const m = shown[i];
+                    const spec: TextSpec = {
+                        text: m.text,
+                        width: 899,
+                        font,
+                        size,
+                        color: m.color,
+                        align: 'left',
+                    };
+                    const flx = new FlxTextSprite(spec);
+                    flx.sprite.position.set(g.x + 2, g.y + ys[i] + offset);
+                    if (ys[i] + offset + heights[i] <= 0 || ys[i] + offset >= g.h) {
+                        continue;
+                    }
+                    this.msgTextContainer.addChild(flx.sprite);
+                    this.msgTextSprites.push(flx);
+                }
+            }
+            this.msgMask.clear();
+            this.msgMask.rect(g.x, g.y, g.w, g.h).fill({ color: 0x000000, alpha: 1 });
+        } else {
+            this.msgBgCollapsed.position.set(g.x, g.y);
+            this.msgBgExpanded.position.set(g.x, g.y);
+        }
+        // font button texture toggles via ImgButton.on semantics; keep off state
+        this.msgFontButton.visible = !this.scavengePanel.isOpen;
+    }
+
+    debugScavengeOpen(): boolean {
+        return this.scavengePanel.openFromMap();
+    }
+    debugScavengeToggle(key: string): boolean {
+        return this.scavengePanel.toggleByKey(key);
+    }
+    debugScavengeConfirm(): void {
+        this.scavengePanel.confirm();
+    }
+    debugScavengeClose(): void {
+        this.scavengePanel.close();
+    }
+    debugScavengeEnterRow(id: number): boolean {
+        const ok = this.scavengePanel.session.enterRowForTest(id);
+        this.scavengePanel.sync();
+        return ok;
+    }
+    debugWorldSetMovesLeft(v: number): void {
+        this.world.movesLeft = v;
+        this.world.updateStatus();
+    }
+    debugScavengeSetNow(ms: number | null): void {
+        this.scavengePanel.session.nowMsOverride = ms;
+    }
+
+    destroy(): void {
+        this.scavengePanel.destroy();
+        for (const l of this.listeners) l.target.removeEventListener(l.type, l.fn);
+        this.listeners.length = 0;
+        this.tooltip.hide();
+    }
+
+    // ---------- snapshot ----------
+    snapshot(): Record<string, unknown> {
+        const w = this.world;
+        const g = this.msgGeometry();
+        const cur = w.currentHex;
+        const tileBrief = (t: HexTile) => {
+            const s = w.worldToScreen(t);
+            const ground = this.engine.groundFor(t.col, t.row);
+            return {
+                col: t.col,
+                row: t.row,
+                x: t.x,
+                y: t.y,
+                screenX: s.x,
+                screenY: s.y,
+                worldX: t.x,
+                worldY: t.y,
+                code: t.code,
+                terrainCode: t.code,
+                terrain: t.type.name,
+                desc: t.type.desc,
+                cost: t.type.terrainCost,
+                passable: t.type.passable,
+                explored: t.exploredState,
+                visited: t.visited,
+                ground: ground.map((it) => ({
+                    uid: it.uid,
+                    id: it.defId,
+                    count: 1,
+                    name: it.def.name,
+                })),
+            };
+        };
+        const ring1: ReturnType<typeof tileBrief>[] = [];
+        if (cur) {
+            const around = getRingAround(w, cur);
+            for (const t of around) if (t) ring1.push(tileBrief(t));
+        }
+        const ring2: ReturnType<typeof tileBrief>[] = [];
+        if (cur) {
+            // GetHexRing(radius 2) returns 12 hexes (deduplicated, non-null).
+            const around = getRing2Around(w, cur);
+            for (const t of around) if (t) ring2.push(tileBrief(t));
+        }
+        const buttons: Record<string, unknown> = {};
+        const buttonSnap = (b: ImgButton) => ({
+            key: b.key,
+            x: b.x,
+            y: b.y,
+            width: b.sprite.texture.width,
+            height: b.sprite.texture.height,
+            visible: b.visible,
+            alive: b.visible,
+            on: b.on,
+            status: b.status,
+            image: b.currentImageName(),
+            tooltip: this.buttonTips.get(b.key) ?? '',
+        });
+        for (const b of this.buttons.values()) buttons[b.key] = buttonSnap(b);
+        buttons.msgFont = buttonSnap(this.msgFontButton);
+        buttons.msgExpand = buttonSnap(this.msgExpandButton);
+        buttons.msgCollapse = buttonSnap(this.msgCollapseButton);
+        buttons.amodeUp = buttonSnap(this.attackModeUp);
+        buttons.amodeDown = buttonSnap(this.attackModeDn);
+        const barSnap: Record<string, BarInfo> = w.bars();
+        const groundByHex: Record<string, { uid?: number; id: string; count: number; name: string; x?: number; y?: number }[]> = {};
+        const invSnap = this.engine.inventorySnapshot();
+        for (const [key, ground] of Object.entries(invSnap.ground)) {
+            if (ground.items.length === 0) continue;
+            groundByHex[key] = ground.items.map((it) => ({
+                uid: it.uid,
+                id: it.defId,
+                count: 1,
+                name: it.name,
+                x: it.x,
+                y: it.y,
+            }));
+        }
+        const hover = w.hoveredHex;
+        const counts: Record<string, number> = {};
+        let explored = 0;
+        let visibleCount = 0;
+        for (const t of w.grid.tiles) {
+            counts[t.code] = (counts[t.code] ?? 0) + 1;
+            if (t.exploredState < 2) explored++;
+            if (t.exploredState === 0) visibleCount++;
+        }
+        return {
+            screen: 'world',
+            state: this.engine.summary(),
+            map: {
+                name: 'MapMiniMichigan.png',
+                width: w.grid.width,
+                height: w.grid.height,
+                totalTiles: w.grid.totalTiles,
+                terrainCounts: counts,
+                exploredTiles: explored,
+                visibleTiles: visibleCount,
+            },
+            camera: {
+                scrollX: w.camera.scrollX,
+                scrollY: w.camera.scrollY,
+                sprX: w.camera.sprX,
+                sprY: w.camera.sprY,
+                width: 1360,
+                height: 768,
+            },
+            timeOfDay: w.timeOfDay,
+            timeLabel: timeOfDayString(this.engine.date),
+            sheet: HEX_SHEETS[w.sheetIndex],
+            weather: w.weather ? { ...w.weather } : null,
+            player: {
+                hex: { x: cur.col, y: cur.row },
+                worldX: cur.x,
+                worldY: cur.y,
+                spriteX: cur.x + (TILE_W - 100) / 2,
+                spriteY: cur.y + (TILE_H - 77) / 2,
+                screenX: cur.x - w.camera.scrollX,
+                screenY: cur.y - w.camera.scrollY,
+                ap: {
+                    left: w.movesLeft,
+                    total: w.totalMovesPerTurn,
+                    movesPerTurn: w.movesPerTurn,
+                    modifier: w.stats.stats.fMovesPerTurnModifier,
+                },
+                reserve: { remaining: w.reserveRemaining, reserve: w.stats.stats.m_fMoveReserve },
+                moveCost: w.stats.stats.m_fMoveCost,
+                visionRange: w.stats.stats.nVisionRange,
+                minLightLevel: w.stats.stats.fMinLightLevel,
+                lightLevel: w.stats.stats.m_fLightLevel,
+                trackingThreshold: w.stats.stats.m_fTrackingThreshold,
+                stats: { ...w.stats.stats },
+                derived: w.derivedStats,
+                sleepDebt: w.sleepDebt,
+                foodDebt: w.foodDebt,
+                waterDebt: w.waterDebt,
+                coreTemp: w.coreTemp,
+                encumberance: w.encumberance,
+                spyMode: w.spyMode,
+                equipment: this.engine.equipment.map((e) => ({ ...e })),
+            },
+            current: tileBrief(cur),
+            visible: w.visibleTiles.map((t) => ({ col: t.col, row: t.row, x: t.x, y: t.y, screenX: t.x - w.camera.scrollX, screenY: t.y - w.camera.scrollY })),
+            ring1,
+            ring2,
+            hover: hover ? tileBrief(hover) : null,
+            highlight: w.highlightInfo(),
+            labels: [...w.labels.entries()].map(([key, label]) => ({ key, label })),
+            revealedHexes: [...this.engine.revealedHexes],
+            groundByHex,
+            inventory: invSnap,
+            wounds: this.engine.woundsSnapshot(),
+            vitals: { ...this.engine.vitals },
+            texts: {
+                movesLeft: this.textWidgets.get('movesLeft')!.spec.text,
+                reserve: this.textWidgets.get('reserve')!.spec.text,
+                money: this.textWidgets.get('money')!.spec.text,
+                version: this.textWidgets.get('version')!.spec.text,
+                hexInfo: this.textWidgets.get('hexInfo')!.spec.text,
+                hexInfoY: this.textWidgets.get('hexInfo')!.flx.sprite.y,
+                movesLeftLines: this.textWidgets.get('movesLeft')!.flx.height,
+            },
+            bars: barSnap,
+            messages: w.messages.map((m) => ({ text: m.text, color: m.color })),
+            messageWindow: { collapsed: w.messageCollapsed, x: g.x, y: g.y, width: g.w, height: g.h, fontBig: this.messageFontBig },
+            buttons,
+            blocked: w.blocked ? { ...w.blocked } : null,
+            pendingEncounters: [...w.pendingEncounters],
+            lastMove: w.lastMove ? { ...w.lastMove } : null,
+            turns: w.turns,
+            date: { ...this.engine.date },
+            unsupported: [...w.unsupported],
+            ignoredConditionFields: [...w.ignoredFields],
+            randTriggerAreas: w.randTriggerAreas.map((a) => ({ ...a })),
+            remainingTriggerCount: w.remainingTriggers.length,
+            consumedTriggers: [...this.engine.consumedTriggers],
+            triggerTotal: this.engine.data.triggers.length,
+            playerActions: {
+                spyText: this.world.spyMode ? 'spy' : 'normal',
+            },
+            tooltip: this.tooltip.snapshot(),
+            inventoryUI: this.inventoryPanelObj.snapshot(),
+            scavengeUI: this.scavengePanel.snapshot(),
+            canScavenge: w.canScavenge,
+            tileScavenge: Object.fromEntries(
+                [...w.tileScavenge.entries()].map(([k, st]) => [k, { bScavenged: st.bScavenged, lastUpdateHour: st.lastUpdateHour, siteUids: w.siteItemUids(k) }]),
+            ),
+        };
+    }
+}
+
+function dhVersion(dh: DataHandler): string {
+    return dh.m_strVersion;
+}
+
+function getHexAtWorld(world: WorldSession, x: number, y: number): HexTile | null {
+    return getHexUnderPoint(world.grid, x, y);
+}
+function getRingAround(world: WorldSession, tile: HexTile): (HexTile | null)[] {
+    return getHexRing(world.grid, { x: tile.col, y: tile.row }, 1);
+}
+
+function getRing2Around(world: WorldSession, tile: HexTile): (HexTile | null)[] {
+    return getHexRing(world.grid, { x: tile.col, y: tile.row }, 2);
+}

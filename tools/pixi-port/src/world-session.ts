@@ -1,0 +1,1096 @@
+import {
+    CAM_MSG_MINHEIGHT,
+    COLORS,
+    COND_BLUR,
+    COND_HIDDEN,
+    COND_HIDDEN_MOVING,
+    COND_OVERWEIGHT,
+    COND_RESTOCK,
+    COND_RUN,
+    END_TURN_MSG,
+    HOURS_PER_TURN,
+    HUNGER_STATES,
+    RESTED_STATES,
+    SCREEN_H,
+    SCREEN_W,
+    THIRST_STATES,
+    TILE_H,
+    TILE_W,
+    WeatherSim,
+    WorldGrid,
+    canSeeHex,
+    computePlayerStats,
+    conditionsSatisfiedBy,
+    getHexUnderPoint,
+    getTimeOfDayHour,
+    getVisibleHexes,
+    hexDistance,
+    loadHexMap,
+    randomizeTerrainDef,
+    textHeight,
+    timeOfDayString,
+    type DateParts,
+    type HexTile,
+    type PlayerStats,
+    type WeatherState,
+    type WorldHost,
+    type WorldMessage,
+} from './world-core';
+import type { TriggerRow } from './game-data';
+import {
+    hexDmcCoefficient,
+    refreshScavengePool,
+    type RefreshPoolState,
+} from './scavenge';
+import { generateTreasureLoot } from './loot';
+import type { ItemInstance } from './inventory';
+
+export type MoveResult = {
+    result: 'moved' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
+    reason?: string;
+    message?: string;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    cost?: number;
+    distance?: number;
+};
+
+export type HexInfoState = { text: string; x: number; y: number; width: number; forHex: { x: number; y: number } | null };
+
+export type BarInfo = { label: string; fill: number; width: number; color: number; arrow: 'green' | 'red' | 'none' };
+
+export type TileScavengeState = { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] };
+
+export class WorldSession {
+    readonly grid: WorldGrid;
+    stats: { stats: PlayerStats; ignoredFields: string[] };
+    readonly ignoredFields: string[] = [];
+    readonly playerName: string;
+    readonly messages: WorldMessage[];
+    readonly unsupported: string[] = [];
+    readonly remainingTriggers: TriggerRow[];
+    readonly labels = new Map<string, string>();
+    readonly weatherSim: WeatherSim;
+    weather: WeatherState | null = null;
+    timeOfDay = 0;
+    sheetIndex = 0;
+    prevTimeOfDay = 0;
+    readonly movesPerTurn: number;
+    movesLeft: number;
+    reserveRemaining: number;
+    get sleepDebt(): number { return this.host.vitals.sleepDebt; }
+    set sleepDebt(v: number) { this.host.vitals.sleepDebt = v; }
+    get foodDebt(): number { return this.host.vitals.foodDebt; }
+    set foodDebt(v: number) { this.host.vitals.foodDebt = v; }
+    get waterDebt(): number { return this.host.vitals.waterDebt; }
+    set waterDebt(v: number) { this.host.vitals.waterDebt = v; }
+    get coreTemp(): number { return this.host.vitals.coreTemp; }
+    set coreTemp(v: number) { this.host.vitals.coreTemp = v; }
+    get blood(): number { return this.host.vitals.blood; }
+    set blood(v: number) { this.host.vitals.blood = v; }
+    get immune(): number { return this.host.vitals.immune; }
+    set immune(v: number) { this.host.vitals.immune = v; }
+    get pain(): number { return this.host.vitals.pain; }
+    set pain(v: number) { this.host.vitals.pain = v; }
+    get encumberance(): number { return this.host.inv.encumberance(); }
+    currentHex: HexTile;
+    visibleTiles: HexTile[] = [];
+    readonly camera = { sprX: 300, sprY: 150, scrollX: 0, scrollY: 0 };
+    hoveredHex: HexTile | null = null;
+    spyMode = false;
+    messageCollapsed = true;
+    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[] } | null = null;
+    pendingEncounters: number[] = [];
+    lastMove: MoveResult | null = null;
+    turns = 0;
+    mapVersion = 0;
+    readonly randTriggerAreas: { id: number; name: string; x: number; y: number }[] = [];
+    private inVisibility = false;
+    private initializing = true;
+    private hungerCond = 104;
+    private thirstCond = 105;
+    private restCond = 103;
+    private loadCond = 102;
+    private tempCond = 63;
+    private bloodCond = 173;
+    private painCond = 177;
+    private infectionCond = 181;
+    private moralityCond = 861;
+    readonly tileScavenge = new Map<string, { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] }>();
+    lastRewardMs = performance.now(); // DM.StartGame m_fLastReward = getTimer()
+    scavTutorialSeen = false; // FlxSave pref bScavTut (persisted in-session only)
+    readonly hexInfo: HexInfoState = {
+        text: 'Hex Movement and Tracking Info',
+        x: 63,
+        y: 625,
+        width: 400,
+        forHex: null,
+    };
+
+    constructor(
+        private readonly host: WorldHost,
+        mapName = 'MapMiniMichigan.png',
+    ) {
+        const data = host.data;
+        this.playerName = host.playerName;
+        this.messages = host.messages;
+        this.unsupported = host.unsupportedWorld;
+        this.movesPerTurn = data.playerBase.movesPerTurn;
+        const mapDef = data.mapDefs.find((m) => m.name === mapName) ?? data.mapDefs[0];
+        if (!mapDef) throw Error('maps.xml is empty; cannot create world map');
+        this.weatherSim = new WeatherSim(data);
+        const randomized = randomizeTerrainDef(mapDef.def, Math.random);
+        this.grid = loadHexMap(randomized, data.hexTypes);
+        if (this.grid.missingTypes.length) {
+            this.noteOnce(`地图中包含未定义的地形码: ${this.grid.missingTypes.join(', ')}`);
+        }
+        for (const [id, count] of host.conditions) {
+            if (count > 0 && !data.conditions.has(id)) this.noteOnce(`未定义的条件 id: ${id}`);
+        }
+        this.stats = computePlayerStats(data, host.conditions);
+        this.ignoredFields = [...this.stats.ignoredFields];
+        this.movesLeft = this.movesPerTurn;
+        this.reserveRemaining = 1 + (this.stats.stats.m_fMoveReserveRemainingMod ?? 0);
+        this.remainingTriggers = data.triggers
+            .filter((t) => !host.consumedTriggers.has(t.id))
+            .map((t) => ({ ...t, area: { ...t.area }, hexTypes: [...t.hexTypes] }));
+
+        // StartGame: UpdateDate -> weather, time of day and sheet selection.
+        this.weather = this.weatherSim.updateWeather(host.date);
+        const initialTod = getTimeOfDayHour(host.date.hour);
+        if (initialTod !== this.prevTimeOfDay) this.emit('现在是 ' + timeOfDayString(host.date));
+        this.prevTimeOfDay = initialTod;
+        this.timeOfDay = initialTod;
+        // FlxHexmap.nHexSheetIndex defaults to 0; LoadHexMap draws with sheet 0.
+        this.sheetIndex = initialTod;
+
+        // StartGame: every tile exploredState = 2, then Spawn at gamevars start tile.
+        for (const tile of this.grid.tiles) tile.exploredState = 2;
+        // RevealHex calls from the opening encounter chain (encounter 2 label etc.).
+        for (const key of host.revealedHexes) {
+            const [x, y] = key.split(',').map(Number);
+            const tile = this.grid.getTile(x, y);
+            if (tile && tile.exploredState === 2) tile.exploredState = 1;
+        }
+        for (const [key, label] of host.mapLabels) {
+            if (label !== '') this.labels.set(key, label);
+        }
+        const startTile = this.grid.getTile(host.startHex.x, host.startHex.y) ?? this.grid.tiles[0];
+        this.currentHex = startTile;
+        startTile.visited = true;
+        this.updateVisibility(startTile);
+        // Teleports inside opening encounters call AlignPlayerToHex -> UpdateVisibility.
+        let lastTile = startTile;
+        for (const tp of host.teleportTrail) {
+            const tile = this.grid.getTile(tp.x, tp.y);
+            if (!tile) continue;
+            tile.visited = true;
+            lastTile = tile;
+            this.updateVisibility(tile);
+        }
+        const finalHex = this.grid.getTile(host.hex.x, host.hex.y) ?? lastTile;
+        if (finalHex !== this.currentHex) {
+            finalHex.visited = true;
+            this.currentHex = finalHex;
+            this.updateVisibility(finalHex);
+        }
+        this.currentHex = finalHex;
+        this.host.hex = { x: finalHex.col, y: finalHex.row };
+
+        // StartGame: RandomizeEncounters (me_ trigger areas + condition 337/373)
+        this.randomizeEncounters();
+
+        // StartGame: CenterCamera(sprPlayer.m_sprImage) at the initial start tile;
+        // AlignPlayerToHex does not recenter, so the camera stays on startTile.
+        this.centerCameraOnHex(startTile);
+
+        // StartGame: UpdatePlayer -> player.EndTurn(0, weather) -> UpdateStatus
+        this.updateStatus();
+
+        // StartGame sets grpMsg.m_bIgnoreMessages = false just before these messages.
+        this.initializing = false;
+        if (this.blocked) {
+            const label = `世界遭遇 #${this.blocked.encounterId}「${this.blocked.name}」`;
+            this.emit(`未实现: ${label}已触发，世界地图在此停止结算。`, COLORS.bad);
+        }
+        // StartGame messages: "游戏开始." and explicit port limitation notice.
+        this.emit('游戏开始.');
+        this.emit(
+            '移植说明: 搜寻/地面宝物与开场伤口模型已接入；医疗用品使用、条件持续时间、随机世界剧情/战斗、生物AI、天气粒子与音效尚未实现。',
+            COLORS.important,
+        );
+        this.noteOnce('医疗物品/包扎/夹板/手术未实现：WoundCut/WoundBruise/免疫/血液/耐痛字段效果与逐时伤口愈合已按模型运行');
+        this.noteOnce('物品磨损仅部分实现：宝物生成时的初始随机耐久与搜寻工具放电/磨损已实现；逐时 TimeDegrade/EquipDegrade 全局计时未实现');
+        this.noteOnce('条件持续时间与后续转换未实现');
+        this.noteOnce('世界遭遇(战斗/搜索等 Encounter 结算)未实现：触发器命中时阻止继续结算并提示');
+        this.noteOnce('生物 AI、CreateTension、商店补货(RestockShops)未实现');
+        this.noteOnce('天气粒子与音效未实现（温度/降水/云量公式按 WeatherNode 实现）');
+        this.noteOnce('条件字段中的创伤/配方/债务等副作用字段未应用: ' + (this.ignoredFields.join(', ') || '(无)'));
+
+        // StartGame: DM.EncounterCheck(tilCurrentHex,false,false)
+        this.encounterCheck(this.currentHex, false, false);
+    }
+
+    emitMessageFromSession(text: string, color = COLORS.default): void {
+        this.emit(text, color);
+    }
+
+    private emit(text: string, color = COLORS.default): void {
+        if (this.initializing) return;
+        this.host.message(text, color);
+    }
+
+    private rawAdd(id: number): void {
+        if (!Number.isFinite(id) || id <= 0) return;
+        const current = this.host.conditions.get(id) ?? 0;
+        this.host.conditions.set(id, current + 1);
+    }
+
+    private rawRemove(id: number): void {
+        const current = this.host.conditions.get(id) ?? 0;
+        if (current <= 1) this.host.conditions.delete(id);
+        else this.host.conditions.set(id, current - 1);
+    }
+
+    private recomputeStats(): void {
+        const next = computePlayerStats(this.host.data, this.host.conditions);
+        this.stats = next;
+        this.ignoredFields.length = 0;
+        this.ignoredFields.push(...next.ignoredFields);
+    }
+
+    logUnimplemented(label: string): void {
+        this.emit('未实现: ' + label, COLORS.important);
+        this.noteOnce('未实现: ' + label);
+    }
+
+    private noteOnce(text: string): void {
+        if (!this.unsupported.includes(text)) {
+            this.unsupported.push(text);
+            this.host.noteWorldUnsupported(text);
+        }
+    }
+
+    get totalMovesPerTurn(): number {
+        return Math.max(1, this.movesPerTurn + this.stats.stats.fMovesPerTurnModifier);
+    }
+
+    get derivedStats(): Record<string, number> {
+        const s = this.stats.stats;
+        const precip = this.weather?.bPrecip ?? false;
+        const wet = 15 + s.WetTempAdjustMod;
+        return {
+            fAdjMinSafeTemp: s.fMinSafeTemp + (precip ? wet : 0),
+            fAdjMaxSafeTemp: s.fMaxSafeTemp + (precip ? wet : 0),
+            fAdjBodyInsulation: Math.max(s.fBodyInsulation, 0),
+        };
+    }
+
+    hasCondition(id: number): boolean {
+        return (this.host.conditions.get(id) ?? 0) > 0;
+    }
+
+    // Called by EncounterEngine when conditions change externally (test hook).
+    onExternalConditionsChanged(): void {
+        const before = this.visionSignature();
+        this.recomputeStats();
+        if (!this.inVisibility && before !== this.visionSignature()) this.updateVisibility(this.currentHex);
+    }
+
+    private visionSignature(): string {
+        const s = this.stats.stats;
+        return `${s.nVisionRange}|${s.fMinLightLevel}|${s.m_fLightLevel}`;
+    }
+
+    // RandomizeEncounters: me_ triggers get random locations; then condition 337/373.
+    private randomizeEncounters(): void {
+        const candidates = this.grid.tiles.filter(
+            (t) => !(t.col > 50 && t.row > 180) && [10, 12, 16].includes(t.code + 1) && t !== this.currentHex,
+        );
+        for (const trigger of this.remainingTriggers) {
+            if (!trigger.name.includes('me_')) continue;
+            if (candidates.length === 0) {
+                this.noteOnce('RandomizeEncounters: 可放置 me_ 触发器的地块为空');
+                break;
+            }
+            const index = Math.floor(Math.random() * candidates.length);
+            const tile = candidates[index];
+            trigger.area = { x: tile.col, y: tile.row, radius: 0 };
+            trigger.locBased = true;
+            this.randTriggerAreas.push({ id: trigger.id, name: trigger.name, x: tile.col, y: tile.row });
+            candidates.splice(index, 1);
+        }
+        if (this.hasCondition(337) || this.hasCondition(373)) return;
+        const condId = [337, 373][Math.floor(Math.random() * 2)];
+        this.rawAdd(condId);
+        this.recomputeStats();
+    }
+
+    conditionsSatisfied(enc: { price: number; preconditions: number[] }): boolean {
+        return conditionsSatisfiedBy(enc, this.host.conditions, this.host.money);
+    }
+
+    // EncounterTrigger.Triggered for every remaining trigger + DM.EncounterCheck.
+    encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true): void {
+        if (!hex) return;
+        const date = this.host.date;
+        const jsMonth = date.month - 1;
+        const triggered: number[] = [];
+        const uniqueMatched: TriggerRow[] = [];
+        for (const trigger of this.remainingTriggers) {
+            let hexOk = true;
+            let dateOk = true;
+            let locOk = true;
+            if (trigger.hexBased) hexOk = trigger.hexTypes.includes(hex.code + 1);
+            if (trigger.dateBased) {
+                const p = (s: string) => s.split('-').map(Number);
+                const [minY, minM, minD, minH] = p(trigger.dateMin);
+                const [maxY, maxM, maxD, maxH] = p(trigger.dateMax);
+                dateOk =
+                    date.hour >= minH && date.hour <= maxH &&
+                    date.day >= minD && date.day <= maxD &&
+                    jsMonth >= minM && jsMonth <= maxM &&
+                    date.year >= minY && date.year <= maxY;
+            }
+            if (trigger.locBased) locOk = hexDistance({ x: hex.col, y: hex.row }, trigger.area) <= trigger.area.radius;
+            if (!(hexOk && locOk && dateOk)) continue;
+            if (!(Math.random() < trigger.chance)) continue;
+            const target = this.host.data.encounters.get(trigger.encounterId);
+            if (!target || !this.conditionsSatisfied(target)) continue;
+            if (trigger.encounterId !== 1) triggered.push(trigger.encounterId);
+            if (trigger.unique) uniqueMatched.push(trigger);
+        }
+        for (const t of uniqueMatched) {
+            const idx = this.remainingTriggers.indexOf(t);
+            if (idx >= 0) this.remainingTriggers.splice(idx, 1);
+            this.host.consumedTriggers.add(t.id);
+        }
+        if (triggered.length > 0) {
+            // World encounters are outside this port stage: block only the
+            // settlement that would have opened them, never fake a result.
+            const first = triggered[triggered.length - 1];
+            const enc = this.host.data.encounters.get(first);
+            this.pendingEncounters = triggered;
+            this.blocked = {
+                triggerIds: uniqueMatched.map((t) => t.id),
+                encounterIds: triggered,
+                encounterId: first,
+                name: enc?.name ?? '',
+                triggerNames: uniqueMatched.map((t) => t.name),
+            };
+            const label = `世界遭遇 #${first}「${enc?.name ?? ''}」`;
+            this.emit(`未实现: ${label}已触发，世界地图在此停止结算。`, COLORS.bad);
+            this.noteOnce(
+                `世界遭遇未实现: ${label} (触发器 #${uniqueMatched.map((t) => t.id).join(', ') || '非unique'}); 已阻止本次结算`,
+            );
+        }
+    }
+
+    // PlayState.UpdateVisibility
+    updateVisibility(hex: HexTile | null): void {
+        if (!hex || this.inVisibility) return;
+        this.inVisibility = true;
+        try {
+            for (const tile of this.visibleTiles) tile.exploredState = 1;
+            this.visibleTiles = [];
+            const light = hex.type.lightLevels[this.timeOfDay] ?? 0;
+            let radius = Math.max(light * this.stats.stats.nVisionRange, 0);
+            radius += hex.type.vizIncrease;
+            const visible = getVisibleHexes(
+                this.grid,
+                { x: hex.col, y: hex.row },
+                radius,
+                this.stats.stats.fMinLightLevel,
+                this.timeOfDay,
+            );
+            const hadBlur = this.hasCondition(COND_BLUR);
+            if (light + this.stats.stats.m_fLightLevel < this.stats.stats.fMinLightLevel) {
+                if (!hadBlur) {
+                    this.rawAdd(COND_BLUR);
+                    this.recomputeStats();
+                    const desc = this.host.data.conditions.get(COND_BLUR)?.desc ?? '';
+                    if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
+                }
+                if (this.movesLeft - hex.type.terrainCost > 1) {
+                    this.movesLeft = 1 + hex.type.terrainCost;
+                }
+            } else if (hadBlur) {
+                this.rawRemove(COND_BLUR);
+                this.recomputeStats();
+                this.emit(this.playerName + ' 你又能看到了.', COLORS.good);
+            }
+            for (const tile of visible) {
+                if (tile) this.updateScavengeTile(tile, true);
+            }
+            const seen = new Set<HexTile>();
+            for (const tile of visible) {
+                if (seen.has(tile)) continue;
+                seen.add(tile);
+                tile.exploredState = 0;
+                this.visibleTiles.push(tile);
+            }
+            this.mapVersion += 1;
+        } finally {
+            this.inVisibility = false;
+        }
+    }
+
+    // PlayState.AlignPlayerToHex (map/AP relevant subset)
+    private alignPlayerToHex(target: HexTile): void {
+        target.visited = true;
+        this.currentHex = target;
+        this.host.hex = { x: target.col, y: target.row };
+        this.updateVisibility(target);
+        // AlignPlayerToHex -> UpdateVisibility already updates scavenge/ground loot above.
+        if (target.code === 20 && !this.hasCondition(366)) {
+            this.rawAdd(366);
+            this.recomputeStats();
+            const desc = this.host.data.conditions.get(366)?.desc ?? '';
+            if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
+        }
+    }
+
+    // PlayState.MovePlayer
+    movePlayer(target: HexTile | null): MoveResult {
+        const from = this.currentHex;
+        const to = target ?? from;
+        const base: MoveResult = { result: 'ignored', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+        if (this.blocked) {
+            this.lastMove = { ...base, result: 'blocked' };
+            return this.lastMove;
+        }
+        if (!target) {
+            this.lastMove = base;
+            return this.lastMove;
+        }
+        if (target === this.currentHex) {
+            // PlayState.MovePlayer same hex -> ShowItems(): world screen opens
+            // GUIInventory PANEL_ITEMS.
+            this.lastMove = { ...base, result: 'show-items' };
+            return this.lastMove;
+        }
+        const dist = hexDistance({ x: from.col, y: from.row }, { x: target.col, y: target.row });
+        if (dist !== 1) {
+            this.lastMove = { ...base, result: 'ignored', reason: 'not-adjacent', distance: dist };
+            return this.lastMove;
+        }
+        if (!target.type.passable) {
+            this.emit('这块区域不能通行.');
+            this.lastMove = { ...base, result: 'rejected', reason: 'impassable', message: '这块区域不能通行.' };
+            return this.lastMove;
+        }
+        if (this.hasCondition(COND_OVERWEIGHT)) {
+            this.emit('负重过高不能移动.');
+            this.lastMove = { ...base, result: 'rejected', reason: 'overweight', message: '负重过高不能移动.' };
+            return this.lastMove;
+        }
+        if (this.movesLeft <= 0) {
+            this.emit('本回合没有行动点数了.');
+            this.lastMove = { ...base, result: 'rejected', reason: 'no-ap', message: '本回合没有行动点数了.' };
+            return this.lastMove;
+        }
+        const cost = target.type.terrainCost;
+        this.alignPlayerToHex(target);
+        this.movesLeft -= cost * this.stats.stats.m_fMoveCost;
+        this.sleepDebt += cost * this.stats.stats.m_fFatigueModifier;
+        if (this.movesLeft < 0) this.movesLeft = 0;
+        if (this.hasCondition(COND_RUN)) {
+            this.reserveRemaining -= 1;
+            if (this.reserveRemaining <= 0) {
+                this.reserveRemaining = 0;
+                this.rawRemove(COND_RUN);
+                this.recomputeStats();
+            }
+        }
+        this.updateStatus();
+        this.encounterCheck(target);
+        this.lastMove = { ...base, result: 'moved', to: { x: target.col, y: target.row }, cost };
+        return this.lastMove;
+    }
+
+    // Creature.EndTurn + GUIInventoryWound.EndTurn + blood/immune restore.
+    // GUIInventory.ConfirmResponse -> PlayState.EndPlayerTurn(0, false) -> UpdatePlayer.
+    endPlayerTurnZeroForEncounter(): void {
+        this.playerEndTurn(0, this.weather);
+    }
+
+    // DMC coefficient m_fDMCCoeff (DM.m_ptDMC = (57,192), radius 20, DMCHexes = [13]).
+    dmcCoefficient(tile: HexTile = this.currentHex): number {
+        return hexDmcCoefficient(tile);
+    }
+
+    currentGameHour(): number {
+        const d = this.host.date;
+        return Date.UTC(d.year, d.month, d.day, d.hour) / 3600000;
+    }
+
+    // FlxHexTile.UpdateScavengeItems(date, param2): initial terrain ground loot once
+    // (bScavenged), then refreshable m_vScavengeItems site tokens (max 5).
+    updateScavengeTile(tile: HexTile, param2: boolean, roll: () => number = Math.random): void {
+        const key = tile.col + ',' + tile.row;
+        let st = this.tileScavenge.get(key);
+        if (!st) {
+            st = { bScavenged: false, lastUpdateHour: null, siteUids: [] };
+            this.tileScavenge.set(key, st);
+        }
+        const inv = this.host.inv;
+        const data = this.host.data;
+        const onUnsupported = (m: string) => this.noteOnce(m);
+
+        if (!st.bScavenged) {
+            const loot = generateTreasureLoot(data, inv, tile.type.treasureId, {
+                param1: true,
+                roll,
+                onUnsupported,
+            });
+            const ground = inv.groundContainer(key, true);
+            if (ground) {
+                const placedRes = inv.placeManyAuto(ground.uid, loot.allTopUids, { allowSub: true });
+                for (const uid of placedRes.unplaced) {
+                    inv.markUnplaced(uid);
+                    const name = inv.items.get(uid)?.def.name ?? '';
+                    this.emit('地面没有足够空间放置 ' + name + '。', COLORS.important);
+                    onUnsupported('初始地面宝物超出地面容量，物品已保留在未放置列表');
+                }
+            }
+            st.bScavenged = true;
+        }
+
+        // refreshScavengePool pure logic mirrored with instance-backed site pools.
+        const coeff = this.dmcCoefficient(tile);
+        const gate = roll();
+        if (param2 === false || !tile.type.passable || st.siteUids.length >= 5 || gate > coeff) return;
+
+        const attachBatch = (allUnitUids: number[], roots: number[]) => {
+            st.siteUids.push(...roots);
+            const container = inv.siteContainer(key);
+            if (!container) return;
+            const res = inv.placeManyAuto(container.uid, allUnitUids, { allowSub: false });
+            for (const u of res.unplaced) {
+                // Site tokens belong in site container; if capacity ever overflows, keep unplaced + note.
+                inv.markUnplaced(u);
+                onUnsupported('搜寻点列表物品放入地块临时容器失败，已标记未放置');
+            }
+        };
+
+        const nowHour = this.currentGameHour();
+        if (st.lastUpdateHour == null) {
+            st.lastUpdateHour = nowHour;
+            const initial = generateTreasureLoot(data, inv, tile.type.scavengeInitialId, {
+                param1: false,
+                roll,
+                onUnsupported,
+            });
+            if (st.siteUids.length < 5) attachBatch(initial.allTopUids, initial.roots);
+            else inv.discardGenerated(initial.allTopUids);
+            // In AS3 _loc6_ stays NaN in this branch, so the hourly block does not run.
+            return;
+        }
+
+        const elapsed = nowHour - st.lastUpdateHour;
+        if (elapsed >= 1) {
+            const capped = elapsed > 300 ? 300 : elapsed;
+            const perHourTable = Math.trunc(tile.type.scavengeItemsIdPerHour);
+            let remaining = capped;
+            while (remaining > 0) {
+                if (roll() <= coeff) {
+                    const hourly = generateTreasureLoot(data, inv, perHourTable, {
+                        param1: false,
+                        roll,
+                        onUnsupported,
+                    });
+                    if (st.siteUids.length < 5) attachBatch(hourly.allTopUids, hourly.roots);
+                    else inv.discardGenerated(hourly.allTopUids);
+                }
+                remaining--;
+            }
+            st.lastUpdateHour = nowHour;
+        }
+    }
+
+    // Pure pool refresh helper exposed for sample parity checks.
+    static refreshPoolSample(pool: RefreshPoolState<string>, hour: number, visible: boolean, passable: boolean, coeff: number, gen: (initial: boolean) => string[], roll: () => number): RefreshPoolState<string> {
+        return refreshScavengePool(pool, hour, visible, passable, coeff, gen, roll);
+    }
+
+    siteItemUids(hexKey?: string): number[] {
+        const key = hexKey ?? this.currentHex.col + ',' + this.currentHex.row;
+        const st = this.tileScavenge.get(key);
+        if (!st) return [];
+        return st.siteUids.filter((uid) => this.host.inv.items.has(uid));
+    }
+
+    removeSiteItemByUid(uid: number, hexKey?: string): boolean {
+        const key = hexKey ?? this.currentHex.col + ',' + this.currentHex.row;
+        const st = this.tileScavenge.get(key);
+        if (!st) return false;
+        const idx = st.siteUids.indexOf(uid);
+        if (idx < 0) return false;
+        if (!this.host.inv.consumeInstance(uid)) {
+            this.noteOnce('搜寻点移除失败：物品含内容物或不存在，已保留该搜寻点');
+            return false;
+        }
+        st.siteUids.splice(idx, 1);
+        return true;
+    }
+
+    siteItems(hexKey?: string): ItemInstance[] {
+        return this.siteItemUids(hexKey)
+            .map((uid) => this.host.inv.items.get(uid))
+            .filter((i): i is ItemInstance => !!i);
+    }
+
+    private armCrippled(which: 1 | 2): boolean {
+        for (const [id, count] of this.host.conditions) {
+            if (count <= 0) continue;
+            const def = this.host.data.conditions.get(id);
+            if (!def) continue;
+            const idx = def.fieldNames.indexOf('Crippled');
+            if (idx >= 0 && Number(def.modifiers[idx]) === which) return true;
+        }
+        return false;
+    }
+
+    // PlayState.UpdateStatus bScavenge (lines 1738-1746) + !blocked.
+    get canScavenge(): boolean {
+        if (this.blocked) return false;
+        return (
+            this.movesLeft > 0 &&
+            this.siteItemUids().length > 0 &&
+            !this.armCrippled(1) &&
+            !this.armCrippled(2)
+        );
+    }
+
+    private playerEndTurn(hours: number, weather: WeatherState | null): void {
+        if (hours > 0) {
+            this.noteOnce('条件持续时间/后续转换未实现(Creature.EndTurn condition.Update)');
+            // Creature.EndTurn: RemoveCondition(106) before wounds update; each
+            // bleeding wound re-adds it through its own EndTurn.
+            if (this.hasCondition(106)) {
+                this.rawRemove(106);
+                this.recomputeStats();
+            }
+            this.host.wounds.endTurnAll(hours, Math.random);
+            this.recomputeStats();
+            const s = this.stats.stats;
+            // Wound EndTurn adds condition 106 before debts accrue, so bleeding
+            // raises fWaterConsumptionRate for this hour (matches reference after
+            // waterDebt 1.5).
+            if (s.fFoodConsumptionRate > 0) this.foodDebt += hours * s.fFoodConsumptionRate;
+            if (s.fWaterConsumptionRate > 0) this.waterDebt += hours * s.fWaterConsumptionRate;
+            if (this.sleepDebt <= 0) this.sleepDebt = 0;
+            this.sleepDebt += hours;
+            if (weather) this.exposure(hours, weather);
+            if (this.movesLeft < 0) this.movesLeft = 0;
+            // Creature.EndTurn blood / immune restore
+            const baseBlood = 1;
+            if (this.blood < baseBlood) {
+                let factor = 10 - 10 * (1 - (baseBlood - this.blood) / baseBlood);
+                if (factor < 1) factor = 1;
+                this.blood += hours * s.m_fBloodRestoreRate * factor;
+                if (this.blood > baseBlood) this.blood = baseBlood;
+            }
+            const baseImmune = 1;
+            if (this.immune < baseImmune) {
+                this.immune += hours * s.m_fImmuneRestoreRate;
+            }
+            if (!this.hasCondition(376)) {
+                this.reserveRemaining += this.movesLeft;
+                this.reserveRemaining = Math.min(s.m_fMoveReserve, this.reserveRemaining);
+                this.movesLeft += ((this.movesPerTurn + s.fMovesPerTurnModifier) * hours) / HOURS_PER_TURN;
+                if (this.movesLeft > this.movesPerTurn + s.fMovesPerTurnModifier) {
+                    this.movesLeft = this.movesPerTurn + s.fMovesPerTurnModifier;
+                }
+                if (this.movesLeft < -50) this.movesLeft = 0;
+                else if (this.movesLeft < 1) this.movesLeft = 1;
+                if (this.reserveRemaining < 0) this.reserveRemaining = 0;
+            }
+        }
+        this.updateStatus();
+        if (this.foodDebt < 0) this.foodDebt = 0;
+        if (this.waterDebt < 0) this.waterDebt = 0;
+    }
+
+    // Creature.Exposure
+    private exposure(hours: number, weather: WeatherState): void {
+        const s = this.stats.stats;
+        const adj = this.derivedStats;
+        const minSafe = Math.min(adj.fAdjMinSafeTemp, this.coreTemp);
+        if (weather.fTemp < minSafe) {
+            this.coreTemp += (-s.fBodyInsulation / Math.exp((weather.fTemp - minSafe) / 40) + s.fBodyInsulation) * hours;
+        } else {
+            this.coreTemp += s.fPassiveRewarmPerHour * hours;
+            if (weather.fTemp < adj.fAdjMaxSafeTemp && this.coreTemp > 98.6) this.coreTemp = 98.6;
+        }
+    }
+
+    private setPointerCondition(
+        pointer: 'hunger' | 'thirst' | 'rest' | 'load' | 'temp' | 'blood' | 'pain' | 'infection' | 'morality',
+        nextId: number,
+    ): void {
+        const map = {
+            hunger: 'hungerCond',
+            thirst: 'thirstCond',
+            rest: 'restCond',
+            load: 'loadCond',
+            temp: 'tempCond',
+            blood: 'bloodCond',
+            pain: 'painCond',
+            infection: 'infectionCond',
+            morality: 'moralityCond',
+        } as const;
+        const key = map[pointer];
+        const oldId = this[key];
+        if (oldId === nextId) return;
+        if (this.hasCondition(oldId)) this.rawRemove(oldId);
+        this[key] = nextId;
+        if (!this.hasCondition(nextId)) {
+            this.rawAdd(nextId);
+            this.recomputeStats();
+            const desc = this.host.data.conditions.get(nextId)?.desc ?? '';
+            if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
+        }
+    }
+
+    // Creature.UpdateStatus thresholds (condition pointers + state conditions).
+    updateStatus(): void {
+        const s = this.stats.stats;
+        for (const [threshold, id] of RESTED_STATES) {
+            if (this.sleepDebt >= threshold) {
+                this.setPointerCondition('rest', id);
+                break;
+            }
+        }
+        for (const [threshold, id] of HUNGER_STATES) {
+            if (this.foodDebt >= threshold) {
+                this.setPointerCondition('hunger', id);
+                break;
+            }
+        }
+        for (const [threshold, id] of THIRST_STATES) {
+            if (this.waterDebt >= threshold) {
+                this.setPointerCondition('thirst', id);
+                break;
+            }
+        }
+        const loadStates: [number, number][] = [
+            [1, 56],
+            [2, 55],
+            [4, 54],
+            [Number.POSITIVE_INFINITY, 102],
+        ];
+        for (const [ratio, id] of loadStates) {
+            if (this.encumberance >= s.m_fEncumberanceLimit / ratio) {
+                this.setPointerCondition('load', id);
+                break;
+            }
+        }
+        const coreStates: [number, number][] = [
+            [108.6, 15],
+            [106, 14],
+            [102, 13],
+            [100, 570],
+            [96.1, 63],
+            [90.1, 12],
+            [82.1, 11],
+            [68.1, 10],
+            [0.1, 9],
+        ];
+        for (const [threshold, id] of coreStates) {
+            if (this.coreTemp >= threshold) {
+                this.setPointerCondition('temp', id);
+                break;
+            }
+        }
+        // aBloodStates / aPainStates / aInfectionStates thresholds (Creature.
+        // Initialize + UpdateStatus; IDs 173-184).
+        if (this.blood >= 0.66) this.setPointerCondition('blood', 173);
+        else if (this.blood >= 0.33) this.setPointerCondition('blood', 174);
+        else if (this.blood >= 0.1) this.setPointerCondition('blood', 175);
+        else this.setPointerCondition('blood', 176);
+        if (this.pain >= 0.75) this.setPointerCondition('pain', 177);
+        else if (this.pain >= 0.5) this.setPointerCondition('pain', 178);
+        else if (this.pain >= 0.25) this.setPointerCondition('pain', 179);
+        else this.setPointerCondition('pain', 180);
+        if (this.immune >= 0.65) this.setPointerCondition('infection', 181);
+        else if (this.immune >= 0.35) this.setPointerCondition('infection', 182);
+        else if (this.immune >= 0.05) this.setPointerCondition('infection', 183);
+        else this.setPointerCondition('infection', 184);
+        if (s.m_nMorality >= 3) this.setPointerCondition('morality', 862);
+        else if (s.m_nMorality >= -3) this.setPointerCondition('morality', 861);
+        else this.setPointerCondition('morality', 863);
+    }
+
+    // PlayState.UpdateDate + WeatherNode.UpdateWeather + FlxHexmap.SwapImage
+    updateDate(): void {
+        this.weather = this.weatherSim.updateWeather(this.host.date);
+        const tod = getTimeOfDayHour(this.host.date.hour);
+        if (tod !== this.prevTimeOfDay) {
+            this.prevTimeOfDay = tod;
+            this.timeOfDay = tod;
+            this.emit('现在是 ' + timeOfDayString(this.host.date));
+        }
+        if (tod !== this.sheetIndex) {
+            this.sheetIndex = tod;
+            this.updateVisibility(this.currentHex);
+        }
+    }
+
+    // PlayState.EndPlayerTurn(hours) followed by the DMRUNNING/EndDMTurn
+    // settlement (no AI creatures in this port, MoveCreatures returns DONE).
+    endTurn(): void {
+        if (this.blocked) return;
+        this.playerEndTurn(0, this.weather);
+        this.endDMTurn(HOURS_PER_TURN, true, true);
+    }
+
+    private advanceDate(hours: number): void {
+        const d = this.host.date;
+        d.hour += hours;
+        while (d.hour >= 24) {
+            d.hour -= 24;
+            d.day += 1;
+            const days = daysInMonthLocal(d.year, d.month);
+            if (d.day > days) {
+                d.day = 1;
+                d.month += 1;
+                if (d.month > 12) {
+                    d.month = 1;
+                    d.year += 1;
+                }
+            }
+        }
+    }
+
+    private endDMTurn(hours: number, _weatherFlag: boolean, _creaturesFlag: boolean): void {
+        const oldDay = this.host.date.day;
+        this.advanceDate(hours);
+        this.updateDate();
+        this.centerCameraOnHex(this.currentHex);
+        const last = this.messages[this.messages.length - 1];
+        if (!last || last.text !== END_TURN_MSG) this.emit(END_TURN_MSG);
+        this.playerEndTurn(hours, this.weather);
+        this.noteOnce('地面/可见格物品 TimeDegrade 未实现(EndDMTurn)');
+        this.noteOnce('AI 生物更新 UpdateCreatures 未实现(EndDMTurn)');
+        if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
+            this.rawAdd(COND_RESTOCK);
+            this.recomputeStats();
+            this.noteOnce('跨日商店补货(RestockShops)未实现，仅记录条件 807');
+        }
+        this.encounterCheck(this.currentHex, false, true);
+        this.turns += 1;
+    }
+
+    // PlayState.CenterCamera + FlxCamera.focusOn integer scroll.
+    centerCameraOnHex(hex: HexTile): void {
+        const imgW = 100;
+        const imgH = 77;
+        const imgX = hex.x + (TILE_W - imgW) / 2;
+        const imgY = hex.y + (TILE_H - imgH) / 2;
+        const targetX = imgX + imgW / 2;
+        const targetY = imgY + imgH / 2 + CAM_MSG_MINHEIGHT / 2;
+        this.camera.sprX = Math.min(Math.max(targetX, SCREEN_W / 2), this.grid.widthPx - SCREEN_W / 2);
+        this.camera.sprY = Math.min(
+            Math.max(targetY, SCREEN_H / 2),
+            this.grid.heightPx - SCREEN_H / 2 + CAM_MSG_MINHEIGHT,
+        );
+        this.camera.scrollX = Math.trunc(this.camera.sprX + 0.5 - SCREEN_W / 2);
+        this.camera.scrollY = Math.trunc(this.camera.sprY + 0.5 - SCREEN_H / 2);
+    }
+
+    // Keyboard camera pan (KeyHandler moves sprCamera via MoveCamera).
+    moveCamera(dx: number, dy: number): void {
+        const newX = Math.min(Math.max(this.camera.sprX + dx, SCREEN_W / 2), this.grid.widthPx - SCREEN_W / 2);
+        const newY = Math.min(
+            Math.max(this.camera.sprY + dy, SCREEN_H / 2),
+            this.grid.heightPx - SCREEN_H / 2 + CAM_MSG_MINHEIGHT,
+        );
+        this.camera.sprX = newX;
+        this.camera.sprY = newY;
+        this.camera.scrollX = Math.trunc(newX + 0.5 - SCREEN_W / 2);
+        this.camera.scrollY = Math.trunc(newY + 0.5 - SCREEN_H / 2);
+    }
+
+    worldToScreen(tile: HexTile): { x: number; y: number } {
+        return { x: tile.x - this.camera.scrollX, y: tile.y - this.camera.scrollY };
+    }
+
+    screenToWorld(x: number, y: number): { x: number; y: number } {
+        return { x: x + this.camera.scrollX, y: y + this.camera.scrollY };
+    }
+
+    // MouseHandler hover portion: hex under point + txtHexInfo update.
+    setHovered(tile: HexTile | null): void {
+        this.hoveredHex = tile;
+        if (!tile) return;
+        let visible = tile.exploredState < 2;
+        if (tile !== this.currentHex && !canSeeHex(tile, this.stats.stats.fMinLightLevel, this.timeOfDay)) visible = false;
+        if (!visible) return;
+        let text = tile.type.desc;
+        if (tile.type.passable) text += '\n行动花费: ' + tile.type.terrainCost;
+        else text += '\n不能通过';
+        if (this.hexInfo.text !== text) {
+            this.hexInfo.text = text;
+            this.hexInfo.y = 625 - textHeight(text, this.hexInfo.width);
+            this.hexInfo.forHex = { x: tile.col, y: tile.row };
+        }
+    }
+
+    highlightInfo(): { visible: boolean; image: string; x: number; y: number } | null {
+        const tile = this.hoveredHex;
+        if (!tile) return null;
+        const valid =
+            hexDistance({ x: tile.col, y: tile.row }, { x: this.currentHex.col, y: this.currentHex.row }) === 1 &&
+            tile.type.passable &&
+            this.movesLeft > 0;
+        return { visible: true, image: valid ? 'HexHilight.png' : 'HexHilightInvalid.png', x: tile.x, y: tile.y };
+    }
+
+    // HUD button actions
+    toggleRun(): void {
+        if (this.blocked) return;
+        if (this.hasCondition(COND_RUN)) {
+            this.rawRemove(COND_RUN);
+            this.recomputeStats();
+        } else if (this.reserveRemaining > 0) {
+            this.rawAdd(COND_RUN);
+            this.recomputeStats();
+            const desc = this.host.data.conditions.get(COND_RUN)?.desc ?? '';
+            if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
+        }
+    }
+
+    toggleHide(): void {
+        if (this.blocked) return;
+        if (this.hasCondition(COND_HIDDEN) || this.hasCondition(COND_HIDDEN_MOVING)) {
+            this.rawRemove(COND_HIDDEN);
+            this.rawRemove(COND_HIDDEN_MOVING);
+            this.recomputeStats();
+            this.emit('玩家停止隐匿.');
+        } else {
+            this.movesLeft -= 1;
+            const id = this.hasCondition(122) ? COND_HIDDEN_MOVING : COND_HIDDEN;
+            this.rawAdd(id);
+            this.recomputeStats();
+            this.emit('玩家开始隐匿.');
+        }
+    }
+
+    hideTracks(): void {
+        if (this.blocked) return;
+        if (this.hasCondition(51)) this.currentHex.scent *= 0.1;
+        else this.currentHex.scent *= 0.5;
+        this.movesLeft -= 1;
+        this.emit('玩家隐藏痕迹.');
+    }
+
+    toggleSpy(): void {
+        if (this.blocked) return;
+        this.spyMode = !this.spyMode;
+    }
+
+    spyClick(hex: HexTile): boolean {
+        if (!this.spyMode || this.blocked) return false;
+        if (hex.exploredState !== 0) return false;
+        this.movesLeft -= 1;
+        this.spyMode = false;
+        this.emit('玩家侦测 ' + hex.type.name + '.');
+        return true;
+    }
+
+    toggleMessageCollapsed(): void {
+        this.messageCollapsed = !this.messageCollapsed;
+    }
+
+    // Bar display data for GUITintBar.UpdateBars / UpdatePlayerUI.
+    bars(): Record<'hunger' | 'thirst' | 'sleep' | 'load' | 'bodyTemp' | 'ambient' | 'wound', BarInfo> {
+        const condName = (id: number, fallback: string) => this.host.data.conditions.get(id)?.name ?? fallback;
+        const computeBar = (value: number, thresholds: number[], colors: number[]): { width: number; color: number } => {
+            const t = thresholds.slice();
+            if (t.length >= 3) {
+                for (let i = 0; i < t.length - 1; i++) {
+                    if (t[i] < t[0]) t[i] = t[0];
+                    if (t[i] > t[t.length - 1]) t[i] = t[t.length - 1];
+                }
+            }
+            let v = value;
+            if (v < t[0]) v = t[0];
+            else if (v > t[t.length - 1]) v = t[t.length - 1];
+            let ratio = (v - t[0]) / (t[t.length - 1] - t[0]);
+            if (Number.isNaN(ratio)) ratio = 0;
+            const total = 59 - 2 - 4;
+            const width = Math.trunc(1 + ratio * (total - 1));
+            let colorIndex = colors.length - 1;
+            for (let i = t.length - 1; i >= 0; i--) {
+                let ok = v >= t[i];
+                if (t[i] < 0 && i > 0) ok = v > t[i];
+                if (ok) {
+                    colorIndex = Math.min(i, colors.length - 1);
+                    break;
+                }
+            }
+            return { width: Math.max(1, width), color: colors[colorIndex] };
+        };
+        const colors4 = [0xffd80001, 0xfff96100, 0xfff6d000, 0xff88fd01];
+        const colors3 = [0xfff96100, 0xfff6d000, 0xff88fd01];
+        const hunger = computeBar(-this.foodDebt, [-168, -84, -56, -42, 0], colors4);
+        const thirst = computeBar(-this.waterDebt, [-72, -36, -24, -18, 0], colors4);
+        const sleep = computeBar(-this.sleepDebt, [-288, -144, -96, 0], colors3);
+        const s = this.stats.stats;
+        const limit = s.m_fEncumberanceLimit < 1 ? this.encumberance : s.m_fEncumberanceLimit;
+        const load = computeBar(-this.encumberance, [-limit, -limit / 2, -limit / 4, -limit / Number.POSITIVE_INFINITY], colors3);
+        const adj = this.derivedStats;
+        const bodyThresholds = this.coreTemp <= 98.6 ? [67.1, 68.1, 82.1, 90.1, 96.1] : [-108.6, -106, -102, -100, -96.1];
+        const bodyValue = this.coreTemp <= 98.6 ? this.coreTemp : -this.coreTemp;
+        const body = computeBar(bodyValue, bodyThresholds, colors4);
+        const span = adj.fAdjMaxSafeTemp - adj.fAdjMinSafeTemp;
+        const minAdj = adj.fAdjMinSafeTemp;
+        const maxAdj = adj.fAdjMaxSafeTemp;
+        const ambient = computeBar(this.weather?.fTemp ?? 0, [minAdj - span * 3, minAdj, maxAdj, maxAdj + span * 3], [
+            0xff53b1ed, 0xffcbc9be, 0xffed2d0e,
+        ]);
+        let healthRatio = 1;
+        let woundLabel = '健康';
+        if (this.blood < healthRatio) {
+            healthRatio = this.blood;
+            woundLabel = '失血';
+        }
+        if (this.immune < healthRatio) {
+            healthRatio = this.immune;
+            woundLabel = '生病';
+        }
+        if (this.pain < healthRatio) {
+            healthRatio = this.pain;
+            woundLabel = '疼痛';
+        }
+        const wound = computeBar(healthRatio, [0, 0.25, 0.5, 0.75, 1], colors4);
+        const mk = (label: string, b: { width: number; color: number }): BarInfo => ({
+            label,
+            fill: b.width,
+            width: 53,
+            color: b.color,
+            arrow: 'green',
+        });
+        return {
+            hunger: mk(condName(this.hungerCond, '饱腹'), hunger),
+            thirst: mk(condName(this.thirstCond, '润泽'), thirst),
+            sleep: mk(condName(this.restCond, '精神'), sleep),
+            load: mk(condName(this.loadCond, '轻便'), load),
+            bodyTemp: mk(condName(this.tempCond, '舒适'), body),
+            ambient: mk('温度:', ambient),
+            wound: mk(woundLabel, wound),
+        };
+    }
+}
+
+function daysInMonthLocal(year: number, month: number): number {
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month === 2) {
+        const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+        return leap ? 29 : 28;
+    }
+    return days[month - 1] ?? 30;
+}
+
+export type { DateParts, HexTile, WeatherState };

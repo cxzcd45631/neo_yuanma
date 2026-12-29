@@ -1,0 +1,4527 @@
+[
+  {
+    "EndState.m_btnPlay": {
+      "x": 412,
+      "y": 455
+    },
+    "EndState.m_btnClipboard": {
+      "x": 442,
+      "y": 515
+    },
+    "EndState.sprPlayer": {
+      "x": 375,
+      "y": 347
+    },
+    "GameOverState.m_btnPlay": {
+      "x": 350,
+      "y": 291
+    },
+    "GameOverState.m_btnClipboard": {
+      "x": 380,
+      "y": 351
+    },
+    "GameOverState.sprGameOver": {
+      "x": 330,
+      "y": 187
+    },
+    "GameOverState.sprPlayer": {
+      "x": 570,
+      "y": 177
+    },
+    "GameOverState.txtConds": {
+      "x": 822,
+      "y": 169
+    },
+    "GameOverState.txtConds.width": 254,
+    "GameOverState.txtLog": {
+      "x": 552,
+      "y": 384
+    },
+    "GameOverState.txtLog.width": 254,
+    "GameOverState.txtStats": {
+      "x": 552,
+      "y": 299
+    },
+    "GameOverState.txtStats.width": 254,
+    "GUIBattleScreen.btnNextEnemy": {
+      "x": 796,
+      "y": 237
+    },
+    "GUIBattleScreen.btnPrevEnemy": {
+      "x": 778,
+      "y": 237
+    },
+    "GUIBattleScreen.NumLines": 5,
+    "GUIBattleScreen.sprEnemy": {
+      "x": 745,
+      "y": 159
+    },
+    "GUIBattleScreen.sprEnemyMove": {
+      "x": 891,
+      "y": 162
+    },
+    "GUIBattleScreen.sprEnemyNext": {
+      "x": 768,
+      "y": 149
+    },
+    "GUIBattleScreen.sprEnemyPanel": {
+      "x": 756,
+      "y": 159
+    },
+    "GUIBattleScreen.sprEnemyPrev": {
+      "x": 724,
+      "y": 149
+    },
+    "GUIBattleScreen.sprEnemyTarget": {
+      "x": 932,
+      "y": 159
+    },
+    "GUIBattleScreen.sprHex": {
+      "x": 629,
+      "y": 162
+    },
+    "GUIBattleScreen.sprPlayerImg": {
+      "x": 324,
+      "y": 159
+    },
+    "GUIBattleScreen.sprPlayerMoveImg": {
+      "x": 460,
+      "y": 162
+    },
+    "GUIBattleScreen.sprPlayerPanel": {
+      "x": 343,
+      "y": 159
+    },
+    "GUIBattleScreen.sprPlayerPanel.image": "GUIBattlePanel.png",
+    "GUIBattleScreen.sprPlayerTargetImg": {
+      "x": 510,
+      "y": 159
+    },
+    "GUIBattleScreen.txtEnemyFields": {
+      "x": 833,
+      "y": 162
+    },
+    "GUIBattleScreen.txtEnemyFields.width": 58,
+    "GUIBattleScreen.txtEnemyFields2": {
+      "x": 765,
+      "y": 261
+    },
+    "GUIBattleScreen.txtEnemyFields2.width": 132,
+    "GUIBattleScreen.txtEnemyName": {
+      "x": 756,
+      "y": 219
+    },
+    "GUIBattleScreen.txtEnemyName.width": 78,
+    "GUIBattleScreen.txtEnemyVals": {
+      "x": 893,
+      "y": 162
+    },
+    "GUIBattleScreen.txtEnemyVals.width": 122,
+    "GUIBattleScreen.txtEnemyVals2": {
+      "x": 825,
+      "y": 261
+    },
+    "GUIBattleScreen.txtEnemyVals2.width": 114,
+    "GUIBattleScreen.txtEnemyVs": {
+      "x": 939,
+      "y": 162
+    },
+    "GUIBattleScreen.txtHexFields": {
+      "x": 614,
+      "y": 246
+    },
+    "GUIBattleScreen.txtHexFields.width": 83,
+    "GUIBattleScreen.txtHexVals": {
+      "x": 676,
+      "y": 246
+    },
+    "GUIBattleScreen.txtHexVals.width": 80,
+    "GUIBattleScreen.txtPlayerFields": {
+      "x": 402,
+      "y": 162
+    },
+    "GUIBattleScreen.txtPlayerFields.width": 58,
+    "GUIBattleScreen.txtPlayerFields2": {
+      "x": 352,
+      "y": 261
+    },
+    "GUIBattleScreen.txtPlayerFields2.width": 132,
+    "GUIBattleScreen.txtPlayerName": {
+      "x": 345,
+      "y": 219
+    },
+    "GUIBattleScreen.txtPlayerName.width": 54,
+    "GUIBattleScreen.txtPlayerVals": {
+      "x": 462,
+      "y": 162
+    },
+    "GUIBattleScreen.txtPlayerVals.width": 122,
+    "GUIBattleScreen.txtPlayerVals2": {
+      "x": 413,
+      "y": 261
+    },
+    "GUIBattleScreen.txtPlayerVals2.width": 114,
+    "GUIBattleScreen.txtPlayerVs": {
+      "x": 505,
+      "y": 162
+    },
+    "GUIBattleScreen.WeatherNode": {
+      "x": 715,
+      "y": 159
+    },
+    "GUIBattleScreen.zoom": 1,
+    "GUIEscMenu.m_btn1024": {
+      "x": 618,
+      "y": 266
+    },
+    "GUIEscMenu.m_btn1360": {
+      "x": 618,
+      "y": 292
+    },
+    "GUIEscMenu.m_btn1600": {
+      "x": 618,
+      "y": 294
+    },
+    "GUIEscMenu.m_btn2400": {
+      "x": 618,
+      "y": 320
+    },
+    "GUIEscMenu.m_btn800": {
+      "x": 618,
+      "y": 240
+    },
+    "GUIEscMenu.m_btnAUTO": {
+      "x": 618,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnAutosave": {
+      "x": 794,
+      "y": 480
+    },
+    "GUIEscMenu.m_btnBBG": {
+      "x": 885,
+      "y": 506
+    },
+    "GUIEscMenu.m_btnCancel": {
+      "x": 688,
+      "y": 389
+    },
+    "GUIEscMenu.m_btnCredits": {
+      "x": 639,
+      "y": 423
+    },
+    "GUIEscMenu.m_btnExit": {
+      "x": 609,
+      "y": 295
+    },
+    "GUIEscMenu.m_btnFilter": {
+      "x": 618,
+      "y": 506
+    },
+    "GUIEscMenu.m_btnFPSDn": {
+      "x": 794,
+      "y": 338
+    },
+    "GUIEscMenu.m_btnFPSUp": {
+      "x": 894,
+      "y": 338
+    },
+    "GUIEscMenu.m_btnFullscreen": {
+      "x": 618,
+      "y": 480
+    },
+    "GUIEscMenu.m_btnGreenlight": {
+      "x": 280,
+      "y": 591
+    },
+    "GUIEscMenu.m_btnInstr": {
+      "x": 639,
+      "y": 397
+    },
+    "GUIEscMenu.m_btnLoad": {
+      "x": 609,
+      "y": 175
+    },
+    "GUIEscMenu.m_btnMain": {
+      "x": 335,
+      "y": 323
+    },
+    "GUIEscMenu.m_btnManual": {
+      "x": 307,
+      "y": 187
+    },
+    "GUIEscMenu.m_btnMasterDn": {
+      "x": 794,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnMasterUp": {
+      "x": 894,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnMusicDn": {
+      "x": 794,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnMusicUp": {
+      "x": 894,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnMute": {
+      "x": 990,
+      "y": 170
+    },
+    "GUIEscMenu.m_btnOptions": {
+      "x": 639,
+      "y": 371
+    },
+    "GUIEscMenu.m_btnOK": {
+      "x": 609,
+      "y": 389
+    },
+    "GUIEscMenu.m_btnPlay": {
+      "x": 609,
+      "y": 244
+    },
+    "GUIEscMenu.m_btnReset": {
+      "x": 639,
+      "y": 397
+    },
+    "GUIEscMenu.m_btnSoundDn": {
+      "x": 794,
+      "y": 286
+    },
+    "GUIEscMenu.m_btnSoundUp": {
+      "x": 894,
+      "y": 286
+    },
+    "GUIEscMenu.m_btnStretch": {
+      "x": 618,
+      "y": 532
+    },
+    "GUIEscMenu.m_btnTerEdit": {
+      "x": 625,
+      "y": 457
+    },
+    "GUIEscMenu.m_btnWiki": {
+      "x": 307,
+      "y": 252
+    },
+    "GUIEscMenu.m_btnZomboid": {
+      "x": 773,
+      "y": 591
+    },
+    "GUIEscMenu.m_sprBugsBG": {
+      "x": 419,
+      "y": 591
+    },
+    "GUIEscMenu.m_sprCredits": {
+      "x": 680,
+      "y": 384
+    },
+    "GUIEscMenu.m_sprDialogBG": {
+      "x": 605,
+      "y": 349
+    },
+    "GUIEscMenu.m_sprDialogBG.size": {
+      "x": 150,
+      "y": 70
+    },
+    "GUIEscMenu.m_sprHelpCur": {
+      "x": 827,
+      "y": 169
+    },
+    "GUIEscMenu.m_sprHelpLClick": {
+      "x": 521,
+      "y": 167
+    },
+    "GUIEscMenu.m_sprHelpL2Click": {
+      "x": 515,
+      "y": 333
+    },
+    "GUIEscMenu.m_sprHelpPlayer": {
+      "x": 281,
+      "y": 420
+    },
+    "GUIEscMenu.m_sprHelpRClick": {
+      "x": 893,
+      "y": 359
+    },
+    "GUIEscMenu.m_sprHelpSLClick": {
+      "x": 516,
+      "y": 471
+    },
+    "GUIEscMenu.m_sprHelpSpace": {
+      "x": 657,
+      "y": 583
+    },
+    "GUIEscMenu.m_sprHelpWASD": {
+      "x": 824,
+      "y": 243
+    },
+    "GUIEscMenu.m_sprInstr": {
+      "x": 280,
+      "y": 159
+    },
+    "GUIEscMenu.m_sprSaveGameWarning": {
+      "x": 747,
+      "y": 175
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.MoreInfo": {
+      "x": 795,
+      "y": 438
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.Retry": {
+      "x": 865,
+      "y": 438
+    },
+    "GUIEscMenu.m_sprSparkle": {
+      "x": 1001,
+      "y": 527
+    },
+    "GUIEscMenu.m_sprTitle": {
+      "x": 298,
+      "y": 175
+    },
+    "GUIEscMenu.m_sprTitleGrass1": {
+      "x": 280,
+      "y": 385
+    },
+    "GUIEscMenu.m_sprTitleIslands1": {
+      "x": 280,
+      "y": 462
+    },
+    "GUIEscMenu.m_sprTitleMid1": {
+      "x": 280,
+      "y": 520
+    },
+    "GUIEscMenu.m_sprTitleMtns1": {
+      "x": 280,
+      "y": 380
+    },
+    "GUIEscMenu.m_sprTitleTrees1": {
+      "x": 280,
+      "y": 282
+    },
+    "GUIEscMenu.m_txtConfirm": {
+      "x": 605,
+      "y": 363
+    },
+    "GUIEscMenu.m_txtConfirm.width": 150,
+    "GUIEscMenu.m_txtCopyright": {
+      "x": 542,
+      "y": 571
+    },
+    "GUIEscMenu.m_txtCopyright.width": 276,
+    "GUIEscMenu.m_txtLoadingGame": {
+      "x": 616,
+      "y": 219
+    },
+    "GUIEscMenu.m_txtLoadingGame.width": 375,
+    "GUIEscMenu.m_txtMasterVolName.width": 74,
+    "GUIEscMenu.m_txtFPSName": {
+      "x": 836,
+      "y": 345
+    },
+    "GUIEscMenu.m_txtFPSValue": {
+      "x": 920,
+      "y": 345
+    },
+    "GUIEscMenu.m_txtMasterVolName": {
+      "x": 822,
+      "y": 221
+    },
+    "GUIEscMenu.m_txtMasterVolValue": {
+      "x": 920,
+      "y": 221
+    },
+    "GUIEscMenu.m_txtMusicVolName": {
+      "x": 826,
+      "y": 257
+    },
+    "GUIEscMenu.m_txtMusicVolValue": {
+      "x": 920,
+      "y": 257
+    },
+    "GUIEscMenu.m_txtSoundVolName": {
+      "x": 824,
+      "y": 293
+    },
+    "GUIEscMenu.m_txtSoundVolValue": {
+      "x": 920,
+      "y": 293
+    },
+    "GUIEscMenu.m_txtVersion": {
+      "x": 445,
+      "y": 338
+    },
+    "GUIEscMenu.m_txtVersion.width": 140,
+    "GUIEscMenu.txtCreditNames": {
+      "x": 617,
+      "y": 286
+    },
+    "GUIEscMenu.txtCreditNames.width": 278,
+    "GUIEscMenu.txtCreditRoles": {
+      "x": 402,
+      "y": 286
+    },
+    "GUIEscMenu.txtCreditRoles.width": 200,
+    "GUIEscMenu.UI.Zoom": 1,
+    "GUIEscMenu.m_sprCredits.Instr": {
+      "x": 862,
+      "y": 383
+    },
+    "GUIInventory.Backpack": {
+      "x": 700,
+      "y": 192
+    },
+    "GUIInventory.Backpack.Cap": {
+      "x": 764,
+      "y": 163
+    },
+    "GUIInventory.Body": {
+      "x": 511,
+      "y": 220
+    },
+    "GUIInventory.Body.CapBelt": {
+      "x": 553,
+      "y": 397
+    },
+    "GUIInventory.Body.CapLeftShoulder": {
+      "x": 653,
+      "y": 163
+    },
+    "GUIInventory.Body.CapLegs": {
+      "x": 553,
+      "y": 447
+    },
+    "GUIInventory.Body.CapRightShoulder": {
+      "x": 553,
+      "y": 207
+    },
+    "GUIInventory.Body.CapTorso": {
+      "x": 553,
+      "y": 290
+    },
+    "GUIInventory.btnCraftAvail": {
+      "x": 422,
+      "y": 162
+    },
+    "GUIInventory.btnCraftConfirm": {
+      "x": 817,
+      "y": 309
+    },
+    "GUIInventory.btnCraftRecipes": {
+      "x": 347,
+      "y": 162
+    },
+    "GUIInventory.btnEncConfirm": {
+      "x": 879,
+      "y": 376
+    },
+    "GUIInventory.btnNextCraft": {
+      "x": 552,
+      "y": 177
+    },
+    "GUIInventory.btnNextYield": {
+      "x": 880,
+      "y": 309
+    },
+    "GUIInventory.btnPrevCraft": {
+      "x": 552,
+      "y": 203
+    },
+    "GUIInventory.btnPrevYield": {
+      "x": 791,
+      "y": 309
+    },
+    "GUIInventory.btnSkillsConfirm": {
+      "x": 650,
+      "y": 301
+    },
+    "GUIInventory.btnSkillsRandom": {
+      "x": 650,
+      "y": 337
+    },
+    "GUIInventory.grpAvailCampSlot.Cap": {
+      "x": 934,
+      "y": 197
+    },
+    "GUIInventory.grpAvailCraftItemsSlot.Cap": {
+      "x": 350,
+      "y": 180
+    },
+    "GUIInventory.grpAvailEncounterSlot.Cap": {
+      "x": 345,
+      "y": 348
+    },
+    "GUIInventory.grpAvailSkillSlot.Cap": {
+      "x": 345,
+      "y": 176
+    },
+    "GUIInventory.grpAvailTraitSlot.Cap": {
+      "x": 345,
+      "y": 360
+    },
+    "GUIInventory.grpCampAlertness": {
+      "x": 826,
+      "y": 202
+    },
+    "GUIInventory.grpCampConcealment": {
+      "x": 826,
+      "y": 171
+    },
+    "GUIInventory.grpCampHealRate": {
+      "x": 746,
+      "y": 171
+    },
+    "GUIInventory.grpCampShelter": {
+      "x": 666,
+      "y": 202
+    },
+    "GUIInventory.grpCampSleepQuality": {
+      "x": 746,
+      "y": 202
+    },
+    "GUIInventory.grpCampSlot": {
+      "x": 567,
+      "y": 206
+    },
+    "GUIInventory.grpCampSlot.Cap": {
+      "x": 567,
+      "y": 239
+    },
+    "GUIInventory.grpCraftingIngredientsSlot.Cap": {
+      "x": 671,
+      "y": 177
+    },
+    "GUIInventory.grpCraftingYieldSlot.Cap": {
+      "x": 671,
+      "y": 377
+    },
+    "GUIInventory.grpEncounterSlot": {
+      "x": 475,
+      "y": 250
+    },
+    "GUIInventory.grpEncounterSlot.Cap": {
+      "x": 573,
+      "y": 348
+    },
+    "GUIInventory.grpEncounterSlot.zoom": 1,
+    "GUIInventory.grpGroundSlot.Cap": {
+      "x": 347,
+      "y": 179
+    },
+    "GUIInventory.grpHealthBlood": {
+      "x": 877,
+      "y": 413
+    },
+    "GUIInventory.grpHealthInfection": {
+      "x": 877,
+      "y": 443
+    },
+    "GUIInventory.grpHealthPain": {
+      "x": 877,
+      "y": 473
+    },
+    "GUIInventory.grpScavengeAccident": {
+      "x": 438,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeCreature": {
+      "x": 518,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeLoot": {
+      "x": 358,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeLoot.size": 110,
+    "GUIInventory.grpVehicleSlot": {
+      "x": 838,
+      "y": 205
+    },
+    "GUIInventory.grpVehicleSlot.Cap": {
+      "x": 557,
+      "y": 269
+    },
+    "GUIInventory.HoldLeft": {
+      "x": 719,
+      "y": 398
+    },
+    "GUIInventory.HoldLeft.Cap": {
+      "x": 764,
+      "y": 374
+    },
+    "GUIInventory.HoldRight": {
+      "x": 719,
+      "y": 293
+    },
+    "GUIInventory.HoldRight.Cap": {
+      "x": 764,
+      "y": 269
+    },
+    "GUIInventory.Neck": {
+      "x": 602,
+      "y": 161
+    },
+    "GUIInventory.QuickRecipe.size": {
+      "x": 200,
+      "y": 18
+    },
+    "GUIInventory.Skills": {
+      "x": 772,
+      "y": 176
+    },
+    "GUIInventory.sprBG": {
+      "x": 343,
+      "y": 159
+    },
+    "GUIInventory.sprBG.size": {
+      "x": 674,
+      "y": 344
+    },
+    "GUIInventory.sprCraftArrowDown": {
+      "x": 831,
+      "y": 342
+    },
+    "GUIInventory.sprCraftArrowRight": {
+      "x": 599,
+      "y": 218
+    },
+    "GUIInventory.sprSkillArrowRight": {
+      "x": 670,
+      "y": 189
+    },
+    "GUIInventory.sprTraitArrowRight": {
+      "x": 670,
+      "y": 380
+    },
+    "GUIInventory.sprCraftCapBG": {
+      "x": 347,
+      "y": 177
+    },
+    "GUIInventory.sprCraftCapBG.image": "GUICraftCapBG.png",
+    "GUIInventory.sprEncounter.size": {
+      "x": 260,
+      "y": 180
+    },
+    "GUIInventory.sprYieldCapBG": {
+      "x": 668,
+      "y": 374
+    },
+    "GUIInventory.Traits": {
+      "x": 772,
+      "y": 360
+    },
+    "GUIInventory.txtAvailCamp": {
+      "x": 943,
+      "y": 173
+    },
+    "GUIInventory.txtAvailCamp.size": 60,
+    "GUIInventory.txtCamp": {
+      "x": 567,
+      "y": 182
+    },
+    "GUIInventory.txtCamp.size": 130,
+    "GUIInventory.txtCondStatsWarning": {
+      "x": 879,
+      "y": 415
+    },
+    "GUIInventory.txtCondStatsWarning.size": 130,
+    "GUIInventory.txtCondTitle": {
+      "x": 879,
+      "y": 161
+    },
+    "GUIInventory.txtCraftMoves": {
+      "x": 783,
+      "y": 313
+    },
+    "GUIInventory.txtCraftMoves.size": 130,
+    "GUIInventory.txtCraIngredients": {
+      "x": 671,
+      "y": 163
+    },
+    "GUIInventory.txtCraIngredients.size": 220,
+    "GUIInventory.txtCraYield": {
+      "x": 666,
+      "y": 362
+    },
+    "GUIInventory.txtCraYield.size": 330,
+    "GUIInventory.txtEncAvail": {
+      "x": 343,
+      "y": 468
+    },
+    "GUIInventory.txtEncAvail.size": 220,
+    "GUIInventory.txtEncounter": {
+      "x": 606,
+      "y": 161
+    },
+    "GUIInventory.txtEncounter.size": 409,
+    "GUIInventory.txtEncResponse": {
+      "x": 796,
+      "y": 347
+    },
+    "GUIInventory.txtEncResponse.size": 218,
+    "GUIInventory.txtEncResponseLabel": {
+      "x": 574,
+      "y": 468
+    },
+    "GUIInventory.txtEncResponseLabel.size": 220,
+    "GUIInventory.txtGroundAvail": {
+      "x": 343,
+      "y": 161
+    },
+    "GUIInventory.txtSkillSpace1": {
+      "x": 771,
+      "y": 161
+    },
+    "GUIInventory.txtSkillSpace1.size": 90,
+    "GUIInventory.txtSkillTotal": {
+      "x": 645,
+      "y": 244
+    },
+    "GUIInventory.txtSklAvail": {
+      "x": 343,
+      "y": 161
+    },
+    "GUIInventory.txtSklAvail.size": 240,
+    "GUIInventory.txtTraitAvail": {
+      "x": 343,
+      "y": 344
+    },
+    "GUIInventory.txtTraitAvail.size": 240,
+    "GUIInventory.txtTraitInstruct": {
+      "x": 595,
+      "y": 429
+    },
+    "GUIInventory.txtTraitInstruct.size": 173,
+    "GUIInventory.txtTraitSlot1": {
+      "x": 771,
+      "y": 344
+    },
+    "GUIInventory.txtTraitSlot1.size": 80,
+    "height": 450,
+    "Item.zoom": 1,
+    "Minimap": {
+      "x": 343,
+      "y": 159
+    },
+    "Minimap.size": {
+      "x": 674,
+      "y": 344
+    },
+    "Minimap.zoom": 1,
+    "nBodyFontColor": 16777215,
+    "nBodyFontShadowColor": 4278190080,
+    "nBodyFontSize": 16,
+    "nLabelFontSize": 16,
+    "nTinyFontSize": 16,
+    "offset": {
+      "x": 280,
+      "y": 159
+    },
+    "PlayState.btnAmodeDn": {
+      "x": 880,
+      "y": 591
+    },
+    "PlayState.btnAmodeUp": {
+      "x": 880,
+      "y": 568
+    },
+    "PlayState.btnItems": {
+      "x": 1017,
+      "y": 318
+    },
+    "PlayState.btnMainMap": {
+      "x": 280,
+      "y": 409
+    },
+    "PlayState.btnWait": {
+      "x": 1017,
+      "y": 159
+    },
+    "PlayState.camMsg": {
+      "x": 343,
+      "y": 503
+    },
+    "PlayState.camMsg.btnFont": {
+      "x": 518,
+      "y": 21
+    },
+    "PlayState.camMsg.btnExpand": {
+      "x": 518,
+      "y": 4
+    },
+    "PlayState.camMsg.maxheight": 260,
+    "PlayState.camMsg.minheight": 106,
+    "PlayState.camMsg.width": 537,
+    "PlayState.grpAttackMode.zoom": 1,
+    "PlayState.grpAttackMode.ChargeHeight": 450,
+    "PlayState.GUIMessageWindow.m_sprBG.bigimage": "GUIMessageFrameBig.png",
+    "PlayState.m_txtLoadMessage": {
+      "x": 480,
+      "y": 359
+    },
+    "PlayState.sprAttackModeBG": {
+      "x": 880,
+      "y": 503
+    },
+    "PlayState.sprAttackModeBG.image": "AModeFrame.png",
+    "PlayState.sprAttackModeChargeOffset": 4,
+    "PlayState.sprCorner": {
+      "x": 880,
+      "y": 503
+    },
+    "PlayState.txtAttackMode": {
+      "x": 904,
+      "y": 504
+    },
+    "PlayState.txtAttackMode.width": 200,
+    "PlayState.txtAttackModeCharges": {
+      "x": 856,
+      "y": 593
+    },
+    "PlayState.txtAttackModeCharges.width": 24,
+    "PlayState.txtHexInfo": {
+      "x": 343,
+      "y": 503
+    },
+    "PlayState.txtHexInfo.width": 200,
+    "PlayState.txtMovesLeftReserve": {
+      "x": -25,
+      "y": 4
+    },
+    "strAlignMode": "",
+    "strBodyFontName": "pixeltiny",
+    "strLabelFontName": "pixeltiny",
+    "strScaleMode": "noScale",
+    "strTinyFontName": "pixeltiny",
+    "TextPopUp.width": 160,
+    "WeatherNode": {
+      "x": 976,
+      "y": 159
+    },
+    "width": 800,
+    "zoom": 1
+  },
+  {
+    "EndState.m_btnPlay": {
+      "x": 302,
+      "y": 301
+    },
+    "EndState.m_btnClipboard": {
+      "x": 332,
+      "y": 361
+    },
+    "EndState.sprPlayer": {
+      "x": 268,
+      "y": 188
+    },
+    "GameOverState.m_btnPlay": {
+      "x": 286,
+      "y": 132
+    },
+    "GameOverState.m_btnClipboard": {
+      "x": 306,
+      "y": 192
+    },
+    "GameOverState.sprGameOver": {
+      "x": 256,
+      "y": 28
+    },
+    "GameOverState.sprPlayer": {
+      "x": 583,
+      "y": 18
+    },
+    "GameOverState.txtConds": {
+      "x": 947,
+      "y": 10
+    },
+    "GameOverState.txtConds.width": 329,
+    "GameOverState.txtLog": {
+      "x": 515,
+      "y": 225
+    },
+    "GameOverState.txtLog.width": 329,
+    "GameOverState.txtStats": {
+      "x": 515,
+      "y": 140
+    },
+    "GameOverState.txtStats.width": 329,
+    "GUIBattleScreen.btnNextEnemy": {
+      "x": 950,
+      "y": 86
+    },
+    "GUIBattleScreen.btnPrevEnemy": {
+      "x": 842,
+      "y": 86
+    },
+    "GUIBattleScreen.NumLines": 5,
+    "GUIBattleScreen.sprEnemy": {
+      "x": 815,
+      "y": 0
+    },
+    "GUIBattleScreen.sprEnemyTarget": {
+      "x": 1123,
+      "y": 0
+    },
+    "GUIBattleScreen.sprEnemyMove": {
+      "x": 1092,
+      "y": 6
+    },
+    "GUIBattleScreen.sprEnemyNext": {
+      "x": 861,
+      "y": -20
+    },
+    "GUIBattleScreen.sprEnemyPanel": {
+      "x": 839,
+      "y": 0
+    },
+    "GUIBattleScreen.sprEnemyPrev": {
+      "x": 772,
+      "y": -20
+    },
+    "GUIBattleScreen.sprHex": {
+      "x": 606,
+      "y": 6
+    },
+    "GUIBattleScreen.sprPlayerImg": {
+      "x": 193,
+      "y": 0
+    },
+    "GUIBattleScreen.sprPlayerTargetImg": {
+      "x": 481,
+      "y": 0
+    },
+    "GUIBattleScreen.sprPlayerMoveImg": {
+      "x": 434,
+      "y": 6
+    },
+    "GUIBattleScreen.sprPlayerPanel": {
+      "x": 231,
+      "y": 0
+    },
+    "GUIBattleScreen.sprPlayerPanel.image": "GUIBattlePanel_1024.png",
+    "GUIBattleScreen.txtEnemyFields": {
+      "x": 991,
+      "y": 6
+    },
+    "GUIBattleScreen.txtEnemyFields.width": 116,
+    "GUIBattleScreen.txtEnemyFields2": {
+      "x": 844,
+      "y": 165
+    },
+    "GUIBattleScreen.txtEnemyFields2.width": 174,
+    "GUIBattleScreen.txtEnemyName": {
+      "x": 827,
+      "y": 120
+    },
+    "GUIBattleScreen.txtEnemyName.width": 156,
+    "GUIBattleScreen.txtEnemyVals": {
+      "x": 1073,
+      "y": 6
+    },
+    "GUIBattleScreen.txtEnemyVals.width": 120,
+    "GUIBattleScreen.txtEnemyVals2": {
+      "x": 855,
+      "y": 188
+    },
+    "GUIBattleScreen.txtEnemyVals2.width": 153,
+    "GUIBattleScreen.txtEnemyVs": {
+      "x": 1129,
+      "y": 6
+    },
+    "GUIBattleScreen.txtHexFields": {
+      "x": 591,
+      "y": 174
+    },
+    "GUIBattleScreen.txtHexFields.width": 166,
+    "GUIBattleScreen.txtHexVals": {
+      "x": 709,
+      "y": 174
+    },
+    "GUIBattleScreen.txtHexVals.width": 118,
+    "GUIBattleScreen.txtPlayerFields": {
+      "x": 339,
+      "y": 6
+    },
+    "GUIBattleScreen.txtPlayerFields.width": 116,
+    "GUIBattleScreen.txtPlayerFields2": {
+      "x": 239,
+      "y": 165
+    },
+    "GUIBattleScreen.txtPlayerFields2.width": 176,
+    "GUIBattleScreen.txtPlayerName": {
+      "x": 235,
+      "y": 120
+    },
+    "GUIBattleScreen.txtPlayerName.width": 108,
+    "GUIBattleScreen.txtPlayerVals": {
+      "x": 418,
+      "y": 6
+    },
+    "GUIBattleScreen.txtPlayerVals.width": 181,
+    "GUIBattleScreen.txtPlayerVals2": {
+      "x": 239,
+      "y": 188
+    },
+    "GUIBattleScreen.txtPlayerVals2.width": 162,
+    "GUIBattleScreen.txtPlayerVs": {
+      "x": 474,
+      "y": 6
+    },
+    "GUIBattleScreen.WeatherNode": {
+      "x": 798,
+      "y": 0
+    },
+    "GUIBattleScreen.zoom": 2,
+    "GUIEscMenu.m_btn1024": {
+      "x": 596,
+      "y": 250
+    },
+    "GUIEscMenu.m_btn1360": {
+      "x": 596,
+      "y": 276
+    },
+    "GUIEscMenu.m_btn1600": {
+      "x": 596,
+      "y": 264
+    },
+    "GUIEscMenu.m_btn2400": {
+      "x": 596,
+      "y": 316
+    },
+    "GUIEscMenu.m_btn800": {
+      "x": 596,
+      "y": 224
+    },
+    "GUIEscMenu.m_btnAUTO": {
+      "x": 596,
+      "y": 198
+    },
+    "GUIEscMenu.m_btnAutosave": {
+      "x": 773,
+      "y": 450
+    },
+    "GUIEscMenu.m_btnBBG": {
+      "x": 999,
+      "y": 667
+    },
+    "GUIEscMenu.m_btnCancel": {
+      "x": 854,
+      "y": 386
+    },
+    "GUIEscMenu.m_btnCredits": {
+      "x": 617,
+      "y": 410
+    },
+    "GUIEscMenu.m_btnExit": {
+      "x": 585,
+      "y": 136
+    },
+    "GUIEscMenu.m_btnFilter": {
+      "x": 596,
+      "y": 476
+    },
+    "GUIEscMenu.m_btnFPSDn": {
+      "x": 773,
+      "y": 322
+    },
+    "GUIEscMenu.m_btnFPSUp": {
+      "x": 873,
+      "y": 322
+    },
+    "GUIEscMenu.m_btnFullscreen": {
+      "x": 596,
+      "y": 450
+    },
+    "GUIEscMenu.m_btnGreenlight": {
+      "x": 168,
+      "y": 752
+    },
+    "GUIEscMenu.m_btnInstr": {
+      "x": 617,
+      "y": 384
+    },
+    "GUIEscMenu.m_btnLoad": {
+      "x": 585,
+      "y": 16
+    },
+    "GUIEscMenu.m_btnMain": {
+      "x": 223,
+      "y": 164
+    },
+    "GUIEscMenu.m_btnManual": {
+      "x": 195,
+      "y": 28
+    },
+    "GUIEscMenu.m_btnMasterDn": {
+      "x": 773,
+      "y": 198
+    },
+    "GUIEscMenu.m_btnMasterUp": {
+      "x": 873,
+      "y": 198
+    },
+    "GUIEscMenu.m_btnMusicDn": {
+      "x": 773,
+      "y": 234
+    },
+    "GUIEscMenu.m_btnMusicUp": {
+      "x": 873,
+      "y": 234
+    },
+    "GUIEscMenu.m_btnMute": {
+      "x": 1095,
+      "y": 16
+    },
+    "GUIEscMenu.m_btnOK": {
+      "x": 776,
+      "y": 386
+    },
+    "GUIEscMenu.m_btnOptions": {
+      "x": 617,
+      "y": 358
+    },
+    "GUIEscMenu.m_btnPlay": {
+      "x": 585,
+      "y": 92
+    },
+    "GUIEscMenu.m_btnReset": {
+      "x": 617,
+      "y": 384
+    },
+    "GUIEscMenu.m_btnSoundDn": {
+      "x": 773,
+      "y": 270
+    },
+    "GUIEscMenu.m_btnSoundUp": {
+      "x": 873,
+      "y": 270
+    },
+    "GUIEscMenu.m_btnStretch": {
+      "x": 596,
+      "y": 502
+    },
+    "GUIEscMenu.m_btnTerEdit": {
+      "x": 795,
+      "y": 298
+    },
+    "GUIEscMenu.m_btnWiki": {
+      "x": 195,
+      "y": 93
+    },
+    "GUIEscMenu.m_btnZomboid": {
+      "x": 885,
+      "y": 752
+    },
+    "GUIEscMenu.m_sprBugsBG": {
+      "x": 308,
+      "y": 752
+    },
+    "GUIEscMenu.m_sprCredits": {
+      "x": 680,
+      "y": 384
+    },
+    "GUIEscMenu.m_sprDialogBG": {
+      "x": 772,
+      "y": 346
+    },
+    "GUIEscMenu.m_sprDialogBG.size": {
+      "x": 150,
+      "y": 70
+    },
+    "GUIEscMenu.m_sprHelpCur": {
+      "x": 945,
+      "y": 10
+    },
+    "GUIEscMenu.m_sprHelpLClick": {
+      "x": 409,
+      "y": 8
+    },
+    "GUIEscMenu.m_sprHelpL2Click": {
+      "x": 403,
+      "y": 274
+    },
+    "GUIEscMenu.m_sprHelpPlayer": {
+      "x": 169,
+      "y": 579
+    },
+    "GUIEscMenu.m_sprHelpRClick": {
+      "x": 1011,
+      "y": 400
+    },
+    "GUIEscMenu.m_sprHelpSLClick": {
+      "x": 404,
+      "y": 512
+    },
+    "GUIEscMenu.m_sprHelpSpace": {
+      "x": 657,
+      "y": 730
+    },
+    "GUIEscMenu.m_sprHelpWASD": {
+      "x": 942,
+      "y": 204
+    },
+    "GUIEscMenu.m_sprInstr": {
+      "x": 48,
+      "y": -62
+    },
+    "GUIEscMenu.m_sprSaveGameWarning": {
+      "x": 737,
+      "y": 16
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.MoreInfo": {
+      "x": 785,
+      "y": 279
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.Retry": {
+      "x": 851,
+      "y": 279
+    },
+    "GUIEscMenu.m_sprSparkle": {
+      "x": 1115,
+      "y": 688
+    },
+    "GUIEscMenu.m_sprTitle": {
+      "x": 186,
+      "y": 16
+    },
+    "GUIEscMenu.m_sprTitleGrass1": {
+      "x": 168,
+      "y": 335
+    },
+    "GUIEscMenu.m_sprTitleIslands1": {
+      "x": 168,
+      "y": 412
+    },
+    "GUIEscMenu.m_sprTitleMid1": {
+      "x": 168,
+      "y": 470
+    },
+    "GUIEscMenu.m_sprTitleMtns1": {
+      "x": 168,
+      "y": 330
+    },
+    "GUIEscMenu.m_sprTitleTrees1": {
+      "x": 168,
+      "y": 232
+    },
+    "GUIEscMenu.m_txtConfirm": {
+      "x": 772,
+      "y": 359
+    },
+    "GUIEscMenu.m_txtConfirm.width": 150,
+    "GUIEscMenu.m_txtCopyright": {
+      "x": 404,
+      "y": 714
+    },
+    "GUIEscMenu.m_txtCopyright.width": 552,
+    "GUIEscMenu.m_txtLoadingGame": {
+      "x": 553,
+      "y": 64
+    },
+    "GUIEscMenu.m_txtLoadingGame.width": 550,
+    "GUIEscMenu.m_txtMasterVolName.width": 74,
+    "GUIEscMenu.m_txtFPSName": {
+      "x": 815,
+      "y": 329
+    },
+    "GUIEscMenu.m_txtFPSValue": {
+      "x": 899,
+      "y": 329
+    },
+    "GUIEscMenu.m_txtMasterVolName": {
+      "x": 801,
+      "y": 205
+    },
+    "GUIEscMenu.m_txtMasterVolValue": {
+      "x": 899,
+      "y": 205
+    },
+    "GUIEscMenu.m_txtMusicVolName": {
+      "x": 805,
+      "y": 241
+    },
+    "GUIEscMenu.m_txtMusicVolValue": {
+      "x": 899,
+      "y": 241
+    },
+    "GUIEscMenu.m_txtSoundVolName": {
+      "x": 803,
+      "y": 277
+    },
+    "GUIEscMenu.m_txtSoundVolValue": {
+      "x": 899,
+      "y": 277
+    },
+    "GUIEscMenu.m_txtVersion": {
+      "x": 180,
+      "y": 187
+    },
+    "GUIEscMenu.m_txtVersion.width": 280,
+    "GUIEscMenu.txtCreditNames": {
+      "x": 623,
+      "y": 90
+    },
+    "GUIEscMenu.txtCreditNames.width": 544,
+    "GUIEscMenu.txtCreditRoles": {
+      "x": 289,
+      "y": 90
+    },
+    "GUIEscMenu.txtCreditRoles.width": 300,
+    "GUIEscMenu.UI.Zoom": 1,
+    "GUIEscMenu.m_sprCredits.Instr": {
+      "x": 858,
+      "y": 384
+    },
+    "GUIInventory.Backpack": {
+      "x": 618,
+      "y": 33
+    },
+    "GUIInventory.Backpack.Cap": {
+      "x": 692,
+      "y": 4
+    },
+    "GUIInventory.Body": {
+      "x": 419,
+      "y": 61
+    },
+    "GUIInventory.Body.CapBelt": {
+      "x": 451,
+      "y": 238
+    },
+    "GUIInventory.Body.CapLeftShoulder": {
+      "x": 561,
+      "y": 4
+    },
+    "GUIInventory.Body.CapLegs": {
+      "x": 451,
+      "y": 288
+    },
+    "GUIInventory.Body.CapRightShoulder": {
+      "x": 451,
+      "y": 48
+    },
+    "GUIInventory.Body.CapTorso": {
+      "x": 451,
+      "y": 131
+    },
+    "GUIInventory.btnCraftAvail": {
+      "x": 310,
+      "y": 3
+    },
+    "GUIInventory.btnCraftConfirm": {
+      "x": 905,
+      "y": 209
+    },
+    "GUIInventory.btnCraftRecipes": {
+      "x": 235,
+      "y": 3
+    },
+    "GUIInventory.btnEncConfirm": {
+      "x": 767,
+      "y": 217
+    },
+    "GUIInventory.btnNextCraft": {
+      "x": 440,
+      "y": 18
+    },
+    "GUIInventory.btnNextYield": {
+      "x": 968,
+      "y": 209
+    },
+    "GUIInventory.btnPrevCraft": {
+      "x": 440,
+      "y": 44
+    },
+    "GUIInventory.btnPrevYield": {
+      "x": 879,
+      "y": 209
+    },
+    "GUIInventory.btnSkillsConfirm": {
+      "x": 686,
+      "y": 187
+    },
+    "GUIInventory.btnSkillsRandom": {
+      "x": 686,
+      "y": 223
+    },
+    "GUIInventory.grpAvailCampSlot.Cap": {
+      "x": 822,
+      "y": 78
+    },
+    "GUIInventory.grpAvailCraftItemsSlot.Cap": {
+      "x": 238,
+      "y": 21
+    },
+    "GUIInventory.grpAvailEncounterSlot.Cap": {
+      "x": 233,
+      "y": 345
+    },
+    "GUIInventory.grpAvailSkillSlot.Cap": {
+      "x": 313,
+      "y": 47
+    },
+    "GUIInventory.grpAvailTraitSlot.Cap": {
+      "x": 313,
+      "y": 341
+    },
+    "GUIInventory.grpCampAlertness": {
+      "x": 714,
+      "y": 43
+    },
+    "GUIInventory.grpCampConcealment": {
+      "x": 714,
+      "y": 12
+    },
+    "GUIInventory.grpCampHealRate": {
+      "x": 634,
+      "y": 12
+    },
+    "GUIInventory.grpCampShelter": {
+      "x": 554,
+      "y": 43
+    },
+    "GUIInventory.grpCampSleepQuality": {
+      "x": 634,
+      "y": 43
+    },
+    "GUIInventory.grpCampSlot": {
+      "x": 455,
+      "y": 47
+    },
+    "GUIInventory.grpCampSlot.Cap": {
+      "x": 455,
+      "y": 80
+    },
+    "GUIInventory.grpCraftingIngredientsSlot.Cap": {
+      "x": 759,
+      "y": 28
+    },
+    "GUIInventory.grpCraftingYieldSlot.Cap": {
+      "x": 759,
+      "y": 358
+    },
+    "GUIInventory.grpEncounterSlot": {
+      "x": 363,
+      "y": 91
+    },
+    "GUIInventory.grpEncounterSlot.Cap": {
+      "x": 461,
+      "y": 345
+    },
+    "GUIInventory.grpEncounterSlot.zoom": 1,
+    "GUIInventory.grpGroundSlot.Cap": {
+      "x": 235,
+      "y": 50
+    },
+    "GUIInventory.grpHealthBlood": {
+      "x": 236,
+      "y": 344
+    },
+    "GUIInventory.grpHealthInfection": {
+      "x": 236,
+      "y": 374
+    },
+    "GUIInventory.grpHealthPain": {
+      "x": 236,
+      "y": 404
+    },
+    "GUIInventory.grpScavengeAccident": {
+      "x": 326,
+      "y": 130
+    },
+    "GUIInventory.grpScavengeCreature": {
+      "x": 406,
+      "y": 130
+    },
+    "GUIInventory.grpScavengeLoot": {
+      "x": 246,
+      "y": 130
+    },
+    "GUIInventory.grpScavengeLoot.size": 110,
+    "GUIInventory.grpVehicleSlot": {
+      "x": 726,
+      "y": 96
+    },
+    "GUIInventory.grpVehicleSlot.Cap": {
+      "x": 445,
+      "y": 50
+    },
+    "GUIInventory.HoldLeft": {
+      "x": 637,
+      "y": 239
+    },
+    "GUIInventory.HoldLeft.Cap": {
+      "x": 692,
+      "y": 215
+    },
+    "GUIInventory.HoldRight": {
+      "x": 637,
+      "y": 134
+    },
+    "GUIInventory.HoldRight.Cap": {
+      "x": 692,
+      "y": 110
+    },
+    "GUIInventory.Neck": {
+      "x": 510,
+      "y": 2
+    },
+    "GUIInventory.QuickRecipe.size": {
+      "x": 200,
+      "y": 28
+    },
+    "GUIInventory.Skills": {
+      "x": 869,
+      "y": 47
+    },
+    "GUIInventory.sprBG": {
+      "x": 231,
+      "y": 0
+    },
+    "GUIInventory.sprBG.size": {
+      "x": 969,
+      "y": 482
+    },
+    "GUIInventory.sprCraftArrowDown": {
+      "x": 919,
+      "y": 242
+    },
+    "GUIInventory.sprCraftArrowRight": {
+      "x": 687,
+      "y": 59
+    },
+    "GUIInventory.sprSkillArrowRight": {
+      "x": 708,
+      "y": 61
+    },
+    "GUIInventory.sprTraitArrowRight": {
+      "x": 708,
+      "y": 346
+    },
+    "GUIInventory.sprCraftCapBG": {
+      "x": 235,
+      "y": 18
+    },
+    "GUIInventory.sprCraftCapBG.image": "GUICraftCapBG_1024.png",
+    "GUIInventory.sprEncounter.size": {
+      "x": 260,
+      "y": 180
+    },
+    "GUIInventory.sprYieldCapBG": {
+      "x": 756,
+      "y": 355
+    },
+    "GUIInventory.Traits": {
+      "x": 869,
+      "y": 341
+    },
+    "GUIInventory.txtAvailCamp": {
+      "x": 821,
+      "y": 14
+    },
+    "GUIInventory.txtAvailCamp.size": 120,
+    "GUIInventory.txtCamp": {
+      "x": 455,
+      "y": 2
+    },
+    "GUIInventory.txtCamp.size": 170,
+    "GUIInventory.txtCondStatsWarning": {
+      "x": 236,
+      "y": 344
+    },
+    "GUIInventory.txtCondStatsWarning.size": 375,
+    "GUIInventory.txtCondTitle": {
+      "x": 807,
+      "y": 2
+    },
+    "GUIInventory.txtCraftMoves": {
+      "x": 754,
+      "y": 183
+    },
+    "GUIInventory.txtCraftMoves.size": 332,
+    "GUIInventory.txtCraIngredients": {
+      "x": 759,
+      "y": 4
+    },
+    "GUIInventory.txtCraIngredients.size": 320,
+    "GUIInventory.txtCraYield": {
+      "x": 754,
+      "y": 307
+    },
+    "GUIInventory.txtCraYield.size": 425,
+    "GUIInventory.txtEncAvail": {
+      "x": 231,
+      "y": 465
+    },
+    "GUIInventory.txtEncAvail.size": 220,
+    "GUIInventory.txtEncounter": {
+      "x": 499,
+      "y": 2
+    },
+    "GUIInventory.txtEncounter.size": 694,
+    "GUIInventory.txtEncResponse": {
+      "x": 684,
+      "y": 345
+    },
+    "GUIInventory.txtEncResponse.size": 504,
+    "GUIInventory.txtEncResponseLabel": {
+      "x": 462,
+      "y": 465
+    },
+    "GUIInventory.txtEncResponseLabel.size": 220,
+    "GUIInventory.txtGroundAvail": {
+      "x": 231,
+      "y": 17
+    },
+    "GUIInventory.txtSkillSpace1": {
+      "x": 869,
+      "y": 17
+    },
+    "GUIInventory.txtSkillSpace1.size": 260,
+    "GUIInventory.txtSkillTotal": {
+      "x": 651,
+      "y": 109
+    },
+    "GUIInventory.txtSklAvail": {
+      "x": 311,
+      "y": 17
+    },
+    "GUIInventory.txtSklAvail.size": 300,
+    "GUIInventory.txtTraitAvail": {
+      "x": 311,
+      "y": 310
+    },
+    "GUIInventory.txtTraitAvail.size": 300,
+    "GUIInventory.txtTraitInstruct": {
+      "x": 570,
+      "y": 400
+    },
+    "GUIInventory.txtTraitInstruct.size": 320,
+    "GUIInventory.txtTraitSlot1": {
+      "x": 869,
+      "y": 310
+    },
+    "GUIInventory.txtTraitSlot1.size": 260,
+    "height": 768,
+    "Item.zoom": 1,
+    "Minimap": {
+      "x": 231,
+      "y": 0
+    },
+    "Minimap.size": {
+      "x": 969,
+      "y": 482
+    },
+    "Minimap.zoom": 2,
+    "nBodyFontColor": 16777215,
+    "nBodyFontShadowColor": 4278190080,
+    "nBodyFontSize": 32,
+    "nLabelFontSize": 16,
+    "nTinyFontSize": 16,
+    "offset": {
+      "x": 168,
+      "y": 0
+    },
+    "PlayState.btnAmodeDn": {
+      "x": 992,
+      "y": 570
+    },
+    "PlayState.btnAmodeUp": {
+      "x": 992,
+      "y": 547
+    },
+    "PlayState.btnItems": {
+      "x": 168,
+      "y": 610
+    },
+    "PlayState.btnMainMap": {
+      "x": 168,
+      "y": 410
+    },
+    "PlayState.btnWait": {
+      "x": 168,
+      "y": 250
+    },
+    "PlayState.camMsg": {
+      "x": 231,
+      "y": 482
+    },
+    "PlayState.camMsg.btnFont": {
+      "x": 740,
+      "y": 21
+    },
+    "PlayState.camMsg.btnExpand": {
+      "x": 740,
+      "y": 4
+    },
+    "PlayState.camMsg.maxheight": 486,
+    "PlayState.camMsg.minheight": 286,
+    "PlayState.camMsg.width": 761,
+    "PlayState.grpAttackMode.zoom": 1,
+    "PlayState.grpAttackMode.ChargeHeight": 589,
+    "PlayState.GUIMessageWindow.m_sprBG.bigimage": "GUIMessageFrameBig_1024x768.png",
+    "PlayState.m_txtLoadMessage": {
+      "x": 518,
+      "y": 350
+    },
+    "PlayState.sprAttackModeBG": {
+      "x": 992,
+      "y": 482
+    },
+    "PlayState.sprAttackModeBG.image": "AModeFrame.png",
+    "PlayState.sprAttackModeChargeOffset": 4,
+    "PlayState.sprCorner": {
+      "x": 992,
+      "y": 588
+    },
+    "PlayState.txtAttackMode": {
+      "x": 1016,
+      "y": 483
+    },
+    "PlayState.txtAttackMode.width": 200,
+    "PlayState.txtAttackModeCharges": {
+      "x": 968,
+      "y": 572
+    },
+    "PlayState.txtAttackModeCharges.width": 24,
+    "PlayState.txtHexInfo": {
+      "x": 231,
+      "y": 482
+    },
+    "PlayState.txtHexInfo.width": 400,
+    "PlayState.txtMovesLeftReserve": {
+      "x": 63,
+      "y": 4
+    },
+    "strAlignMode": "",
+    "strBodyFontName": "pixelmid",
+    "strLabelFontName": "pixeltiny",
+    "strScaleMode": "noScale",
+    "strTinyFontName": "pixeltiny",
+    "TextPopUp.width": 320,
+    "WeatherNode": {
+      "x": 1151,
+      "y": 0
+    },
+    "width": 1024,
+    "zoom": 1
+  },
+  {
+    "EndState.m_btnPlay": {
+      "x": 200,
+      "y": 492
+    },
+    "EndState.m_btnClipboard": {
+      "x": 263,
+      "y": 582
+    },
+    "EndState.sprPlayer": {
+      "x": 225,
+      "y": 376
+    },
+    "GameOverState.m_btnPlay": {
+      "x": 120,
+      "y": 208
+    },
+    "GameOverState.m_btnClipboard": {
+      "x": 163,
+      "y": 328
+    },
+    "GameOverState.sprGameOver": {
+      "x": 60,
+      "y": 26
+    },
+    "GameOverState.sprPlayer": {
+      "x": 565,
+      "y": 36
+    },
+    "GameOverState.txtConds": {
+      "x": 913,
+      "y": 20
+    },
+    "GameOverState.txtConds.width": 441,
+    "GameOverState.txtLog": {
+      "x": 459,
+      "y": 384
+    },
+    "GameOverState.txtLog.width": 441,
+    "GameOverState.txtStats": {
+      "x": 459,
+      "y": 164
+    },
+    "GameOverState.txtStats.width": 441,
+    "GUIBattleScreen.btnNextEnemy": {
+      "x": 963,
+      "y": 156
+    },
+    "GUIBattleScreen.btnPrevEnemy": {
+      "x": 933,
+      "y": 156
+    },
+    "GUIBattleScreen.NumLines": 5,
+    "GUIBattleScreen.sprEnemy": {
+      "x": 867,
+      "y": 0
+    },
+    "GUIBattleScreen.sprEnemyTarget": {
+      "x": 1242,
+      "y": 0
+    },
+    "GUIBattleScreen.sprEnemyMove": {
+      "x": 1159,
+      "y": 6
+    },
+    "GUIBattleScreen.sprEnemyNext": {
+      "x": 913,
+      "y": -20
+    },
+    "GUIBattleScreen.sprEnemyPanel": {
+      "x": 889,
+      "y": 0
+    },
+    "GUIBattleScreen.sprEnemyPrev": {
+      "x": 824,
+      "y": -20
+    },
+    "GUIBattleScreen.sprHex": {
+      "x": 635,
+      "y": 6
+    },
+    "GUIBattleScreen.sprPlayerImg": {
+      "x": 25,
+      "y": 0
+    },
+    "GUIBattleScreen.sprPlayerTargetImg": {
+      "x": 390,
+      "y": 0
+    },
+    "GUIBattleScreen.sprPlayerMoveImg": {
+      "x": 297,
+      "y": 6
+    },
+    "GUIBattleScreen.sprPlayerPanel": {
+      "x": 63,
+      "y": 0
+    },
+    "GUIBattleScreen.sprPlayerPanel.image": "GUIBattlePanel_1360.png",
+    "GUIBattleScreen.txtEnemyFields": {
+      "x": 1043,
+      "y": 6
+    },
+    "GUIBattleScreen.txtEnemyFields.width": 116,
+    "GUIBattleScreen.txtEnemyFields2": {
+      "x": 907,
+      "y": 204
+    },
+    "GUIBattleScreen.txtEnemyFields2.width": 224,
+    "GUIBattleScreen.txtEnemyName": {
+      "x": 879,
+      "y": 120
+    },
+    "GUIBattleScreen.txtEnemyName.width": 156,
+    "GUIBattleScreen.txtEnemyVals": {
+      "x": 1163,
+      "y": 6
+    },
+    "GUIBattleScreen.txtEnemyVals.width": 196,
+    "GUIBattleScreen.txtEnemyVals2": {
+      "x": 1027,
+      "y": 204
+    },
+    "GUIBattleScreen.txtEnemyVals2.width": 224,
+    "GUIBattleScreen.txtEnemyVs": {
+      "x": 1224,
+      "y": 6
+    },
+    "GUIBattleScreen.txtHexFields": {
+      "x": 595,
+      "y": 174
+    },
+    "GUIBattleScreen.txtHexFields.width": 166,
+    "GUIBattleScreen.txtHexVals": {
+      "x": 713,
+      "y": 174
+    },
+    "GUIBattleScreen.txtHexVals.width": 118,
+    "GUIBattleScreen.txtPlayerFields": {
+      "x": 171,
+      "y": 6
+    },
+    "GUIBattleScreen.txtPlayerFields.width": 116,
+    "GUIBattleScreen.txtPlayerFields2": {
+      "x": 81,
+      "y": 204
+    },
+    "GUIBattleScreen.txtPlayerFields2.width": 244,
+    "GUIBattleScreen.txtPlayerName": {
+      "x": 67,
+      "y": 120
+    },
+    "GUIBattleScreen.txtPlayerName.width": 108,
+    "GUIBattleScreen.txtPlayerVals": {
+      "x": 301,
+      "y": 6
+    },
+    "GUIBattleScreen.txtPlayerVals.width": 244,
+    "GUIBattleScreen.txtPlayerVals2": {
+      "x": 203,
+      "y": 204
+    },
+    "GUIBattleScreen.txtPlayerVals2.width": 244,
+    "GUIBattleScreen.txtPlayerVs": {
+      "x": 387,
+      "y": 6
+    },
+    "GUIBattleScreen.WeatherNode": {
+      "x": 807,
+      "y": 0
+    },
+    "GUIBattleScreen.zoom": 2,
+    "GUIEscMenu.m_btn1024": {
+      "x": 584,
+      "y": 176
+    },
+    "GUIEscMenu.m_btn1360": {
+      "x": 584,
+      "y": 228
+    },
+    "GUIEscMenu.m_btn1600": {
+      "x": 584,
+      "y": 264
+    },
+    "GUIEscMenu.m_btn2400": {
+      "x": 584,
+      "y": 316
+    },
+    "GUIEscMenu.m_btn800": {
+      "x": 584,
+      "y": 124
+    },
+    "GUIEscMenu.m_btnAUTO": {
+      "x": 584,
+      "y": 72
+    },
+    "GUIEscMenu.m_btnAutosave": {
+      "x": 842,
+      "y": 536
+    },
+    "GUIEscMenu.m_btnBBG": {
+      "x": 970,
+      "y": 561
+    },
+    "GUIEscMenu.m_btnCancel": {
+      "x": 686,
+      "y": 386
+    },
+    "GUIEscMenu.m_btnCredits": {
+      "x": 627,
+      "y": 462
+    },
+    "GUIEscMenu.m_btnExit": {
+      "x": 627,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnFilter": {
+      "x": 584,
+      "y": 588
+    },
+    "GUIEscMenu.m_btnFPSDn": {
+      "x": 842,
+      "y": 332
+    },
+    "GUIEscMenu.m_btnFPSUp": {
+      "x": 968,
+      "y": 332
+    },
+    "GUIEscMenu.m_btnFullscreen": {
+      "x": 584,
+      "y": 536
+    },
+    "GUIEscMenu.m_btnGreenlight": {
+      "x": 0,
+      "y": 732
+    },
+    "GUIEscMenu.m_btnInstr": {
+      "x": 627,
+      "y": 410
+    },
+    "GUIEscMenu.m_btnLoad": {
+      "x": 627,
+      "y": 16
+    },
+    "GUIEscMenu.m_btnMain": {
+      "x": 70,
+      "y": 205
+    },
+    "GUIEscMenu.m_btnManual": {
+      "x": 10,
+      "y": 12
+    },
+    "GUIEscMenu.m_btnMasterDn": {
+      "x": 842,
+      "y": 72
+    },
+    "GUIEscMenu.m_btnMasterUp": {
+      "x": 968,
+      "y": 72
+    },
+    "GUIEscMenu.m_btnMusicDn": {
+      "x": 842,
+      "y": 124
+    },
+    "GUIEscMenu.m_btnMusicUp": {
+      "x": 968,
+      "y": 124
+    },
+    "GUIEscMenu.m_btnMute": {
+      "x": 1180,
+      "y": 16
+    },
+    "GUIEscMenu.m_btnOK": {
+      "x": 608,
+      "y": 386
+    },
+    "GUIEscMenu.m_btnOptions": {
+      "x": 627,
+      "y": 358
+    },
+    "GUIEscMenu.m_btnPlay": {
+      "x": 627,
+      "y": 146
+    },
+    "GUIEscMenu.m_btnReset": {
+      "x": 627,
+      "y": 410
+    },
+    "GUIEscMenu.m_btnSoundDn": {
+      "x": 842,
+      "y": 176
+    },
+    "GUIEscMenu.m_btnSoundUp": {
+      "x": 968,
+      "y": 176
+    },
+    "GUIEscMenu.m_btnStretch": {
+      "x": 584,
+      "y": 640
+    },
+    "GUIEscMenu.m_btnTerEdit": {
+      "x": 627,
+      "y": 322
+    },
+    "GUIEscMenu.m_btnWiki": {
+      "x": 10,
+      "y": 106
+    },
+    "GUIEscMenu.m_btnZomboid": {
+      "x": 746,
+      "y": 732
+    },
+    "GUIEscMenu.m_sprBugsBG": {
+      "x": 278,
+      "y": 732
+    },
+    "GUIEscMenu.m_sprCredits": {
+      "x": 680,
+      "y": 384
+    },
+    "GUIEscMenu.m_sprDialogBG": {
+      "x": 604,
+      "y": 346
+    },
+    "GUIEscMenu.m_sprDialogBG.size": {
+      "x": 150,
+      "y": 70
+    },
+    "GUIEscMenu.m_sprHelpCur": {
+      "x": 870,
+      "y": 7
+    },
+    "GUIEscMenu.m_sprHelpLClick": {
+      "x": 292,
+      "y": 10
+    },
+    "GUIEscMenu.m_sprHelpL2Click": {
+      "x": 335,
+      "y": 311
+    },
+    "GUIEscMenu.m_sprHelpPlayer": {
+      "x": -87,
+      "y": 389
+    },
+    "GUIEscMenu.m_sprHelpRClick": {
+      "x": 1007,
+      "y": 325
+    },
+    "GUIEscMenu.m_sprHelpSLClick": {
+      "x": 309,
+      "y": 517
+    },
+    "GUIEscMenu.m_sprHelpSpace": {
+      "x": 500,
+      "y": 714
+    },
+    "GUIEscMenu.m_sprHelpWASD": {
+      "x": 870,
+      "y": 170
+    },
+    "GUIEscMenu.m_sprInstr": {
+      "x": -120,
+      "y": -62
+    },
+    "GUIEscMenu.m_sprSparkle": {
+      "x": 1202,
+      "y": 603
+    },
+    "GUIEscMenu.m_sprTitle": {
+      "x": 18,
+      "y": 16
+    },
+    "GUIEscMenu.m_sprTitleGrass1": {
+      "x": 0,
+      "y": 335
+    },
+    "GUIEscMenu.m_sprTitleIslands1": {
+      "x": 0,
+      "y": 412
+    },
+    "GUIEscMenu.m_sprTitleMid1": {
+      "x": 0,
+      "y": 470
+    },
+    "GUIEscMenu.m_sprTitleMtns1": {
+      "x": 0,
+      "y": 330
+    },
+    "GUIEscMenu.m_sprTitleTrees1": {
+      "x": 0,
+      "y": 232
+    },
+    "GUIEscMenu.m_txtConfirm": {
+      "x": 604,
+      "y": 359
+    },
+    "GUIEscMenu.m_txtConfirm.width": 150,
+    "GUIEscMenu.m_txtCopyright": {
+      "x": 404,
+      "y": 696
+    },
+    "GUIEscMenu.m_txtCopyright.width": 552,
+    "GUIEscMenu.m_txtLoadingGame": {
+      "x": 635,
+      "y": 113
+    },
+    "GUIEscMenu.m_txtLoadingGame.width": 550,
+    "GUIEscMenu.m_txtMasterVolName.width": 74,
+    "GUIEscMenu.m_txtFPSName": {
+      "x": 909,
+      "y": 353
+    },
+    "GUIEscMenu.m_txtFPSValue": {
+      "x": 1020,
+      "y": 353
+    },
+    "GUIEscMenu.m_txtMasterVolName": {
+      "x": 896,
+      "y": 93
+    },
+    "GUIEscMenu.m_txtMasterVolValue": {
+      "x": 1020,
+      "y": 93
+    },
+    "GUIEscMenu.m_txtMusicVolName": {
+      "x": 900,
+      "y": 145
+    },
+    "GUIEscMenu.m_txtMusicVolValue": {
+      "x": 1020,
+      "y": 145
+    },
+    "GUIEscMenu.m_txtSoundVolName": {
+      "x": 898,
+      "y": 197
+    },
+    "GUIEscMenu.m_txtSoundVolValue": {
+      "x": 1020,
+      "y": 197
+    },
+    "GUIEscMenu.m_txtVersion": {
+      "x": 308,
+      "y": 339
+    },
+    "GUIEscMenu.m_txtVersion.width": 280,
+    "GUIEscMenu.txtCreditNames": {
+      "x": 623,
+      "y": 180
+    },
+    "GUIEscMenu.txtCreditNames.width": 544,
+    "GUIEscMenu.txtCreditRoles": {
+      "x": 289,
+      "y": 180
+    },
+    "GUIEscMenu.txtCreditRoles.width": 300,
+    "GUIEscMenu.m_sprSaveGameWarning": {
+      "x": 917,
+      "y": 16
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.MoreInfo": {
+      "x": 965,
+      "y": 279
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.Retry": {
+      "x": 1035,
+      "y": 279
+    },
+    "GUIEscMenu.UI.Zoom": 2,
+    "GUIEscMenu.m_sprCredits.Instr": {
+      "x": 952,
+      "y": 384
+    },
+    "GUIInventory.Backpack": {
+      "x": 790,
+      "y": 59
+    },
+    "GUIInventory.Backpack.Cap": {
+      "x": 917,
+      "y": 0
+    },
+    "GUIInventory.Body": {
+      "x": 418,
+      "y": 48
+    },
+    "GUIInventory.Body.CapBelt": {
+      "x": 490,
+      "y": 390
+    },
+    "GUIInventory.Body.CapLeftShoulder": {
+      "x": 698,
+      "y": 1
+    },
+    "GUIInventory.Body.CapLegs": {
+      "x": 490,
+      "y": 490
+    },
+    "GUIInventory.Body.CapRightShoulder": {
+      "x": 490,
+      "y": 70
+    },
+    "GUIInventory.Body.CapTorso": {
+      "x": 490,
+      "y": 170
+    },
+    "GUIInventory.btnCraftAvail": {
+      "x": 217,
+      "y": 3
+    },
+    "GUIInventory.btnCraftConfirm": {
+      "x": 948,
+      "y": 260
+    },
+    "GUIInventory.btnCraftRecipes": {
+      "x": 67,
+      "y": 3
+    },
+    "GUIInventory.btnEncConfirm": {
+      "x": 1097,
+      "y": 414
+    },
+    "GUIInventory.btnNextCraft": {
+      "x": 479,
+      "y": 33
+    },
+    "GUIInventory.btnNextYield": {
+      "x": 1074,
+      "y": 260
+    },
+    "GUIInventory.btnPrevCraft": {
+      "x": 479,
+      "y": 85
+    },
+    "GUIInventory.btnPrevYield": {
+      "x": 896,
+      "y": 260
+    },
+    "GUIInventory.btnSkillsConfirm": {
+      "x": 648,
+      "y": 254
+    },
+    "GUIInventory.btnSkillsRandom": {
+      "x": 648,
+      "y": 324
+    },
+    "GUIInventory.grpAvailCampSlot.Cap": {
+      "x": 1225,
+      "y": 102
+    },
+    "GUIInventory.grpAvailCraftItemsSlot.Cap": {
+      "x": 73,
+      "y": 39
+    },
+    "GUIInventory.grpAvailEncounterSlot.Cap": {
+      "x": 67,
+      "y": 362
+    },
+    "GUIInventory.grpAvailSkillSlot.Cap": {
+      "x": 69,
+      "y": 35
+    },
+    "GUIInventory.grpAvailTraitSlot.Cap": {
+      "x": 69,
+      "y": 355
+    },
+    "GUIInventory.grpCampAlertness": {
+      "x": 920,
+      "y": 48
+    },
+    "GUIInventory.grpCampConcealment": {
+      "x": 840,
+      "y": 48
+    },
+    "GUIInventory.grpCampHealRate": {
+      "x": 760,
+      "y": 48
+    },
+    "GUIInventory.grpCampShelter": {
+      "x": 600,
+      "y": 48
+    },
+    "GUIInventory.grpCampSleepQuality": {
+      "x": 680,
+      "y": 48
+    },
+    "GUIInventory.grpCampSlot": {
+      "x": 487,
+      "y": 36
+    },
+    "GUIInventory.grpCampSlot.Cap": {
+      "x": 487,
+      "y": 102
+    },
+    "GUIInventory.grpCraftingIngredientsSlot.Cap": {
+      "x": 656,
+      "y": 25
+    },
+    "GUIInventory.grpCraftingYieldSlot.Cap": {
+      "x": 656,
+      "y": 396
+    },
+    "GUIInventory.grpEncounterSlot": {
+      "x": 326,
+      "y": 182
+    },
+    "GUIInventory.grpEncounterSlot.Cap": {
+      "x": 529,
+      "y": 362
+    },
+    "GUIInventory.grpEncounterSlot.zoom": 2,
+    "GUIInventory.grpGroundSlot.Cap": {
+      "x": 65,
+      "y": 39
+    },
+    "GUIInventory.grpHealthBlood": {
+      "x": 1126,
+      "y": 533
+    },
+    "GUIInventory.grpHealthInfection": {
+      "x": 1126,
+      "y": 563
+    },
+    "GUIInventory.grpHealthPain": {
+      "x": 1126,
+      "y": 593
+    },
+    "GUIInventory.grpScavengeAccident": {
+      "x": 289,
+      "y": 314
+    },
+    "GUIInventory.grpScavengeCreature": {
+      "x": 489,
+      "y": 314
+    },
+    "GUIInventory.grpScavengeLoot": {
+      "x": 98,
+      "y": 314
+    },
+    "GUIInventory.grpScavengeLoot.size": 110,
+    "GUIInventory.grpVehicleSlot": {
+      "x": 946,
+      "y": 92
+    },
+    "GUIInventory.grpVehicleSlot.Cap": {
+      "x": 485,
+      "y": 220
+    },
+    "GUIInventory.HoldLeft": {
+      "x": 826,
+      "y": 461
+    },
+    "GUIInventory.HoldLeft.Cap": {
+      "x": 917,
+      "y": 412
+    },
+    "GUIInventory.HoldRight": {
+      "x": 826,
+      "y": 255
+    },
+    "GUIInventory.HoldRight.Cap": {
+      "x": 917,
+      "y": 206
+    },
+    "GUIInventory.Neck": {
+      "x": 511,
+      "y": -12
+    },
+    "GUIInventory.QuickRecipe.size": {
+      "x": 400,
+      "y": 21
+    },
+    "GUIInventory.Skills": {
+      "x": 872,
+      "y": 32
+    },
+    "GUIInventory.sprBG": {
+      "x": 63,
+      "y": 0
+    },
+    "GUIInventory.sprBG.size": {
+      "x": 1297,
+      "y": 625
+    },
+    "GUIInventory.sprCraftArrowDown": {
+      "x": 976,
+      "y": 326
+    },
+    "GUIInventory.sprCraftArrowRight": {
+      "x": 552,
+      "y": 118
+    },
+    "GUIInventory.sprSkillArrowRight": {
+      "x": 680,
+      "y": 61
+    },
+    "GUIInventory.sprTraitArrowRight": {
+      "x": 680,
+      "y": 416
+    },
+    "GUIInventory.sprCraftCapBG": {
+      "x": 67,
+      "y": 33
+    },
+    "GUIInventory.sprCraftCapBG.image": "GUICraftCapBG.png",
+    "GUIInventory.sprEncounter.size": {
+      "x": 260,
+      "y": 180
+    },
+    "GUIInventory.sprYieldCapBG": {
+      "x": 650,
+      "y": 390
+    },
+    "GUIInventory.Traits": {
+      "x": 872,
+      "y": 355
+    },
+    "GUIInventory.txtAvailCamp": {
+      "x": 1246,
+      "y": 55
+    },
+    "GUIInventory.txtAvailCamp.size": 120,
+    "GUIInventory.txtCamp": {
+      "x": 490,
+      "y": 3
+    },
+    "GUIInventory.txtCamp.size": 260,
+    "GUIInventory.txtCondStatsWarning": {
+      "x": 1126,
+      "y": 533
+    },
+    "GUIInventory.txtCondStatsWarning.size": 240,
+    "GUIInventory.txtCondTitle": {
+      "x": 1136,
+      "y": 2
+    },
+    "GUIInventory.txtCraftMoves": {
+      "x": 855,
+      "y": 126
+    },
+    "GUIInventory.txtCraftMoves.size": 390,
+    "GUIInventory.txtCraIngredients": {
+      "x": 656,
+      "y": 4
+    },
+    "GUIInventory.txtCraIngredients.size": 440,
+    "GUIInventory.txtCraYield": {
+      "x": 656,
+      "y": 370
+    },
+    "GUIInventory.txtCraYield.size": 640,
+    "GUIInventory.txtEncAvail": {
+      "x": 63,
+      "y": 604
+    },
+    "GUIInventory.txtEncAvail.size": 440,
+    "GUIInventory.txtEncounter": {
+      "x": 593,
+      "y": 1
+    },
+    "GUIInventory.txtEncounter.size": 767,
+    "GUIInventory.txtEncResponse": {
+      "x": 977,
+      "y": 363
+    },
+    "GUIInventory.txtEncResponse.size": 383,
+    "GUIInventory.txtEncResponseLabel": {
+      "x": 529,
+      "y": 604
+    },
+    "GUIInventory.txtEncResponseLabel.size": 440,
+    "GUIInventory.txtGroundAvail": {
+      "x": 67,
+      "y": 7
+    },
+    "GUIInventory.txtSkillSpace1": {
+      "x": 872,
+      "y": 7
+    },
+    "GUIInventory.txtSkillSpace1.size": 160,
+    "GUIInventory.txtSkillTotal": {
+      "x": 641,
+      "y": 150
+    },
+    "GUIInventory.txtSklAvail": {
+      "x": 67,
+      "y": 7
+    },
+    "GUIInventory.txtSklAvail.size": 480,
+    "GUIInventory.txtTraitAvail": {
+      "x": 67,
+      "y": 328
+    },
+    "GUIInventory.txtTraitAvail.size": 480,
+    "GUIInventory.txtTraitInstruct": {
+      "x": 564,
+      "y": 498
+    },
+    "GUIInventory.txtTraitInstruct.size": 294,
+    "GUIInventory.txtTraitSlot1": {
+      "x": 872,
+      "y": 328
+    },
+    "GUIInventory.txtTraitSlot1.size": 160,
+    "height": 768,
+    "Item.zoom": 2,
+    "Minimap": {
+      "x": 63,
+      "y": 0
+    },
+    "Minimap.size": {
+      "x": 1297,
+      "y": 625
+    },
+    "Minimap.zoom": 2,
+    "nBodyFontColor": 16777215,
+    "nBodyFontShadowColor": 4278190080,
+    "nBodyFontSize": 32,
+    "nLabelFontSize": 32,
+    "nTinyFontSize": 16,
+    "offset": {
+      "x": 0,
+      "y": 0
+    },
+    "PlayState.btnAmodeDn": {
+      "x": 960,
+      "y": 732
+    },
+    "PlayState.btnAmodeUp": {
+      "x": 960,
+      "y": 686
+    },
+    "PlayState.btnItems": {
+      "x": 0,
+      "y": 610
+    },
+    "PlayState.btnMainMap": {
+      "x": 0,
+      "y": 410
+    },
+    "PlayState.btnWait": {
+      "x": 0,
+      "y": 250
+    },
+    "PlayState.camMsg": {
+      "x": 63,
+      "y": 625
+    },
+    "PlayState.camMsg.btnFont": {
+      "x": 861,
+      "y": 42
+    },
+    "PlayState.camMsg.btnExpand": {
+      "x": 861,
+      "y": 8
+    },
+    "PlayState.camMsg.maxheight": 343,
+    "PlayState.camMsg.minheight": 143,
+    "PlayState.camMsg.width": 899,
+    "PlayState.grpAttackMode.zoom": 2,
+    "PlayState.grpAttackMode.ChargeHeight": 768,
+    "PlayState.GUIMessageWindow.m_sprBG.bigimage": "GUIMessageFrameBig_1360x768.png",
+    "PlayState.m_txtLoadMessage": {
+      "x": 350,
+      "y": 350
+    },
+    "PlayState.sprAttackModeBG": {
+      "x": 960,
+      "y": 625
+    },
+    "PlayState.sprAttackModeBG.image": "AModeFrame_1360x768.png",
+    "PlayState.sprAttackModeChargeOffset": 4,
+    "PlayState.sprCorner": {
+      "x": 960,
+      "y": 625
+    },
+    "PlayState.txtAttackMode": {
+      "x": 1008,
+      "y": 627
+    },
+    "PlayState.txtAttackMode.width": 400,
+    "PlayState.txtAttackModeCharges": {
+      "x": 1312,
+      "y": 736
+    },
+    "PlayState.txtAttackModeCharges.width": 48,
+    "PlayState.txtHexInfo": {
+      "x": 63,
+      "y": 625
+    },
+    "PlayState.txtHexInfo.width": 400,
+    "PlayState.txtMovesLeftReserve": {
+      "x": 63,
+      "y": 4
+    },
+    "strAlignMode": "",
+    "strBodyFontName": "pixelmid",
+    "strLabelFontName": "pixelmid",
+    "strScaleMode": "noScale",
+    "strTinyFontName": "pixeltiny",
+    "TextPopUp.width": 340,
+    "WeatherNode": {
+      "x": 1278,
+      "y": 0
+    },
+    "width": 1360,
+    "zoom": 1
+  },
+  {
+    "EndState.m_btnPlay": {
+      "x": 412,
+      "y": 455
+    },
+    "EndState.m_btnClipboard": {
+      "x": 442,
+      "y": 515
+    },
+    "EndState.sprPlayer": {
+      "x": 375,
+      "y": 347
+    },
+    "GameOverState.m_btnPlay": {
+      "x": 350,
+      "y": 291
+    },
+    "GameOverState.m_btnClipboard": {
+      "x": 380,
+      "y": 351
+    },
+    "GameOverState.sprGameOver": {
+      "x": 330,
+      "y": 187
+    },
+    "GameOverState.sprPlayer": {
+      "x": 570,
+      "y": 177
+    },
+    "GameOverState.txtConds": {
+      "x": 822,
+      "y": 169
+    },
+    "GameOverState.txtConds.width": 254,
+    "GameOverState.txtLog": {
+      "x": 552,
+      "y": 384
+    },
+    "GameOverState.txtLog.width": 254,
+    "GameOverState.txtStats": {
+      "x": 552,
+      "y": 299
+    },
+    "GameOverState.txtStats.width": 254,
+    "GUIBattleScreen.btnNextEnemy": {
+      "x": 796,
+      "y": 237
+    },
+    "GUIBattleScreen.btnPrevEnemy": {
+      "x": 778,
+      "y": 237
+    },
+    "GUIBattleScreen.NumLines": 5,
+    "GUIBattleScreen.sprEnemy": {
+      "x": 745,
+      "y": 159
+    },
+    "GUIBattleScreen.sprEnemyMove": {
+      "x": 891,
+      "y": 162
+    },
+    "GUIBattleScreen.sprEnemyNext": {
+      "x": 768,
+      "y": 149
+    },
+    "GUIBattleScreen.sprEnemyPanel": {
+      "x": 756,
+      "y": 159
+    },
+    "GUIBattleScreen.sprEnemyPrev": {
+      "x": 724,
+      "y": 149
+    },
+    "GUIBattleScreen.sprEnemyTarget": {
+      "x": 932,
+      "y": 159
+    },
+    "GUIBattleScreen.sprHex": {
+      "x": 629,
+      "y": 162
+    },
+    "GUIBattleScreen.sprPlayerImg": {
+      "x": 324,
+      "y": 159
+    },
+    "GUIBattleScreen.sprPlayerMoveImg": {
+      "x": 460,
+      "y": 162
+    },
+    "GUIBattleScreen.sprPlayerPanel": {
+      "x": 343,
+      "y": 159
+    },
+    "GUIBattleScreen.sprPlayerPanel.image": "GUIBattlePanel.png",
+    "GUIBattleScreen.sprPlayerTargetImg": {
+      "x": 510,
+      "y": 159
+    },
+    "GUIBattleScreen.txtEnemyFields": {
+      "x": 833,
+      "y": 162
+    },
+    "GUIBattleScreen.txtEnemyFields.width": 58,
+    "GUIBattleScreen.txtEnemyFields2": {
+      "x": 765,
+      "y": 261
+    },
+    "GUIBattleScreen.txtEnemyFields2.width": 132,
+    "GUIBattleScreen.txtEnemyName": {
+      "x": 756,
+      "y": 219
+    },
+    "GUIBattleScreen.txtEnemyName.width": 78,
+    "GUIBattleScreen.txtEnemyVals": {
+      "x": 893,
+      "y": 162
+    },
+    "GUIBattleScreen.txtEnemyVals.width": 122,
+    "GUIBattleScreen.txtEnemyVals2": {
+      "x": 825,
+      "y": 261
+    },
+    "GUIBattleScreen.txtEnemyVals2.width": 114,
+    "GUIBattleScreen.txtEnemyVs": {
+      "x": 939,
+      "y": 162
+    },
+    "GUIBattleScreen.txtHexFields": {
+      "x": 614,
+      "y": 246
+    },
+    "GUIBattleScreen.txtHexFields.width": 83,
+    "GUIBattleScreen.txtHexVals": {
+      "x": 676,
+      "y": 246
+    },
+    "GUIBattleScreen.txtHexVals.width": 80,
+    "GUIBattleScreen.txtPlayerFields": {
+      "x": 402,
+      "y": 162
+    },
+    "GUIBattleScreen.txtPlayerFields.width": 58,
+    "GUIBattleScreen.txtPlayerFields2": {
+      "x": 352,
+      "y": 261
+    },
+    "GUIBattleScreen.txtPlayerFields2.width": 132,
+    "GUIBattleScreen.txtPlayerName": {
+      "x": 345,
+      "y": 219
+    },
+    "GUIBattleScreen.txtPlayerName.width": 54,
+    "GUIBattleScreen.txtPlayerVals": {
+      "x": 462,
+      "y": 162
+    },
+    "GUIBattleScreen.txtPlayerVals.width": 122,
+    "GUIBattleScreen.txtPlayerVals2": {
+      "x": 413,
+      "y": 261
+    },
+    "GUIBattleScreen.txtPlayerVals2.width": 114,
+    "GUIBattleScreen.txtPlayerVs": {
+      "x": 505,
+      "y": 162
+    },
+    "GUIBattleScreen.WeatherNode": {
+      "x": 715,
+      "y": 159
+    },
+    "GUIBattleScreen.zoom": 1,
+    "GUIEscMenu.m_btn1024": {
+      "x": 618,
+      "y": 266
+    },
+    "GUIEscMenu.m_btn1360": {
+      "x": 618,
+      "y": 292
+    },
+    "GUIEscMenu.m_btn1600": {
+      "x": 618,
+      "y": 294
+    },
+    "GUIEscMenu.m_btn2400": {
+      "x": 618,
+      "y": 320
+    },
+    "GUIEscMenu.m_btn800": {
+      "x": 618,
+      "y": 240
+    },
+    "GUIEscMenu.m_btnAUTO": {
+      "x": 618,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnAutosave": {
+      "x": 794,
+      "y": 480
+    },
+    "GUIEscMenu.m_btnBBG": {
+      "x": 885,
+      "y": 506
+    },
+    "GUIEscMenu.m_btnCancel": {
+      "x": 688,
+      "y": 389
+    },
+    "GUIEscMenu.m_btnCredits": {
+      "x": 639,
+      "y": 423
+    },
+    "GUIEscMenu.m_btnExit": {
+      "x": 609,
+      "y": 295
+    },
+    "GUIEscMenu.m_btnFilter": {
+      "x": 618,
+      "y": 506
+    },
+    "GUIEscMenu.m_btnFPSDn": {
+      "x": 794,
+      "y": 338
+    },
+    "GUIEscMenu.m_btnFPSUp": {
+      "x": 894,
+      "y": 338
+    },
+    "GUIEscMenu.m_btnFullscreen": {
+      "x": 618,
+      "y": 480
+    },
+    "GUIEscMenu.m_btnGreenlight": {
+      "x": 280,
+      "y": 591
+    },
+    "GUIEscMenu.m_btnInstr": {
+      "x": 639,
+      "y": 397
+    },
+    "GUIEscMenu.m_btnLoad": {
+      "x": 609,
+      "y": 175
+    },
+    "GUIEscMenu.m_btnMain": {
+      "x": 335,
+      "y": 323
+    },
+    "GUIEscMenu.m_btnManual": {
+      "x": 307,
+      "y": 187
+    },
+    "GUIEscMenu.m_btnMasterDn": {
+      "x": 794,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnMasterUp": {
+      "x": 894,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnMusicDn": {
+      "x": 794,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnMusicUp": {
+      "x": 894,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnMute": {
+      "x": 990,
+      "y": 170
+    },
+    "GUIEscMenu.m_btnOptions": {
+      "x": 639,
+      "y": 371
+    },
+    "GUIEscMenu.m_btnOK": {
+      "x": 609,
+      "y": 389
+    },
+    "GUIEscMenu.m_btnPlay": {
+      "x": 609,
+      "y": 244
+    },
+    "GUIEscMenu.m_btnReset": {
+      "x": 639,
+      "y": 397
+    },
+    "GUIEscMenu.m_btnSoundDn": {
+      "x": 794,
+      "y": 286
+    },
+    "GUIEscMenu.m_btnSoundUp": {
+      "x": 894,
+      "y": 286
+    },
+    "GUIEscMenu.m_btnStretch": {
+      "x": 618,
+      "y": 532
+    },
+    "GUIEscMenu.m_btnTerEdit": {
+      "x": 625,
+      "y": 457
+    },
+    "GUIEscMenu.m_btnWiki": {
+      "x": 307,
+      "y": 252
+    },
+    "GUIEscMenu.m_btnZomboid": {
+      "x": 773,
+      "y": 591
+    },
+    "GUIEscMenu.m_sprBugsBG": {
+      "x": 419,
+      "y": 591
+    },
+    "GUIEscMenu.m_sprCredits": {
+      "x": 680,
+      "y": 384
+    },
+    "GUIEscMenu.m_sprDialogBG": {
+      "x": 605,
+      "y": 349
+    },
+    "GUIEscMenu.m_sprDialogBG.size": {
+      "x": 150,
+      "y": 70
+    },
+    "GUIEscMenu.m_sprHelpCur": {
+      "x": 827,
+      "y": 169
+    },
+    "GUIEscMenu.m_sprHelpLClick": {
+      "x": 521,
+      "y": 167
+    },
+    "GUIEscMenu.m_sprHelpL2Click": {
+      "x": 515,
+      "y": 333
+    },
+    "GUIEscMenu.m_sprHelpPlayer": {
+      "x": 281,
+      "y": 420
+    },
+    "GUIEscMenu.m_sprHelpRClick": {
+      "x": 893,
+      "y": 359
+    },
+    "GUIEscMenu.m_sprHelpSLClick": {
+      "x": 516,
+      "y": 471
+    },
+    "GUIEscMenu.m_sprHelpSpace": {
+      "x": 657,
+      "y": 583
+    },
+    "GUIEscMenu.m_sprHelpWASD": {
+      "x": 824,
+      "y": 243
+    },
+    "GUIEscMenu.m_sprInstr": {
+      "x": 280,
+      "y": 159
+    },
+    "GUIEscMenu.m_sprSaveGameWarning": {
+      "x": 747,
+      "y": 175
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.MoreInfo": {
+      "x": 795,
+      "y": 438
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.Retry": {
+      "x": 865,
+      "y": 438
+    },
+    "GUIEscMenu.m_sprSparkle": {
+      "x": 1001,
+      "y": 527
+    },
+    "GUIEscMenu.m_sprTitle": {
+      "x": 298,
+      "y": 175
+    },
+    "GUIEscMenu.m_sprTitleGrass1": {
+      "x": 280,
+      "y": 385
+    },
+    "GUIEscMenu.m_sprTitleIslands1": {
+      "x": 280,
+      "y": 462
+    },
+    "GUIEscMenu.m_sprTitleMid1": {
+      "x": 280,
+      "y": 520
+    },
+    "GUIEscMenu.m_sprTitleMtns1": {
+      "x": 280,
+      "y": 380
+    },
+    "GUIEscMenu.m_sprTitleTrees1": {
+      "x": 280,
+      "y": 282
+    },
+    "GUIEscMenu.m_txtConfirm": {
+      "x": 605,
+      "y": 363
+    },
+    "GUIEscMenu.m_txtConfirm.width": 150,
+    "GUIEscMenu.m_txtCopyright": {
+      "x": 542,
+      "y": 571
+    },
+    "GUIEscMenu.m_txtCopyright.width": 276,
+    "GUIEscMenu.m_txtLoadingGame": {
+      "x": 616,
+      "y": 219
+    },
+    "GUIEscMenu.m_txtLoadingGame.width": 375,
+    "GUIEscMenu.m_txtMasterVolName.width": 74,
+    "GUIEscMenu.m_txtFPSName": {
+      "x": 836,
+      "y": 345
+    },
+    "GUIEscMenu.m_txtFPSValue": {
+      "x": 920,
+      "y": 345
+    },
+    "GUIEscMenu.m_txtMasterVolName": {
+      "x": 822,
+      "y": 221
+    },
+    "GUIEscMenu.m_txtMasterVolValue": {
+      "x": 920,
+      "y": 221
+    },
+    "GUIEscMenu.m_txtMusicVolName": {
+      "x": 826,
+      "y": 257
+    },
+    "GUIEscMenu.m_txtMusicVolValue": {
+      "x": 920,
+      "y": 257
+    },
+    "GUIEscMenu.m_txtSoundVolName": {
+      "x": 824,
+      "y": 293
+    },
+    "GUIEscMenu.m_txtSoundVolValue": {
+      "x": 920,
+      "y": 293
+    },
+    "GUIEscMenu.m_txtVersion": {
+      "x": 445,
+      "y": 338
+    },
+    "GUIEscMenu.m_txtVersion.width": 140,
+    "GUIEscMenu.txtCreditNames": {
+      "x": 617,
+      "y": 286
+    },
+    "GUIEscMenu.txtCreditNames.width": 278,
+    "GUIEscMenu.txtCreditRoles": {
+      "x": 402,
+      "y": 286
+    },
+    "GUIEscMenu.txtCreditRoles.width": 200,
+    "GUIEscMenu.UI.Zoom": 1,
+    "GUIEscMenu.m_sprCredits.Instr": {
+      "x": 862,
+      "y": 383
+    },
+    "GUIInventory.Backpack": {
+      "x": 700,
+      "y": 192
+    },
+    "GUIInventory.Backpack.Cap": {
+      "x": 764,
+      "y": 163
+    },
+    "GUIInventory.Body": {
+      "x": 511,
+      "y": 220
+    },
+    "GUIInventory.Body.CapBelt": {
+      "x": 553,
+      "y": 397
+    },
+    "GUIInventory.Body.CapLeftShoulder": {
+      "x": 653,
+      "y": 163
+    },
+    "GUIInventory.Body.CapLegs": {
+      "x": 553,
+      "y": 447
+    },
+    "GUIInventory.Body.CapRightShoulder": {
+      "x": 553,
+      "y": 207
+    },
+    "GUIInventory.Body.CapTorso": {
+      "x": 553,
+      "y": 290
+    },
+    "GUIInventory.btnCraftAvail": {
+      "x": 422,
+      "y": 162
+    },
+    "GUIInventory.btnCraftConfirm": {
+      "x": 817,
+      "y": 309
+    },
+    "GUIInventory.btnCraftRecipes": {
+      "x": 347,
+      "y": 162
+    },
+    "GUIInventory.btnEncConfirm": {
+      "x": 879,
+      "y": 376
+    },
+    "GUIInventory.btnNextCraft": {
+      "x": 552,
+      "y": 177
+    },
+    "GUIInventory.btnNextYield": {
+      "x": 880,
+      "y": 309
+    },
+    "GUIInventory.btnPrevCraft": {
+      "x": 552,
+      "y": 203
+    },
+    "GUIInventory.btnPrevYield": {
+      "x": 791,
+      "y": 309
+    },
+    "GUIInventory.btnSkillsConfirm": {
+      "x": 650,
+      "y": 301
+    },
+    "GUIInventory.btnSkillsRandom": {
+      "x": 650,
+      "y": 337
+    },
+    "GUIInventory.grpAvailCampSlot.Cap": {
+      "x": 934,
+      "y": 197
+    },
+    "GUIInventory.grpAvailCraftItemsSlot.Cap": {
+      "x": 350,
+      "y": 180
+    },
+    "GUIInventory.grpAvailEncounterSlot.Cap": {
+      "x": 345,
+      "y": 348
+    },
+    "GUIInventory.grpAvailSkillSlot.Cap": {
+      "x": 345,
+      "y": 176
+    },
+    "GUIInventory.grpAvailTraitSlot.Cap": {
+      "x": 345,
+      "y": 360
+    },
+    "GUIInventory.grpCampAlertness": {
+      "x": 826,
+      "y": 202
+    },
+    "GUIInventory.grpCampConcealment": {
+      "x": 826,
+      "y": 171
+    },
+    "GUIInventory.grpCampHealRate": {
+      "x": 746,
+      "y": 171
+    },
+    "GUIInventory.grpCampShelter": {
+      "x": 666,
+      "y": 202
+    },
+    "GUIInventory.grpCampSleepQuality": {
+      "x": 746,
+      "y": 202
+    },
+    "GUIInventory.grpCampSlot": {
+      "x": 567,
+      "y": 206
+    },
+    "GUIInventory.grpCampSlot.Cap": {
+      "x": 567,
+      "y": 239
+    },
+    "GUIInventory.grpCraftingIngredientsSlot.Cap": {
+      "x": 671,
+      "y": 177
+    },
+    "GUIInventory.grpCraftingYieldSlot.Cap": {
+      "x": 671,
+      "y": 377
+    },
+    "GUIInventory.grpEncounterSlot": {
+      "x": 475,
+      "y": 250
+    },
+    "GUIInventory.grpEncounterSlot.Cap": {
+      "x": 573,
+      "y": 348
+    },
+    "GUIInventory.grpEncounterSlot.zoom": 1,
+    "GUIInventory.grpGroundSlot.Cap": {
+      "x": 347,
+      "y": 179
+    },
+    "GUIInventory.grpHealthBlood": {
+      "x": 877,
+      "y": 413
+    },
+    "GUIInventory.grpHealthInfection": {
+      "x": 877,
+      "y": 443
+    },
+    "GUIInventory.grpHealthPain": {
+      "x": 877,
+      "y": 473
+    },
+    "GUIInventory.grpScavengeAccident": {
+      "x": 438,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeCreature": {
+      "x": 518,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeLoot": {
+      "x": 358,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeLoot.size": 110,
+    "GUIInventory.grpVehicleSlot": {
+      "x": 838,
+      "y": 205
+    },
+    "GUIInventory.grpVehicleSlot.Cap": {
+      "x": 557,
+      "y": 269
+    },
+    "GUIInventory.HoldLeft": {
+      "x": 719,
+      "y": 398
+    },
+    "GUIInventory.HoldLeft.Cap": {
+      "x": 764,
+      "y": 374
+    },
+    "GUIInventory.HoldRight": {
+      "x": 719,
+      "y": 293
+    },
+    "GUIInventory.HoldRight.Cap": {
+      "x": 764,
+      "y": 269
+    },
+    "GUIInventory.Neck": {
+      "x": 602,
+      "y": 161
+    },
+    "GUIInventory.QuickRecipe.size": {
+      "x": 200,
+      "y": 18
+    },
+    "GUIInventory.Skills": {
+      "x": 772,
+      "y": 176
+    },
+    "GUIInventory.sprBG": {
+      "x": 343,
+      "y": 159
+    },
+    "GUIInventory.sprBG.size": {
+      "x": 674,
+      "y": 344
+    },
+    "GUIInventory.sprCraftArrowDown": {
+      "x": 831,
+      "y": 342
+    },
+    "GUIInventory.sprCraftArrowRight": {
+      "x": 599,
+      "y": 218
+    },
+    "GUIInventory.sprSkillArrowRight": {
+      "x": 670,
+      "y": 189
+    },
+    "GUIInventory.sprTraitArrowRight": {
+      "x": 670,
+      "y": 380
+    },
+    "GUIInventory.sprCraftCapBG": {
+      "x": 347,
+      "y": 177
+    },
+    "GUIInventory.sprCraftCapBG.image": "GUICraftCapBG.png",
+    "GUIInventory.sprEncounter.size": {
+      "x": 260,
+      "y": 180
+    },
+    "GUIInventory.sprYieldCapBG": {
+      "x": 668,
+      "y": 374
+    },
+    "GUIInventory.Traits": {
+      "x": 772,
+      "y": 360
+    },
+    "GUIInventory.txtAvailCamp": {
+      "x": 943,
+      "y": 173
+    },
+    "GUIInventory.txtAvailCamp.size": 60,
+    "GUIInventory.txtCamp": {
+      "x": 567,
+      "y": 182
+    },
+    "GUIInventory.txtCamp.size": 130,
+    "GUIInventory.txtCondStatsWarning": {
+      "x": 879,
+      "y": 415
+    },
+    "GUIInventory.txtCondStatsWarning.size": 130,
+    "GUIInventory.txtCondTitle": {
+      "x": 879,
+      "y": 161
+    },
+    "GUIInventory.txtCraftMoves": {
+      "x": 783,
+      "y": 313
+    },
+    "GUIInventory.txtCraftMoves.size": 130,
+    "GUIInventory.txtCraIngredients": {
+      "x": 671,
+      "y": 163
+    },
+    "GUIInventory.txtCraIngredients.size": 220,
+    "GUIInventory.txtCraYield": {
+      "x": 666,
+      "y": 362
+    },
+    "GUIInventory.txtCraYield.size": 330,
+    "GUIInventory.txtEncAvail": {
+      "x": 343,
+      "y": 468
+    },
+    "GUIInventory.txtEncAvail.size": 220,
+    "GUIInventory.txtEncounter": {
+      "x": 606,
+      "y": 161
+    },
+    "GUIInventory.txtEncounter.size": 409,
+    "GUIInventory.txtEncResponse": {
+      "x": 796,
+      "y": 347
+    },
+    "GUIInventory.txtEncResponse.size": 218,
+    "GUIInventory.txtEncResponseLabel": {
+      "x": 574,
+      "y": 468
+    },
+    "GUIInventory.txtEncResponseLabel.size": 220,
+    "GUIInventory.txtGroundAvail": {
+      "x": 343,
+      "y": 161
+    },
+    "GUIInventory.txtSkillSpace1": {
+      "x": 771,
+      "y": 161
+    },
+    "GUIInventory.txtSkillSpace1.size": 90,
+    "GUIInventory.txtSkillTotal": {
+      "x": 645,
+      "y": 244
+    },
+    "GUIInventory.txtSklAvail": {
+      "x": 343,
+      "y": 161
+    },
+    "GUIInventory.txtSklAvail.size": 240,
+    "GUIInventory.txtTraitAvail": {
+      "x": 343,
+      "y": 344
+    },
+    "GUIInventory.txtTraitAvail.size": 240,
+    "GUIInventory.txtTraitInstruct": {
+      "x": 595,
+      "y": 429
+    },
+    "GUIInventory.txtTraitInstruct.size": 173,
+    "GUIInventory.txtTraitSlot1": {
+      "x": 771,
+      "y": 344
+    },
+    "GUIInventory.txtTraitSlot1.size": 80,
+    "height": 450,
+    "Item.zoom": 1,
+    "Minimap": {
+      "x": 343,
+      "y": 159
+    },
+    "Minimap.size": {
+      "x": 674,
+      "y": 344
+    },
+    "Minimap.zoom": 1,
+    "nBodyFontColor": 16777215,
+    "nBodyFontShadowColor": 4278190080,
+    "nBodyFontSize": 16,
+    "nLabelFontSize": 16,
+    "nTinyFontSize": 16,
+    "offset": {
+      "x": 280,
+      "y": 159
+    },
+    "PlayState.btnAmodeDn": {
+      "x": 880,
+      "y": 591
+    },
+    "PlayState.btnAmodeUp": {
+      "x": 880,
+      "y": 568
+    },
+    "PlayState.btnItems": {
+      "x": 1017,
+      "y": 318
+    },
+    "PlayState.btnMainMap": {
+      "x": 280,
+      "y": 409
+    },
+    "PlayState.btnWait": {
+      "x": 1017,
+      "y": 159
+    },
+    "PlayState.camMsg": {
+      "x": 343,
+      "y": 503
+    },
+    "PlayState.camMsg.btnFont": {
+      "x": 518,
+      "y": 21
+    },
+    "PlayState.camMsg.btnExpand": {
+      "x": 518,
+      "y": 4
+    },
+    "PlayState.camMsg.maxheight": 260,
+    "PlayState.camMsg.minheight": 106,
+    "PlayState.camMsg.width": 537,
+    "PlayState.grpAttackMode.zoom": 1,
+    "PlayState.grpAttackMode.ChargeHeight": 450,
+    "PlayState.GUIMessageWindow.m_sprBG.bigimage": "GUIMessageFrameBig.png",
+    "PlayState.m_txtLoadMessage": {
+      "x": 480,
+      "y": 359
+    },
+    "PlayState.sprAttackModeBG": {
+      "x": 880,
+      "y": 503
+    },
+    "PlayState.sprAttackModeBG.image": "AModeFrame.png",
+    "PlayState.sprAttackModeChargeOffset": 4,
+    "PlayState.sprCorner": {
+      "x": 880,
+      "y": 503
+    },
+    "PlayState.txtAttackMode": {
+      "x": 904,
+      "y": 504
+    },
+    "PlayState.txtAttackMode.width": 200,
+    "PlayState.txtAttackModeCharges": {
+      "x": 856,
+      "y": 593
+    },
+    "PlayState.txtAttackModeCharges.width": 24,
+    "PlayState.txtHexInfo": {
+      "x": 343,
+      "y": 503
+    },
+    "PlayState.txtHexInfo.width": 200,
+    "PlayState.txtMovesLeftReserve": {
+      "x": -25,
+      "y": 4
+    },
+    "strAlignMode": "",
+    "strBodyFontName": "pixeltiny",
+    "strLabelFontName": "pixeltiny",
+    "strScaleMode": "noScale",
+    "strTinyFontName": "pixeltiny",
+    "TextPopUp.width": 160,
+    "WeatherNode": {
+      "x": 976,
+      "y": 159
+    },
+    "width": 800,
+    "zoom": 2
+  },
+  {
+    "EndState.m_btnPlay": {
+      "x": 412,
+      "y": 455
+    },
+    "EndState.m_btnClipboard": {
+      "x": 442,
+      "y": 515
+    },
+    "EndState.sprPlayer": {
+      "x": 375,
+      "y": 347
+    },
+    "GameOverState.m_btnPlay": {
+      "x": 350,
+      "y": 291
+    },
+    "GameOverState.m_btnClipboard": {
+      "x": 380,
+      "y": 351
+    },
+    "GameOverState.sprGameOver": {
+      "x": 330,
+      "y": 187
+    },
+    "GameOverState.sprPlayer": {
+      "x": 570,
+      "y": 177
+    },
+    "GameOverState.txtConds": {
+      "x": 822,
+      "y": 169
+    },
+    "GameOverState.txtConds.width": 254,
+    "GameOverState.txtLog": {
+      "x": 552,
+      "y": 384
+    },
+    "GameOverState.txtLog.width": 254,
+    "GameOverState.txtStats": {
+      "x": 552,
+      "y": 299
+    },
+    "GameOverState.txtStats.width": 254,
+    "GUIBattleScreen.btnNextEnemy": {
+      "x": 796,
+      "y": 237
+    },
+    "GUIBattleScreen.btnPrevEnemy": {
+      "x": 778,
+      "y": 237
+    },
+    "GUIBattleScreen.NumLines": 5,
+    "GUIBattleScreen.sprEnemy": {
+      "x": 745,
+      "y": 159
+    },
+    "GUIBattleScreen.sprEnemyMove": {
+      "x": 891,
+      "y": 162
+    },
+    "GUIBattleScreen.sprEnemyNext": {
+      "x": 768,
+      "y": 149
+    },
+    "GUIBattleScreen.sprEnemyPanel": {
+      "x": 756,
+      "y": 159
+    },
+    "GUIBattleScreen.sprEnemyPrev": {
+      "x": 724,
+      "y": 149
+    },
+    "GUIBattleScreen.sprEnemyTarget": {
+      "x": 932,
+      "y": 159
+    },
+    "GUIBattleScreen.sprHex": {
+      "x": 629,
+      "y": 162
+    },
+    "GUIBattleScreen.sprPlayerImg": {
+      "x": 324,
+      "y": 159
+    },
+    "GUIBattleScreen.sprPlayerMoveImg": {
+      "x": 460,
+      "y": 162
+    },
+    "GUIBattleScreen.sprPlayerPanel": {
+      "x": 343,
+      "y": 159
+    },
+    "GUIBattleScreen.sprPlayerPanel.image": "GUIBattlePanel.png",
+    "GUIBattleScreen.sprPlayerTargetImg": {
+      "x": 510,
+      "y": 159
+    },
+    "GUIBattleScreen.txtEnemyFields": {
+      "x": 833,
+      "y": 162
+    },
+    "GUIBattleScreen.txtEnemyFields.width": 58,
+    "GUIBattleScreen.txtEnemyFields2": {
+      "x": 765,
+      "y": 261
+    },
+    "GUIBattleScreen.txtEnemyFields2.width": 132,
+    "GUIBattleScreen.txtEnemyName": {
+      "x": 756,
+      "y": 219
+    },
+    "GUIBattleScreen.txtEnemyName.width": 78,
+    "GUIBattleScreen.txtEnemyVals": {
+      "x": 893,
+      "y": 162
+    },
+    "GUIBattleScreen.txtEnemyVals.width": 122,
+    "GUIBattleScreen.txtEnemyVals2": {
+      "x": 825,
+      "y": 261
+    },
+    "GUIBattleScreen.txtEnemyVals2.width": 114,
+    "GUIBattleScreen.txtEnemyVs": {
+      "x": 939,
+      "y": 162
+    },
+    "GUIBattleScreen.txtHexFields": {
+      "x": 614,
+      "y": 246
+    },
+    "GUIBattleScreen.txtHexFields.width": 83,
+    "GUIBattleScreen.txtHexVals": {
+      "x": 676,
+      "y": 246
+    },
+    "GUIBattleScreen.txtHexVals.width": 80,
+    "GUIBattleScreen.txtPlayerFields": {
+      "x": 402,
+      "y": 162
+    },
+    "GUIBattleScreen.txtPlayerFields.width": 58,
+    "GUIBattleScreen.txtPlayerFields2": {
+      "x": 352,
+      "y": 261
+    },
+    "GUIBattleScreen.txtPlayerFields2.width": 132,
+    "GUIBattleScreen.txtPlayerName": {
+      "x": 345,
+      "y": 219
+    },
+    "GUIBattleScreen.txtPlayerName.width": 54,
+    "GUIBattleScreen.txtPlayerVals": {
+      "x": 462,
+      "y": 162
+    },
+    "GUIBattleScreen.txtPlayerVals.width": 122,
+    "GUIBattleScreen.txtPlayerVals2": {
+      "x": 413,
+      "y": 261
+    },
+    "GUIBattleScreen.txtPlayerVals2.width": 114,
+    "GUIBattleScreen.txtPlayerVs": {
+      "x": 505,
+      "y": 162
+    },
+    "GUIBattleScreen.WeatherNode": {
+      "x": 715,
+      "y": 159
+    },
+    "GUIBattleScreen.zoom": 1,
+    "GUIEscMenu.m_btn1024": {
+      "x": 618,
+      "y": 266
+    },
+    "GUIEscMenu.m_btn1360": {
+      "x": 618,
+      "y": 292
+    },
+    "GUIEscMenu.m_btn1600": {
+      "x": 618,
+      "y": 294
+    },
+    "GUIEscMenu.m_btn2400": {
+      "x": 618,
+      "y": 320
+    },
+    "GUIEscMenu.m_btn800": {
+      "x": 618,
+      "y": 240
+    },
+    "GUIEscMenu.m_btnAUTO": {
+      "x": 618,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnAutosave": {
+      "x": 794,
+      "y": 480
+    },
+    "GUIEscMenu.m_btnBBG": {
+      "x": 885,
+      "y": 506
+    },
+    "GUIEscMenu.m_btnCancel": {
+      "x": 688,
+      "y": 389
+    },
+    "GUIEscMenu.m_btnCredits": {
+      "x": 639,
+      "y": 423
+    },
+    "GUIEscMenu.m_btnExit": {
+      "x": 609,
+      "y": 295
+    },
+    "GUIEscMenu.m_btnFilter": {
+      "x": 618,
+      "y": 506
+    },
+    "GUIEscMenu.m_btnFPSDn": {
+      "x": 794,
+      "y": 338
+    },
+    "GUIEscMenu.m_btnFPSUp": {
+      "x": 894,
+      "y": 338
+    },
+    "GUIEscMenu.m_btnFullscreen": {
+      "x": 618,
+      "y": 480
+    },
+    "GUIEscMenu.m_btnGreenlight": {
+      "x": 280,
+      "y": 591
+    },
+    "GUIEscMenu.m_btnInstr": {
+      "x": 639,
+      "y": 397
+    },
+    "GUIEscMenu.m_btnLoad": {
+      "x": 609,
+      "y": 175
+    },
+    "GUIEscMenu.m_btnMain": {
+      "x": 335,
+      "y": 323
+    },
+    "GUIEscMenu.m_btnManual": {
+      "x": 307,
+      "y": 187
+    },
+    "GUIEscMenu.m_btnMasterDn": {
+      "x": 794,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnMasterUp": {
+      "x": 894,
+      "y": 214
+    },
+    "GUIEscMenu.m_btnMusicDn": {
+      "x": 794,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnMusicUp": {
+      "x": 894,
+      "y": 250
+    },
+    "GUIEscMenu.m_btnMute": {
+      "x": 990,
+      "y": 170
+    },
+    "GUIEscMenu.m_btnOptions": {
+      "x": 639,
+      "y": 371
+    },
+    "GUIEscMenu.m_btnOK": {
+      "x": 609,
+      "y": 389
+    },
+    "GUIEscMenu.m_btnPlay": {
+      "x": 609,
+      "y": 244
+    },
+    "GUIEscMenu.m_btnReset": {
+      "x": 639,
+      "y": 397
+    },
+    "GUIEscMenu.m_btnSoundDn": {
+      "x": 794,
+      "y": 286
+    },
+    "GUIEscMenu.m_btnSoundUp": {
+      "x": 894,
+      "y": 286
+    },
+    "GUIEscMenu.m_btnStretch": {
+      "x": 618,
+      "y": 532
+    },
+    "GUIEscMenu.m_btnTerEdit": {
+      "x": 625,
+      "y": 457
+    },
+    "GUIEscMenu.m_btnWiki": {
+      "x": 307,
+      "y": 252
+    },
+    "GUIEscMenu.m_btnZomboid": {
+      "x": 773,
+      "y": 591
+    },
+    "GUIEscMenu.m_sprBugsBG": {
+      "x": 419,
+      "y": 591
+    },
+    "GUIEscMenu.m_sprCredits": {
+      "x": 680,
+      "y": 384
+    },
+    "GUIEscMenu.m_sprDialogBG": {
+      "x": 605,
+      "y": 349
+    },
+    "GUIEscMenu.m_sprDialogBG.size": {
+      "x": 150,
+      "y": 70
+    },
+    "GUIEscMenu.m_sprHelpCur": {
+      "x": 827,
+      "y": 169
+    },
+    "GUIEscMenu.m_sprHelpLClick": {
+      "x": 521,
+      "y": 167
+    },
+    "GUIEscMenu.m_sprHelpL2Click": {
+      "x": 515,
+      "y": 333
+    },
+    "GUIEscMenu.m_sprHelpPlayer": {
+      "x": 281,
+      "y": 420
+    },
+    "GUIEscMenu.m_sprHelpRClick": {
+      "x": 893,
+      "y": 359
+    },
+    "GUIEscMenu.m_sprHelpSLClick": {
+      "x": 516,
+      "y": 471
+    },
+    "GUIEscMenu.m_sprHelpSpace": {
+      "x": 657,
+      "y": 583
+    },
+    "GUIEscMenu.m_sprHelpWASD": {
+      "x": 824,
+      "y": 243
+    },
+    "GUIEscMenu.m_sprInstr": {
+      "x": 280,
+      "y": 159
+    },
+    "GUIEscMenu.m_sprSaveGameWarning": {
+      "x": 747,
+      "y": 175
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.MoreInfo": {
+      "x": 795,
+      "y": 438
+    },
+    "GUIEscMenu.m_sprSaveGameWarning.Retry": {
+      "x": 865,
+      "y": 438
+    },
+    "GUIEscMenu.m_sprSparkle": {
+      "x": 1001,
+      "y": 527
+    },
+    "GUIEscMenu.m_sprTitle": {
+      "x": 298,
+      "y": 175
+    },
+    "GUIEscMenu.m_sprTitleGrass1": {
+      "x": 280,
+      "y": 385
+    },
+    "GUIEscMenu.m_sprTitleIslands1": {
+      "x": 280,
+      "y": 462
+    },
+    "GUIEscMenu.m_sprTitleMid1": {
+      "x": 280,
+      "y": 520
+    },
+    "GUIEscMenu.m_sprTitleMtns1": {
+      "x": 280,
+      "y": 380
+    },
+    "GUIEscMenu.m_sprTitleTrees1": {
+      "x": 280,
+      "y": 282
+    },
+    "GUIEscMenu.m_txtConfirm": {
+      "x": 605,
+      "y": 363
+    },
+    "GUIEscMenu.m_txtConfirm.width": 150,
+    "GUIEscMenu.m_txtCopyright": {
+      "x": 542,
+      "y": 571
+    },
+    "GUIEscMenu.m_txtCopyright.width": 276,
+    "GUIEscMenu.m_txtLoadingGame": {
+      "x": 616,
+      "y": 219
+    },
+    "GUIEscMenu.m_txtLoadingGame.width": 375,
+    "GUIEscMenu.m_txtMasterVolName.width": 74,
+    "GUIEscMenu.m_txtFPSName": {
+      "x": 836,
+      "y": 345
+    },
+    "GUIEscMenu.m_txtFPSValue": {
+      "x": 920,
+      "y": 345
+    },
+    "GUIEscMenu.m_txtMasterVolName": {
+      "x": 822,
+      "y": 221
+    },
+    "GUIEscMenu.m_txtMasterVolValue": {
+      "x": 920,
+      "y": 221
+    },
+    "GUIEscMenu.m_txtMusicVolName": {
+      "x": 826,
+      "y": 257
+    },
+    "GUIEscMenu.m_txtMusicVolValue": {
+      "x": 920,
+      "y": 257
+    },
+    "GUIEscMenu.m_txtSoundVolName": {
+      "x": 824,
+      "y": 293
+    },
+    "GUIEscMenu.m_txtSoundVolValue": {
+      "x": 920,
+      "y": 293
+    },
+    "GUIEscMenu.m_txtVersion": {
+      "x": 445,
+      "y": 338
+    },
+    "GUIEscMenu.m_txtVersion.width": 140,
+    "GUIEscMenu.txtCreditNames": {
+      "x": 617,
+      "y": 286
+    },
+    "GUIEscMenu.txtCreditNames.width": 278,
+    "GUIEscMenu.txtCreditRoles": {
+      "x": 402,
+      "y": 286
+    },
+    "GUIEscMenu.txtCreditRoles.width": 200,
+    "GUIEscMenu.UI.Zoom": 1,
+    "GUIEscMenu.m_sprCredits.Instr": {
+      "x": 862,
+      "y": 383
+    },
+    "GUIInventory.Backpack": {
+      "x": 700,
+      "y": 192
+    },
+    "GUIInventory.Backpack.Cap": {
+      "x": 764,
+      "y": 163
+    },
+    "GUIInventory.Body": {
+      "x": 511,
+      "y": 220
+    },
+    "GUIInventory.Body.CapBelt": {
+      "x": 553,
+      "y": 397
+    },
+    "GUIInventory.Body.CapLeftShoulder": {
+      "x": 653,
+      "y": 163
+    },
+    "GUIInventory.Body.CapLegs": {
+      "x": 553,
+      "y": 447
+    },
+    "GUIInventory.Body.CapRightShoulder": {
+      "x": 553,
+      "y": 207
+    },
+    "GUIInventory.Body.CapTorso": {
+      "x": 553,
+      "y": 290
+    },
+    "GUIInventory.btnCraftAvail": {
+      "x": 422,
+      "y": 162
+    },
+    "GUIInventory.btnCraftConfirm": {
+      "x": 817,
+      "y": 309
+    },
+    "GUIInventory.btnCraftRecipes": {
+      "x": 347,
+      "y": 162
+    },
+    "GUIInventory.btnEncConfirm": {
+      "x": 879,
+      "y": 376
+    },
+    "GUIInventory.btnNextCraft": {
+      "x": 552,
+      "y": 177
+    },
+    "GUIInventory.btnNextYield": {
+      "x": 880,
+      "y": 309
+    },
+    "GUIInventory.btnPrevCraft": {
+      "x": 552,
+      "y": 203
+    },
+    "GUIInventory.btnPrevYield": {
+      "x": 791,
+      "y": 309
+    },
+    "GUIInventory.btnSkillsConfirm": {
+      "x": 650,
+      "y": 301
+    },
+    "GUIInventory.btnSkillsRandom": {
+      "x": 650,
+      "y": 337
+    },
+    "GUIInventory.grpAvailCampSlot.Cap": {
+      "x": 934,
+      "y": 197
+    },
+    "GUIInventory.grpAvailCraftItemsSlot.Cap": {
+      "x": 350,
+      "y": 180
+    },
+    "GUIInventory.grpAvailEncounterSlot.Cap": {
+      "x": 345,
+      "y": 348
+    },
+    "GUIInventory.grpAvailSkillSlot.Cap": {
+      "x": 345,
+      "y": 176
+    },
+    "GUIInventory.grpAvailTraitSlot.Cap": {
+      "x": 345,
+      "y": 360
+    },
+    "GUIInventory.grpCampAlertness": {
+      "x": 826,
+      "y": 202
+    },
+    "GUIInventory.grpCampConcealment": {
+      "x": 826,
+      "y": 171
+    },
+    "GUIInventory.grpCampHealRate": {
+      "x": 746,
+      "y": 171
+    },
+    "GUIInventory.grpCampShelter": {
+      "x": 666,
+      "y": 202
+    },
+    "GUIInventory.grpCampSleepQuality": {
+      "x": 746,
+      "y": 202
+    },
+    "GUIInventory.grpCampSlot": {
+      "x": 567,
+      "y": 206
+    },
+    "GUIInventory.grpCampSlot.Cap": {
+      "x": 567,
+      "y": 239
+    },
+    "GUIInventory.grpCraftingIngredientsSlot.Cap": {
+      "x": 671,
+      "y": 177
+    },
+    "GUIInventory.grpCraftingYieldSlot.Cap": {
+      "x": 671,
+      "y": 377
+    },
+    "GUIInventory.grpEncounterSlot": {
+      "x": 475,
+      "y": 250
+    },
+    "GUIInventory.grpEncounterSlot.Cap": {
+      "x": 573,
+      "y": 348
+    },
+    "GUIInventory.grpEncounterSlot.zoom": 1,
+    "GUIInventory.grpGroundSlot.Cap": {
+      "x": 347,
+      "y": 179
+    },
+    "GUIInventory.grpHealthBlood": {
+      "x": 877,
+      "y": 413
+    },
+    "GUIInventory.grpHealthInfection": {
+      "x": 877,
+      "y": 443
+    },
+    "GUIInventory.grpHealthPain": {
+      "x": 877,
+      "y": 473
+    },
+    "GUIInventory.grpScavengeAccident": {
+      "x": 438,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeCreature": {
+      "x": 518,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeLoot": {
+      "x": 358,
+      "y": 289
+    },
+    "GUIInventory.grpScavengeLoot.size": 110,
+    "GUIInventory.grpVehicleSlot": {
+      "x": 838,
+      "y": 205
+    },
+    "GUIInventory.grpVehicleSlot.Cap": {
+      "x": 557,
+      "y": 269
+    },
+    "GUIInventory.HoldLeft": {
+      "x": 719,
+      "y": 398
+    },
+    "GUIInventory.HoldLeft.Cap": {
+      "x": 764,
+      "y": 374
+    },
+    "GUIInventory.HoldRight": {
+      "x": 719,
+      "y": 293
+    },
+    "GUIInventory.HoldRight.Cap": {
+      "x": 764,
+      "y": 269
+    },
+    "GUIInventory.Neck": {
+      "x": 602,
+      "y": 161
+    },
+    "GUIInventory.QuickRecipe.size": {
+      "x": 200,
+      "y": 18
+    },
+    "GUIInventory.Skills": {
+      "x": 772,
+      "y": 176
+    },
+    "GUIInventory.sprBG": {
+      "x": 343,
+      "y": 159
+    },
+    "GUIInventory.sprBG.size": {
+      "x": 674,
+      "y": 344
+    },
+    "GUIInventory.sprCraftArrowDown": {
+      "x": 831,
+      "y": 342
+    },
+    "GUIInventory.sprCraftArrowRight": {
+      "x": 599,
+      "y": 218
+    },
+    "GUIInventory.sprSkillArrowRight": {
+      "x": 670,
+      "y": 189
+    },
+    "GUIInventory.sprTraitArrowRight": {
+      "x": 670,
+      "y": 380
+    },
+    "GUIInventory.sprCraftCapBG": {
+      "x": 347,
+      "y": 177
+    },
+    "GUIInventory.sprCraftCapBG.image": "GUICraftCapBG.png",
+    "GUIInventory.sprEncounter.size": {
+      "x": 260,
+      "y": 180
+    },
+    "GUIInventory.sprYieldCapBG": {
+      "x": 668,
+      "y": 374
+    },
+    "GUIInventory.Traits": {
+      "x": 772,
+      "y": 360
+    },
+    "GUIInventory.txtAvailCamp": {
+      "x": 943,
+      "y": 173
+    },
+    "GUIInventory.txtAvailCamp.size": 60,
+    "GUIInventory.txtCamp": {
+      "x": 567,
+      "y": 182
+    },
+    "GUIInventory.txtCamp.size": 130,
+    "GUIInventory.txtCondStatsWarning": {
+      "x": 879,
+      "y": 415
+    },
+    "GUIInventory.txtCondStatsWarning.size": 130,
+    "GUIInventory.txtCondTitle": {
+      "x": 879,
+      "y": 161
+    },
+    "GUIInventory.txtCraftMoves": {
+      "x": 783,
+      "y": 313
+    },
+    "GUIInventory.txtCraftMoves.size": 130,
+    "GUIInventory.txtCraIngredients": {
+      "x": 671,
+      "y": 163
+    },
+    "GUIInventory.txtCraIngredients.size": 220,
+    "GUIInventory.txtCraYield": {
+      "x": 666,
+      "y": 362
+    },
+    "GUIInventory.txtCraYield.size": 330,
+    "GUIInventory.txtEncAvail": {
+      "x": 343,
+      "y": 468
+    },
+    "GUIInventory.txtEncAvail.size": 220,
+    "GUIInventory.txtEncounter": {
+      "x": 606,
+      "y": 161
+    },
+    "GUIInventory.txtEncounter.size": 409,
+    "GUIInventory.txtEncResponse": {
+      "x": 796,
+      "y": 347
+    },
+    "GUIInventory.txtEncResponse.size": 218,
+    "GUIInventory.txtEncResponseLabel": {
+      "x": 574,
+      "y": 468
+    },
+    "GUIInventory.txtEncResponseLabel.size": 220,
+    "GUIInventory.txtGroundAvail": {
+      "x": 343,
+      "y": 161
+    },
+    "GUIInventory.txtSkillSpace1": {
+      "x": 771,
+      "y": 161
+    },
+    "GUIInventory.txtSkillSpace1.size": 90,
+    "GUIInventory.txtSkillTotal": {
+      "x": 645,
+      "y": 244
+    },
+    "GUIInventory.txtSklAvail": {
+      "x": 343,
+      "y": 161
+    },
+    "GUIInventory.txtSklAvail.size": 240,
+    "GUIInventory.txtTraitAvail": {
+      "x": 343,
+      "y": 344
+    },
+    "GUIInventory.txtTraitAvail.size": 240,
+    "GUIInventory.txtTraitInstruct": {
+      "x": 595,
+      "y": 429
+    },
+    "GUIInventory.txtTraitInstruct.size": 173,
+    "GUIInventory.txtTraitSlot1": {
+      "x": 771,
+      "y": 344
+    },
+    "GUIInventory.txtTraitSlot1.size": 80,
+    "height": 450,
+    "Item.zoom": 1,
+    "Minimap": {
+      "x": 343,
+      "y": 159
+    },
+    "Minimap.size": {
+      "x": 674,
+      "y": 344
+    },
+    "Minimap.zoom": 1,
+    "nBodyFontColor": 16777215,
+    "nBodyFontShadowColor": 4278190080,
+    "nBodyFontSize": 16,
+    "nLabelFontSize": 16,
+    "nTinyFontSize": 16,
+    "offset": {
+      "x": 280,
+      "y": 159
+    },
+    "PlayState.btnAmodeDn": {
+      "x": 880,
+      "y": 591
+    },
+    "PlayState.btnAmodeUp": {
+      "x": 880,
+      "y": 568
+    },
+    "PlayState.btnItems": {
+      "x": 1017,
+      "y": 318
+    },
+    "PlayState.btnMainMap": {
+      "x": 280,
+      "y": 409
+    },
+    "PlayState.btnWait": {
+      "x": 1017,
+      "y": 159
+    },
+    "PlayState.camMsg": {
+      "x": 343,
+      "y": 503
+    },
+    "PlayState.camMsg.btnFont": {
+      "x": 518,
+      "y": 21
+    },
+    "PlayState.camMsg.btnExpand": {
+      "x": 518,
+      "y": 4
+    },
+    "PlayState.camMsg.maxheight": 260,
+    "PlayState.camMsg.minheight": 106,
+    "PlayState.camMsg.width": 537,
+    "PlayState.grpAttackMode.zoom": 1,
+    "PlayState.grpAttackMode.ChargeHeight": 450,
+    "PlayState.GUIMessageWindow.m_sprBG.bigimage": "GUIMessageFrameBig.png",
+    "PlayState.m_txtLoadMessage": {
+      "x": 480,
+      "y": 359
+    },
+    "PlayState.sprAttackModeBG": {
+      "x": 880,
+      "y": 503
+    },
+    "PlayState.sprAttackModeBG.image": "AModeFrame.png",
+    "PlayState.sprAttackModeChargeOffset": 4,
+    "PlayState.sprCorner": {
+      "x": 880,
+      "y": 503
+    },
+    "PlayState.txtAttackMode": {
+      "x": 904,
+      "y": 504
+    },
+    "PlayState.txtAttackMode.width": 200,
+    "PlayState.txtAttackModeCharges": {
+      "x": 856,
+      "y": 593
+    },
+    "PlayState.txtAttackModeCharges.width": 24,
+    "PlayState.txtHexInfo": {
+      "x": 343,
+      "y": 503
+    },
+    "PlayState.txtHexInfo.width": 200,
+    "PlayState.txtMovesLeftReserve": {
+      "x": -25,
+      "y": 4
+    },
+    "strAlignMode": "",
+    "strBodyFontName": "pixeltiny",
+    "strLabelFontName": "pixeltiny",
+    "strScaleMode": "noScale",
+    "strTinyFontName": "pixeltiny",
+    "TextPopUp.width": 160,
+    "WeatherNode": {
+      "x": 976,
+      "y": 159
+    },
+    "width": 800,
+    "zoom": 3
+  }
+]

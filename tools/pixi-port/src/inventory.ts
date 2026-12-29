@@ -1,0 +1,1095 @@
+import type { ItemDef } from './game-data';
+
+// GUIInventorySlot.CapacityPixel = GUIValues.m_fItemZoom * 10; res2 has Item.zoom=2.
+export const ITEM_ZOOM = 2;
+export const CAPACITY_PIXEL = ITEM_ZOOM * 10; // 20 px per capacity cell at zoom 2
+
+export const GUIFIT_CANNOT_FIT = 0;
+export const GUIFIT_CAN_SOCKET_SWAP = 1;
+export const GUIFIT_CAN_FIT_SWAP = 2;
+export const GUIFIT_CAN_STACK_PARTIAL = 3;
+export const GUIFIT_CAN_SOCKET = 4;
+export const GUIFIT_CAN_STACK_FULL = 5;
+export const GUIFIT_CAN_FIT = 6;
+export const GUIFIT_CAN_FIT_SUB = 7;
+export const GUIFIT_CAN_SOCKET_PARTIAL = 8;
+
+// GUIInventory constructor slot creation order and stack allowances.
+export const INV_SLOT_ORDER = [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 17, 22, 23, 20, 21];
+
+export const SLOT_DEFS: Record<number, { name: string; allowances: number[]; carried: boolean; button: string; buttonOn: string }> = {
+    2: { name: 'LEFT SHOE', allowances: [1], carried: true, button: 'btn_inv_body_shoel.png', buttonOn: 'btn_inv_body_shoel_on.png' },
+    3: { name: 'RIGHT SHOE', allowances: [1], carried: true, button: 'btn_inv_body_shoer.png', buttonOn: 'btn_inv_body_shoer_on.png' },
+    4: { name: 'LEGS', allowances: [1], carried: true, button: 'btn_inv_body_legs.png', buttonOn: 'btn_inv_body_legs_on.png' },
+    5: { name: 'LEFT WRIST', allowances: [1], carried: true, button: 'btn_inv_body_wristl.png', buttonOn: 'btn_inv_body_wristl_on.png' },
+    6: { name: 'RIGHT WRIST', allowances: [1], carried: true, button: 'btn_inv_body_wristr.png', buttonOn: 'btn_inv_body_wristr_on.png' },
+    7: { name: 'LEFT HAND', allowances: [1], carried: true, button: 'btn_inv_body_handl.png', buttonOn: 'btn_inv_body_handl_on.png' },
+    8: { name: 'RIGHT HAND', allowances: [1], carried: true, button: 'btn_inv_body_handr.png', buttonOn: 'btn_inv_body_handr_on.png' },
+    11: { name: 'TORSO', allowances: [3, 1, 1, 1], carried: true, button: 'btn_inv_body_torso.png', buttonOn: 'btn_inv_body_torso_on.png' },
+    12: { name: 'BELT', allowances: [1], carried: true, button: 'btn_inv_body_belt.png', buttonOn: 'btn_inv_body_belt_on.png' },
+    13: { name: 'LEFT SHOULDER', allowances: [1], carried: true, button: 'btn_inv_body_shoulderl.png', buttonOn: 'btn_inv_body_shoulderl_on.png' },
+    14: { name: 'RIGHT SHOULDER', allowances: [1], carried: true, button: 'btn_inv_body_shoulderr.png', buttonOn: 'btn_inv_body_shoulderr_on.png' },
+    17: { name: 'HEAD', allowances: [1], carried: true, button: 'btn_inv_body_head.png', buttonOn: 'btn_inv_body_head_on.png' },
+    20: { name: 'HOLD IN LEFT HAND', allowances: [1], carried: true, button: 'btn_inv_body_holdl.png', buttonOn: 'btn_inv_body_holdl_on.png' },
+    21: { name: 'HOLD IN RIGHT HAND', allowances: [1], carried: true, button: 'btn_inv_body_holdr.png', buttonOn: 'btn_inv_body_holdr_on.png' },
+    22: { name: 'BACKPACK', allowances: [1], carried: true, button: 'btn_inv_backpack.png', buttonOn: 'btn_inv_backpack_on.png' },
+    23: { name: 'NECK #1', allowances: [3], carried: true, button: 'btn_inv_neck.png', buttonOn: 'btn_inv_neck_on.png' },
+};
+export const GROUND_SLOT = 200;
+
+export type ItemInstance = {
+    uid: number;
+    defId: string;
+    def: ItemDef;
+    durability: number;
+    desc: string;
+    identified: boolean;
+    contents: number[];
+    parentUid: number | null;
+    offsetX: number;
+    offsetY: number;
+    slotIndex: number | null;
+    slotDepth: number;
+    rotations: number;
+    equipped: boolean;
+    unplaced: boolean;
+};
+
+export type LocationSnapshot = {
+    kind: 'slot' | 'container' | 'none';
+    slotIndex?: number;
+    depth?: number;
+    containerUid?: number;
+    hexKey?: string;
+    x?: number;
+    y?: number;
+};
+
+export type ItemSnapshot = {
+    uid: number;
+    defId: string;
+    name: string;
+    desc: string;
+    width: number;
+    height: number;
+    storedWidth: number;
+    storedHeight: number;
+    image: string;
+    weight: number;
+    weightWithContents: number;
+    durability: number;
+    equipped: boolean;
+    location: LocationSnapshot;
+    contents: number[];
+    unplaced: boolean;
+};
+
+export type GroundSnapshot = {
+    containerUid: number;
+    capacity: { w: number; h: number } | null;
+    items: { uid: number; defId: string; name: string; width: number; height: number; x: number; y: number; image: string }[];
+};
+
+export type MoveOutcome = {
+    ok: boolean;
+    reason?: string;
+    message?: string;
+    result?: number;
+    uid: number;
+    oldLocation?: LocationSnapshot;
+    newLocation?: LocationSnapshot;
+};
+
+export type InventoryHost = {
+    addCondition(id: number): void;
+    removeCondition(id: number): void;
+    message(text: string, color?: number): void;
+    noteUnsupported(text: string): void;
+    onInventoryChanged(): void;
+};
+
+function imageSizeForSize(def: ItemDef, imageIndex: number): { w: number; h: number } {
+    const idx = imageIndex >= 0 && imageIndex < def.imageNames.length ? imageIndex : 0;
+    const name = def.imageNames[idx] ?? def.imageNames[0] ?? '';
+    if (name === '' || name === 'blank.png') return { w: CAPACITY_PIXEL, h: CAPACITY_PIXEL };
+    const x2 = __IMAGE_SIZES__['x2_' + name];
+    if (x2) return { w: x2[0], h: x2[1] };
+    const base = __IMAGE_SIZES__[name];
+    if (base) return { w: base[0] * ITEM_ZOOM, h: base[1] * ITEM_ZOOM };
+    return { w: CAPACITY_PIXEL, h: CAPACITY_PIXEL };
+}
+
+export function capacityPx(def: ItemDef): { w: number; h: number } | null {
+    const cap = def.capacities[0];
+    if (!cap) return null;
+    return { w: cap.w * CAPACITY_PIXEL, h: cap.h * CAPACITY_PIXEL };
+}
+
+export function itemImageIndex(def: ItemDef, opts: { slotIndex?: number | null; hasContents?: boolean } = {}): number {
+    const mode = opts.hasContents ? 1 : 0;
+    if (opts.slotIndex != null) {
+        const entry = def.equipSlots.find((e) => e.slot === opts.slotIndex);
+        if (entry) return mode === 0 ? entry.stored : entry.full;
+    }
+    return mode === 0 ? def.imageUsage[0] : def.imageUsage[1];
+}
+
+export function itemImageName(def: ItemDef, imageIndex?: number): string {
+    const idx = imageIndex ?? def.imageUsage[0];
+    return def.imageNames[idx] ?? def.imageNames[0] ?? 'blank.png';
+}
+
+export function itemSize(def: ItemDef, opts: { slotIndex?: number | null; hasContents?: boolean } = {}): { w: number; h: number } {
+    return imageSizeForSize(def, itemImageIndex(def, opts));
+}
+
+function rectsOverlap(ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number): boolean {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+export class InventorySystem {
+    readonly items = new Map<number, ItemInstance>();
+    readonly slots = new Map<number, number[][]>();
+    readonly groundContainers = new Map<string, number>();
+    readonly siteContainers = new Map<string, number>();
+    readonly unplaced: number[] = [];
+    lastFailure: { operation: string; uid: number; reason: string; message: string } | null = null;
+    private nextUid = 1;
+
+    constructor(
+        private readonly getDef: (id: string) => ItemDef | undefined,
+        private readonly host: InventoryHost,
+    ) {
+        for (const slotIndex of INV_SLOT_ORDER) {
+            const allowances = SLOT_DEFS[slotIndex].allowances;
+            this.slots.set(slotIndex, allowances.map(() => []));
+        }
+    }
+
+    // ItemInstance constructor equivalent.
+    createInstance(defId: string, quantity = 1): ItemInstance[] {
+        const def = this.getDef(defId);
+        if (!def) {
+            this.host.noteUnsupported(`物品定义不存在: ${defId}`);
+            return [];
+        }
+        if (def.capacities.length > 0) {
+            // Contents are generated from nTreasureID in the original ItemInstance
+            // constructor; containers in this stage are filled by explicit moves.
+        }
+        const result: ItemInstance[] = [];
+        // Every unit is an independent ItemInstance with its own uid and
+        // durability; no merged-count replacement is used.
+        for (let i = 0; i < quantity; i++) {
+            const uid = this.nextUid++;
+            const inst: ItemInstance = {
+                uid,
+                defId,
+                def,
+                durability: def.durability,
+                desc: def.desc,
+                identified: def.descAlt === '',
+                contents: [],
+                parentUid: null,
+                offsetX: 0,
+                offsetY: 0,
+                slotIndex: null,
+                slotDepth: 0,
+                rotations: 0,
+                equipped: false,
+                unplaced: false,
+            };
+            this.items.set(uid, inst);
+            result.push(inst);
+        }
+        return result;
+    }
+
+    private fail(operation: string, uid: number, reason: string, message: string): MoveOutcome {
+        this.lastFailure = { operation, uid, reason, message };
+        return { ok: false, uid, reason, message };
+    }
+
+    acceptsSlot(item: ItemInstance, slotIndex: number): boolean {
+        return (
+            item.def.equipSlots.some((e) => e.slot === slotIndex) ||
+            item.def.useSlots.includes(slotIndex)
+        );
+    }
+
+    slotItems(slotIndex: number): number[] {
+        const levels = this.slots.get(slotIndex);
+        if (!levels) return [];
+        const out: number[] = [];
+        for (const level of levels) out.push(...level);
+        return out;
+    }
+
+    topItemInSlot(slotIndex: number): ItemInstance | null {
+        const levels = this.slots.get(slotIndex);
+        if (!levels) return null;
+        for (let d = levels.length - 1; d >= 0; d--) {
+            const arr = levels[d];
+            if (arr.length > 0) return this.items.get(arr[arr.length - 1]) ?? null;
+        }
+        return null;
+    }
+
+    itemAtDepth(slotIndex: number, depth: number): ItemInstance | null {
+        const levels = this.slots.get(slotIndex);
+        if (!levels || depth < 0 || depth >= levels.length) return null;
+        const arr = levels[depth];
+        if (arr.length === 0) return null;
+        return this.items.get(arr[arr.length - 1]) ?? null;
+    }
+
+    private ensureSlotLevels(slotIndex: number): number[][] {
+        let levels = this.slots.get(slotIndex);
+        if (!levels) {
+            levels = SLOT_DEFS[slotIndex].allowances.map(() => []);
+            this.slots.set(slotIndex, levels);
+        }
+        return levels;
+    }
+
+    groundContainer(hexKey: string, create = true): ItemInstance | null {
+        const existing = this.groundContainers.get(hexKey);
+        if (existing != null) return this.items.get(existing) ?? null;
+        if (!create) return null;
+        const container = this.createInstance('93.4', 1)[0];
+        if (!container) return null;
+        this.groundContainers.set(hexKey, container.uid);
+        return container;
+    }
+
+    siteContainer(hexKey: string): ItemInstance | null {
+        const existing = this.siteContainers.get(hexKey);
+        if (existing != null) return this.items.get(existing) ?? null;
+        const container = this.createInstance('93.4', 1)[0];
+        if (!container) return null;
+        this.siteContainers.set(hexKey, container.uid);
+        return container;
+    }
+
+    groundInstances(hexKey: string): ItemInstance[] {
+        const container = this.groundContainer(hexKey, false);
+        if (!container) return [];
+        return container.contents.map((uid) => this.items.get(uid)).filter((i): i is ItemInstance => !!i);
+    }
+
+    locationOf(uid: number): LocationSnapshot {
+        const item = this.items.get(uid);
+        if (!item) return { kind: 'none' };
+        if (item.unplaced) return { kind: 'none' };
+        if (item.slotIndex != null) return { kind: 'slot', slotIndex: item.slotIndex, depth: item.slotDepth };
+        if (item.parentUid != null) {
+            const parent = this.items.get(item.parentUid);
+            let hexKey: string | undefined;
+            if (parent) {
+                for (const [key, containerUid] of this.groundContainers) {
+                    if (containerUid === parent.uid) {
+                        hexKey = key;
+                        break;
+                    }
+                }
+            }
+            return { kind: 'container', containerUid: item.parentUid, hexKey, x: item.offsetX, y: item.offsetY };
+        }
+        return { kind: 'none' };
+    }
+
+    // Legacy/test helpers
+    carriedSlotsItems(): ItemInstance[] {
+        const out: ItemInstance[] = [];
+        for (const slotIndex of INV_SLOT_ORDER) {
+            for (const uid of this.slotItems(slotIndex)) {
+                const item = this.items.get(uid);
+                if (item) out.push(item);
+            }
+        }
+        return out;
+    }
+
+    // GetItems(true,true,true,false): all carried top-level items and nested contents.
+    playerItemsRecursive(): ItemInstance[] {
+        const out: ItemInstance[] = [];
+        const visit = (item: ItemInstance) => {
+            out.push(item);
+            for (const childUid of item.contents) {
+                const child = this.items.get(childUid);
+                if (child) visit(child);
+            }
+        };
+        for (const item of this.carriedSlotsItems()) visit(item);
+        return out;
+    }
+
+    weightPlusContents(uid: number): number {
+        const item = this.items.get(uid);
+        if (!item) return 0;
+        let total = item.def.weight;
+        for (const childUid of item.contents) total += this.weightPlusContents(childUid);
+        return total;
+    }
+
+    encumberance(): number {
+        let total = 0;
+        for (const slotIndex of INV_SLOT_ORDER) {
+            if (!SLOT_DEFS[slotIndex]?.carried) continue;
+            for (const uid of this.slotItems(slotIndex)) total += this.weightPlusContents(uid);
+        }
+        return total;
+    }
+
+    // ---- slot equipment condition helpers ----
+    private applyEquipConditions(item: ItemInstance, slotIndex: number, add: boolean): void {
+        for (const entry of item.def.equipConditions) {
+            if (entry.slot !== slotIndex) continue;
+            const cond = entry.condition;
+            if (add) {
+                if (cond > 0) this.host.addCondition(cond);
+                else if (cond < 0) this.host.removeCondition(-cond);
+            } else {
+                if (cond > 0) this.host.removeCondition(cond);
+                else if (cond < 0) this.host.addCondition(-cond);
+            }
+        }
+    }
+
+    // ---- pure structural detach/attach ----
+    private detach(uid: number): { parentUid: number | null; offsetX: number; offsetY: number; slotIndex: number | null; slotDepth: number } {
+        const item = this.items.get(uid)!;
+        const old = {
+            parentUid: item.parentUid,
+            offsetX: item.offsetX,
+            offsetY: item.offsetY,
+            slotIndex: item.slotIndex,
+            slotDepth: item.slotDepth,
+        };
+        if (item.parentUid != null) {
+            const parent = this.items.get(item.parentUid);
+            if (parent) {
+                const idx = parent.contents.indexOf(uid);
+                if (idx >= 0) parent.contents.splice(idx, 1);
+            }
+        }
+        if (item.slotIndex != null) {
+            const levels = this.slots.get(item.slotIndex);
+            if (levels) {
+                const arr = levels[item.slotDepth];
+                if (arr) {
+                    const idx = arr.indexOf(uid);
+                    if (idx >= 0) arr.splice(idx, 1);
+                }
+            }
+        }
+        item.parentUid = null;
+        item.offsetX = 0;
+        item.offsetY = 0;
+        item.slotIndex = null;
+        item.slotDepth = 0;
+        item.equipped = false;
+        item.unplaced = false;
+        const uIdx = this.unplaced.indexOf(uid);
+        if (uIdx >= 0) this.unplaced.splice(uIdx, 1);
+        return old;
+    }
+
+    private attachContainer(uid: number, containerUid: number, x: number, y: number): void {
+        const item = this.items.get(uid)!;
+        const container = this.items.get(containerUid)!;
+        item.parentUid = containerUid;
+        item.offsetX = x;
+        item.offsetY = y;
+        item.slotIndex = null;
+        item.slotDepth = 0;
+        item.equipped = false;
+        item.unplaced = false;
+        const uIdx = this.unplaced.indexOf(uid);
+        if (uIdx >= 0) this.unplaced.splice(uIdx, 1);
+        container.contents.push(uid);
+    }
+
+    private attachSlot(uid: number, slotIndex: number): void {
+        const item = this.items.get(uid)!;
+        const levels = this.ensureSlotLevels(slotIndex);
+        const depth = item.def.slotDepth;
+        const arr = levels[Math.min(depth, levels.length - 1)];
+        arr.push(uid);
+        item.slotIndex = slotIndex;
+        item.slotDepth = Math.min(depth, levels.length - 1);
+        item.parentUid = null;
+        item.offsetX = 0;
+        item.offsetY = 0;
+        item.equipped = true;
+        item.unplaced = false;
+        const uIdx = this.unplaced.indexOf(uid);
+        if (uIdx >= 0) this.unplaced.splice(uIdx, 1);
+    }
+
+    private restore(uid: number, old: { parentUid: number | null; offsetX: number; offsetY: number; slotIndex: number | null; slotDepth: number }): void {
+        if (old.slotIndex != null) {
+            const item = this.items.get(uid)!;
+            const levels = this.ensureSlotLevels(old.slotIndex);
+            item.slotIndex = old.slotIndex;
+            item.slotDepth = old.slotDepth;
+            item.parentUid = null;
+            item.offsetX = 0;
+            item.offsetY = 0;
+            item.equipped = true;
+            levels[old.slotDepth].push(uid);
+        } else if (old.parentUid != null) {
+            const item = this.items.get(uid)!;
+            item.parentUid = old.parentUid;
+            item.offsetX = old.offsetX;
+            item.offsetY = old.offsetY;
+            item.slotIndex = null;
+            item.slotDepth = 0;
+            item.equipped = false;
+            const parent = this.items.get(old.parentUid);
+            if (parent) parent.contents.push(uid);
+        }
+    }
+
+    private isAncestor(possibleAncestorUid: number, uid: number): boolean {
+        let current: number | null = this.items.get(uid)?.parentUid ?? null;
+        let guard = 0;
+        while (current != null && guard++ < 1000) {
+            if (current === possibleAncestorUid) return true;
+            current = this.items.get(current)?.parentUid ?? null;
+        }
+        return false;
+    }
+
+    acceptsContainerItem(containerUid: number, uid: number): boolean {
+        const container = this.items.get(containerUid);
+        const item = this.items.get(uid);
+        if (!container || !item) return false;
+        if (container.uid === uid) return false;
+        const cap = capacityPx(container.def);
+        if (!cap) return false;
+        if (this.isAncestor(uid, containerUid)) return false;
+        if (!container.def.contentIds.includes(item.def.formatId)) return false;
+        if (container.defId === item.defId) {
+            // ItemInstance.AcceptsItem: same ID is rejected when rigid or holding items.
+            const full = imageSizeForSize(item.def, item.def.imageUsage[1]);
+            const stored = imageSizeForSize(item.def, item.def.imageUsage[0]);
+            const rigid = !(full.w > stored.w || full.h > stored.h);
+            if (rigid || item.contents.length > 0) return false;
+        }
+        return true;
+    }
+
+    containerFit(containerUid: number, uid: number, pos: { x: number; y: number } | null, ignoreUid?: number): { result: number; x?: number; y?: number } {
+        const container = this.items.get(containerUid);
+        const item = this.items.get(uid);
+        if (!container || !item) return { result: GUIFIT_CANNOT_FIT };
+        if (!this.acceptsContainerItem(containerUid, uid)) return { result: GUIFIT_CANNOT_FIT };
+        const cap = capacityPx(container.def)!;
+        let x: number;
+        let y: number;
+        if (pos) {
+            x = Math.round(pos.x / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            y = Math.round(pos.y / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+        } else {
+            const found = this.findSpaceInContainer(containerUid, uid, ignoreUid);
+            if (!found) return { result: GUIFIT_CANNOT_FIT };
+            x = found.x;
+            y = found.y;
+        }
+        const size = itemSize(item.def, { hasContents: item.contents.length > 0 });
+        if (x < 0 || y < 0 || x + size.w > cap.w || y + size.h > cap.h) return { result: GUIFIT_CANNOT_FIT };
+        for (const otherUid of container.contents) {
+            if (otherUid === uid || otherUid === ignoreUid) continue;
+            const other = this.items.get(otherUid);
+            if (!other) continue;
+            const os = itemSize(other.def, { hasContents: other.contents.length > 0 });
+            const otherPlaceholder = this.itemOffsetFor(container, otherUid);
+            if (rectsOverlap(x, y, size.w, size.h, otherPlaceholder.x, otherPlaceholder.y, os.w, os.h)) {
+                return { result: GUIFIT_CANNOT_FIT };
+            }
+        }
+        return { result: GUIFIT_CAN_FIT, x, y };
+    }
+
+    private itemOffsetFor(container: ItemInstance, uid: number): { x: number; y: number } {
+        const item = this.items.get(uid);
+        return { x: item?.offsetX ?? 0, y: item?.offsetY ?? 0 };
+    }
+
+    findSpaceInContainer(containerUid: number, uid: number, ignoreUid?: number): { x: number; y: number } | null {
+        const container = this.items.get(containerUid);
+        const item = this.items.get(uid);
+        if (!container || !item) return null;
+        const cap = capacityPx(container.def);
+        if (!cap) return null;
+        const size = itemSize(item.def, { hasContents: item.contents.length > 0 });
+        // FindSpaceInCapBox scans y outer, x inner, stepping CapacityPixel.
+        for (let y = 0; y <= cap.h; y += CAPACITY_PIXEL) {
+            for (let x = 0; x <= cap.w; x += CAPACITY_PIXEL) {
+                const fit = this.containerFit(containerUid, uid, { x, y }, ignoreUid);
+                if (fit.result === GUIFIT_CAN_FIT) return { x: fit.x!, y: fit.y! };
+            }
+        }
+        return null;
+    }
+
+    fitSocketSlot(uid: number, slotIndex: number): { result: number; existingUid?: number } {
+        const item = this.items.get(uid);
+        if (!item) return { result: GUIFIT_CANNOT_FIT };
+        if (!this.acceptsSlot(item, slotIndex)) return { result: GUIFIT_CANNOT_FIT };
+        const levels = this.ensureSlotLevels(slotIndex);
+        const depth = item.def.slotDepth;
+        if (depth < 0 || depth >= levels.length) return { result: GUIFIT_CANNOT_FIT };
+        const arr = levels[depth];
+        if (arr.length === 0 || (arr.length === 1 && arr[0] === uid)) return { result: GUIFIT_CAN_SOCKET };
+        const existingUid = arr[arr.length - 1];
+        const existing = this.items.get(existingUid);
+        if (!existing) return { result: GUIFIT_CAN_SOCKET };
+        if (existing.def.socketLocked) return { result: GUIFIT_CANNOT_FIT };
+        return { result: GUIFIT_CAN_SOCKET_SWAP, existingUid };
+    }
+
+    // ---- move operations ----
+    private commitEquipChange(uid: number, oldSlot: number | null, newSlot: number | null): void {
+        const item = this.items.get(uid);
+        if (!item) return;
+        if (oldSlot != null) this.applyEquipConditions(item, oldSlot, false);
+        if (newSlot != null) this.applyEquipConditions(item, newSlot, true);
+    }
+
+    moveToSlot(uid: number, slotIndex: number): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('moveToSlot', uid, 'missing-item', '物品不存在。');
+        if (!this.acceptsSlot(item, slotIndex)) {
+            return this.fail('moveToSlot', uid, 'slot-reject', `无法将 ${item.def.name} 放入该槽位。`);
+        }
+        const fit = this.fitSocketSlot(uid, slotIndex);
+        if (fit.result === GUIFIT_CANNOT_FIT) {
+            const existing = this.topItemInSlot(slotIndex);
+            const msg = existing ? `该槽位已被 ${existing.def.name} 占用或物品不可交换。` : `无法将 ${item.def.name} 放入该槽位。`;
+            return this.fail('moveToSlot', uid, 'slot-occupied', msg);
+        }
+        if (fit.result === GUIFIT_CAN_SOCKET) {
+            const oldLoc = this.locationOf(uid);
+            const old = this.detach(uid);
+            this.attachSlot(uid, slotIndex);
+            this.commitEquipChange(uid, old.slotIndex, slotIndex);
+            this.host.onInventoryChanged();
+            return { ok: true, uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+        }
+        // CAN_SOCKET_SWAP: the occupied item is unsocketed and must fit into the
+        // source location; otherwise the swap is rolled back without losing state.
+        const existingUid = fit.existingUid!;
+        const existing = this.items.get(existingUid)!;
+        const oldLoc = this.locationOf(uid);
+        const old = this.detach(uid);
+        const oldExisting = this.detach(existingUid);
+        this.attachSlot(uid, slotIndex);
+        let placedExisting = false;
+        const oldSlotForMoved = old.slotIndex;
+        if (old.slotIndex != null) {
+            const sf = this.fitSocketSlot(existingUid, old.slotIndex);
+            if (sf.result === GUIFIT_CAN_SOCKET) {
+                this.attachSlot(existingUid, old.slotIndex);
+                placedExisting = true;
+            }
+        } else if (old.parentUid != null) {
+            const space = this.findSpaceInContainer(old.parentUid, existingUid);
+            if (space) {
+                this.attachContainer(existingUid, old.parentUid, space.x, space.y);
+                placedExisting = true;
+            }
+        }
+        if (!placedExisting) {
+            // rollback
+            const movedLevels = this.ensureSlotLevels(slotIndex);
+            const mArr = movedLevels[item.def.slotDepth];
+            const mi = mArr.indexOf(uid);
+            if (mi >= 0) mArr.splice(mi, 1);
+            item.slotIndex = null;
+            item.slotDepth = 0;
+            item.equipped = false;
+            this.restore(existingUid, oldExisting);
+            this.restore(uid, old);
+            return this.fail('moveToSlot', uid, 'swap-no-space', `没有足够的空间移走 ${existing.def.name}。`);
+        }
+        // Conditions: existing left target slot; moved entered target slot.
+        this.applyEquipConditions(existing, slotIndex, false);
+        this.commitEquipChange(uid, oldSlotForMoved, slotIndex);
+        if (old.slotIndex != null) this.applyEquipConditions(existing, old.slotIndex, true);
+        this.host.onInventoryChanged();
+        return { ok: true, uid, result: GUIFIT_CAN_SOCKET_SWAP, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    moveToContainer(uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}): MoveOutcome {
+        const item = this.items.get(uid);
+        const container = this.items.get(containerUid);
+        if (!item || !container) return this.fail('moveToContainer', uid, 'missing-item', '物品或容器不存在。');
+        if (!this.acceptsContainerItem(containerUid, uid)) {
+            return this.fail('moveToContainer', uid, 'container-reject', `无法将 ${item.def.name} 放入 ${container.def.name}。`);
+        }
+        const explicit = !opts.auto && opts.x != null && opts.y != null;
+        const fit = this.containerFit(containerUid, uid, explicit ? { x: opts.x!, y: opts.y! } : null, uid);
+        if (fit.result !== GUIFIT_CAN_FIT) {
+            return this.fail('moveToContainer', uid, 'no-space', `没有足够的空间放置 ${item.def.name}。`);
+        }
+        const oldLoc = this.locationOf(uid);
+        const old = this.detach(uid);
+        this.attachContainer(uid, containerUid, fit.x!, fit.y!);
+        if (old.slotIndex != null) this.commitEquipChange(uid, old.slotIndex, null);
+        this.host.onInventoryChanged();
+        return { ok: true, uid, result: GUIFIT_CAN_FIT, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    moveToSlotOrGround(uid: number, target: { type: 'slot'; slotIndex: number } | { type: 'ground'; hexKey: string; x?: number; y?: number; auto?: boolean }): MoveOutcome {
+        if (target.type === 'slot') return this.moveToSlot(uid, target.slotIndex);
+        const container = this.groundContainer(target.hexKey, true);
+        if (!container) return this.fail('moveToGround', uid, 'no-ground', '当前地块没有地面容器。');
+        const auto = target.auto ?? (target.x == null || target.y == null);
+        return this.moveToContainer(uid, container.uid, { x: target.x, y: target.y, auto });
+    }
+
+    // Right-click Take/Drop on a carried item: moves it to current hex ground.
+    dropToGround(uid: number, hexKey: string): MoveOutcome {
+        return this.moveToSlotOrGround(uid, { type: 'ground', hexKey, auto: true });
+    }
+
+    // Double-click / ContextTakeDrop on a ground item: auto-socket into first
+    // accepting free inventory slot (vInvCategories order).
+    takeFromGroundAuto(uid: number): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('takeAuto', uid, 'missing-item', '物品不存在。');
+        for (const slotIndex of INV_SLOT_ORDER) {
+            const fit = this.fitSocketSlot(uid, slotIndex);
+            if (fit.result === GUIFIT_CAN_SOCKET) return this.moveToSlot(uid, slotIndex);
+            // AddItemToSlot default branch tries the socketed item's capacity;
+            // if it cannot fit, it leaves the ground item in place.
+            if (fit.result === GUIFIT_CAN_SOCKET_SWAP) {
+                const top = this.topItemInSlot(slotIndex);
+                if (top && capacityPx(top.def)) {
+                    const capped = this.containerFit(top.uid, uid, null, uid);
+                    if (capped.result === GUIFIT_CAN_FIT) {
+                        return this.moveToContainer(uid, top.uid, { auto: true });
+                    }
+                }
+            }
+        }
+        return this.fail('takeAuto', uid, 'no-slot', `${item.def.name} 无法装备到任何可用槽位。`);
+    }
+
+    // GUIInventory.ArrangeItemsInCapBox / SortItems: descending by m_nSize
+    // (width + height) then first-fit placement from the top-left.
+    sortContainer(containerUid: number): boolean {
+        const container = this.items.get(containerUid);
+        if (!container) return false;
+        const children = container.contents.slice();
+        if (children.length <= 1) return true;
+        const old = children.map((uid) => ({ uid, x: this.items.get(uid)!.offsetX, y: this.items.get(uid)!.offsetY }));
+        for (const uid of children) {
+            const item = this.items.get(uid)!;
+            const idx = container.contents.indexOf(uid);
+            if (idx >= 0) container.contents.splice(idx, 1);
+            item.parentUid = null;
+            item.offsetX = 0;
+            item.offsetY = 0;
+        }
+        const sorted = children
+            .map((uid) => this.items.get(uid)!)
+            .sort((a, b) => {
+                const sa = itemSize(a.def, { hasContents: a.contents.length > 0 });
+                const sb = itemSize(b.def, { hasContents: b.contents.length > 0 });
+                const na = sa.w + sa.h;
+                const nb = sb.w + sb.h;
+                if (na > nb) return -1;
+                if (na < nb) return 1;
+                return a.uid - b.uid;
+            });
+        const placed: { uid: number; x: number; y: number }[] = [];
+        let failed = false;
+        for (const item of sorted) {
+            const fit = this.containerFit(containerUid, item.uid, null);
+            if (fit.result !== GUIFIT_CAN_FIT) {
+                failed = true;
+                break;
+            }
+            this.attachContainer(item.uid, containerUid, fit.x!, fit.y!);
+            placed.push({ uid: item.uid, x: fit.x!, y: fit.y! });
+        }
+        if (failed) {
+            // restore original order/offsets
+            for (const p of placed) {
+                const idx = container.contents.indexOf(p.uid);
+                if (idx >= 0) container.contents.splice(idx, 1);
+                const inst = this.items.get(p.uid)!;
+                inst.parentUid = null;
+            }
+            for (const o of old) {
+                const inst = this.items.get(o.uid)!;
+                inst.parentUid = container.uid;
+                inst.offsetX = o.x;
+                inst.offsetY = o.y;
+                container.contents.push(o.uid);
+            }
+            return false;
+        }
+        this.host.onInventoryChanged();
+        return true;
+    }
+
+    // Stack-aware automatic placement used by TreasureGroup loot generation and
+    // ground spawns. Stacks are still independent ItemInstances: stack members
+    // share their leader's (x, y) offset inside the same container.
+    placeManyAuto(containerUid: number, uids: number[], opts: { allowSub?: boolean } = {}): { placed: number[]; unplaced: number[] } {
+        const placed: number[] = [];
+        const unplaced: number[] = [];
+        for (const uid of [...uids]) {
+            if (!this.items.has(uid)) continue;
+            if (this.placeUnitAuto(containerUid, uid, opts.allowSub ?? false, 0)) placed.push(uid);
+            else unplaced.push(uid);
+        }
+        if (placed.length > 0) this.host.onInventoryChanged();
+        return { placed, unplaced };
+    }
+
+    private placeUnitAuto(containerUid: number, uid: number, allowSub: boolean, depth: number): boolean {
+        const container = this.items.get(containerUid);
+        const item = this.items.get(uid);
+        if (!container || !item || containerUid === uid) return false;
+        // CanStackOnItem: same group/stackable def, group count below stackLimit.
+        if (item.def.stackLimit > 1) {
+            const stacks = new Map<string, number[]>();
+            for (const childUid of container.contents) {
+                const child = this.items.get(childUid);
+                if (!child) continue;
+                const key = child.offsetX + ',' + child.offsetY;
+                let arr = stacks.get(key);
+                if (!arr) { arr = []; stacks.set(key, arr); }
+                arr.push(childUid);
+            }
+            for (const groupUids of stacks.values()) {
+                if (groupUids.length === 0 || groupUids.length >= item.def.stackLimit) continue;
+                const first = this.items.get(groupUids[0]);
+                if (!first || first.defId !== item.defId) continue;
+                this.detach(uid);
+                this.attachContainer(uid, containerUid, first.offsetX, first.offsetY);
+                return true;
+            }
+        }
+        if (!this.acceptsContainerItem(containerUid, uid)) return false;
+        const space = this.findSpaceInContainer(containerUid, uid, uid);
+        if (space) {
+            this.detach(uid);
+            this.attachContainer(uid, containerUid, space.x, space.y);
+            return true;
+        }
+        if (allowSub && depth < 8) {
+            for (const childUid of [...container.contents]) {
+                const child = this.items.get(childUid);
+                if (!child || child.uid === uid) continue;
+                if (!capacityPx(child.def)) continue;
+                if (!this.acceptsContainerItem(child.uid, uid)) continue;
+                if (this.placeUnitAuto(child.uid, uid, true, depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    markUnplaced(uid: number): void {
+        const item = this.items.get(uid);
+        if (!item) return;
+        if (item.parentUid != null || item.slotIndex != null) return;
+        item.unplaced = true;
+        if (!this.unplaced.includes(uid)) this.unplaced.push(uid);
+    }
+
+    // Dispose freshly generated loot instances that were never handed to the
+    // player (e.g. site-pool candidates rolled while the pool is already full).
+    discardGenerated(uids: number[]): void {
+        const removeDeep = (uid: number) => {
+            const inst = this.items.get(uid);
+            if (!inst) return;
+            for (const childUid of [...inst.contents]) removeDeep(childUid);
+            this.detach(uid);
+            this.items.delete(uid);
+        };
+        for (const uid of uids) removeDeep(uid);
+    }
+
+    // Ground rewards / spawns: add independent ItemInstance units with auto
+    // placement. Failures are kept in `unplaced` and reported, never lost or
+    // merged.
+    addGeneratedToGround(hexKey: string, defId: string, count = 1): { uids: number[]; placed: number[]; unplaced: number[] } {
+        const container = this.groundContainer(hexKey, true)!;
+        const created = this.createInstance(defId, count);
+        const placed: number[] = [];
+        const unplaced: number[] = [];
+        for (const item of created) {
+            const space = this.findSpaceInContainer(container.uid, item.uid);
+            if (space) {
+                this.attachContainer(item.uid, container.uid, space.x, space.y);
+                placed.push(item.uid);
+            } else {
+                item.unplaced = true;
+                this.unplaced.push(item.uid);
+                unplaced.push(item.uid);
+                this.host.noteUnsupported(`地面没有足够空间放置 ${item.def.name}(uid=${item.uid})；已保留为未放置状态`);
+                this.host.message(`地面没有足够空间放置 ${item.def.name}。`, 0xffc600);
+            }
+        }
+        if (placed.length > 0) this.host.onInventoryChanged();
+        return { uids: created.map((i) => i.uid), placed, unplaced };
+    }
+
+    // Structural blockers for removing an instance. Returns null when the
+    // instance can be detached/deleted safely; otherwise a reason that must
+    // leave all state untouched (consume is atomic; unsupported is rejected).
+    consumeBlocker(uid: number): { reason: string; message: string } | null {
+        const item = this.items.get(uid);
+        if (!item) return { reason: 'missing-item', message: '物品不存在。' };
+        for (const containerUid of this.groundContainers.values()) {
+            if (containerUid === uid) {
+                return { reason: 'ground-container', message: `无法消耗地面容器 ${item.defId}。` };
+            }
+        }
+        if (item.contents.length > 0) {
+            return {
+                reason: 'contents-unsupported',
+                message: `消耗含内容物的物品 ${item.defId}：内容物处理未实现，已拒绝且未修改任何状态。`,
+            };
+        }
+        return null;
+    }
+
+    // Remove a consumed item instance (encounter bRemoveUsed / nRemoveTreasureID).
+    // Unsupported removals (items holding contents, ground containers) are
+    // rejected atomically before any detach/delete occurs, so no orphaned
+    // child items can be left behind.
+    consumeInstance(uid: number): boolean {
+        const item = this.items.get(uid);
+        const blocker = this.consumeBlocker(uid);
+        if (blocker) {
+            this.fail('consumeInstance', uid, blocker.reason, blocker.message);
+            if (blocker.reason !== 'missing-item') this.host.noteUnsupported(blocker.message);
+            return false;
+        }
+        if (!item) return false;
+        if (item.slotIndex != null) this.commitEquipChange(uid, item.slotIndex, null);
+        this.detach(uid);
+        this.items.delete(uid);
+        this.host.onInventoryChanged();
+        return true;
+    }
+
+    findFirstInstance(id: string, opts: { scope?: 'player' | 'ground'; hexKey?: string } = {}): ItemInstance | null {
+        const scope = opts.scope ?? 'player';
+        const search = (item: ItemInstance): ItemInstance | null => {
+            if (item.defId === id) return item;
+            for (const childUid of item.contents) {
+                const child = this.items.get(childUid);
+                if (!child) continue;
+                const found = search(child);
+                if (found) return found;
+            }
+            return null;
+        };
+        if (scope === 'player') {
+            for (const item of this.playerItemsRecursive()) if (item.defId === id) return item;
+            return null;
+        }
+        for (const item of this.groundInstances(opts.hexKey ?? '')) {
+            const found = search(item);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    // Remove by defId from player carried items / ground current hex. A
+    // specified uid is authoritative: it never falls back to another instance.
+    // If any selected candidate cannot be consumed (e.g. holds contents), the
+    // whole call is rejected atomically and returns no removed uids.
+    removeByDefId(id: string, opts: { scope?: 'player' | 'ground'; hexKey?: string; count?: number; uid?: number } = {}): number[] {
+        return this.removeByDefIdDetailed(id, opts).removed;
+    }
+
+    removeByDefIdDetailed(
+        id: string,
+        opts: { scope?: 'player' | 'ground'; hexKey?: string; count?: number; uid?: number } = {},
+    ): { removed: number[]; blocked: { uid?: number; reason: string; message: string } | null } {
+        const count = opts.count ?? 1;
+        if (!(count > 0)) return { removed: [], blocked: null };
+        if (opts.uid != null) {
+            const uid = opts.uid;
+            const item = this.items.get(uid);
+            if (!item) {
+                const message = `指定物品(uid=${uid})不存在，未回退移除其他实例。`;
+                this.fail('removeByDefId', uid, 'missing-item', message);
+                return { removed: [], blocked: { uid, reason: 'missing-item', message } };
+            }
+            if (item.defId !== id) {
+                const message = `指定物品(uid=${uid})为 ${item.defId}，与要移除的 ${id} 不一致，未移除任何物品。`;
+                this.fail('removeByDefId', uid, 'def-mismatch', message);
+                return { removed: [], blocked: { uid, reason: 'def-mismatch', message } };
+            }
+            const blocker = this.consumeBlocker(uid);
+            if (blocker) {
+                this.fail('removeByDefId', uid, blocker.reason, blocker.message);
+                if (blocker.reason !== 'missing-item') this.host.noteUnsupported(blocker.message);
+                return { removed: [], blocked: { uid, reason: blocker.reason, message: blocker.message } };
+            }
+            if (!this.consumeInstance(uid)) {
+                const failure = this.lastFailure!;
+                return { removed: [], blocked: { uid, reason: failure.reason, message: failure.message } };
+            }
+            return { removed: [uid], blocked: null };
+        }
+        const candidates: ItemInstance[] = [];
+        if (opts.scope === 'ground') {
+            const container = this.groundContainer(opts.hexKey ?? '', false);
+            if (!container) return { removed: [], blocked: null };
+            for (const uid of container.contents) {
+                const item = this.items.get(uid);
+                if (item && item.defId === id) candidates.push(item);
+                if (candidates.length >= count) break;
+            }
+        } else {
+            for (const item of this.playerItemsRecursive()) {
+                if (item.defId === id) candidates.push(item);
+                if (candidates.length >= count) break;
+            }
+        }
+        // Pre-validate every candidate before mutating anything.
+        for (const candidate of candidates) {
+            const blocker = this.consumeBlocker(candidate.uid);
+            if (blocker) {
+                this.fail('removeByDefId', candidate.uid, blocker.reason, blocker.message);
+                if (blocker.reason !== 'missing-item') this.host.noteUnsupported(blocker.message);
+                return { removed: [], blocked: { uid: candidate.uid, reason: blocker.reason, message: blocker.message } };
+            }
+        }
+        const removed: number[] = [];
+        for (const candidate of candidates) {
+            if (this.consumeInstance(candidate.uid)) removed.push(candidate.uid);
+            else {
+                const failure = this.lastFailure;
+                return {
+                    removed: [],
+                    blocked: { uid: candidate.uid, reason: failure?.reason ?? 'consume-failed', message: failure?.message ?? '' },
+                };
+            }
+        }
+        return { removed, blocked: null };
+    }
+
+    // Debug/test invariant audit: every child/parent, slot and unplaced link
+    // must stay reciprocal and point at existing instances.
+    checkInvariants(): string[] {
+        const errors: string[] = [];
+        const rootContainerUids = new Set<number>([...this.groundContainers.values(), ...this.siteContainers.values()]);
+        for (const [uid, item] of this.items) {
+            if (item.uid !== uid) errors.push(`item key ${uid} != uid ${item.uid}`);
+            if (item.parentUid != null) {
+                const parent = this.items.get(item.parentUid);
+                if (!parent) errors.push(`uid ${uid} has missing parent ${item.parentUid}`);
+                else if (!parent.contents.includes(uid)) errors.push(`uid ${uid} missing from parent ${item.parentUid}.contents`);
+                if (item.slotIndex != null) errors.push(`uid ${uid} has both parent and slot`);
+            }
+            if (item.slotIndex != null) {
+                const levels = this.slots.get(item.slotIndex);
+                if (!levels || !levels[item.slotDepth]?.includes(uid)) errors.push(`uid ${uid} missing from slot ${item.slotIndex}/${item.slotDepth}`);
+            }
+            if (!item.unplaced && item.parentUid == null && item.slotIndex == null && !rootContainerUids.has(uid)) {
+                errors.push(`uid ${uid} has no location and is not unplaced`);
+            }
+            const seen = new Set<number>();
+            for (const childUid of item.contents) {
+                if (seen.has(childUid)) errors.push(`uid ${uid} lists child ${childUid} twice`);
+                seen.add(childUid);
+                const child = this.items.get(childUid);
+                if (!child) errors.push(`uid ${uid} contains missing child ${childUid}`);
+                else if (child.parentUid !== uid) errors.push(`child ${childUid} parentUid ${child.parentUid} != ${uid}`);
+            }
+        }
+        for (const [slotIndex, levels] of this.slots) {
+            const all = new Set<number>();
+            levels.forEach((level, depth) => {
+                for (const uid of level) {
+                    if (all.has(uid)) errors.push(`uid ${uid} appears twice in slot ${slotIndex}`);
+                    all.add(uid);
+                    const item = this.items.get(uid);
+                    if (!item) errors.push(`slot ${slotIndex} references missing uid ${uid}`);
+                    else if (item.slotIndex !== slotIndex || item.slotDepth !== depth) errors.push(`slot ${slotIndex}/${depth} uid ${uid} has mismatched item slot`);
+                }
+            });
+        }
+        for (const uid of this.unplaced) {
+            const item = this.items.get(uid);
+            if (!item) errors.push(`unplaced references missing uid ${uid}`);
+            else if (!item.unplaced) errors.push(`unplaced uid ${uid} not marked unplaced`);
+        }
+        for (const [hexKey, containerUid] of [...this.groundContainers, ...this.siteContainers]) {
+            const container = this.items.get(containerUid);
+            if (!container) errors.push(`ground container ${hexKey} references missing uid ${containerUid}`);
+            else if (container.contents.some((childUid) => !this.items.has(childUid))) errors.push(`ground container ${hexKey} has missing child`);
+        }
+        return errors;
+    }
+
+    snapshot(): { items: ItemSnapshot[]; slots: Record<string, number[][]>; ground: Record<string, GroundSnapshot>; unplaced: number[] } {
+        const items: ItemSnapshot[] = [];
+        for (const item of this.items.values()) {
+            const loc = this.locationOf(item.uid);
+            const sizeOpts = { slotIndex: loc.kind === 'slot' ? loc.slotIndex! : null, hasContents: item.contents.length > 0 };
+            const size = itemSize(item.def, sizeOpts);
+            const storedSize = itemSize(item.def, { hasContents: item.contents.length > 0 });
+            items.push({
+                uid: item.uid,
+                defId: item.defId,
+                name: item.def.name,
+                desc: item.desc,
+                width: size.w,
+                height: size.h,
+                storedWidth: storedSize.w,
+                storedHeight: storedSize.h,
+                image: itemImageName(item.def, itemImageIndex(item.def, sizeOpts)),
+                weight: item.def.weight,
+                weightWithContents: this.weightPlusContents(item.uid),
+                durability: item.durability,
+                equipped: item.equipped,
+                location: loc,
+                contents: [...item.contents],
+                unplaced: item.unplaced,
+            });
+        }
+        items.sort((a, b) => a.uid - b.uid);
+        const slots: Record<string, number[][]> = {};
+        for (const [slot, levels] of this.slots) slots[String(slot)] = levels.map((level) => [...level]);
+        const ground: Record<string, GroundSnapshot> = {};
+        for (const [hexKey, containerUid] of this.groundContainers) {
+            const container = this.items.get(containerUid);
+            if (!container) continue;
+            const cap = capacityPx(container.def);
+            ground[hexKey] = {
+                containerUid,
+                capacity: cap,
+                items: container.contents
+                    .map((uid) => this.items.get(uid))
+                    .filter((i): i is ItemInstance => !!i)
+                    .map((i) => {
+                        const st = itemSize(i.def, { hasContents: i.contents.length > 0 });
+                        return {
+                            uid: i.uid,
+                            defId: i.defId,
+                            name: i.def.name,
+                            width: st.w,
+                            height: st.h,
+                            x: i.offsetX,
+                            y: i.offsetY,
+                            image: itemImageName(i.def, itemImageIndex(i.def, { hasContents: i.contents.length > 0 })),
+                        };
+                    }),
+            };
+        }
+        return { items, slots, ground, unplaced: [...this.unplaced] };
+    }
+}

@@ -1,0 +1,326 @@
+import { Application, Container } from 'pixi.js';
+import { loadHtmlImage, ROOT } from './assets';
+import { DataHandler } from './data-handler';
+import { Menu } from './menu';
+import { Preloader } from './preloader';
+import { preloadFonts } from './text';
+import { OpeningEncounterScreen, type EncounterAdvance } from './encounter';
+import { WorldMapScreen } from './world-screen';
+import { getTimeOfDayHour, hexDistance, visibleFromReferenceSample } from './world-core';
+import { SkillSelectionScreen, type SkillSelection } from './new-game';
+import { EncounterEngine } from './game-state';
+import { createScavengeProbes } from './probes';
+import { buildGameData, type GameData } from './game-data';
+
+const WIDTH = 1360;
+const HEIGHT = 768;
+
+type Phase = 'loading' | 'menu' | 'newgame' | 'encounter' | 'world' | 'error';
+
+async function boot(): Promise<void> {
+    const canvas = document.getElementById('game') as HTMLCanvasElement;
+    const app = new Application();
+    await app.init({
+        canvas,
+        width: WIDTH,
+        height: HEIGHT,
+        resolution: 1,
+        antialias: false,
+        autoStart: false,
+        preference: 'webgl',
+        preserveDrawingBuffer: true,
+        background: 0x000000,
+    });
+
+    await preloadFonts();
+    const missing = await loadHtmlImage(ROOT + 'assets/images/165_DataHandler_MissingImg.png');
+    const dh = new DataHandler(missing);
+    const preloader = await Preloader.create(__CONSTANTS__.version);
+    app.stage.addChild(preloader.root);
+
+    let phase: Phase = 'loading';
+    let menu: Menu | null = null;
+    let newGame: SkillSelectionScreen | null = null;
+    let encounter: OpeningEncounterScreen | null = null;
+    let worldScreen: WorldMapScreen | null = null;
+    let engine: EncounterEngine | null = null;
+    let selection: SkillSelection | null = null;
+    let last = performance.now();
+    let errorText = '';
+    let lastScreen = preloader.describe();
+
+    const setPhase = (next: Phase) => {
+        phase = next;
+        canvas.dataset.phase = next;
+    };
+
+    const destroyScreen = (node: { root: Container; destroy: () => void } | null) => {
+        if (!node) return;
+        if (node.root.parent) app.stage.removeChild(node.root);
+        node.destroy();
+    };
+
+    const returnToMenu = () => {
+        destroyScreen(worldScreen);
+        worldScreen = null;
+        destroyScreen(encounter);
+        encounter = null;
+        destroyScreen(newGame);
+        newGame = null;
+        engine = null;
+        selection = null;
+        menu = new Menu(canvas, dh, { onPlay: startNewGame });
+        app.stage.addChild(menu.root);
+        setPhase('menu');
+    };
+
+    const onEncounterAdvance = (advance: EncounterAdvance) => {
+        if (!engine || !selection) return;
+        destroyScreen(encounter);
+        encounter = null;
+        if (advance.leftFacility) {
+            const world = engine.initWorld();
+            worldScreen = new WorldMapScreen(canvas, dh, engine, world, { onReturnMenu: returnToMenu });
+            app.stage.addChild(worldScreen.root);
+            setPhase('world');
+            return;
+        }
+        // Next encounter in the same DM queue: GUIInventory.ApplyEncounter updates
+        // the current panel; the port recreates the panel for the new event.
+        encounter = new OpeningEncounterScreen(canvas, dh, engine, selection, {
+            onConfirm: onEncounterAdvance,
+        });
+        app.stage.addChild(encounter.root);
+        setPhase('encounter');
+    };
+
+    const openSkillSelection = () => {
+        destroyScreen(newGame);
+        newGame = null;
+        newGame = new SkillSelectionScreen(canvas, dh, {
+            onConfirm: (chosen: SkillSelection) => {
+                selection = chosen;
+                engine = new EncounterEngine(dh, chosen);
+                destroyScreen(newGame);
+                newGame = null;
+                encounter = new OpeningEncounterScreen(canvas, dh, engine, chosen, {
+                    onConfirm: onEncounterAdvance,
+                });
+                app.stage.addChild(encounter.root);
+                setPhase('encounter');
+            },
+        });
+        app.stage.addChild(newGame.root);
+        setPhase('newgame');
+    };
+
+    function startNewGame(): void {
+        if (!menu) return;
+        // GUIEscMenu.Play -> StartGame -> PlayState -> DM.Initialize/PANEL_SKILLS.
+        destroyScreen(menu);
+        menu = null;
+        openSkillSelection();
+    }
+
+    const snapshot = () => ({
+        phase,
+        error: errorText || null,
+        loading: {
+            percent: dh.percent,
+            complete: dh.bLoadingComplete,
+            version: dh.m_strVersion,
+            versionConst: __CONSTANTS__.version,
+            stepsLoaded: dh.stepsLoaded,
+            remaining: dh.nStepsRemaining,
+            debugTail: dh.debugTail,
+            debugCounter: dh.debugCounter,
+            debug: dh.debug,
+            debugLog: [...dh.debugLog],
+            loadLog: [...dh.loadLog],
+            tables: dh.tables,
+            templateItems: { ...dh.templateItems },
+            images: {
+                total: dh.nDictIMGLength,
+                loaded: dh.nDictIMGLoaded,
+                failed: dh.imageErrors.length,
+                failedNames: [...dh.imageErrors],
+            },
+            screen: lastScreen,
+        },
+        menu: menu ? menu.snapshot() : null,
+        newGame: newGame ? newGame.snapshot() : null,
+        encounter: encounter ? encounter.snapshot() : null,
+        world: worldScreen ? worldScreen.snapshot() : null,
+        history: engine ? { visited: [...engine.visited], transitions: [...engine.transitions] } : null,
+    });
+
+    let probeGameData: GameData | null = null;
+    const probes = createScavengeProbes(() => (engine ? engine.data : (probeGameData ??= buildGameData(dh))));
+
+    (window as unknown as { __neoPort: unknown }).__neoPort = {
+        getState: snapshot,
+        scavengeProbes: probes,
+        clickButton: (key: string) => {
+            // Test helper: click by logical center using the same pointer path.
+            const state = snapshot();
+            if (!menu) return false;
+            const match = (
+                state.menu as { buttons: { key: string; visible: boolean; x: number; y: number; width: number; height: number }[] }
+            ).buttons.find((b) => b.key === key && b.visible);
+            if (!match) return false;
+            const rect = canvas.getBoundingClientRect();
+            const cx = rect.left + ((match.x + match.width / 2) * rect.width) / WIDTH;
+            const cy = rect.top + ((match.y + match.height / 2) * rect.height) / HEIGHT;
+            const init = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerType: 'mouse' };
+            canvas.dispatchEvent(new PointerEvent('pointermove', init));
+            canvas.dispatchEvent(new PointerEvent('pointerdown', init));
+            canvas.dispatchEvent(new PointerEvent('pointerup', init));
+            return true;
+        },
+        clickWorldButton: (key: string) => {
+            if (!worldScreen) return false;
+            const snap = worldScreen.snapshot() as { buttons?: Record<string, { x: number; y: number; width: number; height: number; visible: boolean }> };
+            const match = snap.buttons?.[key];
+            if (!match || !match.visible) return false;
+            const rect = canvas.getBoundingClientRect();
+            const cx = rect.left + ((match.x + match.width / 2) * rect.width) / WIDTH;
+            const cy = rect.top + ((match.y + match.height / 2) * rect.height) / HEIGHT;
+            const init = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerType: 'mouse' };
+            canvas.dispatchEvent(new PointerEvent('pointermove', init));
+            canvas.dispatchEvent(new PointerEvent('pointerdown', init));
+            canvas.dispatchEvent(new PointerEvent('pointerup', init));
+            return true;
+        },
+        debugWorldAddCondition: (id: number) => {
+            if (!engine) return false;
+            engine.worldAddConditionForTest(id);
+            return true;
+        },
+        debugWorldRemoveCondition: (id: number) => {
+            if (!engine) return false;
+            engine.worldRemoveConditionForTest(id);
+            return true;
+        },
+        debugSpawnGroundItem: (defId: string, count = 1, hexKey?: string) => {
+            if (!engine) return null;
+            return engine.debugSpawnGroundItem(defId, count, hexKey);
+        },
+        debugConsumeInstance: (uid: number) => {
+            if (!engine) return null;
+            return engine.debugConsumeInstance(uid);
+        },
+        debugRemoveByDefId: (id: string, opts: { scope?: 'player' | 'ground'; hexKey?: string; count?: number; uid?: number }) => {
+            if (!engine) return null;
+            return engine.debugRemoveByDefId(id, opts);
+        },
+        debugEnterEncounter: (id: number, selectedForRemoval: { id: string; count: number; uid?: number }[]) => {
+            if (!engine) return null;
+            engine.debugEnterEncounterForTest(id, selectedForRemoval);
+            return true;
+        },
+        debugInventoryInvariants: () => {
+            if (!engine) return null;
+            return engine.debugInventoryInvariants();
+        },
+        debugMoveItemToContainer: (uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}) => {
+            if (!engine) return null;
+            return engine.debugMoveItemToContainer(uid, containerUid, opts);
+        },
+        debugMoveItemToSlot: (uid: number, slotIndex: number) => {
+            if (!engine) return null;
+            return engine.debugMoveItemToSlot(uid, slotIndex);
+        },
+        debugMoveItemToGround: (uid: number, hexKey?: string) => {
+            if (!engine) return null;
+            return engine.debugMoveItemToGround(uid, hexKey);
+        },
+        debugScavengeOpen: () => (worldScreen ? worldScreen.debugScavengeOpen() : false),
+        debugScavengeToggle: (key: string) => (worldScreen ? worldScreen.debugScavengeToggle(key) : false),
+        debugScavengeConfirm: () => { worldScreen?.debugScavengeConfirm(); return true; },
+        debugScavengeClose: () => { worldScreen?.debugScavengeClose(); return true; },
+        debugScavengeEnterRow: (id: number) => (worldScreen ? worldScreen.debugScavengeEnterRow(id) : false),
+        debugToolWearForTest: (uid: number, durability: number, uses: number, hours: number) => (engine ? engine.debugToolWearForTest(uid, durability, uses, hours) : false),
+        debugWorldSetMovesLeft: (v: number) => { worldScreen?.debugWorldSetMovesLeft(v); return true; },
+        debugScavengeSetNow: (ms: number | null) => { worldScreen?.debugScavengeSetNow(ms); return true; },
+        worldCore: {
+            visibleFromSample: (
+                sample: Record<string, [number, number, string]>,
+                center: { x: number; y: number },
+                visionRange: number,
+                minLight: number,
+                timeOfDay: number,
+            ) => visibleFromReferenceSample(sample, center, visionRange, minLight, timeOfDay),
+            hexDistance,
+            getTimeOfDayHour,
+        },
+    };
+
+    canvas.dataset.phase = 'loading';
+    canvas.dataset.progress = '0';
+
+    dh.initialize();
+
+    app.ticker.add(() => {
+        const now = performance.now();
+        const dt = Math.min(100, now - last);
+        last = now;
+        try {
+            dh.tick();
+            if (phase === 'loading') {
+                preloader.update(dh.percent, dh.debugTail, dh.debugCounter);
+                lastScreen = { ...preloader.describe(), percent: dh.percent };
+                canvas.dataset.progress = String(Math.floor(dh.percent * 100));
+                canvas.dataset.debugTail = dh.debugTail;
+                if (dh.bLoadingComplete) {
+                    app.stage.removeChild(preloader.root);
+                    preloader.root.destroy({ children: true });
+                    menu = new Menu(canvas, dh, { onPlay: startNewGame });
+                    app.stage.addChild(menu.root);
+                    canvas.dataset.progress = '100';
+                    setPhase('menu');
+                }
+            } else if (phase === 'menu' && menu) {
+                menu.tick(dt);
+                canvas.dataset.mode = menu.modeName;
+                canvas.dataset.message = menu.currentMessage;
+            } else if (phase === 'newgame' && newGame) {
+                const info = newGame.snapshot();
+                canvas.dataset.screen = 'skill-selection';
+                canvas.dataset.message = String(info.message ?? '');
+                canvas.dataset.used = String(info.used ?? '');
+                canvas.dataset.left = String(info.left ?? '');
+            } else if (phase === 'encounter' && encounter) {
+                const info = encounter.snapshot();
+                canvas.dataset.screen = 'encounter';
+                canvas.dataset.event = String(info.encounterId ?? '');
+                canvas.dataset.target = String((info.resolved as { targetId?: number })?.targetId ?? '');
+            } else if (phase === 'world' && worldScreen) {
+                worldScreen.sync();
+                const info = worldScreen.snapshot() as {
+                    player?: { hex?: { x: number; y: number }; ap?: { left: number; total: number } };
+                    state?: { visited?: number[] };
+                    blocked?: unknown;
+                };
+                canvas.dataset.screen = 'world';
+                canvas.dataset.event = '1';
+                canvas.dataset.hex = info.player?.hex ? `${info.player.hex.x},${info.player.hex.y}` : '';
+                canvas.dataset.ap = info.player?.ap ? `${info.player.ap.left.toFixed(2)}/${info.player.ap.total}` : '';
+                canvas.dataset.blocked = info.blocked ? '1' : '0';
+                canvas.dataset.visited = (info.state?.visited ?? []).join(',');
+            }
+        } catch (err) {
+            setPhase('error');
+            errorText = err instanceof Error ? err.stack || err.message : String(err);
+            console.error(err);
+        }
+    });
+    app.start();
+}
+
+boot().catch((err) => {
+    console.error(err);
+    const canvas = document.getElementById('game') as HTMLCanvasElement | null;
+    if (canvas) canvas.dataset.phase = 'error';
+    (window as unknown as { __neoPortBootError?: string }).__neoPortBootError =
+        err instanceof Error ? err.stack || err.message : String(err);
+});

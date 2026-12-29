@@ -1,0 +1,341 @@
+# NEO Scavenger PixiJS 移植（第一阶段～第六阶段：加载/菜单/角色创建/冷冻机构/世界地图/物品背包与伤口/搜寻与地面物品生成）
+
+独立于旧 `tools/pixi/` 的新移植工程，只修改本目录；不修改旧 `tools/pixi/`，也不复制或改动
+`img/`、`data/`、`assets/` 等原始资源，运行时直接读取仓库根目录原始资源。
+
+当前覆盖：
+
+1. **第一阶段**：Preloader 加载页、DataHandler 离线加载/回退/进度、主菜单 `MenuState` + `GUIEscMenu`。
+2. **第二阶段**：Play → 新游戏技能/缺陷选择（`GUIInventory.PANEL_SKILLS`）→ 开场遭遇 2。
+3. **第三阶段**：通用遭遇引擎与事件链，从事件 2 可一直交互推进到**离开盖吉斯人体冷冻机构**。
+4. **第四阶段**：离开设施后进入**真实可交互世界地图**（`PlayState`/`MapUtils`/`FlxHexmap`/`Creature`/`WeatherNode`/`DM` 对应规则）：真实 `maps.xml` 地形随机化与渲染、起点/传送与事件揭露、视野/探索/时间带换图、相邻移动与非法移动、行动点/奔跑/隐匿/侦查、结束回合与日期/天气/时间推进、原版 HUD/消息窗/攻击面板/天气图标布局、跨界面状态保持；未实现的世界遭遇会**阻止继续结算并明确提示**。
+5. **第五阶段**：把合并计数的物品/地面状态重构为**独立 `ItemInstance`（uid）**，实现地面/装备槽/容器容量、拾取/放下/穿卸/拖放/交换/整理、右键放下与双击自动装备、负重与非法操作安全拒绝；按 `GUIInventoryWound`/`Creature` 实现**开场伤口模型**（条件 67/69/75 的 `WoundCut`/`WoundBruise` 实际致伤、17 个身体部位、逐回合感染/愈合/流血/疼痛/失血/免疫/耐痛、条件阈值），并提供原版 `GUIInventory` 物品面板与角色/健康面板用于查看与拖放交互。
+6. **第六阶段（本轮）**：修复物品消耗/移除的原子性与指定 uid 语义；实现原版宝物表 `TreasureGroup.GenerateTreasure`（容器内容物、`bSuppress`/`bNested`/`bIdentify`、初始随机磨损、堆叠分组、报纸/配方提示/营地模板物品）与**地块初始地面战利品生成**、可见地块搜寻点池（`m_vScavengeItems`）刷新；实现世界地图搜寻（`btnScavenge`/E → 事件 42 选点/教程图文 → TYPE_SCAVENGE 事件及 1327 等中间普通事件 → `HandleScavengeResponse` 概率预览/工具技能加成/事故/保底与掉落/引怪提示/条件 99 扣 AP/工具放电与磨损替换 → 结果事件 → 返回地图），并提供原版坐标与 `GUITintBar` 风格搜寻条的搜寻面板。
+7. 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
+
+## 运行与测试
+
+```sh
+cd tools/pixi-port
+npm install          # pixi.js / esbuild / typescript / playwright-core
+npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
+npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
+npm test             # 43 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶段 + 7 第二阶段 + 4 第三阶段 + 7 第四阶段 + 5 第五阶段 + 7 第六阶段
+```
+
+- `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
+- 浏览器控制台会有一条 `neogame.xml` 404：这是原版“整体 XML 不存在 → 回退 24 张分散 XML”路径（`DataHandler.as:440-452`）。
+- 测试用真实鼠标/键盘事件驱动画布，并读取 `window.__neoPort.getState()`；不使用采集帧作为运行时实现。
+
+## 目录与源码对应
+
+| 文件 | 对应源码 / 作用 |
+|---|---|
+| `scripts/gen.mjs` | 从 `src/GUIValues.as` 提取 `m_vDicts[0..4]`，从 `src/DataHandler.as` 提取版本/版权/制作组/URL 常量，并扫描 `img/*.png` 头生成 `generated/image-sizes.json`（供物品/容器尺寸使用）；`generated/wound-slots.json` 为从 `GUIInventory.as:614-630` 提取的 17 个伤口槽数据 |
+| `src/preloader.ts` | `Preloader.as` 加载页 |
+| `src/data-handler.ts` | `DataHandler.as`/`DataLoader.as`/`DataSet.as`/`ResourceLoader.as` 加载队列、日志、进度、回退、图片批次、XML `tableRows`（只取 `<database>` 下直接 `<table>` 行，对应 E4X `xmlData.database.table`）；`templateItems` 访问/实现分离 |
+| `src/menu.ts` | `MenuState.as`/`GUIEscMenu.as`/`GUILetterbox.as` 主菜单；Play 真实进入新游戏 |
+| `src/img-button.ts` | `ImgButton.as` 四态与 OnUp |
+| `src/text.ts` | `FlxText` 位图化近似 |
+| `src/game-data.ts` | 从 `tableRows` 解析 gamevars / itemtypes / conditions / creatures / hextypes / maps / treasuretable / encounters / encountertriggers；`parseResponses`、`parseTreasureGroups`、`parseMinimapHexes`、`parseSpriteList`、`generateTreasure`、`validateResponseItems`、`preconditionsOk`、初始条件 |
+| `src/inventory.ts` | 独立 `ItemInstance`/`InventorySystem`、16 槽与地面容器容量、移动/交换回滚/自动放置；**第六阶段新增** `consumeBlocker`/`consumeInstance`/`removeByDefIdDetailed` 原子拒绝语义、`placeManyAuto`（含原版同位置堆叠组与 `CAN_FIT_SUB` 递归尝试）、`siteContainer`（搜寻点临时容器）、`checkInvariants` |
+| `src/loot.ts` | `TreasureGroup.GenerateTreasure`（参数 `param1/2/3`、`GetTreasure` 越界回退表 3、堆叠批次、内容物子放置、`bNested` 打包、7.0 头条/9.0 配方提示替换/12.x 营地随机化对应的随机消耗）与 `IsCharged`/`Discharge`/`UseDegrade`/`EquipDegrade`/`ReplaceDegradedItem` |
+| `src/scavenge.ts` | `FlxHexTile.UpdateScavengeItems` 站点池刷新纯函数、`hexDmcCoefficient`、`PlayerResponse.Validate`（物品 + `Ingredient` 属性规则 + `IsCharged`）、普通 `HandleResponse` 规则解析、`HandleScavengeResponse` 预览与结果纯函数 |
+| `src/scavenge-session.ts` | 搜寻会话状态机：`PlayerScavenge`（首次 42+69 教程图文）、`ConfirmResponse`（90.10 判断 `param2`、普通/搜寻响应、`EndPlayerTurn(0,false)`、`m_objScavLoc`）与 `ApplyEncounter`/`UpdateEncounterItems` 世界子集 |
+| `src/scavenge-panel.ts` | 原版坐标搜寻面板（`GUIBG`、`grpAvailEncounterSlot`/`grpEncounterSlot` 网格、`txtEncounter`/`txtEncResponse`、确认/物品按钮、三条 `GUITintBar` 风格「收获:/安全:/潜行:」条），按需原图纹理绘制 |
+| `src/probes.ts` | 原版 JSON 样本对照用纯函数探针（独立临时 `InventorySystem`，不污染真实世界状态） |
+| `src/new-game.ts` | `DM.Initialize` + `GUIInventory.UpdateSkillItems`/`PANEL_SKILLS`：选择、点数、Ghosted 互斥、Tooltip、随机、确认校验 |
+| `src/game-state.ts` | 通用遭遇引擎：初始遭遇触发器、`ApplyEncounter` 效果（含传送轨迹 `teleportTrail`、`aMinimapHexes` 揭露/标签）、`HandleResponse`、`UpdateEncounterItems` 候选/克隆、按地块保存地面物品 `groundByHex`、离开设施判定、持久状态与 `WorldSession` 宿主接口、状态摘要 |
+| `src/encounter.ts` | 通用遭遇面板（任意事件动态渲染/选择/确认）；原 `OutsideScreen` 占位页已在第四阶段替换为真实世界地图 |
+| `src/world-core.ts` | 世界地图纯规则：`maps.xml` 解析与 `RandomizeTerrain`、`loadHexMap` 坐标/尺寸、`GetHexDistance`、`GetHexRing`、`GetVisibleHexes`、`GetHexUnderPoint`、`GetTimeOfDay`、`WeatherNode` 温度/降水/云量公式、条件字段修饰白名单；参考样本验证辅助 |
+| `src/world-session.ts` | 世界地图运行状态：起点/传送轨迹与 `RevealHex`、视野/迷雾、移动拒绝与费用、AP/预备行动点/奔跑/隐匿/侦查、`EndPlayerTurn(1)`+`EndDMTurn`、日期/天气/时间带换图、饥饿/口渴/睡眠/体温/状态阈值、`RandomizeEncounters`、真实地形/条件/日期的触发检查与未实现遭遇阻塞、状态快照数据 |
+| `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel` |
+| `src/inventory.ts` | 独立 `ItemInstance` 模型：uid/def/耐久/内容物/父容器/偏移/槽位深度；按地块地面容器 `93.4`、装备槽允许深度与携带标记、`AcceptsItem` 格式/容量/同 ID/嵌套、`TestItemInCapBox`/`FindSpaceInCapBox`（20px 网格）、`TestItemInSocket`、穿卸/交换/自动装备/右键放下/整理/销毁；重量与负重动态计算；容量失败/未放置保留实例并报告 |
+| `src/wounds.ts` | `GUIInventoryWound`/`Creature.CauseWound` 模型：17 个伤口槽定义（由 `GUIInventory.as` 生成的 `generated/wound-slots.json`）、`GetWoundLocation`、`Damage`、逐回合 `EndTurn`、阈值条件 `ApplyConditionThresholds`、流血/感染/疼痛/失血/免疫/耐痛、图像与描述索引、快照 |
+| `src/inventory-panel.ts` | `GUIInventory` `PANEL_ITEMS`/`PANEL_HEALTH` 界面：GUIBG 缩放背景、GUIGrid 地面/装备容器网格、按需加载的 x2 收纳/装备/伤口原图、身体槽位透明像素边界命中、拖放/双击/右键/整理按钮、物品与伤口 Tooltip、条件列表、医疗天赋健康条/警告、原版坐标快照 |
+| `src/assets.ts` | 菜单/技能/遭遇/世界地图/HUD/消息窗/天气原图缓存；按需加载 `/img/*.png` 原图纹理与 alpha 边界缓存（物品/伤口/身体部件） |
+| `src/ui-kit.ts` | GUIValues 访问、网格裁切、Tooltip |
+| `src/main.ts` | 状态机 `loading → menu → newgame → encounter → world → menu/newgame`；测试接口 `window.__neoPort`（含 `clickWorldButton`、调试条件、`worldCore` 参考数据验证） |
+| `server.mjs` / `start.mjs` | 路径规范化/白名单/realpath 校验的只读静态服务 |
+| `test/http-security.test.mjs` | 3 项服务器安全测试 |
+| `test/stage1.test.mjs` | 7 项加载/主菜单测试 |
+| `test/stage2.test.mjs` | 7 项技能选择/遭遇 2 入口/随机测试 |
+| `test/stage3.test.mjs` | 4 项冷冻机构事件链/分支/副作用/进入世界地图测试 |
+| `test/stage4.test.mjs` | 7 项世界地图测试（真实地图/布局参考、原版 clock/terrainSample/sight 对照、相邻与非法移动、回合/AP/时间与未实现遭遇阻塞、侦查/奔跑/隐匿、状态传递与重置、低光条件 109） |
+| `test/stage5.test.mjs` | 5 项物品/伤口测试（开场伤口对照 `actions.json` 逐回合变化、条件 75 擦伤、独立实例与拖放/穿卸/右键/双击/非法槽位、容器容量/叠穿/负重/交换、地面容量与未放置实例保留） |
+
+## 本轮审核修复
+
+### 1. `server.mjs` 路径校验（前轮已完成，保持）
+- `parseRequestPath()` 在 `try/catch` 中解码，畸形百分号编码返回 400；拒绝 raw/decoded `\`、NUL/控制字符、残留 `%`（双重编码）、`.`/`..` 段、`//`、非规范路径。
+- 白名单限制在 `/tools/pixi-port/...` 子树、单层 `/img|data|assets/{fonts,images,sounds}` 文件、`/getmods.php|getimages.php`；`resolve` + `realpath` 验证真实目标仍在许可目录/许可文件（Windows 大小写不敏感），`stat().isFile()`。
+- 非 GET/HEAD → 405，HEAD 无 body，`/favicon.ico` 204，`/` 重定向。
+- `test/http-security.test.mjs` 用原始 socket 发送 request-target 覆盖穿越/编码/反斜杠/畸形编码/双层编码/前缀绕过等。
+- 未测：Windows 当前环境无法创建符号链接，realpath 符号链接逃逸分支仅实现与代码审查。
+
+### 2. `templateItems` 状态
+- 删除 `templatesUpdated`，改为 `templateItems = { stepVisited, rulesImplemented: false, note }`；`updateTemplateItems()` 只置 `stepVisited=true`，`loadLog` 记 `step visited; rule rewrite not implemented`；测试断言。
+
+### 3. `RandomSkills` 差异核查与修复
+- 原版 `GUIInventory.as:3654-3677`：
+  - 缺陷循环：`if(DM.Rand(RAND_FLAT) <= 0.5 && _loc5_.Ghosted == false)` —— **先掷随机数，再判断 Ghosted**；
+  - 技能循环：`if(used + Weight <= limit) { if(DM.Rand(RAND_FLAT) <= 0.5 && Ghosted == false) ... }` —— **先判预算、再掷随机数、再判 Ghosted**。
+- 旧实现提前短路 `!ghosted`（技能还提前于预算），会少消耗随机数并改变后续序列。已改为与源码一致顺序，`DM.Rand(RAND_FLAT)` 即 `Math.random()`，阈值仍为 `<= 0.5`。
+- 新增 `test/stage2.test.mjs` 两项：
+  - 固定 15 个随机值序列（含给 ghosted 91.4 的 0.9），断言随机调用恰好 15 次、选中结果 `[96.0,96.2]` 及技能 `[91.0,91.1,91.2,91.3,91.5,91.6,91.7,91.14]`（19 用/limit 20）、`0.5` 边界选中；
+  - 6 组种子重复随机，断言 16 技能/6 缺陷守恒、预算 `used<=limit`、互斥/Ghosted 对称、格子不重叠，并断言 `snapshot.newGame.unverified.randomTraitRemove` 记录在案。
+- **清理已选缺陷的 `grpSkillSlot.RemoveItem` 缺陷核查**（`GUIInventory.as:3640-3648`, `GUIInventorySlot.as:293-337`）：
+  - `grpSkillSlot.RemoveItem(trait,true)` 内先取 `_loc3_ = this.SocketedItem()`；但 `trait.m_objParentContainer`（93.10 容器）`bSocketed == true` 时，`_loc3_` 被替换为 trait 的父容器 93.10，随后 `vItems.indexOf`/`RemoveItem` 都作用于 93.10，**物品状态仍从正确容器移除并返回**。
+  - 唯一偏差是第 334 行 `this.RemoveFromItemPanel(param1)` 调在 `grpSkillSlot` 上，而 trait 的旧显示对象属于 `grpTraitSlot.grpItemPanel`；`FlxGroup.remove` 找不到成员返回 null（`FlxGroup.as:194-211`），因此 Flash 中可能留下旧显示对象/重复显示，直到面板重建。
+  - 证据不足以在无 Flash 实机环境下确认该视觉残影；本移植按正确面板移动实现（状态与源码等价），并在 `new-game.snapshot().unverified.randomTraitRemove` 和本清单中标注**尚待实机验证**。
+
+## 第一阶段摘要（沿用已通过测试）
+- 固定 1360×768、`GUITYPE_1360X768`；加载顺序/日志/进度公式/24 表回退/错误卡住/缺失贴图继续；主菜单可见元素与 `menu2.json` 对照；视差、Sparkle、设置/帮助/制作组、音量/静音/FPS/自动保存/偏好、SaveTest 失败与重试。
+- 24 张表仍仅结构提取（`tableRows` 原始行）；`ParseXxx` 规则对象与 `UpdateTemplateItems` 改写未移植。
+
+## 第二阶段摘要与基础条件修正
+- 16 技能（treasure 587）、6 缺陷（treasure 588）、`nSkillPoints=15`、GUIValues 布局、点击移动、点数红绿、冲突对 Ghosted、Tooltip、确认校验（点数不足/首次未花完再确认）、SPACE 快捷键。
+- **本轮修正**：玩家条件现在按 `Creatures` 行 23 的 `vBaseConditions` 初始化（151、210×2、223、224、225、**412 玩家**、420、819-822），并应用已选技能/缺陷 `aPossessConditions` 中槽 214/213 条目；因此事件 11 的前提 `412` 现在满足，`91.14 → 11` 正确出现（此前阶段把 412 当缺失，现已修正并更新测试）。另外 88.0 项链在槽 23 的 `aEquipConditions=23=136` 会赋予条件 136 戴护身符，这会抑制事件 5 的触发器前提 `-136,-17`。
+
+## 第三阶段：通用遭遇引擎与冷冻机构事件链
+
+### 依据的 AS3/XML 规则
+- **开始遭遇**：`PlayState.StartGame` 调 `DataHandler.ReInitialize`（`DataSet.ReInitialize` 把 `m_aEncounterTriggers` 重新加入）→ `DM.EncounterCheck`（`EncounterTrigger.Triggered`：hex/date/loc 标志、`Math.random() < fChance`、目标 `PreconditionsOK`）→ `DM.NextEncounter` 从队列尾弹出。引擎按 `data/encountertriggers.xml` 评估：位置/日期/概率/前提；事件2由触发器 2（区域 20,164 半径 0，概率1）触发；触发器 8（魔迦怨灵，全标志 0）因事件5前提 `-136,-17` 中 136 已由项链装备条件赋予而不触发；触发器 3 的小时范围 22-23 与 06:00 不匹配；触发器 7（返回冷冻室，事件249）因前提 `212,-212,-568` 矛盾不触发。
+- **`ApplyEncounter`**：按事件顺序应用 `ptTeleport` → `fPrice` → `aConditions`（`>1` 添加绝对值；`<-1` 移除；0/1/-1/0 是空操作）→ `UpdateEncounterItems`：
+  - 移除 `nRemoveTreasureID` 生成物（本链全为空白 3）与 `bRemoveUsed` 的已选物品；
+  - 构建候选池：`nItemsID` 宝物 + 玩家物品/地面物品/已选技能物品；
+  - 遍历 `aResponses`：跳过含材料(ingredient)规则（记录 `unsupported`）；输出事件需通过 `aPreConditions` 与价格；用 `PlayerResponse.Validate` 的物品匹配把命中物品克隆到可选框，`strDesc` 设为输出事件名，按候选物品实例去重；
+  - 生成 `aTreasureID` 奖励加入地面（初始事件 2 在 `gameState==2` 时期跳过，奖励为空）。
+- **响应解析 `Encounter.HandleResponse`**：对已选回应物品校验所有规则，取最高 `complexity`；同复杂度按声明顺序用累计概率与 `Math.random()` 抽取；无命中时回退空遭遇 1。`responsePreview` 与确认共用该规则（预览随界面更新缓存，不在每帧重复掷骰）。
+- **确认后推进**：`ConfirmResponse` → `DM.AppendEncounter(next)`（id 1 被忽略）→ `EndPlayerTurn(0,false)` → `DM.NextEncounter` → 非空事件立即 `ApplyEncounter` 更新面板。目标为 1（空遭遇）时离开设施，原版随后进入 `GAMESTATE_DMRUNNING → GAMEREADY` 世界地图；第四阶段起转到真实世界地图（`WorldMapScreen`），原 `OutsideScreen` 占位页已移除。
+- **状态与物品**：`Creature 23` 基础条件、技能/缺陷槽 213/214 的 `aPossessConditions`、装备槽的 `aEquipConditions`（88.0→136）、事件 `aConditions` 增减；自动任务物品 `78.4` 病服、`88.0` 项链、`89.0` 手链；事件奖励宝物 `396`（16.1 狗人尸体）、`401`（1.0 监控录像 + 16.1 尸体）进入地面清单；日期/坐标来自 `gamevars`，`ptTeleport` 更新坐标（事件12/21→20,163；事件19 数据无传送，保持20,164）。
+
+### 已覆盖的冷冻机构路径
+
+```
+窗口直接逃走（无技能/任意技能）：2 --90.1--> 12 --→ 2117 --→ 2115 --→ 1 (离开)
+医疗 91.1：2 --91.1--> 7 --90.3--> 20 --→ 16 --90.1--> 19 --→ 2116 --→ 2115 --→ 1
+医疗 91.1：7 --90.4--> 1320 --→ 16 ...；7 无选择 → 7 自循环
+医疗+跟踪 91.1+91.5：... 16 --91.5(条件486)--> 15 --→ 16；16 --90.5--> 24(条件432) --→ 16
+隐藏+跟踪 91.2+91.5（无486）：2--91.2-->8--→16--91.5(-486)-->66(条件368)--→16--90.1-->19...
+隐藏 91.2：2→8→16→19→2116→2115→1
+电工 91.14：2 --91.14(前提412)--> 11 --→ 16 --90.1--> 19 ...
+植物 91.12：2→4(条件486)→16→19...
+黑客 91.0：2→3→16→19...
+机械 91.15：2→14→16→19...
+运动 91.6：2 --91.6--> 21(条件212, 传送20,163) --→ 68 --→ 2115 --→ 1
+强壮+近战 91.8+91.3：2 --组合规则--> 22(条件486) --→ 17(奖励1.0,16.1) --→ 16 --90.1--> 19...
+近战 91.3：2→107(加67轻微割伤,75中度擦伤)→6(奖励16.1,条件486)→16→19...
+强壮 91.8：2→108(加69中度割伤,75中度擦伤)→6→16→19...
+```
+
+- 离开设施后由第四阶段世界地图显示真实状态：坐标/日期/条件（含事件 67/69/75/212/486/368/432/136 等）/携带物品/地面奖励（按地块保存）/经历事件序列/已选技能缺陷均跨界面保留；世界地图的 HUD/消息窗/地图取代旧 `OutsideScreen` 占位页（第三阶段测试已同步更新为世界地图断言）。
+- 每个事件界面仍使用 `GUIValues` 的 `GUIInventory` 布局：遭遇图 2x 居中、文本、两个 22×12 网格、确认按钮随回应文本高度重定位、`MOUSE_TAKE` 点击移动回应物品、SPACE 确认。
+
+### 明确未覆盖/不支持的分支（不伪装完成）
+- 事件类型非 0（战斗/搜寻/黑客等）未实现，进入时在 `unsupported` 记录；冷冻机构链全部为类型 0。
+- 含合成材料(ingredient)的响应规则未实现（`hasIngredients`），记录到 `unsupported`；冷冻机构链无此类规则。
+- 第三阶段开场触发评估发生在世界地图生成之前，`bHexBased` 触发器只做未判定报告（`unsupported` 聚合消息）；进入世界地图后 `EncounterCheck` 已按真实地形码 `index+1` 评估全部剩余触发器（见第四阶段）。
+- 健康/伤势数值未模拟：割伤/擦伤等只记录条件状态与名称，不计算出血/疼痛/感染/愈合/死亡；条件计数用于存在性判断。
+- 物品耐久/充能/堆叠/容器容量/降解/使用效果未实现；`UpdateEncounterItems` 对已用物品的充能/磨损处理跳过；奖励直接进入地面物品清单（不检查地面容量）。
+- `nRemoveTreasureID`/`bRemoveUsed` 的移除逻辑已写但冷冻机构链数据全为空白/`bRemoveUsed=0`，未被实机路径覆盖；当前仅能从 inventory/ground 移除，不含装备槽/营地精细逻辑。
+- `fPrice` 扣款与目标价格前提已实现，但冷冻机构链事件价格全为 0，未在路径中验证。
+- 时间：`EndPlayerTurn(0,false)` 为 0 小时，`objDate` 不变；天气/回合/日期滚动未实现。
+- 离开设施后的世界地图地形/视野/移动/行动点/回合/天气温度已由第四阶段实现；搜寻、营地/休息/睡眠、战斗/搜刮等非普通类型遭遇、AI 生物与完整随机事件仍未实现。
+- 遭遇/技能选择界面仍无 PlayState HUD（世界地图阶段已实现 HUD/消息窗/攻击面板/天气图标）；标题转场、`cueSkillSelect` 仍缺。
+- 原版技能/缺陷列表排序对等大小图标的不稳定 tie 顺序、`RandomSkills` 缺陷 `RemoveItem` 视觉残影仍待 Flash 实机确认（见上）。
+- 事件 2115 的教程文本结束后本移植进入真实世界地图界面（第四阶段）。
+
+## 第四阶段：真实可交互世界地图
+
+### 依据的 AS3/XML 规则
+- **地图定义与随机化**：`PlayState.vMapNames[1]="MapMiniMichigan.png"`、默认 `nMapStyle=0` → `MapUtils.RandomizeTerrain`。从 `maps.xml` 读取 `MapMiniMichigan.png`（60 列 × 212 行，12720 格）；只把值为 `3` 的格子按权重表 `[3,4,5,7,9,10,11,15,25,26,27]` / `[58,17,15,1,1,2,1,2,1,1,1]` 用 `uint(int(Math.random()*100))` 替换；`FlxHexmap.loadHexMap` 解析行/短行高度递减，宽从首个多列行取得。坐标：`x=col*160+(row%2?80:0)`, `y=row*20`，图宽 `160*(W-1)+100+80`、图高 `20*(H-1)+76`。地形属性全部来自 `hextypes.xml`（code = id-1）；贴图源区域 `srcX=(code*100)%1300`, `srcY=floor(code*100/1300)*152 + exploredState*76`，时间带六张表 `HEX_SHEETS` 与 `HEX_BLANKS` 与 `MapUtils.Initialize` 一致。
+- **起点、事件传送、揭露**：`gamevars` 起点 `(20,164)`；`StartGame` 把全部地块 `exploredState=2`，Spawn/`AlignPlayerToHex` 在起点做第一次 `UpdateVisibility`；事件链 `ptTeleport` 逐次调用 `AlignPlayerToHex`→`UpdateVisibility`，因此保留探索痕迹。世界初始化按事件顺序重放起点+传送轨迹的可见性；`aMinimapHexes`（事件 2：`20x164=盖吉斯人体冷冻机构=1`）按 `RevealHex` 将 `2→1` 并把标签加入 `grpLabels`（世界坐标 `hex.x, hex.y+35`，宽 180，pixeltiny 16）。相机只在 `StartGame` 的起点与每次 `EndDMTurn` 的 `CenterCamera(sprPlayer.m_sprImage)` 重定位，`AlignPlayerToHex` 不重定位；与 `tools/layout/samples-fixed/map2.json` 对照：相机 `spr=(3250,3389.5)`、整数滚动 `(2570,3006)`、玩家格 `(20,163)` 屏幕 `(710,254)` 与参考完全一致。
+- **视野/探索/光照**：`MapUtils.GetVisibleHexes` 严格按源码六边环顺序、父环 `i*r/(r-1)`、`i%(r-1)==r-2` 双子节点、`CanSeeHex(minLight <= lightLevels[timeOfDay])`；`UpdateVisibility` 可见半径 `max(hexLight*VisionRange,0)+nVizIncrease`、上一批可见→`exploredState=1`、新可见→`0`。当 `hexLight+LightLevel < MinLightLevel` 时添加条件 109「模糊」（-5 AP/回合）并在 `movesLeft - terrainCost > 1` 时夹到 `1+terrainCost`，恢复时移除并提示「<玩家名> 你又能看到了.」。`GetTimeOfDay` 与 `reference.json.clock` 24 小时全部一致；`WeatherNode.GetTimeOfDayString` 输出黎明/早晨/中午/下午/黄昏/夜晚。
+  - **源码怪癖保留**：`GetHexRing` 只对奇数行 `Math.ceil`，偶数行中心会产生非整数 `Array` 下标（Flash 中为 `undefined`→按 `null` 处理），因此偶数行中心的环仅有部分格点。本实现用整型校验复现该行为（测试验证起点 `(20,164)` 偶数行的可见集合为当前格 + `(20,162)`）；未擅自修正为“更正确”的六边形算法。
+- **移动与行动点**：`MovePlayer`：同格→`ShowItems`（未实现，记录并提示）；距离≠1 静默忽略；相邻时依次检查 `bPassable`（“这块区域不能通行.”）、条件 56（“负重过高不能移动.”）、`m_fMovesLeft<=0`（“本回合没有行动点数了.”）；通过则 `AlignPlayerToHex`（标记 visited、更新可见性、地面/条件 366 等），再 `movesLeft -= terrainCost * m_fMoveCost`、`sleepDebt += terrainCost * m_fFatigueModifier`、下限 0；奔跑条件 123 每次移动消耗 1 点预备并自动在 `<=0` 时移除；随后 `UpdateStatus`、`EncounterCheck`、`NextEncounter`。初始 `m_nMovesPerTurn=5`、`m_fMovesLeft=5`，而基础条件 210「赤脚」`fMovesPerTurnModifier=-1` → HUD `行动点: 5.00/4`（与参考 `map2.json`、`spyClick` 一致）。条件字段修饰按 `PlayerCondition.ApplyEffects` 语义累加（可堆叠×count，不可堆叠仅首次生效），支持 AP 修正/移动费用/疲劳/视野/光照/安全温度/隔热/食水消耗/预备/负重上限等；其他字段（创伤、配方、债务等副作用）记录在 `ignoredConditionFields` 与限制说明中不应用。
+  - 按钮：`PlayerRun` 添加/移除 123；`PlayerHide` 扣 1 AP 并添加 120/121（移动费用 +1，HUD 图标切为 `btn_main_unhide*`）；`PlayerHideTracks` 减半 scent 并扣 1 AP；`PlayerSpy` 切换侦查光标，点击可见格扣 1 AP 并输出「玩家侦测 <地形>。」不移动（对照 `reference.json.spyClick`：`5.00/4 → 5.00/4 → 4.00/4`）。AP≤0 时按 `UpdatePlayerUI` 隐藏奔跑/隐匿/痕迹/侦查并把等待按钮置为 on 图标；预备为 0 时隐藏奔跑与预备文本。
+- **回合推进**：`BtnEndTurn`/SPACE → `EndPlayerTurn(HOURS_PER_TURN=1)`：`UpdatePlayer()`（`EndTurn(0)`+UI+死亡检查）→ `DM.RefreshCreatures`（本移植无 AI 生物）→ `DM.NextEncounter` 空队列 → `DMRUNNING` 无生物立即 `DONE` → `EndDMTurn(1,true,true)`：日期 `+1h` → `UpdateDate`（`WeatherNode.UpdateWeather` 温度/降水/云量/天空图标、跨时间带 `SwapImage`→`UpdateVisibility`、时间变化消息「现在是 …」）→ `CenterCamera` → 消息窗 `EndTurn()` 追加 `** 回合结束 ***`（在 player.EndTurn 之前，因此之后可能再追加新的状态条件消息）→ `sprPlayer.EndTurn(1, weather)`（食/水债务、睡眠债务、`Exposure` 体温公式、AP 预备公式 `reserveRemaining+=movesLeft; min(reserve,..); movesLeft+=(movesPerTurn+modifier)*hours; clamp`、下限 1/上限 total、`UpdateStatus` 阈值条件与消息）→ 跨日仅记录 807 并标注补货未实现 → `EncounterCheck` 真实触发器检查。日期推进含月/年进位（含闰年）。
+- **天气**：完整移植 `WeatherNode` 的 `GetTemperature`/`GetPrecipChance`/`GetOvercastChance`/`UpdateWeather` 公式与 `fPastWeight=0.85` 平滑（随机抖动与类型选择保持调用顺序）；温度文本沿用源码前缀循环行为（如 30F 左右落在“上冻”档）。`sprSky*` 按源码显隐：阴天/降水只显示云，`Partly`/`Snow` 英文字符串检查在中文数据下永不命中，因此降水总走雨图标；粒子特效/雨声/虫鸣未实现并标注。环境温度条阈值按 `fAdjMin/MaxSafeTemp`（含 MinSafe/MaxSafe/BodyInsulation 条件修饰与降水湿润调整）计算。
+- **HUD/消息窗/攻击面板**：按 `PlayState.SetupHUD` + `SetRes` + `GUIValues` res `'2'`（1360×768）与 `map2.json` 屏幕坐标实现：
+  - 左侧：`btnMenu`(0,0) 63×26；`txtMovesLeft`(0,26) 宽59 pixeltiny 16（换行高度37）；`btnMovesBG` 59×22 深色底(0,27)；7 条 `GUITintBar` y=50,80,… 标签宽118 + `GUINBar.png`/`GUINBarArrowGreen/Red.png` 及按 `UpdateBars` 公式计算的色条（初始“饱腹/润泽/精神/轻便/舒适/温度:/健康”，负重 52px 等）；`txtPlayerMoney` `$0.00`(0,260)；版本 `v1.15 1/6/2017` 左下；`txtHexInfo` (63,y) 宽400 pixelmid 32，悬停可见格时显示 `desc\n行动花费: N` 或 `desc\n不能通过` 并把 y 上移 `625-高度`（pixelmid 两行高度48→y577）。
+  - 动作/界面按钮：`btnWait`(0,250)、`btnSleep`(0,270)、`btnRest`(0,290)、`btnRun`(0,310)+预备文本(63,314)、`btnHide`(0,330)、`btnHideTracks`(0,350)、`btnSpy`(0,370)、`btnScavenge`(0,390)；界面按钮 x=0 自上而下 `btnMainMap`(410, on=true/`btn_main_hexmap_on.png`)、`btnMap`(450)、`btnEncounter`(490, GAMEREADY 隐藏)、`btnSkills`(530)、`btnCraft`(570)、`btnItems`(610)、`btnConditions`(650)、`btnCamp`(690)、`btnVehicle`(730)。按钮为 `ImgButton` 四态语义；未实现面板点击会写消息并记录 `unsupported`。
+  - 消息窗：`camMsg` 起点 (63,625) 宽899 高143（展开时 y=425 高343）；背景 `GUIMessageFrameBig_1360x768.png` 裁切；文本 pixelmid 32（`btnFont` 可切回 pixeltiny 16），最多保留22条，自底向上对齐并按高度-2 步进（与 `GUIMessageWindow.MessageFloaty/ScrollToBottom` 一致）；`x2_btn_up_off`/`x2_btn_dn_off` 展开收起、`x2_btn_font_up` 字体切换；点击消息区域展开/收起；新消息自动滚到底部；遮罩裁切。
+  - 攻击面板：`GUIBlankBlock.png`(960,625) → `AModeFrame_1360x768.png`(960,625) → `x2_AModePunch.png`(960,636) → `x2_btn_amode_up`(960,686)、`x2_btn_amode_dn`(960,732) → 文本 `= 拳头`(1008,627)（切换战斗方式未实现）；天气图标 `x2_Sky*` 位于 (1278,0) 并带悬停 popup。
+  - 地图层：`HexSheet*`/`HexBlank*` 裁切贴图、`IcoNewItems/IcoOldItems` 地面物品图标（有地面物品且已/未访问）、`HexHilight.png`（相邻+可通行+有AP）/`HexHilightInvalid.png`（其余悬停格）、`Person.png` + 装备 78.4 `vSpriteList 11=CreItmHospitalGown.png` 外观覆盖、`RevealHex` 标签；狗人等 AI 生物未生成。
+- **状态传递与刷新**：`EncounterEngine` 保持条件计数、物品、金钱、日期、坐标，并新增传送轨迹 `teleportTrail`、揭露 `revealedHexes`/`mapLabels`、消耗触发器 `consumedTriggers`、消息日志与 `unsupportedWorld`；第五阶段已将物品/地面重构为独立实例与按地块地面容器（见第五阶段）。`WorldSession` 的生命周期附着于当前局，离开地图回主菜单时销毁，再开新局为全新状态。页面刷新/存档读档未实现（原版 FlxSave 存档不在本阶段范围），刷新浏览器会重新加载并从头开始。
+- **触发检查与未实现遭遇的诚实阻塞**：`RandomizeEncounters` 随机放置 90 个 `me_` 触发器到非 `(x>50 && y>180)` 且 `code+1 ∈ [10,12,16]` 的地块（排除当前格），并随机赋予条件 337 或 373；`EncounterCheck` 按真实 `EncounterTrigger.Triggered`（`bHexBased` 比较 `code+1 ∈ aHexTypes`、`bLocBased` 用 `GetHexDistance`、`bDateBased` 用 0 基月份 JS Date 字段、`Math.random() < fChance`、目标 `PreconditionsOK`）评估全部剩余触发器；唯一触发器触发后从剩余列表移除。**本阶段不实现任意世界遭遇面板/战斗/搜索结算**：一旦有触发器命中，记录 `blocked={triggerIds,encounterIds,encounterId,name}`，在消息窗与 `unsupported` 输出「未实现: 世界遭遇 #id「名称」已触发，世界地图在此停止结算。」，并阻止后续移动/结束回合，不应用该事件的传送/条件/奖励/物品等任何效果。
+- **DataHandler 行提取修复**：源码 `LoadDataHardcoded` 使用 E4X `xmlData.database.table`，只遍历 `<database>` 的直接 `<table>` 子节点；此前 DOM 实现用 `getElementsByTagNameNS('*','table')` 把 `<pma:structure_schemas>` 中的 `ns0:table` 建表定义也当成一行（导致每表多1条空行、触发器 133→134）。已改为只遍历 `<database>` 下的 `<table>` 子节点，触发器恢复 133 条，其他表规则数据不再含空行。
+
+### 自动测试对照（`test/stage4.test.mjs`，7 项）
+1. **真实地图/布局参考**：地图尺寸/总格数/地形计数、固定格 `(20,163)=36 平原`、`(20,164)=8 冷冻机构`、随机格在权重池内；相机滚动 `(2570,3006)`/`spr(3250,3389.5)`、玩家 `(20,163)` 世界 `(3280,3260)` 屏幕 `(710,254)`；事件标签/揭露/传送/条件/物品/日期；`行动点: 5.00/4`、预备 `1/1`、负重 0.165、`load=52px`、天气/时间带；按钮坐标/显隐/贴图、消息窗几何/字体切换/点击展开收起；`RandomizeEncounters` 90 个 `me_`、剩余 132 触发器、条件 337/373；限制说明与非零像素。
+2. **原版参考数据对照**：`__neoPort.worldCore` 用 `reference.json` 的 `clock`、`terrainSample`、`sight/6|12|22` 重建可见性并与原版列表逐项相等；`sight/22` 半径0.3→uint0 但环1仍按 `CanSeeHex` 判定的源码行为一致；`hexDistance` 样例。
+3. **移动/非法移动/HUD刷新**：悬停可见相邻格 `hexInfo='平坦草地\n行动花费: 1'`、y=577、绿色 `HexHilight.png`；悬停当前格 `HexHilightInvalid.png`；点击相邻 `(20,163)→(20,162)` 扣1 AP、sleepDebt+1、相机不动、visited/state.hex 更新；距离2 点击静默忽略；条件56（测试调试接口注入）拒绝并提示 `负重过高不能移动.`；移除后成功；连续移动至 `0.00/4` 后等待按钮 on/`btn_main_wait_on`、奔跑/侦查/痕迹/隐匿隐藏；AP0 再点提示 `本回合没有行动点数了.`。
+4. **回合/时间/天气/阻塞**：移动后 SPACE → 小时7、AP 按公式回到 `4.00/4`、预备 `1/1`、食水债务各1、sleepDebt2、相机在 `(20,165)` 重新居中到 `(2650,3026)`、`** 回合结束 ***` 出现；到小时9 → `timeOfDay=1`/早晨/`HexSheetSummerDay.png`/消息「现在是 早晨」/视野刷新；继续回合在确定性低温天气下于小时17降到条件10「体温过低」，唯一触发器 123「体温开始过低」命中事件1072「低温车」，断言 `blocked`、消息/`unsupported`、未应用事件效果、再按 SPACE 与点击相邻格均被阻止。
+5. **侦查/奔跑/隐匿/未实现按钮**：对照 `reference.json.spyClick` 三次文本；侦查切换不扣 AP、点击当前可见格扣1 AP并提示；奔跑条件123 后移动 AP `4-0.5=3.5`、sleepDebt+4（1×(1+3) 疲劳修正）、预备归零并自动移除123/隐藏奔跑按钮；隐匿扣1 AP、移动费用2、移动后 `0.5`、图标 `btn_main_unhide_on.png`、停止隐匿提示；隐藏痕迹扣1 AP 至 `-0.5`（HUD 显示 `0.00/4`）；点击物品按钮/攻击方式按钮输出未实现消息且不改变 AP/位置。
+6. **状态传递/重置**：91.8+91.3 分支 2→22→17(奖励1.0/16.1)→16→90.1→19→2116→2115 进世界：坐标 `(20,164)` 冷冻机构、事件条件486/212、技能/装备、地面物品按 `20,164` 保存、标签、偶数行环可见性；移动到 `(20,162)` 后当前格 ground 空但 `groundByHex['20,164']` 与相邻格图标数据仍在；移回后 ground 恢复；点击菜单按钮回主菜单、世界快照清空、再点 Play 新局技能选择清零。
+7. **低光条件 109**：确定性种子使邻居 `(21,162)` 为树林(code4, 黎明光照0.25<0.5)；不可见格悬停不改 `hexInfo`；移入树林后只移动一次即添加条件109，`movesLeft` 先夹到 `1+cost=3` 再扣 cost2 →1，总 AP `max(1,5-1-5)=1`，文本 `行动点: 1.00/1`、sleepDebt2。
+
+### 本阶段明确未实现/不支持（不伪装结算）
+- 触发器驱动的世界遭遇（战斗/剧情/对话等面板结算）未实现：触发器真实评估并在命中时**阻止继续结算**（第六阶段的地块搜寻 `btnScavenge` 是独立 `PlayerScavenge` 入口，不走 `EncounterCheck` 触发器，已单独实现，见第六阶段）。
+- 健康/伤口数值：第四阶段初版仅保留条件标记；**第五阶段已补充真实伤口模型**（条件 67/69/75 的 `WoundCut`/`WoundBruise` 致伤、逐回合感染/愈合/流血/失血/疼痛及 HUD 伤势条/休养按钮）。包扎/夹板/治疗物品/手术/死亡结算仍未实现，见第五阶段。
+- 代谢/体温仅实现 `Creature.EndTurn` 中的食/水/睡眠债务、`Exposure` 体温公式、AP 预备公式以及 `UpdateStatus` 的饥饿/口渴/睡眠/负重/核心温度阈值条件；不含进食/饮水物品使用效果、条件 `fFoodDebt/fWaterDebt` 瞬时修饰、条件持续时间 `PlayerCondition.Update` 到期/后续转换、死亡与游戏结束界面。
+- 物品：第五阶段实现了独立实例、地面/装备/容器容量、拾取/放下/穿卸/拖放/交换/整理与重量；第五阶段初版未实现内容物自动生成/搜寻点生成；**第六阶段已补充宝物表 `nTreasureID` 内容物生成、搜寻工具 `Discharge`/`UseDegrade`/`EquipDegrade`/`ReplaceDegradedItem` 与地块初始地面宝物、搜寻点 `m_vScavengeItems` 刷新与搜寻面板**（详见第六阶段）。仍未实现全局逐时 `TimeDegrade`、物品右键使用/制作/Shop 补货（跨日仅记录 807）与拖拽堆叠合并 UI；地图格上的 `IcoSearch`/`IcoLoot` 小图标仍未绘制。
+- 生物与遭遇触发后的世界系统：AI 生物 `Populate/UpdateCreatures/CreateTension`、`RestockShops`、战场/阵营/侦测生物等未实现（地图不生成狗人等生物，截图与原版 map2 的狗人差异即来源）。
+- 天气粒子（雨/雪 VFX）与声音（`WeatherNode.UpdateSounds`、环境音）未实现；`SkyRain/SkySnow` 仅图标状态。
+- 其他界面按钮（地图/大地图/技能/制作/营地/载具/睡眠/休息/战斗方式切换）未实现：点击写消息并记录 `unsupported`，不改变状态（物品/角色按钮、同格 ShowItems 于第五阶段实现，搜索按钮于第六阶段实现）；F1/`btnMenu` 在移植版直接回主菜单（原版游戏内 ESC 菜单/存取档未移植）。
+- 键盘：仅 SPACE 结束回合、F1 回主菜单；WASD/方向键镜头滚动、滚轮消息滚动、M/TAB/C/Q/E/R/X/V/数字键等未实现。
+- 大地图/小地图（Minimap/M 面板）、营地标志右键菜单、右键拖动镜头、存档/读档/自动保存未实现；浏览器刷新从头开始。
+- 条件阈值中的部分字段（如 `BaseDetectionLevel` 只存入统计但无生物侦测系统使用）不产生可观察效果。
+
+## 第五阶段：独立物品/背包基础与开场伤口模型
+
+### 依据的 AS3/XML 规则
+- **实例身份与容器重构**：`ItemInstance.as` 每个单位拥有独立 uid、定义 `ItemDef`、耐久、独立 `desc`/`identified`、子物品 `contents`、父容器 `parentUid`、容器内像素偏移、装备槽 `slotIndex`/`slotDepth`。地面不再用合并计数数组，而是每地块懒创建 `93.4`「界面容量」容器（`aCapacities 20x29`、`aContentIDs` 格式白名单、`nFormatID 3`），地面物品作为独立子实例记录偏移；事件奖励 `generateTreasure` 的每个单位都创建独立实例并独立放置。`state.inventory` / `state.ground` 为兼容旧测试保留的派生摘要（每条 count 1），真实数据在 `items`/`slots`/`groundContainers`/`wounds`。
+- **装备槽与穿卸**：按 `GUIInventory.as:444-470` 建 16 个玩家槽位与 `m_vStackAllowances`（鞋/腕/手/腿/腰/肩/头/背包/项链/左右手 [1] 或 [3]，躯干 [3,1,1,1]；携带标记 `m_bCarried=true`）、`AddSlot` 顺序 `[2,3,4,5,6,7,8,11,12,13,14,17,22,23,20,21]`。`AcceptsItem` 匹配 `vEquipSlots`/`vUseSlots`；`nSlotDepth` 决定分层（如 78.7 连帽卫衣 depth 1 叠在 78.4 病服 depth 0 之上）。`SocketItem`/`UnSocketItem` 应用/移除 `aEquipConditions`（78.4 槽11→19 穿着浅色T恤，88.0 槽23→136 戴护身符，89.0 槽5/6→681 带着冻眠腕带；78.7 槽11→37 穿着厚衬衫），与条件/世界属性/温度/视野修正保持对称。初始装备由同一 `InventorySystem.moveToSlot` 建立，不再单独手写条件。
+- **容量/适配/放置**：`CapacityPixel = Item.zoom(2) * 10 = 20px`；物品收纳尺寸取 `vImageList` 对应 `vImageUsage` 的 stored 索引、经 `x2_` PNG 头部尺寸得到（如 78.4 病服 stored 60×40、1.0 录像带 20×40、16.1 尸体 280×120、78.7 卫衣容量 2×3 格=40×60）。`ItemInstance.AcceptsItem` 检查内容物格式 `aContentIDs`、禁止自嵌套、同 ID 按 `bRigidContainer`/已有内容规则拒绝。显式 drop 位置按 `CapacityPixel` 取整，`TestItemInCapBox` 拒绝越界或与其它子实例矩形重叠；自动放置 `FindSpaceInCapBox` 与源码一致以 y 外层、x 内层、步长 20 扫描首个可放置格。`TestItemInSocket` 支持空槽 `CAN_SOCKET` 与已占且未 `bSocketLocked` 的 `CAN_SOCKET_SWAP`；交换时旧装备先无损移到来源（地面/容器/槽位），放不下则完整回滚，不丢物品。容器的容量框在装备槽位显示在 `GUIInventory.Body.CapTorso` 等原版坐标（卫衣在 (490,170) 40×60 格）并支持把物品拖入。
+- **拾取/放下/拖放/整理**：
+  - 拖拽：从槽位/地面/容器拾起物品，跟随光标的虚影使用**收纳图像尺寸**（`UnSocketItem→SwapImage` 后如病服由 484×600 切为 60×40），落点按物品左上角计算；放入地面/容器失败（超界/重叠/格式不符/空间不足）显示明确消息并保持原槽/原偏移不变。
+  - 右键 `ContextTakeDrop` 简化实现：地面物品→按 `vInvCategories` 顺序自动穿/放到首个可接受且空余的槽位（`AddItemToSlot` 只接受 `CAN_SOCKET`，已占槽尝试放入该槽当前物品容量，否则保持地面）；已携带物品→自动寻找地面空位放下。
+  - 双击：与右键相同的 Take/Drop 行为；`GUIInventory.update` 双击触发 `ContextTakeDrop`。
+  - `CompareItems` 按 `width+height` 降序 + `FindSpaceInCapBox` 实现地面容量框整理按钮（`btn_inv_sort.png`）。
+  - 所有非法操作返回 `{ok:false, reason, message}` 并通过世界消息日志提示，同时记录 `state.lastInventoryFailure`；不会删除/合并/丢失实例。
+- **重量/负重**：`WeightPlusContents = Weight + Σ子物品 WeightPlusContents`，`Encumberance = 所有 `m_bCarried` 槽位中顶层物品的 WeightPlusContents` 动态计算（初始 78.4+88.0+89.0 = 0.165kg；卫衣+2 录像带等实时变化，地面物品不计）。负重变化触发 `UpdateStatus` 阈值（>25/50/100kg → 条件 54/55/56），条件 56 仍按世界阶段规则阻止移动。
+- **条件字段致伤**：`Creature.WoundCut` setter → `CauseWound(0, value)`、`WoundBruise` setter → `CauseWound(value, 0)`。`addCondition/removeCondition` 按 `PlayerCondition.ApplyEffects` 规则（首次叠加或 stackable 时）对条件 67（WoundCut 0.1）、69（0.3）、75（WoundBruise 0.3）派发；负值由 `Damage(param1<0||param2<0) return` 自然忽略。
+- **17 个伤口槽**：从 `GUIInventory.as:614-630` 提取 `generated/wound-slots.json`：部位名、选择概率（如头 0.1、上胸 0.25、下胸 0.35、上腹 0.3、下腹 0.25 等）、是否镜像、骨折阈值 `0.67`、擦伤/割伤/流血/感染/疼痛图像与描述对、钝击/割伤条件阈值数组（如头 0.9→194 重度脑损伤、上胸 0.9→193 心跳骤停、下胸 0.9→197 肺部出血、上胸/下胸 0.4 起→204 咳血/198 肺炎/205 肋骨等）；骨头部位（103/113/110/116）无割伤描述但仍参与钝击槽。`GetWoundLocation` 严格按源码顺序消耗随机数：先 `floor(rand*17)` 选默认槽，再按 cut≥blunt>0 在 m_vCutWoundSlots（13 个非骨头槽）按概率 0.1 逐个试选、blunt>cut>0 在 m_vBluntWoundSlots（17 槽）按概率试选，并保留条件 18 时递归选致命槽的路径。
+- **伤口演化 `EndTurn`**（对照 `tools/pixi/parity/actions.json` `before`/`after`）：`infection += infection*hours*cut*0.1`；`cut -= cut*hours*HealPerHour*(1-infection)*0.5`；`blunt -= blunt*hours*_loc5_*(1-infection)*0.5`（骨折且未固定时 `_loc5_ = HealPerHour*(DM.Rand(RAND_MID)-0.5)`）；`cut<0.01→0`、`blunt<0.01→0`、`cut<=0→infection=0`；`bleed>=0.1` 时 `bleed -= 0.5*bleed*hours*HealPerHour*10` 否则 `bleed=0`；`pain=max(cut+blunt+infection)`；未固定且 `bleed>0` 时 `blood -= bleed*hours` 并添加条件 106「流血」；`immune -= infection*cut*hours`；`painLeft += (oldPain-newPain)*0.33`；`ApplyConditionThresholds` 按阈值进入/退出添加/移除条件（致命条件不移除）；`HealPerHour = m_fHealPerHour(0.1)+m_fHealPerHourMod`（92.1→53 精通医学 +0.04 => 0.14）。`Creature.EndTurn` 顺序修正为：先 `RemoveCondition(106)` → 伤口 EndTurn（重新添加 106）→ 食水债务（因此流血小时水消耗 1.5）→ 睡眠 → Exposure → 失血/免疫恢复（`blood += hours*BloodRestoreRate*max(1, 10-10*(1-(base-blood)/base))`，上限 1；`immune += hours*ImmuneRestoreRate`）→ AP 预备 → `UpdateStatus`。
+  - 实测与 `actions.json` `before` 及 1 回合后 `after` **逐位一致**：左下臂 102：`cut 0.1→0.09331877283170936`、`infection 0.04508809500839561→0.04553897595847957`、`bleed 0.1→0.03`、`pain 0.1→0.13885774879018892`、`blood 1→0.97078125`、`foodDebt 0→1`、`waterDebt 0→1.5`；测试用固定随机队列精确复现感染初值。
+- **界面（`InventoryPanel`，基于原版 GUIInventory 布局）**：
+  - 打开方式：世界地图 `btnItems`→PANEL_ITEMS、`btnConditions`→PANEL_HEALTH、同格点击 `ShowItems()`→PANEL_ITEMS；键 Q/I/C/Esc/Tab 切换/关闭；关闭恢复 GAMEREADY（`btnMainMap` on、动作按钮恢复）。打开时隐藏动作按钮/预备文本/天空图标，界面按钮进入 PANEL_ITEMS/HEALTH 的 on 状态，PANEL_BUTTONS 处于原版 left 列位置；消息窗/攻击面板仍显示在上层。
+  - `GUIBG.png` 缩放到 (63,0) 1297×625；地面容量网格 `GUIGrid.png` 裁切缩放在 (65,39) 400×580 + `btn_inv_sort.png`；地面/容器物品以原 `x2_` 收纳图像绘制；装备槽沿用原按钮图像（身体 16 部位在 (418,48) 484×564 复合、项链 (511,-12) 80×60、背包 (790,59) 120×140、左右手 (826,461)/(826,255) 56×66）；槽位命中区域采用原 `x2_btn_inv_body_*.png` alpha 边界（由浏览器画布实测）；物品命中区域采用原 PNG alpha 边界（避免透明区域误命中）。装备容器（卫衣等）显示容量网格与原偏移子物品。
+  - 文本：`txtGround`(67,7,480)「此处显示地面上的物品.」、`txtCondTitle`(1136,2)「玩家状态.」与 `bDisplay=1` 条件列表（按 `nColor` 0..3 映射白/红/绿/黄，如「赤脚」红色）、无 53 时 `txtCondStatsWarning`(1126,533,240)「医疗天赋可以看到详细的健康状况.」；有 53 时显示「血液供应:/免疫系统:/耐痛阈:」三条 `GUITintBar` 风格条。
+  - PANEL_HEALTH：`x2_btn_inv_body.png` 身体轮廓 + 各活动伤口槽的割伤/擦伤/流血/感染/疼痛原图叠加（疼痛图 alpha=pain，右侧槽按源码镜像）+ 手/背包/地面 + 健康条/条件；悬停活动伤口显示原版描述（轻度割伤/轻度流血/轻度疼痛…）。
+  - 物品 Tooltip：描述、价值（若 >0）、耐久（<1 时显示百分比）、容器装载数/空、重量（kg，排除属性 86 的地面容器）与源码 `GUIInventory.update` 信息顺序一致。
+  - 代码对旧 `OutsideScreen` 遗留的兼容性：`outside` 字段已在前一阶段移除；`EncounterEngine` 仍保留 `state.inventory`/`state.ground` 旧快照字段以兼容第三/四阶段测试，但均由实例派生。
+
+### 自动测试对照（`test/stage5.test.mjs`，5 项）
+1. **开场伤口与参考样本**：技能 91.1（条件 53），固定随机队列使条件 67 命中 102 左下臂并产生感染初值；验证伤口字段与 `actions.json before` 一致、HUD 疼痛条填充 51、休养按钮可见、消息「你的 左下臂 被 抓伤.」；EndTurn 1 小时后 `cut/infection/bleed/pain/blood/foodDebt/waterDebt` 与 `actions.json after` 逐位一致，条件 106 激活、水消耗因 106 为 1.5；第 2 小时流血归零/移除 106/继续愈合/血液恢复/水债务 2.5；条件 53 下健康面板显示三条健康条与伤口图。
+2. **条件 75 擦伤**：91.3 分支事件 107 同时添加条件 67+75，实际生成割伤 0.1 与钝击伤 0.3（同槽/不同槽均按各自 Wound 字段累加），验证擦伤字段与防具未介入下的 pain≥blunt。
+3. **实例身份与拖放交互**：初始 3 件独立 uid 位于槽 11/23/5，条件 19/136/681 与负重 0.165；打开 PANEL_ITEMS 验证布局/文字/条件/按钮状态；拖病服到地面 (100,520)：uid 不变、位置容器+坐标、条件 19 移除、MinSafeTemp 78.5→82、负重 0.165→0.015；拖回槽 11 恢复条件与负重；右键项链放下（136 移除、负重 0.151）并双击地面项链自动回槽 23（uid 不变、136 恢复、负重 0.165）；注入真实物品 1.0 拖到头槽被拒绝（`slot-reject` 消息、实例仍在地面原偏移）；同格点击打开 ShowItems、Esc 关闭；PANEL_HEALTH 仅显示槽 20/21/22、显示身体/伤口命中框/条件列表、无 53 警告文案、悬停伤口 Tooltip「轻度割伤」。
+4. **容器容量/叠穿/交换**：注入 78.7 连帽卫衣（槽深度 1，容量 2×3 格=40×60）拖到躯干与病服叠穿（槽 11 深度 [[病服],[卫衣],[],[]]、条件 19+37、负重 0.665、容量框 (490,170,40,60)）；注入 3 张 1.0 录像带（20×40），前两张分别放入容量框 (0,0)/(20,0) 成功、第三张在 (0,20) 重叠被拒（消息、实例留原地面位置）；注入 16.1 尸体（280×120）放不进卫衣被拒；从卫衣容量框拖出一张录像带到地面 (300,500) 成功，contents 2→1、负重 0.725→0.695；注入第二件 78.4 拖到躯干槽，旧病服安全移到来源地面、新病服入 depth0、卫衣仍在 depth1、条件 19 count 保持 1、uid 各自保留、负重不变。
+5. **地面容量与未放置**：4 个 16.1 依次自动占据 (0,0)/(0,120)/(0,240)/(0,360)；此时拖病服到地面任意点因重叠/空间不足被拒，仍穿在身上且条件 19 保持；再生成第 5 个 16.1 无法放置——保留为 `unplaced` 独立实例（uid、位置 `none`、进入 `items` 与 `inventory.unplaced`），消息「地面没有足够空间放置 尸体。」与 `world.unsupported` 记录，地面仍为 4 具，不合并/不丢失。
+
+### 本阶段明确未实现/不支持（安全阻止或保留实例）
+- **物品**：不实现堆叠合并/拆分（`nStackLimit>1` 的物品仍按独立实例逐个寻找空间，不合并计数）；不实现旋转（A/D/滚轮/右键旋转），所有物品 angle=0；不实现右键上下文菜单的可视按钮（Take/Use/Delete/Craft/Pad），右键直接执行 Take/Drop，使用/摧毁/制作未实现并保持原状态；不实现物品使用效果、耐久消耗、充能/放电、时间降解 `TimeDegrade`/装备降解、物品 `nTreasureID` 内容物自动生成、容器内物品自动拾取到手里（hold 槽只按槽位规则装备）、武器攻击模式链接、防具减伤/装备磨损（Damage armor/overlap 项未应用）。物品交换/放入失败一律回滚，不会丢失实例。
+- **界面**：未实现 MOUSE_TAKE/MOUSE_USE/MOUSE_DELETE 光标模式与数字键 1/2/3、Shift 整体堆栈、拖拽中实时源码红/绿 tint（本实现用拖拽虚影 tint 替代）、右键菜单边框、光标图标、物品图标堆叠数量（本模型无合并堆叠）、旋转后放置、容器展开/缩放的完整原版交互细节；拖拽虚影/命中采用原图 alpha 边界近似 `pixelsOverlapPoint` 边界；容量框排序仅地面按钮可点击，装备容器容量框的排序按钮仅显示不可点（记录为未实现）。
+- **伤口/医疗**：未实现包扎（4.2/绷带类）、夹板（22.0）、消毒清洗、止痛药/抗生素等药物、手术、伤口异物/嵌入物、感染疾病链、伤口槽上的物品 Socket（绷带槽）与相关条件持续期；`GUIInventoryWound.Damage` 的护甲/`m_nSlotOverlap` 装备磨损未应用（armor 系数设为 0），护甲物品目前只提供装备条件修正；致命条件（194 重度脑损失/197 肺部出血等）可被阈值添加并保留，但未实现死亡判定、GameOver/End 界面与 `Alive=false` 流程；`PlayerCondition.Update` 对所有条件（含伤口条件）的持续时间/后续转换仍未实现；条件阈值 186/187/190/191 等 Crippled/KnockDown 等效果字段目前仅作为条件存在性/世界统计白名单外的提示条件，未驱动肢体残废、倒地、无法移动等行为（属后续阶段）。
+- **其他**：物品内容物容量嵌套 UI 仅支持已装备/手持槽位容器的容量框；地面上的容器物品内部不展开显示；容器内物品重量计入父物品负重；无存档/读档，刷新页面状态清零；未实现 `Reset`/`RemoveAll` 等条件修饰；Sound 事件未接入。
+
+## 第六阶段：消耗原子性修复、地面战利品生成与世界地图搜寻
+
+### 1. 物品消耗/移除审核修复（原子拒绝与调用方安全处理）
+- **原问题**：`consumeInstance` 对有内容物的容器仅记未实现就 detach+delete，子物品 `parentUid` 指向已删除实例（孤儿）；`removeByDefId({uid})` 在 uid 查找/匹配失败时回退到同 defId 的其他实例；循环未检查 `consumeInstance` 返回值。
+- **修复后语义**（`src/inventory.ts`）：
+  - `consumeBlocker(uid)`：物品不存在 → `missing-item`；属于 `groundContainers` 的地面容器 → `ground-container`；`contents.length > 0` → `contents-unsupported`（消息明确「内容物处理未实现，已拒绝且未修改任何状态」）。
+  - `consumeInstance(uid)` 在任何 detach/delete **之前**检查 blocker，不支持时返回 `false` 并设置 `lastFailure`、写入 `unsupported`，**不改任何容器/槽位/内容物数组**；成功移除时若物品在槽位上还会调用 `commitEquipChange` 对称移除 `aEquipConditions`（防残留穿着条件）。
+  - `removeByDefIdDetailed(id, {uid, ...})`：指定 uid 时只处理该 uid；uid 不存在（`missing-item`）或 `defId` 不符（`def-mismatch`）一律返回空 `removed` 与 `blocked`，**绝不回退到同 defId 其他实例**。按 defId 批量移除时先收集候选（数量上限 count）并**预校验全部候选**，任一候选不可消耗则整批拒绝；执行循环逐一核实 `consumeInstance` 返回值。保留 `removeByDefId` 兼容签名返回 `.removed`。
+  - `attachContainer`/`attachSlot` 同步清理 `unplaced` 数组标志；`checkInvariants()` 检查父子双向引用、槽位深度一致、`unplaced` 一致性、地面/地块临时容器根节点有效性与重复引用。
+- **调用方审核**：`EncounterEngine.enterEncounter`（`src/game-state.ts`）改用 `removeByDefIdDetailed`：
+  - `selectedForRemoval` 带 uid 时调用 `{uid}` 单实例路径，失败不尝试任何其他实例。
+  - 无 uid 的 `nRemoveTreasureID` 先玩家后地面；若玩家范围因「含内容物等不支持」被 `blocked`，直接记录失败并停止，**不再转而删除地面同名物品**。
+  - 失败写入 `visit.failedRemovals`（含 `id, count, reason, message`）与 `unsupported`；未失败的真实移除仍计入 `removedItems`。
+  - 遭遇奖励与搜寻/地面奖励统一改用真实 `generateTreasureLoot`（含内容物、`bNested` 等）后经 `placeManyAuto` 放置，不再用 `generateTreasure` 摘要生成空壳容器。
+
+### 2. 宝物表 `TreasureGroup.GenerateTreasure` 与物品构造（`src/loot.ts`）
+依据 `src/TreasureGroup.as`、`Treasure.as`、`DataHandler.as`（`GetItem`/`GetItemDef`/`GetTreasure`/`ParseCampTypes`/`ParseItemTypes`）、`ItemInstance.as`（`ItemDefinition` setter、`AcceptsItem`、`Identified` setter、`IdentifyContents`、`IsCharged`、`Discharge`、`UseDegrade`、`EquipDegrade`、`ReplaceDegradedItem`）：
+- **宝物组抽样**：每个 `,` 组消耗 1 次 `DM.Rand(RAND_FLAT)`（`Math.random`）ticket；`|` 候选按累计 `fChance` 判定（`ticket < cumulative`）；`param2`（奖励保底）且该组只有 1 个候选时用 `DM.m_fRewardMult(1.5) * fChance`；命中后**总是**调用 `amountMin + Math.round(rand * (amountMax - amountMin))`（`Treasure` 构造时 `ptAmount.y = max(0, high-low)`）消耗数量随机数。嵌套宝物表（id 无 `.`）按 `amount` 次递归并以 `param3 || m_bIdentify` 传递鉴定。
+- **`GetTreasure` 回退**：`id < 1` 或找不到表时回退到表 3（`0.0x0.0x0`），因此空表/3 表也会**消耗 1 次组 ticket 随机数**——不能跳过表 3 调用，否则改变后续随机序列。
+- **内容物与 `bSuppress`**：`GetItem(id, !m_bSuppress)` → `ItemInstance` setter 先执行 `m_vComponents = GetTreasure(m_nComponentID).GenerateTreasure()`（组件未独立建模，但**完整执行其随机抽取以保持随机序列一致**，并记录一次 `unsupported` 说明），再当 `m_bContents`（`!m_bSuppress`）时生成 `GetTreasure(nTreasureID).GenerateTreasure()`（默认 `param1=false`：内容物不随机磨损）并经 `AddItemToSlot` 等价放入该物品容量框；`bSuppress=1` 不生成自有内容物（与 `search-drops` 表 412 中 32.1 无内容物一致）。装入不下的新生成内容物进入 `unplaced` 并汇总报告，不删除成孤儿。
+- **磨损、鉴定与模板物品**：`param1 && m_bDegrades`（`fDegradePerHour!=0` 或 `fEquipDegradePerHour!=0` 或 `0<fDegradePerUse<1`）时 `fDurability = rand()*fDurability`；`bIdentify || param3` 时 `Identified = true`（setter 把 `strDesc` 换成 `strDescAlt` 并递归 `IdentifyContents`），`strDescAlt==''` 的物品初始即 `identified=true`。
+  - `7.0`：`floor(rand*headlines.length)+1` 选头条，克隆 `7.0` 改 `nSubgroupID/strDesc`，`IDString` 为 `7.<sub>`。
+  - `9.0`：`floor(rand*nRecipesLoaded)` 取子 id，不在 `bScrap` 提示物品集合中时回退为 `86.10`；构造 `ItemRecipeHint` 消耗其最多 10 次循环的 `Math.random()`；**其 `RecipeText` 正文与携带自动学习未实现**，记录 `unsupported`，不伪造配方正文。
+  - `12.x`：按 `ParseCampTypes` 从 `camptypes.xml` 克隆 `12.1` 合成 `ItemDef`（子 id、描述、首图、容量、`nTreasureID`），`GetCamp` 的 `Randomize` 消耗 5 次 `Math.random()`；营地条件/属性/营地栏未建模（见限制）。
+- **`bNested` 与堆叠（独立实例承载）**：每个生成单元都是独立 `ItemInstance`（不合并计数）；同一组触发按 `nStackLimit` 分批为堆叠批次（对应 `m_vStack`）。`bNested` 从后往前遍历堆叠批次、内层从 i-1 向前尝试放入前面物品的容量框，完全放入则从顶层列表移除并 break，部分放入则带着剩余继续向更早容器尝试（与 AS3 `_loc4_[_loc11_]` 返回值语义一致）。在容器中放置时允许同种物品叠放在既有堆叠组的 `(offsetX, offsetY)` 位置（同位置即同一堆叠组），地面/容器容量放不下时放入 `unplaced` 并明确提示。
+
+### 3. 地块初始地面宝物与搜寻点刷新（`FlxHexTile.UpdateScavengeItems`、`MapUtils.GetVisibleHexes`）
+- **触发点**：原版 `MapUtils.GetVisibleHexes` 对每个可见地块调用 `UpdateScavengeItems(objDate, param4)`（`PlayState.UpdateVisibility` 传 `param4=true`）。本移植在 `WorldSession.updateVisibility` 中对可见地块调用 `updateScavengeTile(tile, true)`；玩家在视野内的每次刷新保持该入口，打开/关闭搜寻面板或背包**不会**重掷搜寻池。
+- **初始地面宝物（`bScavenged`）**：地块首次可见且未 `bScavenged` 时，用 `GenerateTreasure(nTreasureID, param1=true)` 生成（带内容物与初始随机磨损）并放入该地块地面容器（原版允许列表含 `CAN_FIT_SUB`/`CAN_STACK_PARTIAL` 等，本实现用堆叠 + 直接空位 + 子容器 `allowSub` 放置）；地面容量不足的物品保留为 `unplaced` 并提示/记录，最后设 `bScavenged=true`（离开后重访不再生成）。
+- **搜寻点池（`m_vScavengeItems`）**：对应地块级数据 `tileScavenge`（`siteUids` 存站点堆叠首领 uid，实例放在地块 `siteContainer` 中，保持父子不变量；不会出现在普通地面容量框里）：
+  - 先**总是**抽取一次门控随机 `gate = rand()`，再判断 `param2==false || !bPassable || 池长度 >= 5(MAX_SCAVENGE_ITEMS) || gate > m_fDMCCoeff` 任一成立则直接返回（不改时间戳）。
+  - `lastUpdateHour == null`（首次）：记 `nowHour` 并从 `nScavengeInitialID` 以默认参数 `GenerateTreasure` 生成站点，若当前池长度 `<5` 整批加入 `siteUids`（与源码 `concat(_loc3_)` 一致）；此时 AS3 的小时数 `_loc6_` 为 `NaN`，**不进入**每小时刷新循环。
+  - 之后：计算经过小时 `elapsed = now - last`；`<1` 不动；`>=1` 时上限截到 300，`remaining = capped` 执行 `while(remaining > 0)`（**非整数小时向上多执行一次的源码语义**，例如 elapsed 1.25 循环 2 次）：每次 `rand() <= coeff` 就生成 `nScavengeItemsIDPerHour`（默认参数），且仅当池长度 `<5` 时整批 append（未入池的新生成实例安全销毁，不入库存）；循环结束后更新 `lastUpdateHour = now`（即使池已满）。
+- **地区系数 `m_fDMCCoeff`**：`DM.m_ptDMC=(57,192)`、`m_nDMCRadius=20`、`DM.m_vDMCHexes=[13]`；非 DMC 地块 `min(1, GetHexDistance((57,192), hex)/20)^2`，`code/index == 13` 地块保持 1。
+
+### 4. 世界地图搜寻交互与结算（`PlayState.PlayerScavenge`、`GUIInventory.ConfirmResponse`、`Encounter.HandleScavengeResponse`、`DM.ApplyEncounter`）
+- **入口条件 `bScavenge`**（`PlayState.UpdateStatus`）：`movesLeft > 0`、当前格 `m_vScavengeItems` 非空、双臂未失能（按活跃条件字段 `Crippled` 修饰值 1/2 判定，对应条件 186/187）。满足时 `btnScavenge` 可见，点击或按 `E` 进入搜寻；否则按钮隐藏、按 E 不会伪装进入搜寻（E 在无搜寻点时对应原版 `btnEncounter` 切换，世界遭遇面板仍标记未实现）。
+- **`PlayerScavenge` 与教程**：取事件 42；首次（`bScavTut` 为 false）克隆 42 并只覆盖 `m_strImg`/`m_strDesc` 为事件 69（「关于搜刮 II」）的图像和教程文案，随后设 `bScavTut=true`。`bScavTut` 仅存在会话内（FlxSave 偏好持久化差异已记录）。按 `Esc` 关闭面板直接安全返回地图，不掷随机、不移除站点、不花 AP。
+- **事件 42 与中间 TYPE_NORMAL 事件（如 1327 上锁库房）**：响应池包含 `nItemsID` 宝物（42/51 等为表 92 → `90.10`「离开」令牌）、玩家递归物品、当前地面物品与已选技能（`91.x`）；事件 42 额外把当前格 `m_vScavengeItems` 站点物品加入可选框（对应 `DM.ApplyEncounter` 第 443-450 行）。响应验证支持 `Ingredient`（`m_vRequiredProps`/`m_vForbidProps` 属性匹配）与 `IsCharged` 充能检查、`PreconditionsOK`（含金钱/前后条件）、物品数量与 `complexity` 最大者及 `chance` 累计随机判定；无命中或全未通过时回退 `m_nNullEnc`（id 1）关闭回地图。
+- **`HandleScavengeResponse` 概率预览**：
+  - 光照缩放 `_loc6_`：若地块当前时段 `m_vLightLevels[nTimeOfDay]` `< player.MinLightLevel` 则为 `light/MinLightLevel` 否则 1（`MinLightLevel` 取 `stats.fMinLightLevel`，夜视镜装备条件 57 或技能 91.10 条件 57 会将其降到 0.1）。
+  - 基础临时概率：`loot = m_fLootChance * scale`，`accident = m_fAccidentChance * (2 - scale)`，`creature = m_fCreatureChance * (2 - scale)`。
+  - 遍历搜寻事件的响应：空需求自由响应（如 `=40`）设置默认结果克隆；其余规则 `Validate` 通过且未处理过时，把匹配物品的代理计入 `m_dictUsedItems`（对应规则后写覆盖），把目标 `m_aConditions` 累加进奖励条件列表；若目标**不是** `TYPE_SCAVENGE`（典型为 `90.10` → 42），转普通 `HandleResponse` 提前返回（不扣 AP、不移除站点、不加 99，三条搜寻条按预览规则仍显示或按面板类型显示）；若是 `TYPE_SCAVENGE`，累加其 `fLootChance/fAccidentChance/fCreatureChance`、`vLoot`（原始含 3）与 `vAccidents`。
+  - 最后 `loot *= m_fDMCCoeff`、`creature *= m_fDMCCoeff`（`accident` 不乘系数）；**保留 AS3 原样缺陷**：第 521-523 行调用 `RangeCap(...)` 未接收返回值，存储的临时概率不被夹在 0..1（样本中存在 `creature=1.05`、`accident=-0.081`）。预览文本后缀取 `enc.name`（源码第 630 行 `_loc3_.m_strName = this.m_strName`）。
+- **实际搜寻（`param2=true`，所选不含 90.10）**：
+  - 保底奖励判定：`(nowMs - lastRewardMs) * dmcCoeff > DM.m_fRewardThreshold(4分钟=240000ms)`（时钟用浏览器 `performance.now()`，对应 AS3 `getTimer()`；测试可用 `nowMsOverride` 固定时刻）。保底分支直接以 `GenerateTreasure(true, true)` 生成主宝物表 `vLoot[0]` 与全部 `m_vBonusLoot` 表（原始含 3，空表消耗自身随机序列），重置 `lastRewardMs = nowMs`。
+  - 否则事故：`m_vAccidents[0] !== 1` 且 `rand() < accidentChanceTemp` → 从事故池 `m_vAccidents.concat(m_vBonusAccidents)` 按 `floor(rand()*length)` 抽事件克隆作为结果，`lastRewardMs -= 30000ms`。
+  - 否则掉落：`DM.Rand(RAND_FLAT) < lootChanceTemp` → `GenerateTreasure(vLoot[0], true)` 与全部 `m_vBonusLoot` 表（`param2=false`），否则 `lastRewardMs -= 30000ms`。
+  - 文案规则：有预生成宝物首领时「你发现了一些东西！」（>1 个堆叠首领追加 `\n(查看物品菜单去看看它是什么)`）；无宝物时保留原描述并追加 `\n\n这次什么也没找到。`（事故克隆同样因 `m_vTreasure` 暂为空而追加该句，随后其自身 `nTreasureID` 在 Apply 时再生成）。结果名称统一改为搜寻事件名（第 630 行）。
+  - 引怪判定：`rand() < creatureChanceTemp` 时追加 `\n\n你的行动可能警醒了附近的生物！`；由于 AI 生物与 `DM.CreateTension` 未实现，**不生成假生物**，同时在 `unsupportedWorld` 和消息窗明确提示「生物警觉/CreateTension 未模拟」。
+  - 追加条件：`m_aConditions` 先保留结果自身条件，再 push 99（「拾荒中」）并 concat 工具加成结果的条件列表。移除地块 `m_vScavengeItems` 中的 `m_objScavLoc`（事件 42 确认时第一个所选 group==103 物品记录的实例引用，按 uid/对象身份匹配而非池序号）。
+- **顺序与 AP**：`ConfirmResponse` 先运行 `EndPlayerTurn(0,false)`（小时为 0 → `playerEndTurn(0, weather)` 仅做 `UpdateStatus`/债务夹取），再 `ApplyEncounter` 结果：
+  - 条件 99 的 `bPermanent=1`，原版 `PlayerCondition.ApplyConditionEffects` 不把 permanent 条件推入 `aCurrentStates`，但执行 `ApplyEffects` 给 `m_fMovesLeft` 加 `aModifiers`（-1）。本移植据此直接令 `movesLeft += -1` 而不把 99 加入 `conditions` 映射（测试核实 `activeConditionIds` 不含 99 且 AP 净减 1）。其余 `>1` 条件调用 `engine.addCondition`、`<-1` 调用 `removeCondition`。
+  - 条件字段效果通用化（`src/wounds.ts`）：按条件 `aFieldNames`/`aModifiers` 派发 `WoundCut`→`CauseWound(0, delta)`、`WoundBruise`→`CauseWound(delta, 0)`、`m_fBloodLeft`/`m_fImmuneLeft`/`m_fPainLeft`→对应生命储备加减；因此事故条件 68（轻微擦伤 0.1）与 621（鼻敏感的免疫/耐痛 -0.15）等也按数据生效，不再硬编码 67/69/75。
+  - 工具使用结算（`m_dictUsedItems` 且不在移除列表中的真实实例）：先 `Discharge(uses, hours, hexes)`（临时按 equipped=true 计算 `GetQuantity`，非 `bDegrade` 充能配置从内容物递归找到对应 charge 单位并逐个经安全的 `consumeInstance` 移除；`bDegrade=1` 配置仅第 32 号一项，跳过并明确记录 `unsupported`），`uses>0` 时 `UseDegrade` 扣 `fDegradePerUse`，再 `EquipDegrade(hours)` 扣 `fEquipDegradePerHour*hours`；耐久 `<=0` 时执行 `ReplaceDegradedItem(1)`（先把损坏物子物品安全移到地面，全部移出后才消耗原损坏实例，再把 `vDegradeTreasureIDs[1]` 替换物放到原父容器/地面，放不下保留 `unplaced`——绝不删除带子物品的实例留下孤儿）。
+  - 物品移除与奖励生成按 `UpdateEncounterItems` 顺序：移除列表先生成/消耗、构建池与可选响应、最后把 `m_vTreasure`（若尚未生成或首领数为 0 则按 `nTreasureID` 默认参数再生成一次，对应源码第 3438 行）放入当前格地面容器。结果 id 为 1（`m_nNullEnc`）时应用完成后关闭面板回地图（对应 `AppendEncounter` 忽略 id 1 与 `NextEncounter` 空队列）。
+
+### 5. 搜寻界面与操作（`src/scavenge-panel.ts`）
+- 使用 `GUIBG.png`（(63,0) 1297×625）、`grpAvailEncounterSlot.Cap` 与 `grpEncounterSlot.Cap` 网格、`txtEncounter`（描述）、`txtEncResponse`（「目前所选的应对行动:\n…」）、`txtEncAvail`/`txtEncResponseLabel`、`btnEncConfirm` 与 `btnEncViewItems`（动态放在文本下方，坐标对应 `GUIValues`）。搜寻事件显示三条 `GUITintBar` 风格条「收获:」（`lootChanceTemp`）、「安全:」（`1-accidentChanceTemp`）、「潜行:」（`1-creatureChanceTemp`），按阈值 `[0,0.25,0.5,0.75,1]` 显示红/橙/黄/绿填充与边框。
+- 物品图标与搜寻插图使用 `rawTexture` 按需加载真实 PNG（`rawX2Name` 选择 `x2_` 或原尺寸图标，如 `ItmScavenge*.png`），按 `itemSize` 布局，避免 `dh.imageMap` 对非菜单图只存占位标记而产生红叉。点击物品在可用/已选框之间移动（受容量框位置限制），Space 或确认按钮确认，Esc 返回地图，Q/I 或查看物品按钮打开背包面板（先执行 `CheckAutoCloseEncounter` 等价检查）。
+
+### 6. 自动测试与原版样本对照
+- **`test/inventory-invariants.test.mjs`（3 项）**：嵌套容器 `consumeInstance` 原子拒绝（父子/内容物/地面结构逐项快照完全不变）；`removeByDefId` 带无效 uid、`def` 不匹配、含内容物候选时批量/单个拒绝且不回退到同 def 普通物品；地面容器自身不可消耗；指定 uid 移除普通子物品与移除容器后的精确效果；玩家槽位中携带含内容物容器拒绝时不误删地面同名副本；遭遇 `bRemoveUsed`（事件 1950）调用方对含内容物选中实例与失效 uid 均记录 `failedRemovals` 而不回退；所有场景 `checkInvariants() === []`。
+- **`test/stage6.test.mjs`（7 项）**：
+  1. `search-refresh.json` **13/13 步逐位一致**（含不可见、不可通行、取走、1.5h 不刷、1.25h 双轮、上限 5 后仍更新时间戳、410h 截断 300h）；另验证门控随机 > 系数时不调用生成且消耗 1 次门控随机、门控通过但内层失败时不生成却更新时间戳、300 小时循环恰好 300 次生成尝试。
+  2. `search-preview.json` **420/420 行全部一致**（收获/安全/潜行百分比、未截断原始三概率、`bonusLoot`/`bonusAccidents`），加 `reference.json` 的 **32 条 `search/*` 原生样本三概率全部一致**（容差 1e-12）。
+  3. `search-drops.json` **25/25 组全部一致**：前 6 表 `[id, n, inside]` 嵌套结构与内层描述精确一致（如 179 罐头装 1 汤、196 瓶装 2 水、506 药瓶 20 片分成两个 10 片堆叠、508 电池包 20 个 10.3）；412 随机容器 12 个样本的物品 id、`wears` 标志与随机耐久值精确一致（通过只控制前两次抽取后统一返回值的方式验证 `m_bDegrades` 磨损公式，不硬编码组件抽取次数）；最后 7 个鉴定表 `id/identified/描述`（含 `strDescAlt` 英文描述）精确一致。全部样本额外验证**实例总数 = 单元总数**（如药瓶 21 个独立实例而非合并计数）。
+  4. 世界初始地面宝物在可见格真实生成并放入地面容器、父子不变量成立；移动到相邻有战利品格再往返重访地面物品 uid 集合不变（`bScavenged` 不重掷）；低温设施旁 (20,164) 初始搜寻点生成；E 首次打开事件 42 且显示教程 69 图文，Esc 安全关闭不改搜寻池与 AP。
+  5. 真实鼠标点击完整搜寻闭环：点 HUD 搜寻按钮 → 点选 103.x 站点 → 确认进入 TYPE_SCAVENGE 事件并显示三条搜寻条预览 → 固定奖励时钟触发保底掉落 → 验证结果事件、AP 恰好减 1、条件 99 不在活跃条件列表、所选站点从地块池移除、奖励实例进入当前地面容器、再确认返回地图且不变量成立。
+  6. 工具与充能：撬棍 23.0 经 `Ingredient` 属性 52 匹配、预览收获概率精确增加 `0.2*dmcCoeff`；双层嵌套装填（34.1 手电 → 33.1 电池包 → 10.3 填装）通过 `IsCharged` 进入可用列表，实际搜寻后 `m_dictUsedItems` 放电消耗 1 个 10.3 单位（含跨层递归查找），耐久按 `UseDegrade(0) + EquipDegrade(0.0001/h)` 减少 0.0001；低耐久撬棍触发 `ReplaceDegradedItem` 替换后原实例移除且无孤儿。
+  7. 事故与分支安全：固定随机序列命中事件 103（条件 67+68），同时产生真实切割伤与钝击擦伤（验证通用字段 68 `WoundBruise`）并扣 1 AP；引怪分支显示原版警觉文本并在 `unsupported`/消息中明确 CreateTension 未模拟；1327 为普通事件不显示搜寻条、撬棍打开 63，63（`nItemsID=3`）无 90.10 令牌而 51（`itemsId=92`）有 90.10，选 90.10 返回 42 不花 AP/不移除站点；条件 186 左臂瘫痪与 AP=0 时 `canScavenge=false`、按钮隐藏且按 E 不打开。
+- **旧测试适配说明**：实现地块初始地面宝物后，可见地块地面不再恒为空，且初始宝物生成在 `RandomizeEncounters` 之前按原版 StartGame 顺序（`Spawn`→`UpdateVisibility`→`RandomizeEncounters`）消耗随机数。因此把第 3/4/5 阶段中「地面精确等于 `['1.0','16.1']`」的旧断言改为验证这些奖励物品/uid 存在且跨格保持（地面同时允许有地形初始宝物）；第 5 阶段地面容量用例先把地块已有地面物品**真实移动**到另一格容器再测量容量；第 4 阶段确定性天气/触发器流仍阻塞在同一事件 1072（触发器 123「体温开始过低」），触发小时由 17 变为 20（时段变为黄昏 `timeOfDay=4`），注释已说明随机流变化原因。
+
+### 本阶段明确未实现/差异（均已记录或安全处理）
+- **堆叠表示与拖拽差异**：宝物生成与自动放置支持同 `(offsetX,offsetY)` 位置的独立实例堆叠（用于原版 `m_vStack` 容量与 `n` 计数复现），但手动拖拽一次仍移动单个实例到非重叠空位，不提供 Shift/整体堆叠合并或拆分 UI。
+- **组件、配方提示与营地**：物品 `m_vComponents` 消耗原版随机序列但不作为独立部件参与磨损/属性；`9.x` 配方提示只生成实例与记录差异，不生成 `RecipeText`、不自动学习配方；`12.x` 露营地物品会出现在地面容器中（营地栏、`nCampItems` 上限入栏、`ItemCamp.Condition` 增益、`m_vCampItems` 与营地界面未实现），因此文案中不写「你找到了一个露营地！」而明确写「营地栏/营地条件未移植，物品已放到地面」并记录 `unsupported`。
+- **生物引怪**：`m_fCreatureChanceTemp` 命中时保留原版文本提示，但不执行 AI 生物 `m_tilHome` 修改与 `DM.CreateTension` 生物生成（明确消息与 `unsupportedWorld`）。
+- **耐久/充能边界**：仅实现搜寻/遭遇使用的 `Discharge`/`UseDegrade`/`EquipDegrade` 与对应 `ReplaceDegradedItem(1)`；`bDegrade=1` 的充能配置放电（仅表 32）跳过并记录；全物品逐时 `TimeDegrade`、回合中装备自动磨损、物品右键使用/开关切换/装填仍未实现（手电 34.1 模型不会自动因时间耗尽而熄灭，除非搜寻工具扣电）。
+- **教程偏好与随机细节**：`bScavTut` 只在当前会话记忆（不写 FlxSave）；`UpdateResponseText` 的普通分支预览不消耗原版在预览时也调用的 `Math.random` 平局抽样（用确定性 `roll=0` 计算预览文本，正式确认时才用真实 `Math.random` 走概率分支）。
+- **触发器世界遭遇**：`EncounterCheck` 触发的非搜寻世界遭遇仍按第四阶段规则安全阻塞，不会混入搜寻会话。`Crippled` 字段已用于搜寻按钮的手臂失能判定，但肢体残废的移动/战斗行为仍属后续阶段。
+
+## 已知差异（汇总）
+1. 数据加载 POST→GET、并发上限 16、非菜单贴图释放；JSON/文本渲染近似；音效表未移植；`FlxSave`→`localStorage`。本轮修正 XML 行提取只读取 `<database>` 下直接 `<table>`。
+2. 仅 1360×768；分辨率/全屏/过滤/拉伸未实现。
+3. 技能选择：稳定排序非 Flash 不稳定 tie 顺序；MOUSE_TAKE 点击移动，无右键/旋转/拖拽/F1；`bUnspentNotify` 一次警告照源码不复位。
+4. 遭遇：无 FlxG.fade/cueSkillSelect；遭遇画面重建而非原版同一对象更新（状态一致）；物品响应池现在基于真实实例（`inventory:uid`/`ground:uid` 键，克隆显示物品仍以 id 选中）；第三阶段开场评估时 `bHexBased` 尚未判定（世界地图阶段才按真实地形评估剩余触发器）。
+5. 世界地图：地图/天气/`RandomizeEncounters` 在移植版于“离开设施打开世界地图”时生成，而原版在 StartGame 选技能期间先随机化地形/天气/商店/触发器；因此随机地形、天气、me_ 位置的具体随机序列与原版同种子运行不同（算法、权重、公式、调用结构按源码）。`RestockShops`、AI 生物与真实遭遇结算未执行，故触发器的世界遭遇被阻止而非继续。
+6. 世界地图界面为像素/文本近似；消息日志保留由事件/伤口条件产生的致伤消息（如「你的 左下臂 被 抓伤.」），再追加「游戏开始.」与限制说明（仍不重建开场技能/事件的全部历史消息）；天气图标与字体等按原图裁切；`CenterCamera` 在偶数行中心的可见环受源码非整数下标怪癖影响而保持原样。
+7. 第五阶段物品/伤口：界面为原图+GUI 坐标近似（命中框用 alpha 边界矩形而非逐像素）、面板每次状态变化重建而非原版单一显示对象；右键菜单简化为直接 Take/Drop、双击等效；物品/伤口图像按需加载 `/img/x2_*.png`；未实现堆叠合并/旋转/使用/耐久与医疗物品；伤口模型数值与参考样本精确一致，但护甲/包扎/手术治疗/死亡未实现；条件阈值只添加/移除条件，不驱动残废/倒地行为。
+8. 随机工具测试通过替换 `Math.random` 固定序列/种子，只证明算法分支与调用顺序，不证明原版 Flash 随机分布。
+9. 第六阶段：地图生成时机差异（第 5 条）使本地图的随机地形/触发器序列仍非原版同种子序列，但搜寻概率、刷新、宝物表抽样与伤口演化算法本身已与原生样本精确对照；搜寻交互在响应框中使用点击移动而非原版拖放；奖励时钟用浏览器 `performance.now()` 对应 `getTimer()`。
+
+## 未验证清单
+- 与原版 SWF/Flash Player 的逐像素/逐字比较、制作组/帮助黑底观感、错误文案精确值（世界地图/背包布局已对照 `map2.json`/`bag.json` 坐标与截图结构，但未做逐像素差异度量）。
+- 非 1360×768、缩放/全屏/过滤/拉伸/偏好分辨率；WASD/方向键镜头平移与消息滚轮。
+- MOD 加载；24 表其余 `ParseXxx` 规则对象与 `UpdateTemplateItems` 改写。
+- `RandomSkills` 缺陷移除在 Flash 中的视觉残影；技能/缺陷图标原始格子排列。
+- `bHexBased`/日期/位置触发器在完整游戏中的全部真实组合；多触发器同时命中队列（当前聚合报告/阻塞，不打开事件队列）；世界遭遇（战斗/搜寻/剧情）与存档读档。
+- 压力测试下的 Flash 帧率/输入手感；大雨/雪粒子与音效；条件持续期（nDuration/Next）到期转换与死亡结算。
+- 世界地图偶数行中心 `GetHexRing` 非整数下标行为在 Flash 播放器中的实际表现（本移植按 AS3 语义推导并以代码与参考可见性样本验证）；未在真实 Flash 环境中实拍确认。
+- 物品拖拽的逐像素 alpha 命中（`pixelsOverlapPoint`）与光标/右键菜单视觉；物品容量/穿卸/交换行为已按 AS3 与数据路径测试，但未与真实 Flash 逐帧对照拖拽手感；宝物生成堆叠已按实例同位置复现，但手动拖拽堆叠合并未实现；地面容器内物品不在世界面板展开查看（搜寻面板不嵌套显示地面容器内容物）。
+- 伤口：已对照 `actions.json` 初始伤口与 1 小时数值逐位一致；未实拍对比 Flash 的伤口图像叠加、疼痛 alpha、镜像与身体槽位精度，也未验证包扎/夹板/手术治疗与残废/倒地表现（未实现）。
+- 真实浏览器音频策略与音效。
+
+## 自动测试（`npm test`，43 项，约 125 秒）
+- `test/http-security.test.mjs`（3）：白名单/GET/HEAD/POST、原始 socket 穿越与畸形编码、非白名单目录。
+- `test/stage1.test.mjs`（7）：加载页/24 表回退/2326 图、缺失 getmods/gamevars/单图、`templateItems` 状态、菜单对照与交互/偏好/SaveTest。
+- `test/stage2.test.mjs`（7）：技能界面数据/布局、移动/点数/互斥/校验、随机算法（常数 0.4/0.9）、固定 15 步随机序列与 0.5 边界、6 种子重复随机守恒、事件 2 选项/预览/返回/SPACE、组合技能去重与基础条件 412。
+- `test/stage3.test.mjs`（4）：无技能窗口完整链 2→12→2117→2115→世界地图（条件67/212、传送20,163、初始装备、世界标签/开始消息、按钮返回主菜单）；隐藏/电工/运动/植物/黑客/机械多分支闭环（含事件11前提412、事件21/68、事件19无传送）；医疗/跟踪分支（事件7自循环与条件486、90.3→20与90.4→1320、事件15/66按486门控、24→16与条件432、缺陷96.0条件24及世界视野 -1）；战斗/强壮分支（107/108伤口67/69/75、6→尸体16.1、22→17→监控录像1.0+尸体16.1、无伤口组合、进入世界地图）。
+- `test/stage4.test.mjs`（7）：真实地图/布局/状态保持、reference.json 可见性与时钟对照、相邻/非法移动与 HUD、回合/AP/天气/未实现遭遇阻塞、侦查/奔跑/隐匿/未实现按钮、跨界面状态传递与重置、低光条件109。
+- `test/stage5.test.mjs`（5）：开场条件67致伤与 `actions.json` before/after 精确对照及两回合演化、条件75擦伤、独立实例/拖放穿卸/右键放下/双击拿起/非法槽位拒绝/同格ShowItems/健康面板与悬停、卫衣容器容量/叠穿/交换/负重、地面容量与未放置实例保留。
+- `test/inventory-invariants.test.mjs`（3）：含内容物容器原子拒绝消耗、无效/不匹配 uid 不回退、批量预校验、地面容器不可消耗、玩家/地面/调用方失败安全与 `checkInvariants` 不变量。
+- `test/stage6.test.mjs`（7）：`search-refresh.json` 13 步与门控/300h 上限、`search-preview.json` 420 组与 `reference.json` 32 组搜寻概率、25 组 `search-drops.json` 与独立实例计数、地面初始宝物不重掷与搜寻点保持、真实点击搜寻全闭环与 AP/条件 99/站点移除、工具 Ingredient 匹配/预览加成/充能放电/磨损与损坏替换、事故 67+68 真实伤口/引怪提示差异/1327 与 90.10 分支/瘫痪与 AP 门控。
