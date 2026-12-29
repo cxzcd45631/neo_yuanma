@@ -373,6 +373,7 @@ async function boot(): Promise<void> {
             const w = engine?.world;
             const t = w?.grid.getTile(x, y);
             return w && t ? { scent: t.scent, owner: t.scentOwner ?? null, barter: t.barterTile ?? 0,
+                cost: t.type.terrainCost, passable: t.type.passable,
                 forbidden: w.ai.forbidden.get(`${x},${y}`) ?? 0 } : null;
         },
         debugCreatureDetect: (id: number) => {

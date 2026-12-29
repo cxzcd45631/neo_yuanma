@@ -42,7 +42,9 @@ async function openWorld(page) {
         await click(b.x + b.width / 2, b.y + b.height / 2);
         if (expected === 'world') await waitPhase(page, 'world');
         else await page.waitForFunction((id) => window.__neoPort.getState().encounter?.encounterId === id, expected);
-        if (expected === 12) await page.evaluate(() => { Math.random = window.__origRandom; });
+        // Keep the opening chain deterministic so world time-of-day and
+        // visibility do not vary between runs.
+        if (expected === 12) await page.evaluate(() => { Math.random = () => 0.5; });
     }
     return (await state(page)).world;
 }
@@ -287,6 +289,155 @@ test('Scent tracking and sleep-to-combat preflight preserve player state', async
         assert.equal(w.player.ap.left, before.ap);
         assert.equal(w.player.asleep, before.asleep);
         assert.deepEqual(w.inventory, before.inventory);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+// AICreature.Initialize consumes RAND_LOW draws in a fixed order. Verifying
+// the second member's detectionLevel proves the exact stream length, including
+// the two extra CauseWound draws on the >0.95 initial-wound branch.
+test('AICreature.Initialize survival debts and initial-wound branch follow XML base conditions and AS3 RAND_LOW stream', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w = await openWorld(page);
+        const tile = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++)
+                if (window.__neoPort.debugCreatureCanEnter(x, y)) return { x, y };
+            return null;
+        });
+        assert.ok(tile);
+        const def = templates.find((t) => Number(t.id) === 1);
+        const base = (def.vBaseConditions ?? '').split(',').filter(Boolean).map((pair) => {
+            const [id, chance] = pair.split('=');
+            return [Number(id), Number(chance)];
+        });
+        const expectedConditions = [...new Set(base.filter(([id, chance]) => chance >= 0.01 && id > 0).map(([id]) => id))];
+        assert.ok(expectedConditions.includes(473) && expectedConditions.includes(492));
+        const groupSource = sources.find((s) => Number(s.id) === 14);
+        assert.equal(Number(groupSource.nCreatureID), 1);
+        assert.equal(Math.trunc(Number(groupSource.nMin) + 0.1 * Number(groupSource.nMax)), 2);
+        for (const woundFire of [false, true]) {
+            const rolls = [0.1]; // source 14: trunc(2 + .1 * 4) = 2 members
+            for (let k = 0; k < 2; k++) {
+                rolls.push(0.3 + 0.1 * k, 0.6); // Creature.Initialize detection, leader
+                for (const [, chance] of base) rolls.push(Math.max(0.01, chance - 0.01));
+                rolls.push(0.5, 0.7, 0.9); // sleep/food/water RAND_LOW
+                rolls.push(woundFire ? 0.99 : 0.5);
+                if (woundFire) rolls.push(0.4, 0.6); // CauseWound(RAND_LOW, RAND_LOW, 0, "", "")
+            }
+            const created = await page.evaluate((a) => window.__neoPort.debugCreatureGroup(14, a.x, a.y, a.rolls), { ...tile, rolls });
+            assert.equal(created.length, 2);
+            const snap = (await state(page)).world.creatures;
+            for (let k = 0; k < 2; k++) {
+                const c = snap.find((v) => v.id === created[k].id);
+                assert.ok(c);
+                assert.equal(c.detectionLevel, (0.3 + 0.1 * k) ** 2, `member ${k} RAND_LOW stream position`);
+                assert.deepEqual(c.conditions, expectedConditions);
+                assert.equal(c.sleepDebt, 0.5 ** 2 * 96 * 2, 'aRestedStates[2][0]=96; condition 492 doubles it');
+                assert.equal(c.foodDebt, 0.7 ** 2 * 56, 'aHungerStates[2][0]=168/3');
+                assert.equal(c.waterDebt, 0.9 ** 2 * 24, 'aThirstStates[2][0]=72/3');
+                assert.equal(c.initialWoundUnresolved, woundFire);
+                assert.equal(c.equipmentUnresolved, true);
+            }
+        }
+        assert.equal(w.creatures.length, 0);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('EndDMTurn AI clock refills AP, resets detection and decays scent alongside sleep debt', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const far = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                const w = window.__neoPort;
+                if (w.debugCreatureCanEnter(x, y) && w.debugCreatureCanEnter(x + 1, y)) return { x, y };
+            }
+            return null;
+        });
+        assert.ok(far);
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), far);
+        assert.ok(c);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 1, conditions: [], sleepDebt: 0, detectionLevel: 0.9 }), c.id);
+        await page.evaluate((p) => window.__neoPort.debugCreatureScent(p.x, p.y, 4, `ai:${p.id}`), { ...far, id: c.id });
+        const before = (await state(page)).world;
+        const tick = await page.evaluate(() => window.__neoPort.debugCreatureStep([0]));
+        assert.equal(tick.blocked, null);
+        const now = (await state(page)).world;
+        const moved = now.creatures.find((v) => v.id === c.id);
+        assert.equal(now.turns, before.turns + 1);
+        assert.equal(now.date.hour, (before.date.hour + 1) % 24);
+        assert.equal(distance(far, { x: moved.col, y: moved.row }), 1);
+        assert.equal(moved.detectionLevel, 0.25, 'AICreature.EndTurn resets detectionLevel');
+        assert.equal(moved.sleepDebt, 1);
+        const maxMoves = Number(templates.find((t) => Number(t.id) === 1).nMovesPerTurn);
+        const dest = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), { x: moved.col, y: moved.row });
+        assert.equal(moved.movesLeft, Math.min(maxMoves, Math.max(1, 1 - dest.cost + maxMoves)));
+        const decay = now.weather?.bPrecip ? 2 : 1;
+        const expectedScent = Math.max(0, 4 - (1 - dest.cost) / maxMoves - decay);
+        assert.ok(Math.abs(dest.scent - expectedScent) < 1e-9,
+            `scent ${dest.scent} != leaveScent(4, 1-${dest.cost}) - ${decay}`);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Sleeping player: adjacent AI approach blocks before wake or time advance', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w = await openWorld(page);
+        const adj = w.ring1.find((t) => t.passable && !t.barterTile &&
+            !forbidden.some((f) => Number(f.nX) === t.col && Number(f.nY) === t.row) &&
+            w.visible.some((v) => v.col === t.col && v.row === t.row));
+        assert.ok(adj);
+        const layout = await page.evaluate((a) => {
+            const w = window.__neoPort;
+            const d = (p, q) => {
+                const dx = Math.abs(2 * p[0] + (p[1] % 2) - 2 * q[0] - (q[1] % 2));
+                const dy = Math.abs(p[1] - q[1]);
+                return dx + Math.max(0, dy - dx) / 2;
+            };
+            for (let y = a.y - 8; y <= a.y + 8; y++) for (let x = a.x - 8; x <= a.x + 8; x++) {
+                if (x < 0 || y < 0 || (x === a.px && y === a.py) || !w.debugCreatureCanEnter(x, y)) continue;
+                if (d([x, y], [a.px, a.py]) !== 2) continue;
+                const odd = y % 2 === 1;
+                const ring = [[x, y - 2], [x + 0.5, y - 1], [x + 0.5, y + 1], [x, y + 2], [x - 0.5, y + 1], [x - 0.5, y - 1]]
+                    .map(([cx, cy]) => odd ? [Math.ceil(cx), cy] : [cx, cy])
+                    .map(([cx, cy]) => Number.isInteger(cx) ? [cx, cy] : null);
+                const passable = ring.filter((p) => p && w.debugCreatureCanEnter(p[0], p[1]));
+                const valid = (n) => ring[n - 1] && passable.some((p) => p[0] === ring[n - 1][0] && p[1] === ring[n - 1][1]);
+                const dx = a.x - x, dy = a.y - y;
+                let n = 0;
+                if (dy < 0) { if (dx === 0 && valid(1)) n = 1; else if (dx > 0 && valid(2)) n = 2; else if (valid(6)) n = 6; }
+                else if (dx === 0 && valid(4)) n = 4;
+                else if (dx > 0 && valid(3)) n = 3;
+                else if (valid(5)) n = 5;
+                // Require a deterministic stepToward result (no random fallback).
+                if (n > 0 && ring[n - 1][0] === a.x && ring[n - 1][1] === a.y) return { x, y };
+            }
+            return null;
+        }, { x: adj.col, y: adj.row, px: w.player.hex.x, py: w.player.hex.y });
+        assert.ok(layout, 'start hex whose AI step toward the waypoint lands adjacent to the player');
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), layout);
+        assert.ok(c);
+        await page.evaluate((args) => window.__neoPort.debugCreaturePatch(args.id, {
+            movesLeft: 2, conditions: [], sleepDebt: 0, detectionLevel: -999,
+            waypoints: [{ x: args.x, y: args.y, encounterId: 0 }],
+        }), { id: c.id, x: adj.col, y: adj.row });
+        const before = (await state(page)).world;
+        const sleep = await page.evaluate(() => window.__neoPort.debugPlayerSleep(true));
+        assert.equal(sleep.reason, 'blocked');
+        assert.equal(sleep.hoursAdvanced, 0);
+        const after = (await state(page)).world;
+        assert.equal(after.blocked.kind, 'unresolved');
+        assert.match(after.blocked.reason, /惊醒/);
+        assert.equal(after.blocked.creatureId, c.id);
+        assert.deepEqual(after.date, before.date);
+        assert.equal(after.turns, before.turns);
+        assert.equal(after.player.ap.left, before.player.ap.left);
+        assert.deepEqual(after.inventory, before.inventory);
+        assert.deepEqual([after.creatures[0].col, after.creatures[0].row], [layout.x, layout.y]);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

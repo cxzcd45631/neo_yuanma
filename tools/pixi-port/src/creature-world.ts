@@ -20,6 +20,9 @@ export type MapCreature = {
     asleep: boolean;
     detectionLevel: number;
     sleepDebt: number;
+    foodDebt: number;
+    waterDebt: number;
+    initialWoundUnresolved: boolean;
     headHomeSleep: boolean;
     waypoints: { x: number; y: number; encounterId: number }[];
     // Starting treasure/equipment, medical, looting and combat are NOT resolved by this stage.
@@ -157,13 +160,21 @@ export class CreatureWorld {
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             conditions, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
             activity: def.activities[0] ?? '', leader, asleep: false, detectionLevel: detectionRoll ** 2, waypoints: [],
-            sleepDebt: 0, headHomeSleep: false,
+            sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false, headHomeSleep: false,
             equipmentUnresolved: true,
         };
         if (conditions.includes(473)) {
+            // AICreature.Initialize: RAND_LOW * aRestedStates[2][0] (96),
+            // aHungerStates[2][0] (168/3), aThirstStates[2][0] (72/3), then the
+            // random initial-wound branch. The two RAND_LOW wound-size draws are
+            // consumed only when the branch fires, matching AS3's stream order.
             creature.sleepDebt = roll(rng) ** 2 * 96 * (conditions.includes(492) ? 2 : 1);
-            roll(rng); roll(rng); // starting food/water debt: not yet applied to map AI
-            roll(rng); // random initial wound branch requires the medical engine
+            creature.foodDebt = roll(rng) ** 2 * 56;
+            creature.waterDebt = roll(rng) ** 2 * 24;
+            if (roll(rng) > 0.95) {
+                creature.initialWoundUnresolved = true;
+                roll(rng); roll(rng); // CauseWound(RAND_LOW, RAND_LOW, 0, "", "")
+            }
         }
         this.creatures.push(creature);
         this.leaveScent(tile, `ai:${creature.id}`, 4, creature.movesLeft, def.movesPerTurn);
