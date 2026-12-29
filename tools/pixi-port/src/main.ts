@@ -11,6 +11,7 @@ import { SkillSelectionScreen, type SkillSelection } from './new-game';
 import { EncounterEngine } from './game-state';
 import { createScavengeProbes } from './probes';
 import { buildGameData, type GameData } from './game-data';
+import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect } from './creature-world';
 
 const WIDTH = 1360;
 const HEIGHT = 768;
@@ -288,6 +289,111 @@ async function boot(): Promise<void> {
         debugSocketItemDefOnWound: (defId: string, woundId: number) => (engine ? engine.debugSocketItemDefOnWoundForTest(defId, woundId) : null),
         debugAdvanceDateHours: (hours: number) => { engine?.debugAdvanceDateHoursForTest(hours); return true; },
         debugAdvanceWorldTurns: (hours: number) => { engine?.debugAdvanceWorldTurnsForTest(hours); return true; },
+        debugCreatureRules: (x: number, y: number, rolls: number[]) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const tile = w.grid.getTile(x, y);
+            if (!tile) return null;
+            const q = [...rolls];
+            const rng = () => q.shift() ?? 0.5;
+            const s = chooseCreatureSource(engine!.data.creatures, tile, rng);
+            return s ? { sourceId: s.id, creatureId: s.creatureId, count: sourceGroupCount(s, rng) } : null;
+        },
+        debugCreatureSpawn: (templateId: number, x: number, y: number, rolls: number[] = []) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const t = w.grid.getTile(x, y);
+            if (!t) return null;
+            const q = [...rolls];
+            const c = w.ai.spawn(templateId, t, () => q.shift() ?? 0.5);
+            worldScreen?.sync();
+            return c ? { id: c.id, templateId: c.templateId, faction: c.faction, col: c.col, row: c.row,
+                factionToPlayer: factionRep(c, 0), conditions: [...c.conditions] } : null;
+        },
+        debugCreatureGroup: (sourceId: number, x: number, y: number, rolls: number[] = []) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const t = w.grid.getTile(x, y);
+            if (!t) return null;
+            const q = [...rolls];
+            const created = w.ai.spawnGroup(sourceId, t, () => q.shift() ?? 0.5);
+            worldScreen?.sync();
+            return created.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row }));
+        },
+        debugCreatureStep: (rolls: number[]) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const q = [...rolls];
+            w.endTurn(() => q.shift() ?? 0.5);
+            worldScreen?.sync();
+            return { blocked: w.blocked, creatures: w.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row, movesLeft: c.movesLeft })) };
+        },
+        debugCreatureTension: (rolls: number[]) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const q = [...rolls];
+            const count = w.createTensionNow(() => q.shift() ?? 0.5);
+            worldScreen?.sync();
+            return count;
+        },
+        debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; detectionLevel?: number;
+            conditions?: number[]; leader?: number; waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number } }) => {
+            const w = engine?.world;
+            const c = w?.ai.creatures.find((v) => v.id === id);
+            if (!w || !c) return false;
+            if (patch.movesLeft != null) c.movesLeft = patch.movesLeft;
+            if (patch.sleepDebt != null) c.sleepDebt = patch.sleepDebt;
+            if (patch.detectionLevel != null) c.detectionLevel = patch.detectionLevel;
+            if (patch.conditions) c.conditions = [...patch.conditions];
+            if (patch.leader != null) c.leader = patch.leader;
+            if (patch.waypoints) c.waypoints = patch.waypoints.map((p) => ({ ...p }));
+            if (patch.home) c.home = { ...patch.home };
+            worldScreen?.sync();
+            return true;
+        },
+        debugCreatureCanEnter: (x: number, y: number) => {
+            const w = engine?.world;
+            return w ? w.ai.canEnter(w.grid.getTile(x, y)) : null;
+        },
+        debugCreatureScent: (x: number, y: number, scent: number, owner: string | null) => {
+            const t = engine?.world?.grid.getTile(x, y);
+            if (!t || !Number.isFinite(scent)) return false;
+            t.scent = Math.max(0, scent); t.scentOwner = owner;
+            return true;
+        },
+        debugCreatureDecayScent: (hours: number, raining: boolean) => {
+            const w = engine?.world;
+            if (!w || hours < 0) return false;
+            w.ai.decayScent(hours, raining);
+            return true;
+        },
+        debugCreatureTile: (x: number, y: number) => {
+            const w = engine?.world;
+            const t = w?.grid.getTile(x, y);
+            return w && t ? { scent: t.scent, owner: t.scentOwner ?? null, barter: t.barterTile ?? 0,
+                forbidden: w.ai.forbidden.get(`${x},${y}`) ?? 0 } : null;
+        },
+        debugCreatureDetect: (id: number) => {
+            // Read-only parity probe: same CanSeeCreature formula as the map renderer.
+            const w = engine?.world;
+            const c = w?.ai.creatures.find((v) => v.id === id);
+            return w && c ? w.canSeeCreature(c) : null;
+        },
+        debugCreatureVisible: (id: number) => {
+            const w = engine?.world;
+            const c = w?.ai.creatures.find((v) => v.id === id);
+            return w && c ? w.ai.visibleFor(c, w.timeOfDay).map((t) => ({ x: t.col, y: t.row })) : null;
+        },
+        debugCreatureDetectionFormula: (detection: number, visibility: number, light: number, minLight: number,
+            asleep: boolean) => {
+            const tile = engine?.world?.currentHex;
+            if (!tile) return null;
+            return canDetect({ detection, minLight, asleep }, { visibility, light, tile }, engine!.world!.timeOfDay);
+        },
+        debugCreatureCurrentLight: () => {
+            const w = engine?.world;
+            return w ? w.currentHex.type.lightLevels[w.timeOfDay] : null;
+        },
         debugTimedConditionUpdate: (hours: number) => (engine ? engine.debugTimedConditionUpdateForTest(hours) : null),
 
         debugWorldSetMovesLeft: (v: number) => { worldScreen?.debugWorldSetMovesLeft(v); return true; },

@@ -128,6 +128,7 @@ export class WorldMapScreen {
     private readonly highlightSprite = new Sprite();
     private readonly gownSprite = new Sprite();
     private readonly playerSprite = new Sprite();
+    private readonly aiSprites = new Map<number, Sprite>();
     private readonly hudLayer = new Container();
     private readonly barsLayer = new Container();
     private readonly msgLayer = new Container();
@@ -1015,6 +1016,7 @@ export class WorldMapScreen {
             void tile;
         }
         this.syncPlayer();
+        this.syncCreatures();
         this.syncHighlight();
         this.syncTexts();
         this.syncBars();
@@ -1042,6 +1044,29 @@ export class WorldMapScreen {
         this.gownSprite.position.set(px, py);
         // When hidden (conditions 120/121) sprite isn't hidden in map view; only creature visibility.
         void w;
+    }
+
+    private syncCreatures(): void {
+        const w = this.world;
+        for (const c of w.ai.creatures) {
+            const tile = w.grid.getTile(c.col, c.row);
+            const def = this.engine.data.creatures.templates.get(c.templateId);
+            if (!tile || !def) continue;
+            let sprite = this.aiSprites.get(c.id);
+            if (!sprite) {
+                sprite = new Sprite(imageTexture(this.dh, def.image));
+                this.aiSprites.set(c.id, sprite);
+                this.creatureLayer.addChild(sprite);
+            }
+            sprite.position.set(tile.x + (TILE_W - sprite.texture.width) / 2, tile.y + (TILE_H - sprite.texture.height) / 2);
+            sprite.visible = tile.exploredState === 0 && w.canSeeCreature(c);
+        }
+        for (const [id, sprite] of this.aiSprites) {
+            if (w.ai.creatures.some((c) => c.id === id)) continue;
+            this.creatureLayer.removeChild(sprite);
+            sprite.destroy();
+            this.aiSprites.delete(id);
+        }
     }
 
     private syncHighlight(): void {
@@ -1342,6 +1367,9 @@ export class WorldMapScreen {
                 passable: t.type.passable,
                 explored: t.exploredState,
                 visited: t.visited,
+                scent: t.scent,
+                scentOwner: t.scentOwner ?? null,
+                barterTile: t.barterTile ?? 0,
                 ground: ground.map((it) => ({
                     uid: it.uid,
                     id: it.defId,
@@ -1491,6 +1519,11 @@ export class WorldMapScreen {
             buttons,
             blocked: w.blocked ? { ...w.blocked } : null,
             pendingEncounters: [...w.pendingEncounters],
+            creatures: w.ai.creatures.map((c) => ({ ...c, home: { ...c.home }, conditions: [...c.conditions],
+                factionRep: Object.fromEntries(c.factionRep), waypoints: c.waypoints.map((p) => ({ ...p })),
+                visible: this.aiSprites.get(c.id)?.visible ?? false,
+                name: this.engine.data.creatures.templates.get(c.templateId)?.namePublic ?? '',
+            })),
             lastMove: w.lastMove ? { ...w.lastMove } : null,
             turns: w.turns,
             date: { ...this.engine.date },

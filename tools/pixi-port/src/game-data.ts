@@ -1,4 +1,5 @@
 import type { DataHandler } from './data-handler';
+import { buildCreatureData, type CreatureData } from './creature-data';
 
 export type ItemDef = {
     id: string;
@@ -175,6 +176,7 @@ export type TriggerRow = {
     dateBased: boolean;
     hexBased: boolean;
     unique: boolean;
+    aiPassable: boolean;
     area: { x: number; y: number; radius: number };
     hexTypes: number[];
     dateMin: string;
@@ -184,6 +186,7 @@ export type OwnedItem = { id: string; count: number };
 
 export type GameData = {
     gameVars: Map<string, string>;
+    creatures: CreatureData;
     items: Map<string, ItemDef>;
     conditions: Map<number, ConditionDef>;
     baseConditions: number[];
@@ -538,6 +541,7 @@ export function buildGameData(dh: DataHandler): GameData {
             dateBased: row.bDateBased === '1',
             hexBased: row.bHexBased === '1',
             unique: row.bUnique === '1',
+            aiPassable: row.bAIPassable !== '0',
             area: { x: Number.isFinite(ax) ? ax : 0, y: Number.isFinite(ay) ? ay : 0, radius: Number.isFinite(radius) ? radius : 0 },
             hexTypes: (row.aHexTypes ?? '')
                 .split(',')
@@ -802,6 +806,7 @@ export function buildGameData(dh: DataHandler): GameData {
 
     return {
         gameVars,
+        creatures: buildCreatureData(dh.tableRows),
         items,
         conditions,
         baseConditions,

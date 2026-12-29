@@ -51,6 +51,8 @@ export type HexTile = {
     exploredState: number;
     visited: boolean;
     scent: number;
+    scentOwner?: string | null; // m_objScentOwner: 'player' or 'ai:<cid>'
+    barterTile?: number; // m_nBarterTile (0 = BARTER_NONE)
 };
 
 export class WorldGrid {
@@ -180,6 +182,8 @@ export function loadHexMap(def: string, hexTypes: Map<number, HexTypeDef>): Worl
             exploredState: 2,
             visited: false,
             scent: 0,
+            scentOwner: null,
+            barterTile: 0,
         });
     }
     const grid = new WorldGrid(width, height, tiles);

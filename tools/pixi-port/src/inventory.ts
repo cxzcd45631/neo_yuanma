@@ -1143,6 +1143,23 @@ export class InventorySystem {
         return false;
     }
 
+    // Detach a top-level item from ground/slot/camp and keep it in managed unplaced list
+    // Reserved for future AI inventory ownership; current map AI deliberately
+    // blocks looting instead of detaching items without a real creature inventory.
+    releaseItemToUnplaced(uid: number): boolean {
+        const item = this.items.get(uid);
+        if (!item || item.componentOf != null) return false;
+        if (item.parentUid == null && item.slotIndex == null) {
+            this.markUnplaced(uid);
+            return true;
+        }
+        const old = this.detach(uid);
+        void old;
+        this.markUnplaced(uid);
+        this.changed();
+        return true;
+    }
+
     markUnplaced(uid: number): void {
         const item = this.items.get(uid);
         if (!item) return;

@@ -1,0 +1,402 @@
+import type { CreatureData, CreatureTemplateDef, SourceCreatureDef } from './creature-data';
+import type { GameData, TriggerRow } from './game-data';
+import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, type HexTile, type WorldGrid } from './world-core';
+
+// The map AI is intentionally separate from Battle and inventory ownership. An unresolved
+// combat/encounter/loot transition must never be inferred from an AI map movement.
+export type MapCreature = {
+    id: number;
+    templateId: number;
+    sourceId: number;
+    faction: number;
+    col: number;
+    row: number;
+    home: { x: number; y: number };
+    movesLeft: number;
+    conditions: number[];
+    factionRep: Map<number, number>;
+    activity: string;
+    leader: number;
+    asleep: boolean;
+    detectionLevel: number;
+    sleepDebt: number;
+    headHomeSleep: boolean;
+    waypoints: { x: number; y: number; encounterId: number }[];
+    // Starting treasure/equipment, medical, looting and combat are NOT resolved by this stage.
+    equipmentUnresolved: boolean;
+};
+export type AIBlock = { kind: 'combat' | 'encounter' | 'unresolved'; creatureId: number; templateId: number; at: { x: number; y: number }; reason: string; encounterIds: number[] };
+export type AIPlan = { steps: { id: number; from: HexTile; to: HexTile; cost: number; activity: string }[]; block: AIBlock | null };
+const key = (x: number, y: number) => `${x},${y}`;
+const point = (t: HexTile) => ({ x: t.col, y: t.row });
+const roll = (rng: () => number) => Math.min(0.9999999999999999, Math.max(0, rng()));
+
+// DataHandler.GetRandomCreature: exclude event-only sources, sort by weight/distance²,
+// then select by a flat roll. A source at distance zero falls through to the
+// original random-template fallback because Infinity/Infinity is NaN.
+export function chooseCreatureSource(data: CreatureData, tile: HexTile, rng: () => number): SourceCreatureDef | null {
+    const ranked = data.sourcesList.filter((s): s is SourceCreatureDef => !!s && s.x >= 0 && s.y >= 0)
+        .map((s) => ({ s, distance: hexDistance(point(tile), { x: s.x, y: s.y }) }))
+        .map((e) => ({ ...e, weight: e.s.weight / (e.distance * e.distance) }))
+        .filter((e) => e.weight > 0)
+        .sort((a, b) => b.weight - a.weight);
+    // At distance zero, the original 1/Infinity * Infinity accumulation is NaN;
+    // it falls through to GetRandomCreature() without a tile, not a guaranteed local source.
+    const fallback = (): SourceCreatureDef | null => {
+        for (let i = 0; i < 64; i++) {
+            const id = Math.floor(roll(rng) * data.templatesList.length) + 1;
+            if (id === 5) continue; // original recursively skips the wraith
+            if (!data.templates.get(id)) return null;
+            return { id: 0, name: 'Random', x: 0, y: 0, creatureId: id, min: 1, max: 1, weight: 1 };
+        }
+        return null;
+    };
+    if (!ranked.length || ranked.some((e) => e.weight === Infinity)) return fallback();
+    const entries = ranked;
+    const sum = entries.reduce((n, e) => n + e.weight, 0);
+    let ticket = roll(rng) * sum;
+    for (const entry of entries) {
+        ticket -= entry.weight;
+        if (ticket < 0) return entry.s;
+    }
+    return fallback();
+}
+
+export function sourceGroupCount(source: SourceCreatureDef, rng: () => number, tension = false): number {
+    // DM.StartGame / ApplyEncounter assign into int before while(i < count): truncate.
+    // DM.CreateTension literally uses max-max, and thus always spawns min.
+    return Math.max(0, Math.trunc(source.min + (tension ? 0 : roll(rng) * source.max)));
+}
+
+export function factionRep(creature: MapCreature, targetFaction: number): number {
+    // Creature.GetFactionRep: undefined is -100, except condition 151 => 0.
+    return creature.factionRep.get(targetFaction) ?? (creature.conditions.includes(151) ? 0 : -100);
+}
+
+export function canDetect(observer: { asleep: boolean; detection: number; minLight: number }, target: { visibility: number; light: number; tile: HexTile | null }, timeOfDay: number): boolean {
+    if (observer.asleep || !target.tile) return false;
+    return observer.detection < target.visibility + (target.tile.type.lightLevels[timeOfDay] ?? 0) + target.light - observer.minLight;
+}
+
+export class CreatureWorld {
+    readonly creatures: MapCreature[] = [];
+    readonly forbidden = new Map<string, number>();
+    private nextId = 1;
+    private readonly data: CreatureData;
+
+    constructor(readonly grid: WorldGrid, readonly game: GameData, triggers: TriggerRow[]) {
+        this.data = game.creatures;
+        for (const [k, n] of this.data.baseForbidden) this.forbidden.set(k, n);
+        for (const b of this.data.barterCoords) {
+            const tile = grid.getTile(b.x, b.y);
+            if (tile) tile.barterTile = b.buys ? 1 : 2; // BarterHex: BUYSELL=1, SELL=2
+        }
+        for (const trigger of triggers) this.changeTriggerForbidden(trigger, 1);
+    }
+
+    // DM.StartGame m_nStartingCreatureCount=0 in the checked base. This helper
+    // preserves the distinct-position/safe-radius rejection loop for nonzero starts;
+    // full nonzero-spawn equipment and forbidden-hex interactions remain unsupported.
+    spawnStarting(count: number, rng: () => number = Math.random): MapCreature[] {
+        const created: MapCreature[] = [];
+        const used = new Set<number>();
+        let attempts = 0;
+        while (used.size < count && attempts++ < Math.max(100, this.grid.totalTiles * 8)) {
+            const x = Math.floor(roll(rng) * (this.grid.width - 1));
+            const y = Math.floor(roll(rng) * (this.grid.height - 1));
+            const tile = this.grid.getTile(x, y);
+            if (!tile) continue;
+            const source = chooseCreatureSource(this.data, tile, rng);
+            if (!source) continue;
+            if (used.has(tile.index) || !tile.type.passable ||
+                hexDistance(point(tile), { x: 57, y: 194 }) <= 10) continue;
+            used.add(tile.index);
+            // StartGame does not impose the later tension cap; the map model
+            // conservatively still refuses unsafe forbidden/shop tiles.
+            for (let i = 0, n = sourceGroupCount(source, rng); i < n; i++) {
+                const c = this.spawn(source.creatureId, tile, rng, source.id);
+                if (c) created.push(c);
+            }
+        }
+        // Explicit cap avoids the AS3 rejection loop hanging on fully blocked maps.
+        return created;
+    }
+
+    changeTriggerForbidden(trigger: TriggerRow, delta: number): void {
+        if (!trigger.locBased || trigger.aiPassable) return;
+        // DataHandler.Add/RemoveEncounterTrigger marks the RING, not the center.
+        for (const tile of getHexRing(this.grid, trigger.area, trigger.area.radius)) {
+            if (!tile) continue;
+            const k = key(tile.col, tile.row);
+            this.forbidden.set(k, Math.max(0, (this.forbidden.get(k) ?? 0) + delta));
+        }
+    }
+
+    canEnter(tile: HexTile | null): boolean {
+        return !!tile && tile.type.passable && (tile.barterTile ?? 0) === 0 && (this.forbidden.get(key(tile.col, tile.row)) ?? 0) <= 0;
+    }
+
+    at(tile: HexTile): MapCreature[] {
+        return this.creatures.filter((c) => c.col === tile.col && c.row === tile.row);
+    }
+
+    spawn(templateId: number, tile: HexTile, rng: () => number = Math.random, sourceId = 0): MapCreature | null {
+        const def = this.data.templates.get(templateId);
+        if (!def || !this.canEnter(tile) || templateId === 23) return null; // player template is not AI
+        // AICreature.Initialize rolls base conditions independently after the
+        // Creature.Initialize detection/leader rolls; duplicates still consume
+        // their own rolls even if map-level membership is one boolean.
+        const conditions: number[] = [];
+        const detectionRoll = roll(rng); // Creature.Initialize DM.Rand(RAND_LOW)
+        const leader = roll(rng);
+        for (const [id, chance] of def.baseConditions) {
+            if (rng() <= chance && id > 0 && !conditions.includes(id)) conditions.push(id);
+        }
+        const creature: MapCreature = {
+            id: this.nextId++, templateId, sourceId, faction: def.faction,
+            col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
+            conditions, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
+            activity: def.activities[0] ?? '', leader, asleep: false, detectionLevel: detectionRoll ** 2, waypoints: [],
+            sleepDebt: 0, headHomeSleep: false,
+            equipmentUnresolved: true,
+        };
+        if (conditions.includes(473)) {
+            creature.sleepDebt = roll(rng) ** 2 * 96 * (conditions.includes(492) ? 2 : 1);
+            roll(rng); roll(rng); // starting food/water debt: not yet applied to map AI
+            roll(rng); // random initial wound branch requires the medical engine
+        }
+        this.creatures.push(creature);
+        this.leaveScent(tile, `ai:${creature.id}`, 4, creature.movesLeft, def.movesPerTurn);
+        return creature;
+    }
+
+    spawnGroup(sourceId: number, tile: HexTile, rng: () => number = Math.random, tension = false): MapCreature[] {
+        const source = this.data.sources.get(sourceId);
+        if (!source || !this.data.templates.has(source.creatureId) || !this.canEnter(tile)) return [];
+        const n = sourceGroupCount(source, rng, tension);
+        const created: MapCreature[] = [];
+        for (let i = 0; i < n; i++) {
+            const c = this.spawn(source.creatureId, tile, rng, sourceId);
+            if (c) created.push(c);
+        }
+        return created;
+    }
+
+    leaveScent(tile: HexTile, owner: string, scent: number, movesLeft: number, movesPerTurn: number): void {
+        const value = scent - movesLeft / Math.max(1, movesPerTurn);
+        if (value > tile.scent) {
+            tile.scent = value;
+            tile.scentOwner = owner;
+        }
+    }
+
+    decayScent(hours: number, raining: boolean): void {
+        for (const tile of this.grid.tiles) {
+            if (tile.scent > 0) tile.scent = Math.max(0, tile.scent - hours * (raining ? 2 : 1));
+        }
+    }
+
+    // DM.CreateTension, with its original min-only count quirk and caps.
+    createTension(visible: HexTile[], rng: () => number = Math.random): MapCreature[] {
+        const candidates: HexTile[] = [];
+        const nearbyFactionCounts = new Map<number, number>();
+        for (const t of visible) {
+            if (t.exploredState !== 0) continue;
+            for (const neighbor of getHexRing(this.grid, point(t), 1)) {
+                if (!neighbor) continue;
+                if (neighbor.exploredState > 0 && this.canEnter(neighbor)) candidates.push(neighbor);
+                for (const c of this.at(neighbor)) nearbyFactionCounts.set(c.faction, (nearbyFactionCounts.get(c.faction) ?? 0) + 1);
+            }
+        }
+        if (!candidates.length) return [];
+        const tile = candidates[Math.floor(roll(rng) * candidates.length)];
+        if (hexDistance(point(tile), { x: 57, y: 194 }) <= 1) return [];
+        const source = chooseCreatureSource(this.data, tile, rng);
+        if (!source) return [];
+        const template = this.data.templates.get(source.creatureId);
+        if (!template) return [];
+        if ((nearbyFactionCounts.get(template.faction) ?? 0) >= 6 || this.creatures.length >= 66) return [];
+        // Source count expression is min + random() * (max-max): the random
+        // draw still occurs even though the chosen count is always min.
+        roll(rng);
+        const count = Math.min(sourceGroupCount(source, rng, true), 66 - this.creatures.length);
+        const out: MapCreature[] = [];
+        for (let i = 0; i < count; i++) {
+            const c = this.spawn(template.id, tile, rng, source.id);
+            if (c) out.push(c);
+        }
+        return out;
+    }
+
+    private template(c: MapCreature): CreatureTemplateDef {
+        return this.data.templates.get(c.templateId)!;
+    }
+
+    private visibility(c: MapCreature, at: HexTile, timeOfDay: number): HexTile[] {
+        const s = computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
+        const light = at.type.lightLevels[timeOfDay] ?? 0;
+        return getVisibleHexes(this.grid, point(at), Math.max(light * s.nVisionRange, 0) + at.type.vizIncrease, s.fMinLightLevel, timeOfDay);
+    }
+
+    visibleFor(c: MapCreature, timeOfDay: number): HexTile[] {
+        const tile = this.grid.getTile(c.col, c.row);
+        return tile ? this.visibility(c, tile, timeOfDay) : [];
+    }
+
+    private stepToward(from: HexTile, target: HexTile, passable: HexTile[]): HexTile {
+        // AICreature.ApproachHex uses the ordered ring (N,NE,SE,S,SW,NW), not A*.
+        const dx = target.x - from.x;
+        const dy = target.y - from.y;
+        const ring = getHexRing(this.grid, point(from), 1);
+        const valid = (n: number) => ring[n - 1] && passable.includes(ring[n - 1]!);
+        let n = 0;
+        if (dy < 0) {
+            if (dx === 0 && valid(1)) n = 1;
+            else if (dx > 0 && valid(2)) n = 2;
+            else if (valid(6)) n = 6;
+        } else if (dx === 0 && valid(4)) n = 4;
+        else if (dx > 0 && valid(3)) n = 3;
+        else if (valid(5)) n = 5;
+        return n ? ring[n - 1]! : from;
+    }
+
+    // A non-mutating preflight: any possible interaction needing Battle/Encounter stops
+    // the WHOLE turn before AP, scent, date, player sleep or inventories change.
+    planTurn(player: HexTile, playerConditions: Map<number, number>, timeOfDay: number, playerAsleep: boolean,
+        rng: () => number = Math.random, hasGround?: (tile: HexTile) => boolean, hour = 6): AIPlan {
+        const steps: AIPlan['steps'] = [];
+        const positions = new Map(this.creatures.map((c) => [c.id, this.grid.getTile(c.col, c.row)!]));
+        const playerStats = computePlayerStats(this.game, playerConditions).stats;
+        const has = (id: number) => (playerConditions.get(id) ?? 0) > 0;
+        const block = (c: MapCreature, at: HexTile, kind: AIBlock['kind'], reason: string, encounterIds: number[] = []): AIPlan => ({
+            steps: [], block: { kind, creatureId: c.id, templateId: c.templateId, at: point(at), reason, encounterIds },
+        });
+        // PlayState sorts by m_fLeader ascending; DM.MoveCreatures processes last first.
+        for (const c of [...this.creatures].sort((a, b) => b.leader - a.leader)) {
+            const def = this.template(c);
+            let from = positions.get(c.id)!;
+            let ap = c.movesLeft;
+            let guard = 0;
+            if (ap > 0 && !c.asleep && c.conditions.includes(494) && hasGround && hasGround(from) && (from.barterTile ?? 0) === 0) {
+                return block(c, from, 'unresolved', '当前地块搜刮/营地装备容量结算未移植');
+            }
+            while (ap > 0 && !c.asleep && guard++ < 32) {
+                if (from === player) return block(c, from, 'combat', '与玩家同格，需战斗/生物专属遭遇结算', def.encounterIds);
+                const cond = new Map(c.conditions.map((id) => [id, 1]));
+                const stats = computePlayerStats(this.game, cond).stats;
+                const visible = this.visibility(c, from, timeOfDay);
+                const playerVisible = visible.includes(player) && canDetect(
+                    { asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel, minLight: stats.fMinLightLevel },
+                    { visibility: playerStats.m_fVisibility, light: playerStats.m_fLightLevel, tile: player }, timeOfDay,
+                );
+                const ignoresPlayer = c.conditions.includes(367) && (has(136) || !playerVisible) ||
+                    c.conditions.includes(464) && (!has(461) || !playerAsleep);
+                if (playerVisible && !ignoresPlayer && factionRep(c, 0) <= 0) {
+                    return block(c, from, 'combat', '发现敌对玩家；追击/逃跑由未移植的士气、装备和战斗决定', def.encounterIds);
+                }
+                if (playerVisible && !ignoresPlayer && def.encounterIds.length) {
+                    return block(c, from, 'encounter', '生物可见玩家；可能触发专属遭遇，条件及优先级尚未结算', def.encounterIds);
+                }
+                for (const other of this.creatures) {
+                    if (other.id === c.id || other.faction === c.faction) continue;
+                    const otherTile = positions.get(other.id)!;
+                    if (visible.includes(otherTile) && factionRep(c, other.faction) <= 0) {
+                        return block(c, from, 'combat', '发现其他阵营生物；战斗结算未移植', def.encounterIds);
+                    }
+                }
+                const ring = getHexRing(this.grid, point(from), 1).filter((t): t is HexTile => !!t);
+                const passable = ring.filter((t) => this.canEnter(t));
+                let to: HexTile | null = null;
+                // AICreature.Move starts with an activity roll. Morale/random
+                // tie-breaking is only used when the combat model is available.
+                let activity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
+                const waypoint = c.waypoints[0];
+                // AICreature.TimeToSleep: >144 always, <96 never; middle hour gate.
+                let sleepChance = 0;
+                if (c.conditions.includes(492)) {
+                    if (hour > 5 && hour < 21) sleepChance = 0.5 + (hour - 5) / 8;
+                } else if (hour < 6) sleepChance = 0.75 + hour / 8;
+                else if (hour > 22) sleepChance = 0.5 + (hour - 22) / 8;
+                const wantSleep = c.sleepDebt > 144 || c.sleepDebt >= 96 && roll(rng) < sleepChance;
+                if (c.headHomeSleep || wantSleep) {
+                    const home = this.grid.getTile(c.home.x, c.home.y);
+                    if (!home) return block(c, from, 'unresolved', '生物巢穴不存在');
+                    if (home === from) {
+                        // Sleep setter / conditional fatigue outcomes need a full Creature model.
+                        return block(c, from, 'unresolved', '生物回巢睡眠/条件结算未移植');
+                    }
+                    to = this.stepToward(from, home, passable);
+                    activity = 'heading home to sleep';
+                } else if (waypoint) {
+                    const destination = this.grid.getTile(waypoint.x, waypoint.y);
+                    if (!destination) return block(c, from, 'unresolved', '路径点位于地图外', [waypoint.encounterId]);
+                    if (destination === from) return block(c, from, 'encounter', '路径点触发专属遭遇尚未移植', [waypoint.encounterId]);
+                    to = this.stepToward(from, destination, passable);
+                    activity = 'heading to waypoint';
+                } else {
+                    const leader = this.creatures.filter((x) => x.id !== c.id && x.faction === c.faction && x.leader > c.leader &&
+                        hexDistance(point(positions.get(x.id)!), point(from)) <= 3).sort((a, b) => b.leader - a.leader)[0];
+                    if (leader) {
+                        to = this.stepToward(from, positions.get(leader.id)!, passable);
+                        activity = `following ${this.template(leader).namePublic}`;
+                    } else if (c.conditions.includes(493)) {
+                        // AICreature.Move checks visible hexes in order; last qualifying scent wins.
+                        let trail: HexTile | null = null;
+                        for (const tile of visible) {
+                            const owner = tile.scentOwner;
+                            const ownerFaction = owner === 'player' ? 0 : this.creatures.find((x) => `ai:${x.id}` === owner)?.faction;
+                            if (tile.scent > 0 && (ownerFaction == null || ownerFaction !== c.faction) &&
+                                tile.scent >= stats.m_fTrackingThreshold && roll(rng) < 0.85) trail = tile;
+                        }
+                        if (trail) {
+                            to = trail;
+                            if (hexDistance(point(trail), point(from)) > 1) to = this.stepToward(from, trail, passable);
+                            activity = 'following tracks';
+                        }
+                    }
+                }
+                if (!to || !this.canEnter(to)) to = passable[Math.floor(roll(rng) * passable.length)] ?? from;
+                if (to !== from && c.conditions.includes(494) && hasGround && hasGround(from) &&
+                    from.col === c.home.x && from.row === c.home.y) {
+                    return block(c, from, 'unresolved', '生物离巢可能存取战利品；物品所有权未移植');
+                }
+                if (c.conditions.includes(494) && hasGround && hasGround(to) && (to.barterTile ?? 0) === 0) {
+                    return block(c, to, 'unresolved', '搜刮地面/营地与装备容量结算未移植');
+                }
+                // No progress is possible, but staying on the same tile still spends its terrain cost.
+                if (to === player) return block(c, to, 'combat', '进入玩家所在格将触发战斗/专属遭遇', def.encounterIds);
+                if ([...positions].some(([id, t]) => id !== c.id && t === to && this.creatures.find((x) => x.id === id)?.faction !== c.faction)) {
+                    return block(c, to, 'combat', '进入异阵营生物所在格将触发战斗', def.encounterIds);
+                }
+                steps.push({ id: c.id, from, to, cost: to.type.terrainCost, activity });
+                positions.set(c.id, to);
+                ap -= to.type.terrainCost;
+            }
+            if (guard >= 32 && ap > 0) return block(c, from, 'unresolved', '生物单回合移动安全上限触发');
+        }
+        return { steps, block: null };
+    }
+
+    applyPlan(plan: AIPlan): void {
+        if (plan.block) return;
+        for (const step of plan.steps) {
+            const c = this.creatures.find((e) => e.id === step.id);
+            if (!c) continue;
+            c.movesLeft -= step.cost;
+            c.col = step.to.col;
+            c.row = step.to.row;
+            c.activity = step.activity;
+            // AICreature.Move subtracts terrain cost before AlignCreatureToHex.
+            this.leaveScent(step.to, `ai:${c.id}`, 4, c.movesLeft, this.template(c).movesPerTurn);
+        }
+    }
+
+    endTurn(hours: number): void {
+        for (const c of this.creatures) {
+            const max = this.template(c).movesPerTurn;
+            c.movesLeft = Math.min(max, Math.max(1, c.movesLeft + max * hours));
+            c.sleepDebt += hours;
+            c.detectionLevel = 0.25;
+        }
+    }
+}

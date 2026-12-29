@@ -44,6 +44,7 @@ import {
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
+import { CreatureWorld, canDetect, type AIBlock, type MapCreature } from './creature-world';
 
 export type MoveResult = {
     result: 'moved' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
@@ -69,6 +70,7 @@ export class WorldSession {
     readonly messages: WorldMessage[];
     readonly unsupported: string[] = [];
     readonly remainingTriggers: TriggerRow[];
+    readonly ai: CreatureWorld;
     readonly labels = new Map<string, string>();
     readonly weatherSim: WeatherSim;
     weather: WeatherState | null = null;
@@ -99,7 +101,7 @@ export class WorldSession {
     hoveredHex: HexTile | null = null;
     spyMode = false;
     messageCollapsed = true;
-    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[] } | null = null;
+    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; reason?: string } | null = null;
     pendingEncounters: number[] = [];
     lastMove: MoveResult | null = null;
     turns = 0;
@@ -131,6 +133,7 @@ export class WorldSession {
     private moralityCond = 861;
     readonly tileScavenge = new Map<string, { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] }>();
     lastRewardMs = performance.now(); // DM.StartGame m_fLastReward = getTimer()
+    lastTensionMs = performance.now();
     scavTutorialSeen = false; // FlxSave pref bScavTut (persisted in-session only)
     readonly hexInfo: HexInfoState = {
         text: 'Hex Movement and Tracking Info',
@@ -212,6 +215,10 @@ export class WorldSession {
 
         // StartGame: RandomizeEncounters (me_ trigger areas + condition 337/373)
         this.randomizeEncounters();
+        // DM.Initialize defaults to zero starting creatures. Initialize map exclusions first.
+        this.ai = new CreatureWorld(this.grid, data, this.remainingTriggers);
+        this.ai.spawnStarting(0); // DM.Initialize.m_nStartingCreatureCount
+        this.ai.leaveScent(this.currentHex, 'player', this.stats.stats.m_fScent, this.movesLeft, this.totalMovesPerTurn);
 
         // StartGame: CenterCamera(sprPlayer.m_sprImage) at the initial start tile;
         // AlignPlayerToHex does not recenter, so the camera stays on startTile.
@@ -229,13 +236,13 @@ export class WorldSession {
         // StartGame messages: "游戏开始." and explicit port limitation notice.
         this.emit('游戏开始.');
         this.emit(
-            '移植说明: 搜寻/地面宝物、伤口基础医疗、制作、营地（物品进出/切换/增益）与睡眠/休息/逐时推进已接入；复杂手术、战斗、死亡 EndGame、随机世界剧情、生物AI、天气粒子与音效尚未实现。',
+            '移植说明: 生物来源/阵营/地图 AI 移动与追踪已接入；战斗、敌人装备/搜刮、随机剧情结算、商店补货、复杂手术与死亡 EndGame 尚未实现，进入这些分支将安全阻断。',
             COLORS.important,
         );
         this.noteOnce('复杂伤口治疗(手术/嵌物并发症)、战斗医疗与伤口EndGame死亡结算未实现（基础清洗/消毒/包扎/夹板/止痛药已实现）');
         // TimeDegrade / EquipDegrade hooks run in EndTurn, AlignPlayerToHex and EndDMTurn.
         this.noteOnce('世界遭遇(战斗/搜索等 Encounter 结算)未实现：触发器命中时阻止继续结算并提示');
-        this.noteOnce('生物 AI、CreateTension、商店补货(RestockShops)未实现');
+        this.noteOnce('生物战斗、装备与掉落、搜刮/营地互动、路径点遭遇和商店补货(RestockShops)未移植；需要这些结算的分支安全停止');
         this.noteOnce('天气粒子与音效未实现（温度/降水/云量公式按 WeatherNode 实现）');
         this.noteOnce('条件字段中的创伤/配方/债务等副作用字段未应用: ' + (this.ignoredFields.join(', ') || '(无)'));
 
@@ -284,6 +291,44 @@ export class WorldSession {
             this.unsupported.push(text);
             this.host.noteWorldUnsupported(text);
         }
+    }
+
+    private blockCreature(b: AIBlock): void {
+        if (this.blocked) return;
+        const def = this.host.data.creatures.templates.get(b.templateId);
+        const name = def?.namePublic || def?.namePrivate || String(b.templateId);
+        this.blocked = {
+            kind: b.kind, creatureId: b.creatureId, reason: b.reason,
+            encounterId: b.encounterIds[0] ?? 0, encounterIds: [...b.encounterIds],
+            triggerIds: [], triggerNames: [], name,
+        };
+        this.pendingEncounters = [...b.encounterIds];
+        this.emit(`未实现: 生物 #${b.creatureId}「${name}」${b.reason}；世界结算已停止。`, COLORS.bad);
+        this.noteOnce(`生物 ${b.kind} 阻断: #${b.creatureId} 模板 ${b.templateId} @${b.at.x},${b.at.y}: ${b.reason}`);
+    }
+
+    createTensionNow(rng: () => number = Math.random): number {
+        if (this.blocked || this.host.alive === false) return 0;
+        const created = this.ai.createTension(this.visibleTiles, rng);
+        if (created.length) {
+            this.lastTensionMs = performance.now();
+            this.mapVersion++;
+            this.noteOnce('CreateTension 生成生物的装备/营地/战斗初始化未实现；仅保留地图生物状态');
+            const onPlayer = created.find((c) => c.col === this.currentHex.col && c.row === this.currentHex.row);
+            if (onPlayer) this.blockCreature({ kind: 'combat', creatureId: onPlayer.id, templateId: onPlayer.templateId,
+                at: { x: onPlayer.col, y: onPlayer.row }, reason: '生成在玩家当前格，战斗/遭遇未结算',
+                encounterIds: this.host.data.creatures.templates.get(onPlayer.templateId)?.encounterIds ?? [] });
+        }
+        return created.length;
+    }
+
+    canSeeCreature(c: MapCreature): boolean {
+        const tile = this.grid.getTile(c.col, c.row);
+        if (!tile) return false;
+        const stats = computePlayerStats(this.host.data, new Map(c.conditions.map((id) => [id, 1]))).stats;
+        return canDetect({ asleep: this.asleep, detection: this.stats.stats.m_fBaseDetectionLevel + this.detectionLevel,
+            minLight: this.stats.stats.fMinLightLevel },
+            { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile }, this.timeOfDay);
     }
 
     get totalMovesPerTurn(): number {
@@ -378,6 +423,7 @@ export class WorldSession {
         for (const t of uniqueMatched) {
             const idx = this.remainingTriggers.indexOf(t);
             if (idx >= 0) this.remainingTriggers.splice(idx, 1);
+            this.ai?.changeTriggerForbidden(t, -1);
             this.host.consumedTriggers.add(t.id);
         }
         if (triggered.length > 0) {
@@ -398,6 +444,9 @@ export class WorldSession {
             this.noteOnce(
                 `世界遭遇未实现: ${label} (触发器 #${uniqueMatched.map((t) => t.id).join(', ') || '非unique'}); 已阻止本次结算`,
             );
+        } else if (performance.now() - this.lastTensionMs > 60_000 && !this.blocked) {
+            // DM.EncounterCheck checks real elapsed tension time only after no encounter.
+            this.createTensionNow();
         }
     }
 
@@ -476,11 +525,11 @@ export class WorldSession {
         const base: MoveResult = { result: 'ignored', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
         if (this.blocked) {
             if (this.host.alive === false) {
-            this.emit('角色已死亡，无法移动。', COLORS.bad);
-            this.lastMove = { ...base, result: 'rejected', reason: 'dead', message: '角色已死亡，无法移动。' };
-            return this.lastMove;
-        }
-        this.lastMove = { ...base, result: 'blocked' };
+                this.emit('角色已死亡，无法移动。', COLORS.bad);
+                this.lastMove = { ...base, result: 'rejected', reason: 'dead', message: '角色已死亡，无法移动。' };
+                return this.lastMove;
+            }
+            this.lastMove = { ...base, result: 'blocked' };
             return this.lastMove;
         }
         if (!target) {
@@ -518,10 +567,21 @@ export class WorldSession {
             this.lastMove = { ...base, result: 'rejected', reason: 'no-ap', message: '本回合没有行动点数了.' };
             return this.lastMove;
         }
+        const contact = this.ai.at(target)[0];
+        if (contact) {
+            this.blockCreature({ kind: 'combat', creatureId: contact.id, templateId: contact.templateId,
+                at: { x: target.col, y: target.row }, reason: '玩家进入生物所在格，需战斗/专属遭遇结算',
+                encounterIds: this.host.data.creatures.templates.get(contact.templateId)?.encounterIds ?? [] });
+            this.lastMove = { ...base, result: 'blocked', reason: 'creature-contact' };
+            return this.lastMove;
+        }
         const cost = target.type.terrainCost;
+        // AlignCreatureToHex deposits scent before MovePlayer subtracts terrain cost.
+        const scentBeforeMove = this.movesLeft;
         this.alignPlayerToHex(target);
         this.movesLeft -= cost * this.stats.stats.m_fMoveCost;
         this.sleepDebt += cost * this.stats.stats.m_fFatigueModifier;
+        this.ai.leaveScent(target, 'player', this.stats.stats.m_fScent, scentBeforeMove, this.totalMovesPerTurn);
         if (this.movesLeft < 0) this.movesLeft = 0;
         if (this.hasCondition(COND_RUN)) {
             this.reserveRemaining -= 1;
@@ -840,9 +900,29 @@ export class WorldSession {
         this.sleepDebt = saved;
     }
 
-    // Single tick of PlayState GAMESTATE_DMRUNNING loop (lines 405-431), assuming
-    // DM.MoveCreatures has no remaining AI movers (this port has no map AI creatures).
-    stepAutoTurnOnce(rng: () => number = Math.random): { advanced: boolean; stillActive: boolean; reason?: string } {
+    // Single tick of PlayState GAMESTATE_DMRUNNING loop (lines 405-431),
+    // preflighting AI before a sleeping/resting player's time advances.
+    stepAutoTurnOnce(rng: () => number = Math.random, prepared?: ReturnType<CreatureWorld['planTurn']>): { advanced: boolean; stillActive: boolean; reason?: string } {
+        if (this.blocked) return { advanced: false, stillActive: false, reason: 'blocked' };
+        const plan = prepared ?? this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
+            rng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+        if (plan.block) {
+            this.blockCreature(plan.block);
+            return { advanced: false, stillActive: false, reason: 'blocked' };
+        }
+        // If AI movement would merely end the auto-sleep loop by revealing a
+        // nearby creature, the player wake/alert path is not yet fully modeled.
+        // Leave the whole tick untouched rather than claim an exact wake result.
+        const nearbyStep = this.asleep ? plan.steps.find((s) => hexDistance({ x: s.to.col, y: s.to.row },
+            { x: this.currentHex.col, y: this.currentHex.row }) <= 1 && this.visibleTiles.includes(s.to)) : null;
+        if (nearbyStep) {
+            const c = this.ai.creatures.find((v) => v.id === nearbyStep.id)!;
+            this.blockCreature({ kind: 'unresolved', creatureId: c.id, templateId: c.templateId,
+                at: { x: nearbyStep.to.col, y: nearbyStep.to.row }, reason: '睡眠时邻近生物出现，惊醒/察觉与战斗边界尚未结算', encounterIds: [] });
+            return { advanced: false, stillActive: false, reason: 'blocked' };
+        }
+        this.ai.applyPlan(plan);
+        if (plan.steps.length) this.mapVersion++;
         if (this.asleep) this.setAsleep(false, rng);
         if (this.asleep || this.resting) {
             this.playerEndTurn(0, this.weather, rng);
@@ -858,6 +938,13 @@ export class WorldSession {
     }
 
     runAutoTurnLoop(rng: () => number = Math.random, maxSteps = 720): { ok: boolean; hoursAdvanced: number; stopReason: string; asleep: boolean; resting: boolean } {
+        if (this.blocked) return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
+        const firstPlan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
+            rng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+        if (firstPlan.block) {
+            this.blockCreature(firstPlan.block);
+            return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
+        }
         this.dmRunning = true;
         this.autoTurnsAdvanced = 0;
         // EndPlayerTurn(HOURS_PER_TURN) inside PlayerSleep/PlayerRest before DMRUNNING loop.
@@ -866,7 +953,7 @@ export class WorldSession {
         let steps = 0;
         while (steps < maxSteps) {
             steps++;
-            const r = this.stepAutoTurnOnce(rng);
+            const r = this.stepAutoTurnOnce(rng, steps === 1 ? firstPlan : undefined);
             if (!r.stillActive) {
                 reason = r.reason ?? 'natural-stop';
                 break;
@@ -878,7 +965,7 @@ export class WorldSession {
         if (reason === 'step-cap') {
             this.noteOnce('睡眠/休息自动循环达到安全步数上限(720小时)，已暂停自动推进；可手动唤醒或停止休息。');
         }
-        return { ok: reason !== 'dead', hoursAdvanced: this.autoTurnsAdvanced, stopReason: reason, asleep: this.asleep, resting: this.resting };
+        return { ok: reason !== 'dead' && reason !== 'blocked', hoursAdvanced: this.autoTurnsAdvanced, stopReason: reason, asleep: this.asleep, resting: this.resting };
     }
 
     // PlayState.PlayerSleep (lines 1931-1952). campPanelOpen mirrors m_nGameState != GAMESTATE_GAMEREADY.
@@ -894,6 +981,14 @@ export class WorldSession {
         if (!this.asleep && !campPanelOpen) {
             // Original first click on map HUD opens Camp panel and returns without sleeping.
             return { ok: true, openedCamp: true };
+        }
+        if (!this.asleep) {
+            const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, true, rng,
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            if (preflight.block) {
+                this.blockCreature(preflight.block);
+                return { ok: false, reason: 'blocked', hoursAdvanced: 0, asleep: false };
+            }
         }
         this.setAsleep(!this.asleep, rng);
         if (this.asleep) {
@@ -917,6 +1012,14 @@ export class WorldSession {
         }
         if (!this.resting && !campPanelOpen) {
             return { ok: true, openedCamp: true };
+        }
+        if (!this.resting) {
+            const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep, rng,
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            if (preflight.block) {
+                this.blockCreature(preflight.block);
+                return { ok: false, reason: 'blocked', hoursAdvanced: 0, resting: false };
+            }
         }
         this.setResting(!this.resting);
         if (this.resting) {
@@ -1104,9 +1207,8 @@ export class WorldSession {
         }
     }
 
-    // Deterministic EndDMTurn settlement for condition-duration tests: advances date and runs
-    // the exact playerEndTurn body, skipping random EncounterCheck trigger checks so test
-    // timelines do not depend on unimplemented world-encounter triggers.
+    // Isolated condition-duration probe: deliberately bypasses AI/EncounterCheck;
+    // never exposed as the user-facing world turn action.
     advanceTurnForTest(hours: number): void {
         this.advanceDate(hours);
         this.updateDate();
@@ -1115,9 +1217,8 @@ export class WorldSession {
         this.updateStatus();
     }
 
-    // PlayState.EndPlayerTurn(hours) followed by the DMRUNNING/EndDMTurn
-    // settlement (no AI creatures in this port, MoveCreatures returns DONE).
-    endTurn(): void {
+    // PlayState.EndPlayerTurn(hours) followed by DMRUNNING/EndDMTurn settlement.
+    endTurn(rng: () => number = Math.random): void {
         if (this.blocked) return;
         if (this.host.alive === false) {
             this.emit('角色已死亡，回合推进已安全停止（EndGame 结算未移植）。', COLORS.bad);
@@ -1128,10 +1229,18 @@ export class WorldSession {
             this.setResting(false);
             return;
         }
+        const plan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
+            rng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+        if (plan.block) {
+            this.blockCreature(plan.block);
+            return;
+        }
         this.dmRunning = true;
         try {
             this.playerEndTurn(0, this.weather);
-            this.endDMTurn(HOURS_PER_TURN, true, true, Math.random);
+            this.ai.applyPlan(plan);
+            if (plan.steps.length) this.mapVersion++;
+            this.endDMTurn(HOURS_PER_TURN, true, true, rng);
         } finally {
             this.dmRunning = false;
         }
@@ -1169,7 +1278,8 @@ export class WorldSession {
         }
         // EndDMTurn lines 1456-1475: TimeDegrade on ground and camp contents of visible hexes.
         this.host.onEndDMTurnTimeDegrade?.();
-        this.noteOnce('AI 生物更新 UpdateCreatures 未实现(EndDMTurn)');
+        this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
+        if (_creaturesFlag) this.ai.endTurn(hours);
         if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
             this.rawAdd(COND_RESTOCK);
             this.recomputeStats();
@@ -1228,6 +1338,12 @@ export class WorldSession {
         let text = tile.type.desc;
         if (tile.type.passable) text += '\n行动花费: ' + tile.type.terrainCost;
         else text += '\n不能通过';
+        if (hexDistance({ x: tile.col, y: tile.row }, { x: this.currentHex.col, y: this.currentHex.row }) <= 1 &&
+            tile.scent > this.stats.stats.m_fTrackingThreshold && tile.scentOwner) {
+            const creature = this.ai.creatures.find((c) => tile.scentOwner === `ai:${c.id}`);
+            const name = tile.scentOwner === 'player' ? this.playerName : creature ? this.host.data.creatures.templates.get(creature.templateId)?.namePublic : null;
+            if (name) text += '\n痕迹: ' + name;
+        }
         if (this.hexInfo.text !== text) {
             this.hexInfo.text = text;
             this.hexInfo.y = 625 - textHeight(text, this.hexInfo.width);
@@ -1291,6 +1407,12 @@ export class WorldSession {
     spyClick(hex: HexTile): boolean {
         if (!this.spyMode || this.blocked) return false;
         if (hex.exploredState !== 0) return false;
+        if (this.ai.at(hex).length) {
+            const c = this.ai.at(hex)[0];
+            this.blockCreature({ kind: 'unresolved', creatureId: c.id, templateId: c.templateId,
+                at: { x: hex.col, y: hex.row }, reason: '侦查生物的装备/状态与后续反应未可靠结算', encounterIds: [] });
+            return false;
+        }
         this.movesLeft -= 1;
         this.spyMode = false;
         this.emit('玩家侦测 ' + hex.type.name + '.');
