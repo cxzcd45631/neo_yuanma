@@ -1,0 +1,22 @@
+# 战斗预检阶段：原版对照、只读判据与安全边界
+
+本阶段的闭环是**真实 XML 武器模式/充能读取 → 切换 → 对地图真实生物做只读预检 → 遇不可结算战斗整回合阻断**。没有以预览冒充攻击命中或战斗结果；`settled` 恒为 `false`。原版 `src/`、`data/` 等只读，没有修改。
+
+| 原版依据 | 本阶段可验证的判据 | 测试 |
+|---|---|---|
+| `src/Creature.as:425-427,1462-1522`、`src/Player.as:96-116`、`src/GUIInventorySlot.as:471-483,802-809`、`data/creatures.xml:360-371`、`data/itemtypes.xml:2633-2670` | 玩家 23 的基础模式先加入；只有物品在 `aAttackModes` 指定的实际装备槽中才获得模式。新增更强且已装填的模式才自动优选，按实例 uid 保持手动选择；移除装备后退回可用模式。 | 浏览器测试从原版 XML 独立取行核对 1 与 60.1 步枪 20 槽 2/3/6，裸物品不授予模式。 |
+| `src/PlayState.as:1533-1574,2997-3006,3455-3462`、`src/Creature.as:1497-1519` | HUD 上/下按钮及 O/L 按原版方向循环、越界回绕，模式名称与贴图来自 `attackmodes.xml`，有充能配置显示 `xN`（未可证配置 `x?`）；地图非战斗切换不扣 AP。 | 浏览器按钮/键盘及玩家状态快照。 |
+| `src/AttackMode.as:76-106,119-175`、`src/ChargeProfile.as:35-45`、`data/attackmodes.xml:34-65`、`data/chargeprofiles.xml:70-89`、`data/conditions.xml:4869-4877` | `.308` 模式 2 的 profile 4 要求 `10.0` 装在实际武器内；`ChargesLeft` 按可用单元除每次使用量。**211 武器上膛是攻击命中后 `ApplyConditions` 的条件，不是弹药门槛**。复杂/不可证充能标记未知而不推断成功。 | 无弹药/有一枚弹药预检、充能数量与 211 的后果字段断言。 |
+| `src/Battle.as:154-197`、`src/CombatPair.as:79-92`、`src/BattleMove.as:297-378`、`data/battlemoves.xml:95-135,737-778` | 同格战斗 `nRange=int(min + RAND_FLAT*(max-min))` 为**战斗格内部随机距离**，不是两地块间距；远程无条件 87 时距离翻倍。只读预检给确定性抽样或区间 `in/out/unknown`，普通远程攻击另需距离至少 1、已见目标与 `nMinCharges`，并逐项检查 90.33/90.41 的玩家禁用条件。未知距离不私自抽真战场随机数。 | 同一地图生物不同样本距离、真实侦测优先、越界与未装备模式检查。 |
+| `src/DM.as:508-558`、`src/PlayState.as:2494-2497,2806-2817`、`src/Battle.as:230-319`、`src/AICreature.as:506-850` | 同格接触只有具备真实 Battle/CombatPair/AI 行动/装备才可结算；预检仅作为生成真实 `blocked` 记录的附属信息，保留生物 id/模板与原因。撤退必须经过 AI 顺序和 `CheckRetreat`，一律安全阻断。**不消耗 AP、不推进时间、不改物品/伤口/睡眠**。 | 地图真实生物接触与重复阻断快照，退却预检无副作用。 |
+| `src/AttackMode.as:109-117`、`src/DM.as:730-745`、`src/Creature.as:826-900`、`src/CombatPair.as:273-378` | 独立采样 `DM.Rand(MID)` 两次（先 cut 后 blunt），近战乘攻击者 `AttDmgMult`；这是可证明的**伤害数值公式样本**，不是把伤口应用到敌人。 | XML 原值 + 固定随机数的数值公式对照、全玩家伤口快照不变。 |
+
+## 明确未完成与保守阻断
+
+- `MapCreature.equipmentUnresolved=true`；敌人的 `nTreasureID` 装备、容器归属与 `EquipBestWeapon` 尚无可靠实例，敌方防御/伤口/士气、死亡与尸体 `nCorpseID` 掉落不能精确结算。因此没有实际命中、击杀、战利品、战斗进展、AP/日期变化或虚假敌人；**最小伤口只到独立公式采样**，非战斗致伤仍使用原有 `WoundSystem`。
+- `BattleMove` 的成功/失败/条件/先后手、`CombatPair.CheckAttack` 命中率、偷袭/睡眠、转移弹丸、`ItemInstance` 武器磨损与 `AttackMode.ApplyConditions` 实际副作用尚未连入战斗；已读源码但未声称对原 SWF 逐帧实测。对动态射程先给区间未知，不把未知误报为非法。
+- 地图 AP 只用于现有接触入口的门控；**战斗回合按原版 `PlayState.HOURS_PER_COMBAT_TURN=0.01` 小时推进而不是花费 1 点地图 AP**。预检中的 `combatHoursIfResolved` 是信息值，阻断时仍不推进。
+- 调试 API 的 `pairRoll` / `canSeeTarget` / `requestedModeId` 是明确的**假设条件只读样本**，仅用于确定性测试；实际接触没有强制视野/装备或采样并写回战场。非本阶段世界事件依旧走已有阻断，绝不绕过。
+- 已知局限：初始武器列表在装备创建后通过实时物品槽同步，添加多个新武器同一次同步时的自动优选顺序依赖槽遍历而非用户装备的逐次时间顺序；若出现不能确认的复杂电池配置仅显示 `x?`。
+
+核验（仓库根目录）：`npm --prefix tools/pixi-port run build`；`node --test tools/pixi-port/test/combat-preflight.test.mjs`；`npm --prefix tools/pixi-port test`。本阶段具体通过数以执行日志为准。

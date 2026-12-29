@@ -612,7 +612,7 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
     await context.close();
 });
 
-test('Spy/run/hide actions, AP costs, button states and explicit unimplemented-button handling', async () => {
+test('Spy/run/hide actions, AP costs, button states, remaining unimplemented buttons and attack-mode selection', async () => {
     const { context, page, pageErrors } = await newPage(env);
     let current = await openWorldNormal(page, 99);
     let w = current.world;
@@ -717,7 +717,9 @@ test('Spy/run/hide actions, AP costs, button states and explicit unimplemented-b
     await clickWorldButton(page, 'amodeUp');
     current = await state(page);
     w = current.world;
-    assert.equal(w.messages.at(-1).text, '未实现: 更改战斗方式 (L)');
+    assert.equal(w.player.attackMode.name, '拳头');
+    assert.deepEqual(w.player.attackModes.map((mode) => mode.id), [1]);
+    assert.equal(w.unsupported.includes('未实现: 更改战斗方式 (L)'), false);
     assert.equal(w.player.ap.left, apBefore);
     assert.deepEqual(pageErrors, []);
     await context.close();

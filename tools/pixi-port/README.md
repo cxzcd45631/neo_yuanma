@@ -1,4 +1,4 @@
-# NEO Scavenger PixiJS 移植（第一阶段～第六阶段：加载/菜单/角色创建/冷冻机构/世界地图/物品背包与伤口/搜寻与地面物品生成）
+# NEO Scavenger PixiJS 稳定移植（战斗只读预检阶段）
 
 独立于旧 `tools/pixi/` 的新移植工程，只修改本目录；不修改旧 `tools/pixi/`，也不复制或改动
 `img/`、`data/`、`assets/` 等原始资源，运行时直接读取仓库根目录原始资源。
@@ -13,8 +13,9 @@
 6. **第六阶段**：修复物品消耗/移除的原子性与指定 uid 语义；实现原版宝物表 `TreasureGroup.GenerateTreasure`（容器内容物、`bSuppress`/`bNested`/`bIdentify`、初始随机磨损、堆叠分组、报纸/配方提示/营地模板物品）与**地块初始地面战利品生成**、可见地块搜寻点池（`m_vScavengeItems`）刷新；实现世界地图搜寻（`btnScavenge`/E → 事件 42 选点/教程图文 → TYPE_SCAVENGE 事件及 1327 等中间普通事件 → `HandleScavengeResponse` 概率预览/工具技能加成/事故/保底与掉落/引怪提示/条件 99 扣 AP/工具放电与磨损替换 → 结果事件 → 返回地图），并提供原版坐标与 `GUITintBar` 风格搜寻条的搜寻面板。
 7. **第七阶段**：在真实 `ItemInstance`、伤口与世界状态上实现**角色/健康面板医疗交互与基础物品使用**：完整 `PlayerCondition` 层数/一次性永久条件（`bPermanent` 不进 `aCurrentStates`）/计时器重置/堆叠与到期 `vIDNext` 转换/阈值与 `aEffects`（`SetImmunity`/`ChainCondition`/`ArmorWound`）与 `m_vImmunities` 免疫表；伤口槽（100–116）穿卸包扎/脏布/夹板与双侧装备条件、伤口清洗/消毒使用与槽 211 口服/全身使用严格分离；右键原版上下文菜单（Use 按 `ListUsableItems` 判定显示，Take 走拿取/放下）；部位选择、伤口状态与可用医疗操作按钮、消耗/放电/磨损/损坏替换与失败原子回滚；死亡安全阻断。
 8. **第八阶段**：制作/配方基础闭环（`GUIInventory` `PANEL_CRAFT`、`Recipe`、`Ingredient`、`Player.AddRecipe`/`ItemRecipeHint`）：材料/工具区 205、产物区 206、可用材料区 210 与快速配方列表、按属性/充能工具匹配、原版 `PreSortItems` 价格排序、`m_vRecipesSorted` 复杂度降序匹配、`vAlsoTry` 备选、`m_nTempTreasureID` 临时预览产物、`bDegradeOutput` 最低消耗材料耐久传递、`m_vComponents` 真实部件生成/部件转移/`m_vDestroyed` 过滤与逆向拆解还原、`UseDegrade`/`Discharge` 工具磨损与放电及损坏替换、内容物与溢出安全落地、产物落地面、`m_fHours` 行动点扣除、配方学习与 `nHiddenID` 重定向、失败原子回滚与安全阻止未支持分支。
-9. **第九阶段（本轮）**：营地、睡眠/休息与时间推进闭环——`camptypes.xml`/`ItemCamp` 营地实例与随机化增益、地块 `m_vCampItems`/记忆索引 `m_dictCamps`/`IsCampTile` 标志与 `IcoCamp` 地图图标、槽位 208 当前营地与 209 `93.5` 可用营地的切换、营地/地面 `aPossessConditions` 条件（睡袋、油布、营火、警报陷阱等）、营地物品参与制作与产物地面→营地溢出、搜寻/遭遇发现营地与 `m_vRemoveTreasure` 移除营地、`PlayerSleep`/`PlayerRest` 与 `DMRUNNING` 逐时循环、`Asleep` 概率清醒与 `Resting`/条件 185、逐时 `TimeDegrade`/`EquipDegrade` 与损坏替换，以及多项原版 parity 样本精确对照。
-9. 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
+9. **第九阶段**：营地、睡眠/休息与时间推进闭环——`camptypes.xml`/`ItemCamp` 营地实例与随机化增益、地块 `m_vCampItems`/记忆索引 `m_dictCamps`/`IsCampTile` 标志与 `IcoCamp` 地图图标、槽位 208 当前营地与 209 `93.5` 可用营地的切换、营地/地面 `aPossessConditions` 条件（睡袋、油布、营火、警报陷阱等）、营地物品参与制作与产物地面→营地溢出、搜寻/遭遇发现营地与 `m_vRemoveTreasure` 移除营地、`PlayerSleep`/`PlayerRest` 与 `DMRUNNING` 逐时循环、`Asleep` 概率清醒与 `Resting`/条件 185、逐时 `TimeDegrade`/`EquipDegrade` 与损坏替换，以及多项原版 parity 样本精确对照。
+10. **战斗预检阶段（当前）**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检；所有接触、撤退、AI 装备/伤口/掉落仍在变更前安全阻断，不冒充已结算。原版依据、测试和限制见 `COMBAT-PREFLIGHT-PARITY.md`。
+- 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
 
@@ -23,7 +24,7 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 72 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶段 + 7 第二阶段 + 4 第三阶段 + 7 第四阶段 + 5 第五阶段 + 7 第六阶段 + 8 第七阶段 + 11 第八阶段 + 10 第九阶段
+npm test             # 包含既有阶段、生物 AI 与战斗只读预检；以当次测试输出为准
 ```
 
 - `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
@@ -52,6 +53,7 @@ npm test             # 72 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 | `src/encounter.ts` | 通用遭遇面板（任意事件动态渲染/选择/确认）；原 `OutsideScreen` 占位页已在第四阶段替换为真实世界地图 |
 | `src/world-core.ts` | 世界地图纯规则：`maps.xml` 解析与 `RandomizeTerrain`、`loadHexMap` 坐标/尺寸、`GetHexDistance`、`GetHexRing`、`GetVisibleHexes`、`GetHexUnderPoint`、`GetTimeOfDay`、`WeatherNode` 温度/降水/云量公式、条件字段修饰白名单；参考样本验证辅助 |
 | `src/world-session.ts` | 世界地图运行状态：起点/传送轨迹与 `RevealHex`、视野/迷雾、移动拒绝与费用、AP/预备行动点/奔跑/隐匿/侦查、`EndPlayerTurn(1)`+`EndDMTurn`、日期/天气/时间带换图、饥饿/口渴/睡眠/体温/状态阈值、`RandomizeEncounters`、真实地形/条件/日期的触发检查与未实现遭遇阻塞、状态快照数据 |
+| `src/combat-preflight.ts` / `COMBAT-PREFLIGHT-PARITY.md` | 真正装备的 XML 模式/充能只读判定、CombatPair 战斗格内部距离与侦测/AP 预检、独立伤害公式；任何实际战斗/撤退仍保持 `settled:false`，详见 parity 文档 |
 | `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel` |
 | `src/inventory.ts` | 独立 `ItemInstance` 模型：uid/def/耐久/内容物/父容器/偏移/槽位深度；按地块地面容器 `93.4`、装备槽允许深度与携带标记、`AcceptsItem` 格式/容量/同 ID/嵌套、`TestItemInCapBox`/`FindSpaceInCapBox`（20px 网格）、`TestItemInSocket`、穿卸/交换/自动装备/右键放下/整理/销毁；重量与负重动态计算；容量失败/未放置保留实例并报告 |
 | `src/medical.ts` | `CreatureConditionEngine`（`PlayerCondition.ApplyConditionEffects`/`RemoveConditionEffects`/`Update` 的 `m_nStacked` 层数、`bPermanent` 一次性效果、`bResetTimer`/`m_objDate` 计时、`bRemoveAll`/`bStackable`、`vIDNext`/`vChanceNext` 转换游标规则、`aThresholds` 及 `aEffects`）与 `ItemUseSystem`（`ListUsableItems`、`UseItemNew` 预检 + 快照原子回滚、`UseDegrade`/`Discharge`/`ReplaceDegradedItem`、伤口槽装备/卸下/损坏替换与穿戴磨损）；`isCreatureConditionFullySupported` 预检支持集合 |
@@ -493,7 +495,7 @@ npm test             # 72 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - **持久化与其他右键项**：`FlxSave` 存档/读档与 `SaveGameHex.m_vCampItems`、`SaveGameCreature.m_dictCamps` 持久化未实现（刷新页面即重置营地列表、标志与睡眠状态；同一会话跨格移动/跨面板完全保留）；地图右键直接切换营地标志而非绘制原版按钮菜单；`Delete`/`Pad` 上下文项、手动堆叠合并/拆分/旋转、非活动营地内部物品的直接展开编辑未实现（原版营地 UI 本身也只展示当前营地内部容量框，非活动营地只显示 209 图标）。`ContextCraft` 沿用第八阶段引用暂存，不物理搬入 205 容器。
 - **死亡与 EndGame**：致死饥饿/脱水/伤情条件仍置 `alive=false` 并安全阻断后续睡眠/休息/移动/回合（不播放原版淡出 `EndGame` 死亡统计界面）。
 
-## 自动测试（`npm test`，72 项，约 215 秒）
+## 自动测试（`npm test`，含生物 AI 与战斗预检；具体项数以当次测试输出为准）
 - `test/http-security.test.mjs`（3）：白名单/GET/HEAD/POST、原始 socket 穿越与畸形编码、非白名单目录。
 - `test/stage1.test.mjs`（7）：加载页/24 表回退/2326 图、缺失 getmods/gamevars/单图、`templateItems` 状态、菜单对照与交互/偏好/SaveTest。
 - `test/stage2.test.mjs`（7）：技能界面数据/布局、移动/点数/互斥/校验、随机算法（常数 0.4/0.9）、固定 15 步随机序列与 0.5 边界、6 种子重复随机守恒、事件 2 选项/预览/返回/SPACE、组合技能去重与基础条件 412。
@@ -505,3 +507,5 @@ npm test             # 72 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - `test/stage7.test.mjs`（8）：`reference.json` 23 项医疗/使用/条件样本与 `medical.json` 21 行逐回合演化精确对照、止痛药干净条件生命周期精确数值+世界回合联动、抗生素与纳米医疗箱充能/放电/免疫表、伤口清洗与口服分离/独立实例消耗/原子拒绝、健康面板部位选择/拖放包扎与止血/上下文菜单取下与使用/操作按钮、夹板防骨折随机与错误部位拒绝/新伤扯掉包扎、致命条件死亡安全阻断与失败状态不变。
 - `test/stage8.test.mjs`（11）：`reference.json` 27 个 `recipe/*` 与 `craftedWear` 全对照、`actions.json` craft 样本真实 UI 对照（AP 5→4.95、21.0 落地面、按 uid 精确消耗、配方学习）、缺材料与未充电工具拒绝且状态零变化、充电 19.4 工具保留磨损与嵌套电池放电、工具损坏移除与部件安全、消耗容器内容物按 uid 落地与打火机保留、组件转移（`m_vDestroyed` 过滤）与逆向拆解恢复部件及按钮翻页、材料化后预检拒绝完整快照回滚与部件存在时公开 consumeInstance 原子拒绝、地面满空间提示与 AP=0/条件188 原版文案及拒绝后零变化、X/Q/Esc 面板切换与真实拖拽/右键、阳光 25.5 虚拟工具晴天可用不落地与阴天/夜晚禁用（第九阶段起同步断言 `campSourceIncluded=true`）、9.x 提示正文与手持自动学习/`nHiddenID` 重定向/名称排序。
 - `test/stage9.test.mjs`（10）：`camps.json` 7 组营地表与 5 项装备堆叠增益 parity 及加减对称、`decay`/`survival`/`dynamic`/`longrun` 原版时间样本 0 误差对照与探针状态恢复、营地 R/btnCamp 开关与 GUIValues 布局/属性条显隐/面板互斥、营地发现与 `nCampItems` 上限、点击 209 切营地与 `IsCampTile`、睡袋/油布地面与营地 possess 条件差异、ContextTake/Empty/Craft 与实例身份保留、营地材料入池制作、产物地面→营地溢出与双满 `TestItemsFitGroundCamp` 原子阻止、`m_vRemoveTreasure` 营地移除与默认表补充及内容物保留、两段式睡眠与 `Asleep` 概率清醒/疲劳公式/半代谢/AP 变化与唤醒恢复、条件 185 休息与指针阈值停止休息及死亡安全阻断、营火 `EndDMTurn` 逐时 `TimeDegrade` 燃尽与取暖条件移除、跨格营地状态连续性与营地标志切换持久。
+- `test/creature-ai.test.mjs`：生物生成/来源、阵营、移动/侦测/气味、接触/惊醒边界阻断；完整原版对照见 `CREATURE-AI-PARITY.md`。
+- `test/combat-preflight.test.mjs`：原版 XML 模式/充能与按钮 O/L 切换、战斗格内部随机距离样本与侦测/AP/非法距离/缺弹/缺工具、真实点击或 AI 接触阻断、撤退及独立伤害数值公式；**不应用任何战斗伤口、装备损耗或掉落**，完整依据见 `COMBAT-PREFLIGHT-PARITY.md`。

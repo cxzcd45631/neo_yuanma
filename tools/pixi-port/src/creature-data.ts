@@ -5,6 +5,7 @@
 export type AttackModeDef = {
     id: number;
     name: string;
+    image: string;
     range: number;
     damageCut: number;
     damageBlunt: number;
@@ -12,6 +13,7 @@ export type AttackModeDef = {
     type: number;
     chargeProfileIds: number[];
     penetration: number;
+    attackerConditions: [number, number][]; // vAttackerConditions: applied on hit, NOT ammo prerequisites
 };
 
 export type CreatureTemplateDef = {
@@ -80,6 +82,7 @@ export function buildCreatureData(tableRows: Record<string, Record<string, strin
         attackModes.set(id, {
             id,
             name: r.strName ?? '',
+            image: r.strIMG ?? '',
             range: num(r.nRange, 1),
             damageCut: num(r.fDamageCut, 0),
             damageBlunt: num(r.fDamageBlunt, 0),
@@ -87,6 +90,10 @@ export function buildCreatureData(tableRows: Record<string, Record<string, strin
             type: int(r.nType, 0),
             chargeProfileIds: idList(r.strChargeProfiles),
             penetration: num(r.nPenetration, 0),
+            attackerConditions: (r.vAttackerConditions ?? '').split(',').filter(Boolean).map((pair) => {
+                const [idRaw, chanceRaw] = pair.split('x');
+                return [num(idRaw, NaN), num(chanceRaw, NaN)] as [number, number];
+            }).filter(([id, chance]) => Number.isFinite(id) && Number.isFinite(chance)),
         });
     }
 
@@ -172,7 +179,7 @@ export function buildCreatureData(tableRows: Record<string, Record<string, strin
             if (a == null || b == null) continue;
             list.push([int(a), int(b)]);
         }
-        if (list.length > 0) itemAttackModes.set(r.id, list);
+        if (list.length > 0) itemAttackModes.set(`${int(r.nGroupID)}.${int(r.nSubgroupID)}`, list);
     }
 
     const triggerAiPassable = new Map<number, boolean>();

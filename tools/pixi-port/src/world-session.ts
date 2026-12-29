@@ -45,6 +45,7 @@ import {
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
 import { CreatureWorld, canDetect, type AIBlock, type MapCreature } from './creature-world';
+import { playerAttackModes, previewCombat, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 
 export type MoveResult = {
     result: 'moved' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
@@ -101,7 +102,9 @@ export class WorldSession {
     hoveredHex: HexTile | null = null;
     spyMode = false;
     messageCollapsed = true;
-    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; reason?: string } | null = null;
+    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; reason?: string; combatPreview?: CombatPreview } | null = null;
+    private attackModeKey: string | null = null;
+    private knownAttackModeKeys: string[] = [];
     pendingEncounters: number[] = [];
     lastMove: MoveResult | null = null;
     turns = 0;
@@ -293,18 +296,64 @@ export class WorldSession {
         }
     }
 
+    // Creature base modes plus modes linked by actual inventory slot equipment.
+    // Preserve manual selection; Player.AddAttackMode auto-selects a stronger, loaded new mode.
+    attackModes(): PlayerAttackMode[] {
+        const modes = playerAttackModes(this.host.data, this.host.inv);
+        const previous = new Set(this.knownAttackModeKeys);
+        let selected = modes.find((m) => m.key === this.attackModeKey) ?? modes[0];
+        for (const mode of modes) {
+            if (previous.has(mode.key) || !selected) continue;
+            const strength = (m: PlayerAttackMode) => m.damageCut + m.damageBlunt;
+            if (strength(mode) > strength(selected) && (!mode.chargeProfileIds.length || (mode.chargesLeft ?? 0) > 0)) {
+                selected = mode;
+            }
+        }
+        this.knownAttackModeKeys = modes.map((m) => m.key);
+        this.attackModeKey = selected?.key ?? null;
+        return modes;
+    }
+
+    get currentAttackMode(): PlayerAttackMode | null {
+        return this.attackModes().find((m) => m.key === this.attackModeKey) ?? null;
+    }
+
+    changeAttackMode(direction: 1 | -1): PlayerAttackMode | null {
+        if (this.blocked || this.host.alive === false || this.asleep) return this.currentAttackMode;
+        const modes = this.attackModes();
+        if (!modes.length) return null;
+        const index = modes.findIndex((m) => m.key === this.attackModeKey);
+        this.attackModeKey = modes[(index + direction + modes.length) % modes.length].key;
+        return this.currentAttackMode;
+    }
+
+    previewCreatureAction(creatureId: number, action: 'attack' | 'retreat' = 'attack', pairRoll?: number,
+        sample?: { canSeeTarget?: boolean; requestedModeId?: number }): CombatPreview | null {
+        const c = this.ai.creatures.find((v) => v.id === creatureId);
+        const tile = c && this.grid.getTile(c.col, c.row);
+        if (!c || !tile) return null;
+        const mode = sample?.requestedModeId == null ? this.currentAttackMode :
+            this.attackModes().find((m) => m.id === sample.requestedModeId) ?? null;
+        return previewCombat({ creature: c, battleTile: tile,
+            mode, requestedModeId: sample?.requestedModeId, action, ap: this.movesLeft,
+            canSeeTarget: sample?.canSeeTarget ?? this.canSeeCreature(c), hasRangedTraining: this.hasCondition(87),
+            playerConditions: new Set([...this.host.conditions].filter(([, count]) => count > 0).map(([id]) => id)), pairRoll });
+    }
+
     private blockCreature(b: AIBlock): void {
         if (this.blocked) return;
         const def = this.host.data.creatures.templates.get(b.templateId);
         const name = def?.namePublic || def?.namePrivate || String(b.templateId);
+        const combatPreview = b.kind === 'combat' ? this.previewCreatureAction(b.creatureId) ?? undefined : undefined;
+        const reason = combatPreview ? `${b.reason}；${combatPreview.reason}` : b.reason;
         this.blocked = {
-            kind: b.kind, creatureId: b.creatureId, reason: b.reason,
+            kind: b.kind, creatureId: b.creatureId, reason, ...(combatPreview ? { combatPreview } : {}),
             encounterId: b.encounterIds[0] ?? 0, encounterIds: [...b.encounterIds],
             triggerIds: [], triggerNames: [], name,
         };
         this.pendingEncounters = [...b.encounterIds];
-        this.emit(`未实现: 生物 #${b.creatureId}「${name}」${b.reason}；世界结算已停止。`, COLORS.bad);
-        this.noteOnce(`生物 ${b.kind} 阻断: #${b.creatureId} 模板 ${b.templateId} @${b.at.x},${b.at.y}: ${b.reason}`);
+        this.emit(`未实现: 生物 #${b.creatureId}「${name}」${reason}；世界结算已停止。`, COLORS.bad);
+        this.noteOnce(`生物 ${b.kind} 阻断: #${b.creatureId} 模板 ${b.templateId} @${b.at.x},${b.at.y}: ${reason}`);
     }
 
     createTensionNow(rng: () => number = Math.random): number {

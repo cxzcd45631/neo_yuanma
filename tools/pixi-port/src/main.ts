@@ -12,6 +12,7 @@ import { EncounterEngine } from './game-state';
 import { createScavengeProbes } from './probes';
 import { buildGameData, type GameData } from './game-data';
 import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect } from './creature-world';
+import { sampleWoundLevel } from './combat-preflight';
 
 const WIDTH = 1360;
 const HEIGHT = 768;
@@ -378,6 +379,14 @@ async function boot(): Promise<void> {
             const w = engine?.world;
             const c = w?.ai.creatures.find((v) => v.id === id);
             return w && c ? w.canSeeCreature(c) : null;
+        },
+        // Isolated hypothetical preview options: actual contact never overrides sight or mode.
+        debugCombatPreview: (id: number, action: 'attack' | 'retreat' = 'attack', pairRoll?: number,
+            sample?: { canSeeTarget?: boolean; requestedModeId?: number }) =>
+            engine?.world?.previewCreatureAction(id, action, pairRoll, sample) ?? null,
+        debugCombatWoundLevel: (modeId: number, multiplier: number, cutRoll: number, bluntRoll: number) => {
+            const mode = engine?.data.creatures.attackModes.get(modeId);
+            return mode ? sampleWoundLevel(mode, multiplier, cutRoll, bluntRoll) : null;
         },
         debugCreatureVisible: (id: number) => {
             const w = engine?.world;

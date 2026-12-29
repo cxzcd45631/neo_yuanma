@@ -170,6 +170,9 @@ export class WorldMapScreen {
     private msgCollapseButton!: ImgButton;
     private attackModeUp!: ImgButton;
     private attackModeDn!: ImgButton;
+    private attackModeIcon!: Sprite;
+    private attackModeText!: FlxTextSprite;
+    private attackChargesText!: FlxTextSprite;
     private readonly lastBarStrings: Record<string, string> = {};
     private inventoryPanelObj!: InventoryPanel;
     private scavengePanel!: ScavengePanel;
@@ -521,15 +524,15 @@ export class WorldMapScreen {
         const frame = new Sprite(imageTexture(this.dh, 'AModeFrame_1360x768.png'));
         frame.position.set(bgPos.x, bgPos.y);
         this.attackLayer.addChild(frame);
-        const punch = new Sprite(imageTexture(this.dh, 'AModePunch.png', 'x2_'));
-        punch.position.set(bgPos.x, bgPos.y + (frame.height - punch.height) / 2);
-        this.attackLayer.addChild(punch);
+        this.attackModeIcon = new Sprite(imageTexture(this.dh, 'AModePunch.png', 'x2_'));
+        this.attackModeIcon.position.set(bgPos.x, bgPos.y + (frame.height - this.attackModeIcon.height) / 2);
+        this.attackLayer.addChild(this.attackModeIcon);
         const upPos = point('PlayState.btnAmodeUp');
         this.attackModeUp = new ImgButton(
             'amodeUp',
             rawButtonTextures(this.dh, 'btn_amode_up_dn.png', 'btn_amode_up.png', 'btn_amode_up_over.png', 'btn_amode_up.png', 'x2_'),
             () => {
-            this.world.logUnimplemented('更改战斗方式 (L)');
+            this.world.changeAttackMode(1);
             this.attackModeUp.setOn(false);
             this.attackModeUp.setStatus('normal');
             },
@@ -540,22 +543,28 @@ export class WorldMapScreen {
             'amodeDown',
             rawButtonTextures(this.dh, 'btn_amode_dn_dn.png', 'btn_amode_dn.png', 'btn_amode_dn_over.png', 'btn_amode_dn.png', 'x2_'),
             () => {
-            this.world.logUnimplemented('更改战斗方式 (O)');
+            this.world.changeAttackMode(-1);
             this.attackModeDn.setOn(false);
             this.attackModeDn.setStatus('normal');
             },
         );
         this.attackModeDn.place(dnPos.x, dnPos.y);
         this.buttonTips.set('amodeUp', '更改战斗方式 (O)');
-        this.buttonTips.set('amodeDown', '更改战斗方式 (O)');
+        this.buttonTips.set('amodeDown', '更改战斗方式 (L)');
         this.attackLayer.addChild(this.attackModeUp.container, this.attackModeDn.container);
         const spec = bodyStyle('= 拳头', 400, 0xffffff);
         spec.font = 'pixelmid';
         spec.size = 32;
-        const atkText = new FlxTextSprite(spec);
+        this.attackModeText = new FlxTextSprite(spec);
         const tp = point('PlayState.txtAttackMode');
-        atkText.sprite.position.set(tp.x, tp.y);
-        this.attackLayer.addChild(atkText.sprite);
+        this.attackModeText.sprite.position.set(tp.x, tp.y);
+        this.attackLayer.addChild(this.attackModeText.sprite);
+        const charges = bodyStyle('', 80, 0xffffff);
+        charges.font = 'pixelmid';
+        charges.size = 24;
+        this.attackChargesText = new FlxTextSprite(charges);
+        this.attackChargesText.sprite.position.set(bgPos.x + 150, bgPos.y + 38);
+        this.attackLayer.addChild(this.attackChargesText.sprite);
     }
 
     private onActionButton(key: string): void {
@@ -876,6 +885,9 @@ export class WorldMapScreen {
             } else if (ev.code === 'KeyR') {
                 ev.preventDefault();
                 this.toggleCampPanel();
+            } else if (ev.code === 'KeyO' || ev.code === 'KeyL') {
+                ev.preventDefault();
+                this.world.changeAttackMode(ev.code === 'KeyO' ? 1 : -1);
             } else if (ev.key === 'Escape') {
                 ev.preventDefault();
                 this.inventoryPanelObj.close();
@@ -1020,6 +1032,7 @@ export class WorldMapScreen {
         this.syncHighlight();
         this.syncTexts();
         this.syncBars();
+        this.syncAttackPanel();
         this.syncButtons();
         this.syncWeather();
         this.syncMessages();
@@ -1091,6 +1104,23 @@ export class WorldMapScreen {
         const reserve = Math.max(0, Math.ceil(w.reserveRemaining)) + '/' + Math.max(0, w.stats.stats.m_fMoveReserve).toFixed(0);
         this.setText('reserve', reserve, 63, 314, 30);
         this.setText('hexInfo', w.hexInfo.text, w.hexInfo.x, w.hexInfo.y, 400, 'pixelmid', 32);
+    }
+
+    private syncAttackPanel(): void {
+        const mode = this.world.currentAttackMode;
+        if (!mode) return;
+        this.attackModeText.update({ ...this.attackModeText.spec, text: '= ' + mode.name });
+        const image = mode.image || 'AModePunch.png';
+        const found = this.dh.getImage(image, 'x2_');
+        const texture = textureOf(found.name, found.image);
+        if (this.attackModeIcon.texture !== texture) this.attackModeIcon.texture = texture;
+        const bg = point('PlayState.sprAttackModeBG');
+        this.attackModeIcon.position.set(bg.x, bg.y + (60 - this.attackModeIcon.height) / 2);
+        this.attackChargesText.update({ ...this.attackChargesText.spec,
+            text: mode.chargeProfileIds.length ? (mode.chargesLeft == null ? 'x?' : 'x' + mode.chargesLeft) : '' });
+        const enabled = !this.world.blocked && this.engine.alive && !this.world.asleep;
+        this.attackModeUp.visible = enabled;
+        this.attackModeDn.visible = enabled;
     }
 
     private setText(key: string, text: string, x: number, y: number, width: number, font?: string, size?: number): void {
@@ -1364,6 +1394,8 @@ export class WorldMapScreen {
                 terrain: t.type.name,
                 desc: t.type.desc,
                 cost: t.type.terrainCost,
+                minRange: t.type.minRange,
+                maxRange: t.type.maxRange,
                 passable: t.type.passable,
                 explored: t.exploredState,
                 visited: t.visited,
@@ -1491,6 +1523,8 @@ export class WorldMapScreen {
                 sleepQuality: w.stats.stats.fSleepQuality,
                 lastRestStopReason: w.lastRestStopReason,
                 equipment: this.engine.equipment.map((e) => ({ ...e })),
+                attackMode: w.currentAttackMode,
+                attackModes: w.attackModes(),
             },
             current: tileBrief(cur),
             visible: w.visibleTiles.map((t) => ({ col: t.col, row: t.row, x: t.x, y: t.y, screenX: t.x - w.camera.scrollX, screenY: t.y - w.camera.scrollY })),
