@@ -44,7 +44,7 @@ import {
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
-import { CreatureWorld, canDetect, type AIBlock, type MapCreature } from './creature-world';
+import { CreatureWorld, canDetect, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, type BattleActor, type BattleState, type MoveFilter } from './battle-runtime';
 
@@ -1031,9 +1031,12 @@ export class WorldSession {
     // preflighting AI before a sleeping/resting player's time advances.
     stepAutoTurnOnce(rng: () => number = Math.random, prepared?: ReturnType<CreatureWorld['planTurn']>): { advanced: boolean; stillActive: boolean; reason?: string } {
         if (this.blocked) return { advanced: false, stillActive: false, reason: 'blocked' };
+        const turnRng = this.turnRng(rng);
+        const snap = turnRng.snapshot();
         const plan = prepared ?? this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            rng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
         if (plan.block) {
+            turnRng.restore(snap);
             this.blockCreature(plan.block);
             return { advanced: false, stillActive: false, reason: 'blocked' };
         }
@@ -1043,6 +1046,7 @@ export class WorldSession {
         const nearbyStep = this.asleep ? plan.steps.find((s) => hexDistance({ x: s.to.col, y: s.to.row },
             { x: this.currentHex.col, y: this.currentHex.row }) <= 1 && this.visibleTiles.includes(s.to)) : null;
         if (nearbyStep) {
+            turnRng.restore(snap);
             const c = this.ai.creatures.find((v) => v.id === nearbyStep.id)!;
             this.blockCreature({ kind: 'unresolved', creatureId: c.id, templateId: c.templateId,
                 at: { x: nearbyStep.to.col, y: nearbyStep.to.row }, reason: '睡眠时邻近生物出现，惊醒/察觉与战斗边界尚未结算', encounterIds: [] });
@@ -1050,11 +1054,11 @@ export class WorldSession {
         }
         this.ai.applyPlan(plan);
         if (plan.steps.length) this.mapVersion++;
-        if (this.asleep) this.setAsleep(false, rng);
+        if (this.asleep) this.setAsleep(false, turnRng);
         if (this.asleep || this.resting) {
-            this.playerEndTurn(0, this.weather, rng);
+            this.playerEndTurn(0, this.weather, turnRng);
             if (this.host.alive === false) return { advanced: false, stillActive: false, reason: 'dead' };
-            this.endDMTurn(HOURS_PER_TURN, true, true, rng);
+            this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
             this.autoTurnsAdvanced += 1;
             if (this.blocked) return { advanced: true, stillActive: false, reason: 'blocked' };
             if ((this.host.alive as unknown) === false) return { advanced: true, stillActive: false, reason: 'dead' };
@@ -1066,21 +1070,24 @@ export class WorldSession {
 
     runAutoTurnLoop(rng: () => number = Math.random, maxSteps = 720): { ok: boolean; hoursAdvanced: number; stopReason: string; asleep: boolean; resting: boolean } {
         if (this.blocked) return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
+        const turnRng = this.turnRng(rng);
+        const snap = turnRng.snapshot();
         const firstPlan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            rng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
         if (firstPlan.block) {
+            turnRng.restore(snap);
             this.blockCreature(firstPlan.block);
             return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
         }
         this.dmRunning = true;
         this.autoTurnsAdvanced = 0;
         // EndPlayerTurn(HOURS_PER_TURN) inside PlayerSleep/PlayerRest before DMRUNNING loop.
-        this.playerEndTurn(0, this.weather, rng);
+        this.playerEndTurn(0, this.weather, turnRng);
         let reason = 'natural-stop';
         let steps = 0;
         while (steps < maxSteps) {
             steps++;
-            const r = this.stepAutoTurnOnce(rng, steps === 1 ? firstPlan : undefined);
+            const r = this.stepAutoTurnOnce(turnRng, steps === 1 ? firstPlan : undefined);
             if (!r.stillActive) {
                 reason = r.reason ?? 'natural-stop';
                 break;
@@ -1109,21 +1116,24 @@ export class WorldSession {
             // Original first click on map HUD opens Camp panel and returns without sleeping.
             return { ok: true, openedCamp: true };
         }
+        const turnRng = this.turnRng(rng);
         if (!this.asleep) {
-            const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, true, rng,
+            const snap = turnRng.snapshot();
+            const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, true, turnRng,
                 (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
             if (preflight.block) {
+                turnRng.restore(snap);
                 this.blockCreature(preflight.block);
                 return { ok: false, reason: 'blocked', hoursAdvanced: 0, asleep: false };
             }
         }
-        this.setAsleep(!this.asleep, rng);
+        this.setAsleep(!this.asleep, turnRng);
         if (this.asleep) {
-            const r = this.runAutoTurnLoop(rng);
+            const r = this.runAutoTurnLoop(turnRng);
             return { ...r, openedCamp: false, reason: r.stopReason };
         }
         // PlayerSleep else branch: UpdatePlayer() -> EndTurn(0, weather).
-        this.playerEndTurn(0, this.weather, rng);
+        this.playerEndTurn(0, this.weather, turnRng);
         return { ok: true, openedCamp: false, reason: 'woke', hoursAdvanced: 0, asleep: false };
     }
 
@@ -1140,20 +1150,23 @@ export class WorldSession {
         if (!this.resting && !campPanelOpen) {
             return { ok: true, openedCamp: true };
         }
+        const turnRng = this.turnRng(rng);
         if (!this.resting) {
-            const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep, rng,
+            const snap = turnRng.snapshot();
+            const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep, turnRng,
                 (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
             if (preflight.block) {
+                turnRng.restore(snap);
                 this.blockCreature(preflight.block);
                 return { ok: false, reason: 'blocked', hoursAdvanced: 0, resting: false };
             }
         }
         this.setResting(!this.resting);
         if (this.resting) {
-            const r = this.runAutoTurnLoop(rng);
+            const r = this.runAutoTurnLoop(turnRng);
             return { ok: r.ok, openedCamp: false, reason: r.stopReason, hoursAdvanced: r.hoursAdvanced, resting: r.resting, stopReason: r.stopReason };
         }
-        this.playerEndTurn(0, this.weather, rng);
+        this.playerEndTurn(0, this.weather, turnRng);
         return { ok: true, openedCamp: false, reason: 'stopped-rest', hoursAdvanced: 0, resting: false };
     }
 
@@ -1345,6 +1358,10 @@ export class WorldSession {
     }
 
     // PlayState.EndPlayerTurn(hours) followed by DMRUNNING/EndDMTurn settlement.
+    private turnRng(source: () => number): TurnRng {
+        return typeof (source as TurnRng).rewind === 'function' ? source as TurnRng : makeTurnRng(source);
+    }
+
     endTurn(rng: () => number = Math.random): void {
         if (this.blocked) return;
         if (this.host.alive === false) {
@@ -1356,9 +1373,12 @@ export class WorldSession {
             this.setResting(false);
             return;
         }
+        const turnRng = this.turnRng(rng);
+        const snap = turnRng.snapshot();
         const plan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            rng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour);
         if (plan.block) {
+            turnRng.restore(snap);
             this.blockCreature(plan.block);
             return;
         }
@@ -1367,7 +1387,7 @@ export class WorldSession {
             this.playerEndTurn(0, this.weather);
             this.ai.applyPlan(plan);
             if (plan.steps.length) this.mapVersion++;
-            this.endDMTurn(HOURS_PER_TURN, true, true, rng);
+            this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
         } finally {
             this.dmRunning = false;
         }
@@ -1406,7 +1426,10 @@ export class WorldSession {
         // EndDMTurn lines 1456-1475: TimeDegrade on ground and camp contents of visible hexes.
         this.host.onEndDMTurnTimeDegrade?.();
         this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
-        if (_creaturesFlag) this.ai.endTurn(hours);
+        if (_creaturesFlag) {
+            const refusal = this.ai.endTurn(hours, this.weather ?? undefined);
+            if (refusal) this.noteOnce(`生物 EndTurn 阻断: ${refusal}`);
+        }
         if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
             this.rawAdd(COND_RESTOCK);
             this.recomputeStats();

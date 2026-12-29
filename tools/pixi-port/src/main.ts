@@ -11,7 +11,7 @@ import { SkillSelectionScreen, type SkillSelection } from './new-game';
 import { EncounterEngine } from './game-state';
 import { createScavengeProbes } from './probes';
 import { buildGameData, type GameData } from './game-data';
-import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect } from './creature-world';
+import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect, makeArrayRng } from './creature-world';
 import { sampleWoundLevel } from './combat-preflight';
 import { attackHitChance, retreatChance } from './battle-runtime';
 
@@ -325,10 +325,11 @@ async function boot(): Promise<void> {
         debugCreatureStep: (rolls: number[]) => {
             const w = engine?.world;
             if (!w) return null;
-            const q = [...rolls];
-            w.endTurn(() => q.shift() ?? 0.5);
+            const rng = makeArrayRng(rolls);
+            w.endTurn(rng);
             worldScreen?.sync();
-            return { blocked: w.blocked, creatures: w.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row, movesLeft: c.movesLeft })) };
+            return { blocked: w.blocked, rngCursor: rng.snapshot(),
+                creatures: w.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row, movesLeft: c.movesLeft })) };
         },
         debugCreatureTension: (rolls: number[]) => {
             const w = engine?.world;
@@ -338,20 +339,34 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return count;
         },
-        debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; detectionLevel?: number;
-            conditions?: number[]; leader?: number; waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number } }) => {
+        debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; foodDebt?: number; waterDebt?: number;
+            hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; lastFailTimer?: number;
+            lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number;
+            waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number } }) => {
             const w = engine?.world;
             const c = w?.ai.creatures.find((v) => v.id === id);
             if (!w || !c) return false;
             if (patch.movesLeft != null) c.movesLeft = patch.movesLeft;
             if (patch.sleepDebt != null) c.sleepDebt = patch.sleepDebt;
+            if (patch.foodDebt != null) c.foodDebt = patch.foodDebt;
+            if (patch.waterDebt != null) c.waterDebt = patch.waterDebt;
+            if (patch.hoursSlept != null) c.hoursSlept = patch.hoursSlept;
             if (patch.detectionLevel != null) c.detectionLevel = patch.detectionLevel;
+            if (patch.asleep != null) c.asleep = patch.asleep;
+            if (patch.headHomeSleep != null) c.headHomeSleep = patch.headHomeSleep;
+            if (patch.lastFailTimer != null) c.lastFailTimer = patch.lastFailTimer;
+            if (patch.lastFail !== undefined) c.lastFail = patch.lastFail ? { ...patch.lastFail } : null;
             if (patch.conditions) c.conditions = [...patch.conditions];
             if (patch.leader != null) c.leader = patch.leader;
             if (patch.waypoints) c.waypoints = patch.waypoints.map((p) => ({ ...p }));
             if (patch.home) c.home = { ...patch.home };
             worldScreen?.sync();
             return true;
+        },
+        debugCreatureCanEnterFor: (id: number, x: number, y: number) => {
+            const w = engine?.world;
+            const c = w?.ai.creatures.find((v) => v.id === id);
+            return w && c ? w.ai.canCreatureEnter(c, w.grid.getTile(x, y)) : null;
         },
         debugCreatureCanEnter: (x: number, y: number) => {
             const w = engine?.world;
@@ -373,7 +388,7 @@ async function boot(): Promise<void> {
             const w = engine?.world;
             const t = w?.grid.getTile(x, y);
             return w && t ? { scent: t.scent, owner: t.scentOwner ?? null, barter: t.barterTile ?? 0,
-                cost: t.type.terrainCost, passable: t.type.passable,
+                code: t.code, cost: t.type.terrainCost, passable: t.type.passable,
                 forbidden: w.ai.forbidden.get(`${x},${y}`) ?? 0 } : null;
         },
         debugCreatureDetect: (id: number) => {

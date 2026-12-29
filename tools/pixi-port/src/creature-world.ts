@@ -1,6 +1,6 @@
 import type { CreatureData, CreatureTemplateDef, SourceCreatureDef } from './creature-data';
 import type { GameData, TriggerRow } from './game-data';
-import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, type HexTile, type WorldGrid } from './world-core';
+import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, HOURS_PER_TURN, type HexTile, type WorldGrid } from './world-core';
 
 // The map AI is intentionally separate from Battle and inventory ownership. An unresolved
 // combat/encounter/loot transition must never be inferred from an AI map movement.
@@ -16,23 +16,62 @@ export type MapCreature = {
     conditions: number[];
     factionRep: Map<number, number>;
     activity: string;
+    activities: string[];
     leader: number;
     asleep: boolean;
+    hoursSlept: number;
     detectionLevel: number;
     sleepDebt: number;
     foodDebt: number;
     waterDebt: number;
     initialWoundUnresolved: boolean;
     headHomeSleep: boolean;
+    headHomeLoot: boolean;
+    lastFail: { x: number; y: number } | null;
+    lastFailTimer: number;
     waypoints: { x: number; y: number; encounterId: number }[];
     // Starting treasure/equipment, medical, looting and combat are NOT resolved by this stage.
     equipmentUnresolved: boolean;
 };
 export type AIBlock = { kind: 'combat' | 'encounter' | 'unresolved'; creatureId: number; templateId: number; at: { x: number; y: number }; reason: string; encounterIds: number[] };
-export type AIPlan = { steps: { id: number; from: HexTile; to: HexTile; cost: number; activity: string }[]; block: AIBlock | null };
+export type AIPlan = { steps: { id: number; from: HexTile; to: HexTile; cost: number; activity: string;
+    home?: { x: number; y: number }; blur?: 'add' | 'remove' }[]; block: AIBlock | null };
 const key = (x: number, y: number) => `${x},${y}`;
 const point = (t: HexTile) => ({ x: t.col, y: t.row });
 const roll = (rng: () => number) => Math.min(0.9999999999999999, Math.max(0, rng()));
+
+// AICreature constructor vDirections (index 0 = current hex).
+const DIRECTIONS = ['staying put', 'heading north', 'heading northeast', 'heading southeast',
+    'heading south', 'heading southwest', 'heading northwest'];
+
+// A replayable draw tape: a blocked turn can rewind to its preflight snapshot
+// so the effective random sequence seen by the game is unchanged.
+export type TurnRng = (() => number) & { rewind(): void; snapshot(): number; restore(index: number): void };
+export function makeTurnRng(source: () => number): TurnRng {
+    const tape: number[] = [];
+    let cursor = 0;
+    const fn = (() => {
+        if (cursor < tape.length) return tape[cursor++];
+        tape.push(roll(source));
+        cursor++;
+        return tape[tape.length - 1];
+    }) as TurnRng;
+    fn.rewind = () => { cursor = 0; };
+    fn.snapshot = () => cursor;
+    fn.restore = (index: number) => { cursor = Math.min(tape.length, Math.max(0, index)); };
+    return fn;
+}
+
+// Fixed-sequence RNG for deterministic tests: rewinding restores the index
+// without consuming or mutating the caller's roll array.
+export function makeArrayRng(values: number[], fallback = 0.5): TurnRng {
+    let cursor = 0;
+    const fn = (() => roll(() => cursor < values.length ? values[cursor++] : fallback)) as TurnRng;
+    fn.rewind = () => { cursor = 0; };
+    fn.snapshot = () => cursor;
+    fn.restore = (index: number) => { cursor = Math.min(values.length, Math.max(0, index)); };
+    return fn;
+}
 
 // DataHandler.GetRandomCreature: exclude event-only sources, sort by weight/distance²,
 // then select by a flat roll. A source at distance zero falls through to the
@@ -139,6 +178,13 @@ export class CreatureWorld {
         return !!tile && tile.type.passable && (tile.barterTile ?? 0) === 0 && (this.forbidden.get(key(tile.col, tile.row)) ?? 0) <= 0;
     }
 
+    // AICreature.CanEnterHex: also rejects m_tilLastFail while m_nLastFailTimer >= 0.
+    canCreatureEnter(c: MapCreature, tile: HexTile | null): boolean {
+        if (!this.canEnter(tile)) return false;
+        if (c.lastFail && c.lastFailTimer >= 0 && c.lastFail.x === tile!.col && c.lastFail.y === tile!.row) return false;
+        return true;
+    }
+
     at(tile: HexTile): MapCreature[] {
         return this.creatures.filter((c) => c.col === tile.col && c.row === tile.row);
     }
@@ -159,8 +205,10 @@ export class CreatureWorld {
             id: this.nextId++, templateId, sourceId, faction: def.faction,
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             conditions, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
-            activity: def.activities[0] ?? '', leader, asleep: false, detectionLevel: detectionRoll ** 2, waypoints: [],
-            sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false, headHomeSleep: false,
+            activity: def.activities[0] ?? '', activities: [...def.activities], leader, asleep: false,
+            hoursSlept: 0, detectionLevel: detectionRoll ** 2, waypoints: [],
+            sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
+            headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
             equipmentUnresolved: true,
         };
         if (conditions.includes(473)) {
@@ -177,7 +225,7 @@ export class CreatureWorld {
             }
         }
         this.creatures.push(creature);
-        this.leaveScent(tile, `ai:${creature.id}`, 4, creature.movesLeft, def.movesPerTurn);
+        this.leaveScentFor(creature, tile);
         return creature;
     }
 
@@ -199,6 +247,14 @@ export class CreatureWorld {
             tile.scent = value;
             tile.scentOwner = owner;
         }
+    }
+
+    // PlayState.AlignCreatureToHex: max(1, nMovesPerTurn + fMovesPerTurnModifier)
+    // divisor and m_fScent (both condition-modified) set on arrival.
+    private leaveScentFor(c: MapCreature, tile: HexTile): void {
+        const stats = computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
+        const divisor = Math.max(1, this.template(c).movesPerTurn + stats.fMovesPerTurnModifier);
+        this.leaveScent(tile, `ai:${c.id}`, stats.m_fScent, c.movesLeft, divisor);
     }
 
     decayScent(hours: number, raining: boolean): void {
@@ -271,6 +327,12 @@ export class CreatureWorld {
         return n ? ring[n - 1]! : from;
     }
 
+    // AICreature.GetHeading: vDirections index in [currentHex] + ring1 (0 = staying put).
+    private heading(center: HexTile, destination: HexTile): string {
+        const ring = [center, ...getHexRing(this.grid, point(center), 1).filter((t): t is HexTile => !!t)];
+        return DIRECTIONS[ring.indexOf(destination)] ?? "can't tell";
+    }
+
     // A non-mutating preflight: any possible interaction needing Battle/Encounter stops
     // the WHOLE turn before AP, scent, date, player sleep or inventories change.
     planTurn(player: HexTile, playerConditions: Map<number, number>, timeOfDay: number, playerAsleep: boolean,
@@ -285,6 +347,8 @@ export class CreatureWorld {
         // PlayState sorts by m_fLeader ascending; DM.MoveCreatures processes last first.
         for (const c of [...this.creatures].sort((a, b) => b.leader - a.leader)) {
             const def = this.template(c);
+            const unresolved = this.unresolvedEndTurn(c);
+            if (unresolved) return block(c, positions.get(c.id)!, 'unresolved', unresolved);
             let from = positions.get(c.id)!;
             let ap = c.movesLeft;
             let guard = 0;
@@ -295,6 +359,14 @@ export class CreatureWorld {
                 if (from === player) return block(c, from, 'combat', '与玩家同格，需战斗/生物专属遭遇结算', def.encounterIds);
                 const cond = new Map(c.conditions.map((id) => [id, 1]));
                 const stats = computePlayerStats(this.game, cond).stats;
+                // AICreature.Move: low-light blur condition 109 and moves-left clamp.
+                const light = from.type.lightLevels[timeOfDay] ?? 0;
+                const dark = light + stats.m_fLightLevel < stats.fMinLightLevel;
+                let blur: 'add' | 'remove' | undefined;
+                if (dark) {
+                    if (!c.conditions.includes(109)) blur = 'add';
+                    if (ap - from.type.terrainCost > 1) ap = 1 + from.type.terrainCost;
+                } else if (c.conditions.includes(109)) blur = 'remove';
                 const visible = this.visibility(c, from, timeOfDay);
                 const playerVisible = visible.includes(player) && canDetect(
                     { asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel, minLight: stats.fMinLightLevel },
@@ -316,8 +388,10 @@ export class CreatureWorld {
                     }
                 }
                 const ring = getHexRing(this.grid, point(from), 1).filter((t): t is HexTile => !!t);
-                const passable = ring.filter((t) => this.canEnter(t));
+                const passable = ring.filter((t) => this.canCreatureEnter(c, t));
                 let to: HexTile | null = null;
+                let specific = false;
+                let stepHome: { x: number; y: number } | undefined;
                 // AICreature.Move starts with an activity roll. Morale/random
                 // tie-breaking is only used when the combat model is available.
                 let activity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
@@ -337,19 +411,42 @@ export class CreatureWorld {
                         return block(c, from, 'unresolved', '生物回巢睡眠/条件结算未移植');
                     }
                     to = this.stepToward(from, home, passable);
-                    activity = 'heading home to sleep';
+                    specific = true;
+                    activity = this.heading(from, to);
                 } else if (waypoint) {
                     const destination = this.grid.getTile(waypoint.x, waypoint.y);
                     if (!destination) return block(c, from, 'unresolved', '路径点位于地图外', [waypoint.encounterId]);
                     if (destination === from) return block(c, from, 'encounter', '路径点触发专属遭遇尚未移植', [waypoint.encounterId]);
                     to = this.stepToward(from, destination, passable);
-                    activity = 'heading to waypoint';
+                    specific = true;
+                    activity = this.heading(from, to);
                 } else {
-                    const leader = this.creatures.filter((x) => x.id !== c.id && x.faction === c.faction && x.leader > c.leader &&
-                        hexDistance(point(positions.get(x.id)!), point(from)) <= 3).sort((a, b) => b.leader - a.leader)[0];
+                    // AICreature.Move: adopt the highest-leader same-faction
+                    // occupant among visible hexes; only when none are visible
+                    // does it fall back to same-faction creatures within 3 hexes.
+                    // Condition 495 suppresses leadership adoption entirely.
+                    const visibleSameFaction = visible.flatMap((t) => this.at(t)).filter((x) => x.id !== c.id && x.faction === c.faction);
+                    let leader: MapCreature | undefined;
+                    let adoptedHome: { x: number; y: number } | undefined;
+                    if (!c.conditions.includes(495)) {
+                        leader = visibleSameFaction.filter((x) => x.leader > c.leader).sort((a, b) => b.leader - a.leader)[0];
+                        if (!leader && visibleSameFaction.length === 0) {
+                            leader = this.creatures.filter((x) => x.id !== c.id && x.faction === c.faction && x.leader > c.leader &&
+                                hexDistance(point(positions.get(x.id)!), point(from)) <= 3).sort((a, b) => b.leader - a.leader)[0];
+                        }
+                        if (leader) adoptedHome = { ...leader.home };
+                    }
                     if (leader) {
-                        to = this.stepToward(from, positions.get(leader.id)!, passable);
-                        activity = `following ${this.template(leader).namePublic}`;
+                        const leaderTile = positions.get(leader.id)!;
+                        specific = true;
+                        if (leaderTile === from) {
+                            to = from;
+                            activity = `waiting for ${this.template(leader).namePublic}.`;
+                        } else {
+                            to = this.stepToward(from, leaderTile, passable);
+                            activity = `following ${this.template(leader).namePublic}.`;
+                        }
+                        stepHome = adoptedHome;
                     } else if (c.conditions.includes(493)) {
                         // AICreature.Move checks visible hexes in order; last qualifying scent wins.
                         let trail: HexTile | null = null;
@@ -362,11 +459,13 @@ export class CreatureWorld {
                         if (trail) {
                             to = trail;
                             if (hexDistance(point(trail), point(from)) > 1) to = this.stepToward(from, trail, passable);
+                            specific = true;
                             activity = 'following tracks';
                         }
                     }
                 }
-                if (!to || !this.canEnter(to)) to = passable[Math.floor(roll(rng) * passable.length)] ?? from;
+                if (!to && !specific) to = passable[Math.floor(roll(rng) * passable.length)] ?? from;
+                else if (!to || !this.canCreatureEnter(c, to)) to = from;
                 if (to !== from && c.conditions.includes(494) && hasGround && hasGround(from) &&
                     from.col === c.home.x && from.row === c.home.y) {
                     return block(c, from, 'unresolved', '生物离巢可能存取战利品；物品所有权未移植');
@@ -379,7 +478,7 @@ export class CreatureWorld {
                 if ([...positions].some(([id, t]) => id !== c.id && t === to && this.creatures.find((x) => x.id === id)?.faction !== c.faction)) {
                     return block(c, to, 'combat', '进入异阵营生物所在格将触发战斗', def.encounterIds);
                 }
-                steps.push({ id: c.id, from, to, cost: to.type.terrainCost, activity });
+                steps.push({ id: c.id, from, to, cost: to.type.terrainCost, activity, home: stepHome, blur });
                 positions.set(c.id, to);
                 ap -= to.type.terrainCost;
             }
@@ -393,21 +492,59 @@ export class CreatureWorld {
         for (const step of plan.steps) {
             const c = this.creatures.find((e) => e.id === step.id);
             if (!c) continue;
+            if (step.blur === 'add' && !c.conditions.includes(109)) c.conditions.push(109);
+            else if (step.blur === 'remove') c.conditions = c.conditions.filter((id) => id !== 109);
+            if (step.home) c.home = { ...step.home };
             c.movesLeft -= step.cost;
             c.col = step.to.col;
             c.row = step.to.row;
             c.activity = step.activity;
             // AICreature.Move subtracts terrain cost before AlignCreatureToHex.
-            this.leaveScent(step.to, `ai:${c.id}`, 4, c.movesLeft, this.template(c).movesPerTurn);
+            this.leaveScentFor(c, step.to);
         }
     }
 
-    endTurn(hours: number): void {
+    // Creature.EndTurn / AICreature.EndTurn safe subset. Any state requiring
+    // unimplemented wound, timed-condition or sleep-setter settlement is refused.
+    endTurn(hours: number, _weather?: { bPrecip: boolean; fTemp: number }): string | null {
         for (const c of this.creatures) {
-            const max = this.template(c).movesPerTurn;
-            c.movesLeft = Math.min(max, Math.max(1, c.movesLeft + max * hours));
-            c.sleepDebt += hours;
-            c.detectionLevel = 0.25;
+            const refusal = this.unresolvedEndTurn(c);
+            if (refusal) return refusal;
         }
+        for (const c of this.creatures) {
+            const def = this.template(c);
+            const stats = computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
+            if (hours > 0) {
+                if (stats.fFoodConsumptionRate > 0) c.foodDebt += hours * stats.fFoodConsumptionRate;
+                if (stats.fWaterConsumptionRate > 0) c.waterDebt += hours * stats.fWaterConsumptionRate;
+                if (c.asleep) {
+                    c.hoursSlept += hours;
+                    c.sleepDebt = c.sleepDebt * (7 - c.hoursSlept * stats.fSleepQuality) / 7;
+                    if (c.sleepDebt <= 0) { c.sleepDebt = 0; c.asleep = false; }
+                } else {
+                    if (c.sleepDebt <= 0) c.sleepDebt = 0;
+                    c.sleepDebt += hours;
+                    c.hoursSlept = 0;
+                }
+                const cap = def.movesPerTurn + stats.fMovesPerTurnModifier;
+                c.movesLeft = Math.min(cap, c.movesLeft + cap * hours / HOURS_PER_TURN);
+                c.movesLeft = c.movesLeft < -50 ? 0 : c.movesLeft < 1 ? 1 : c.movesLeft;
+            }
+            c.detectionLevel = 0.25;
+            if (c.foodDebt < 0) c.foodDebt = 0;
+            if (c.waterDebt < 0) c.waterDebt = 0;
+            c.lastFailTimer--;
+        }
+        return null;
+    }
+
+    private unresolvedEndTurn(c: MapCreature): string | null {
+        if (c.asleep) return '生物睡眠/清醒条件结算未移植';
+        if (c.initialWoundUnresolved) return '生物初始伤口 EndTurn 结算未移植';
+        for (const id of c.conditions) {
+            const def = this.game.conditions.get(id);
+            if (def && def.duration > 0) return `生物定时条件 ${id} 的 Update 结算未移植`;
+        }
+        return null;
     }
 }

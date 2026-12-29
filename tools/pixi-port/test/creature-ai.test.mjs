@@ -13,6 +13,9 @@ const templates = table('creatures');
 const factions = table('factions');
 const forbidden = table('forbiddenhexes');
 const barter = table('barterhexes');
+const conditions = table('conditions');
+const hexTypes = table('hextypes');
+const triggers = table('encountertriggers');
 let env;
 before(async () => { env = await launch(); });
 after(async () => { await env.close(); });
@@ -438,6 +441,282 @@ test('Sleeping player: adjacent AI approach blocks before wake or time advance',
         assert.equal(after.player.ap.left, before.player.ap.left);
         assert.deepEqual(after.inventory, before.inventory);
         assert.deepEqual([after.creatures[0].col, after.creatures[0].row], [layout.x, layout.y]);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+const condDefs = Object.fromEntries(conditions.map((r) => [Number(r.id), r]));
+function statMod(condIds, field) {
+    let sum = 0;
+    for (const id of condIds) {
+        const d = condDefs[id];
+        if (!d) continue;
+        const names = (d.aFieldNames ?? '').split(',');
+        const mods = (d.aModifiers ?? '').split(',');
+        names.forEach((n, i) => { if (n === field) sum += Number(mods[i] ?? 0); });
+    }
+    return sum;
+}
+
+test('AICreature.Initialize non-combat state, XML scent and CanEnterHex lastFail timer', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const tile = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++)
+                if (window.__neoPort.debugCreatureCanEnter(x, y)) return { x, y };
+            return null;
+        });
+        assert.ok(tile);
+        const def = templates.find((t) => Number(t.id) === 1);
+        const base = (def.vBaseConditions ?? '').split(',').filter(Boolean).map((pair) => {
+            const [id, chance] = pair.split('='); return [Number(id), Number(chance)];
+        });
+        const rolls = [0.3, 0.6, ...base.map(([, chance]) => Math.max(0.01, chance - 0.01)), 0.5, 0.7, 0.9, 0.5];
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, p.rolls), { ...tile, rolls });
+        assert.ok(c);
+        const snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
+        const activities = def.vActivities.split(',');
+        assert.deepEqual(snap.activities, activities);
+        assert.equal(snap.activity, activities[0]);
+        assert.equal(snap.leader, 0.6, 'Creature.Initialize m_fLeader = Math.random()');
+        assert.equal(snap.detectionLevel, 0.3 ** 2, 'Creature.Initialize m_fDetectionLevel = RAND_LOW');
+        assert.equal(snap.lastFailTimer, 2, 'AICreature constructor m_nLastFailTimer = 2');
+        assert.equal(snap.lastFail, null);
+        assert.equal(snap.headHomeSleep, false);
+        assert.equal(snap.headHomeLoot, false);
+        assert.equal(snap.hoursSlept, 0);
+        assert.equal(snap.initialWoundUnresolved, false);
+        const scent = 4 + statMod(snap.conditions, 'm_fScent');
+        const moveMod = statMod(snap.conditions, 'fMovesPerTurnModifier');
+        const divisor = Math.max(1, Number(def.nMovesPerTurn) + moveMod);
+        const t = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), tile);
+        assert.ok(Math.abs(t.scent - (scent - Number(def.nMovesPerTurn) / divisor)) < 1e-9,
+            'PlayState.AlignCreatureToHex scent formula');
+        assert.equal(t.owner, `ai:${c.id}`);
+        const near = await page.evaluate((p) => {
+            for (let y = p.y - 2; y <= p.y + 2; y++) for (let x = p.x - 2; x <= p.x + 2; x++)
+                if (window.__neoPort.debugCreatureCanEnter(x, y) && (x !== p.x || y !== p.y)) return { x, y };
+            return null;
+        }, tile);
+        assert.ok(near);
+        const probe = { id: c.id, ...near };
+        await page.evaluate((a) => window.__neoPort.debugCreaturePatch(a.id,
+            { lastFail: { x: a.x, y: a.y }, lastFailTimer: 2 }), probe);
+        assert.equal(await page.evaluate((a) => window.__neoPort.debugCreatureCanEnterFor(a.id, a.x, a.y), probe), false);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { lastFailTimer: -1 }), c.id);
+        assert.equal(await page.evaluate((a) => window.__neoPort.debugCreatureCanEnterFor(a.id, a.x, a.y), probe), true);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Creature.EndTurn safe subset: consumption rates, sleep debt, move refill and unresolved blocks', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w0 = await openWorld(page);
+        const far = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++)
+                if (window.__neoPort.debugCreatureCanEnter(x, y)) return { x, y };
+            return null;
+        });
+        assert.ok(far);
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), far);
+        assert.ok(c);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, {
+            movesLeft: 0, conditions: [7], sleepDebt: 40, foodDebt: 10, waterDebt: 5,
+            detectionLevel: 0.9, lastFailTimer: 2, hoursSlept: 2, asleep: false,
+        }), c.id);
+        const tick = await page.evaluate(() => window.__neoPort.debugCreatureStep([]));
+        assert.equal(tick.blocked, null);
+        assert.equal(tick.rngCursor, 0);
+        let snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
+        const foodRate = 1 + statMod([7], 'fFoodConsumptionRate');
+        const waterRate = 1 + statMod([7], 'fWaterConsumptionRate');
+        assert.equal(snap.foodDebt, 10 + foodRate, 'fFoodDebt += hours * fFoodConsumptionRate');
+        assert.equal(snap.waterDebt, 5 + waterRate, 'fWaterDebt += hours * fWaterConsumptionRate');
+        assert.equal(snap.sleepDebt, 41);
+        assert.equal(snap.hoursSlept, 0);
+        assert.equal(snap.detectionLevel, 0.25);
+        assert.equal(snap.lastFailTimer, 1, 'AICreature.EndTurn decrements m_nLastFailTimer');
+        assert.equal(snap.movesLeft, 3, 'movesLeft refills to nMovesPerTurn + fMovesPerTurnModifier');
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { conditions: [18], movesLeft: 0, lastFailTimer: 0 }), c.id);
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([]));
+        snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
+        assert.equal(snap.movesLeft, 0, 'cap = 3 + (-100) < -50 -> 0 in Creature.EndTurn');
+        // Unresolved sleep / timed condition must block before any draw or world mutation.
+        for (const patch of [{ asleep: true }, { asleep: false, conditions: [529] }]) {
+            await page.evaluate(({ id, p }) => window.__neoPort.debugCreaturePatch(id, p), { id: c.id, p: patch });
+            const before = (await state(page)).world;
+            const res = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.11, 0.22, 0.33]));
+            assert.equal(res.blocked.kind, 'unresolved');
+            assert.equal(res.rngCursor, 0, 'blocked preflight leaves the random sequence untouched');
+            const after = (await state(page)).world;
+            assert.deepEqual(after.date, before.date);
+            assert.equal(after.turns, before.turns);
+            assert.equal(after.player.ap.left, before.player.ap.left);
+            assert.deepEqual(after.inventory, before.inventory);
+            assert.deepEqual(after.creatures[0], before.creatures[0]);
+        }
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('AICreature.Move low-light blur 109 and GetHeading direction parity', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    const directions = ['staying put', 'heading north', 'heading northeast', 'heading southeast',
+        'heading south', 'heading southwest', 'heading northwest'];
+    try {
+        await openWorld(page);
+        // 20h -> timeOfDay 4, forest light 0.25 < fMinLightLevel 0.5 (dark).
+        // Staying at hour <= 21 avoids the date-based "首次黄昏" encounter trigger.
+        await page.evaluate(() => window.__neoPort.debugAdvanceWorldTurns(14));
+        const forest = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                const t = window.__neoPort.debugCreatureTile(x, y);
+                if (t && t.code + 1 === 5 && t.passable && window.__neoPort.debugCreatureCanEnter(x, y)) return { x, y };
+            }
+            return null;
+        });
+        assert.ok(forest);
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), forest);
+        assert.ok(c);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 5, conditions: [], sleepDebt: 0, detectionLevel: -999 }), c.id);
+        const step1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        assert.equal(step1.blocked, null);
+        let snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
+        assert.ok(snap.conditions.includes(109), 'dark hex adds blur condition 109');
+        assert.ok(directions.includes(snap.activity) || snap.activities.includes(snap.activity),
+            'GetHeading returns vDirections or the Move activity roll');
+        // Dawn on a plain hex (code+1 = 4, light 0.57 >= fMinLightLevel 0.5) removes 109.
+        await page.evaluate(() => window.__neoPort.debugAdvanceWorldTurns(10));
+        const plain = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                const t = window.__neoPort.debugCreatureTile(x, y);
+                if (t && t.code + 1 === 4 && window.__neoPort.debugCreatureCanEnter(x, y)) return { x, y };
+            }
+            return null;
+        });
+        assert.ok(plain);
+        const c2 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), plain);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 2, conditions: [109], sleepDebt: 0, detectionLevel: -999 }), c2.id);
+        const step2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        assert.equal(step2.blocked, null);
+        snap = (await state(page)).world.creatures.find((v) => v.id === c2.id);
+        assert.equal(snap.conditions.includes(109), false, 'lit hex removes blur condition 109');
+        assert.ok(directions.includes(snap.activity) || snap.activities.includes(snap.activity));
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('AICreature.Move leader adoption, waiting, home inheritance and condition 495', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const spots = await page.evaluate(() => {
+            for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
+                const w = window.__neoPort;
+                if (w.debugCreatureCanEnter(x, y) && w.debugCreatureCanEnter(x, y + 2) &&
+                    w.debugCreatureCanEnter(x, y + 4))
+                    return { follower: { x, y }, leader: { x, y: y + 4 } };
+            }
+            return null;
+        });
+        assert.ok(spots);
+        const f = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), spots.follower);
+        const l = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), spots.leader);
+        assert.ok(f && l);
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.f, { leader: 0.2, movesLeft: 2, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+            w.debugCreaturePatch(a.l, { leader: 0.9, movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+        }, { f: f.id, l: l.id });
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        let snap = (await state(page)).world;
+        let follower = snap.creatures.find((v) => v.id === f.id);
+        const leader = snap.creatures.find((v) => v.id === l.id);
+        assert.equal(follower.activity, `following ${leader.name}.`,
+            JSON.stringify(snap.creatures.map((v) => ({ id: v.id, col: v.col, row: v.row, leader: v.leader, activity: v.activity, conditions: v.conditions }))));
+        assert.deepEqual(follower.home, leader.home, 'adopting a leader inherits m_tilHome');
+        assert.equal(distance({ x: follower.col, y: follower.row }, spots.leader),
+            distance(spots.follower, spots.leader) - 1);
+        // Co-located higher-leader creature: waiting, no movement.
+        const same = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []),
+            { x: follower.col, y: follower.row });
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.f, { movesLeft: 1, conditions: [], leader: 0.2 });
+            w.debugCreaturePatch(a.s, { movesLeft: 0, conditions: [], leader: 0.99 });
+        }, { f: f.id, s: same.id });
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        snap = (await state(page)).world;
+        follower = snap.creatures.find((v) => v.id === f.id);
+        assert.equal(follower.activity, 'waiting for 陌生人.');
+        // Condition 495 suppresses leader adoption.
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { conditions: [495] }), f.id);
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        follower = (await state(page)).world.creatures.find((v) => v.id === f.id);
+        assert.notEqual(follower.activity, 'waiting for 陌生人.');
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Dynamic forbidden rings, shop tiles and consumed location triggers follow XML', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w = await openWorld(page);
+        assert.ok(w.consumedTriggers.includes(2), 'unique trigger 2 consumed at starting hex');
+        assert.equal((await page.evaluate(() => window.__neoPort.debugCreatureTile(20, 164))).forbidden, 0,
+            'RemoveEncounterTrigger decrements the forbidden ring');
+        for (const row of triggers) {
+            if (row.bLocBased !== '1' || row.bAIPassable !== '0' || w.consumedTriggers.includes(Number(row.id))) continue;
+            const [x, y, radius] = row.aArea.split(',').map(Number);
+            const tile = await page.evaluate((p) => window.__neoPort.debugCreatureTile(p.x, p.y), { x, y });
+            assert.ok(tile && tile.forbidden >= 1, `active trigger ${row.id} forbids ${x},${y}`);
+            assert.equal(await page.evaluate((p) => window.__neoPort.debugCreatureCanEnter(p.x, p.y), { x, y }), false);
+            if (radius === 0) continue;
+            const ring = await page.evaluate((p) => {
+                const out = [];
+                for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+                    const t = window.__neoPort.debugCreatureTile(p.x + dx, p.y + dy);
+                    if (t && t.forbidden > 0) out.push([p.x + dx, p.y + dy]);
+                }
+                return out;
+            }, { x, y });
+            assert.ok(ring.length > 0, `trigger ${row.id} radius ${radius} marks a ring`);
+        }
+        for (const row of forbidden.slice(0, 4))
+            assert.equal(await page.evaluate((p) => window.__neoPort.debugCreatureCanEnter(p.x, p.y), { x: Number(row.nX), y: Number(row.nY) }), false);
+        for (const row of barter.slice(0, 4))
+            assert.equal(await page.evaluate((p) => window.__neoPort.debugCreatureCanEnter(p.x, p.y), { x: Number(row.nX), y: Number(row.nY) }), false);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Blocked AI contact preflight preserves random sequence and all world state', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        let w = await openWorld(page);
+        const adjacent = w.ring1.find((t) => t.passable && !t.barterTile &&
+            !forbidden.some((f) => Number(f.nX) === t.col && Number(f.nY) === t.row));
+        assert.ok(adjacent);
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.col, p.row, []), adjacent);
+        assert.ok(c);
+        w = (await state(page)).world;
+        const before = structuredClone(w);
+        const step = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.91, 0.77, 0.63, 0.42]));
+        assert.equal(step.blocked.kind, 'combat');
+        assert.equal(step.rngCursor, 0, 'no draw committed on blocked preflight');
+        const after = (await state(page)).world;
+        assert.deepEqual(after.date, before.date);
+        assert.equal(after.turns, before.turns);
+        assert.equal(after.player.ap.left, before.player.ap.left);
+        assert.deepEqual(after.inventory, before.inventory);
+        assert.deepEqual(after.creatures, before.creatures);
+        assert.deepEqual(after.conditions, before.conditions);
+        assert.deepEqual(after.player.sleepDebt, before.player.sleepDebt);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
