@@ -1,5 +1,6 @@
 import type { DataHandler } from './data-handler';
 import { buildCreatureData, type CreatureData } from './creature-data';
+import { parseBattleMoves, type BattleMoveDef } from './battle-runtime';
 
 export type ItemDef = {
     id: string;
@@ -187,6 +188,7 @@ export type OwnedItem = { id: string; count: number };
 export type GameData = {
     gameVars: Map<string, string>;
     creatures: CreatureData;
+    battleMoves: BattleMoveDef[];
     items: Map<string, ItemDef>;
     conditions: Map<number, ConditionDef>;
     baseConditions: number[];
@@ -807,6 +809,7 @@ export function buildGameData(dh: DataHandler): GameData {
     return {
         gameVars,
         creatures: buildCreatureData(dh.tableRows),
+        battleMoves: parseBattleMoves(rows('battlemoves')),
         items,
         conditions,
         baseConditions,

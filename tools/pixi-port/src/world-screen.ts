@@ -133,6 +133,10 @@ export class WorldMapScreen {
     private readonly barsLayer = new Container();
     private readonly msgLayer = new Container();
     private readonly attackLayer = new Container();
+    private readonly battlePanel = new Container();
+    private battlePanelText!: FlxTextSprite;
+    private battlePanelDescription = '';
+    private battlePanelOpen = false;
     private readonly tooltip = new Tooltip();
     private readonly buttons = new Map<string, ImgButton>();
     private readonly buttonTips = new Map<string, string>();
@@ -203,13 +207,14 @@ export class WorldMapScreen {
             onShowItems: () => { this.craftPanel.close(); this.inventoryPanelObj.open('items'); },
             isUpperPanelOpen: () => this.inventoryPanelObj.panelMode !== 'none' || this.craftPanel.isOpen,
         });
-        this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.craftPanel.root, this.tooltip.root);
+        this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.craftPanel.root, this.battlePanel, this.tooltip.root);
         this.worldLayer.addChild(this.tileLayer, this.labelLayer, this.highlightSprite, this.creatureLayer);
         this.hudLayer.addChild(this.barsLayer);
         this.buildWorldSprites();
         this.buildHud();
         this.buildMessageWindow();
         this.buildAttackPanel();
+        this.buildBattlePanel();
         this.bindInput();
         this.sync();
     }
@@ -401,6 +406,12 @@ export class WorldMapScreen {
                 if (def.key === 'mainMap') {
                     this.craftPanel.close();
                     this.inventoryPanelObj.close();
+                    this.battlePanelOpen = false;
+                    return;
+                }
+                if (def.key === 'encounter' && (this.world.battleEntry || this.world.battle)) {
+                    this.battlePanelOpen = !this.battlePanelOpen;
+                    this.syncBattlePanel();
                     return;
                 }
                 this.world.logUnimplemented(def.label);
@@ -565,6 +576,37 @@ export class WorldMapScreen {
         this.attackChargesText = new FlxTextSprite(charges);
         this.attackChargesText.sprite.position.set(bgPos.x + 150, bgPos.y + 38);
         this.attackLayer.addChild(this.attackChargesText.sprite);
+    }
+
+    private buildBattlePanel(): void {
+        const background = new Graphics();
+        background.rect(0, 0, 700, 310).fill({ color: 0x101822, alpha: 0.96 });
+        this.battlePanel.position.set(300, 215);
+        this.battlePanel.addChild(background);
+        const spec = bodyStyle('', 670, 0xffffff);
+        spec.font = 'pixelmid';
+        spec.size = 24;
+        this.battlePanelText = new FlxTextSprite(spec);
+        this.battlePanelText.sprite.position.set(15, 12);
+        this.battlePanel.addChild(this.battlePanelText.sprite);
+        this.battlePanel.visible = false;
+    }
+
+    private syncBattlePanel(): void {
+        const entry = this.world.battleEntry;
+        const battle = this.world.battle;
+        const target = entry && this.engine.data.creatures.templates.get(entry.templateId);
+        const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${entry?.creatureId}`);
+        const lines = ['战斗入口（只读；未结算）',
+            entry ? `目标 #${entry.creatureId} 模板 ${entry.templateId} ${target?.namePublic ?? ''} @${entry.at.x},${entry.at.y}` : '暂无接触目标',
+            battle ? `战斗格距离 ${pair?.range ?? '?'}；战斗者 ${battle.combatants.length}；先后手${battle.orderVerified ? '按领导力排序' : '未知（玩家领导力未保存）'}` : '尚未同格，未生成战场或抽取距离',
+            `原版回合时长 0.01 小时；已结算 ${battle?.roundsResolved ?? 0} 回合`,
+            `玩家模式 ${this.world.currentAttackMode?.name ?? '未知'}；行动 AP ${this.world.movesLeft.toFixed(2)}`,
+            '敌人装备、伤口和尸体掉落未实例化；攻击/撤退等操作安全阻断。',
+            '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。'];
+        this.battlePanelDescription = lines.join('\n');
+        this.battlePanelText.update({ ...this.battlePanelText.spec, text: this.battlePanelDescription });
+        this.battlePanel.visible = this.battlePanelOpen && !!entry;
     }
 
     private onActionButton(key: string): void {
@@ -882,6 +924,10 @@ export class WorldMapScreen {
                 ev.preventDefault();
                 // PlayState justReleased("E"): btnScavenge alive -> PlayerScavenge; else btnEncounter (unimplemented).
                 if (this.world.canScavenge) this.scavengePanel.openFromMap();
+                else if (this.world.battleEntry) {
+                    this.battlePanelOpen = !this.battlePanelOpen;
+                    this.syncBattlePanel();
+                }
             } else if (ev.code === 'KeyR') {
                 ev.preventDefault();
                 this.toggleCampPanel();
@@ -1033,6 +1079,7 @@ export class WorldMapScreen {
         this.syncTexts();
         this.syncBars();
         this.syncAttackPanel();
+        this.syncBattlePanel();
         this.syncButtons();
         this.syncWeather();
         this.syncMessages();
@@ -1223,7 +1270,7 @@ export class WorldMapScreen {
         for (const def of SCREEN_BUTTONS) {
             const btn = this.buttons.get(def.key);
             if (!btn) continue;
-            const visible = def.key !== 'encounter' && !scavOpen;
+            const visible = (def.key !== 'encounter' || !!w.battleEntry) && !scavOpen;
             btn.visible = visible;
         }
         const btnWait = this.buttons.get('wait')!;
@@ -1394,6 +1441,7 @@ export class WorldMapScreen {
                 terrain: t.type.name,
                 desc: t.type.desc,
                 cost: t.type.terrainCost,
+                vizLimiter: t.type.vizLimiter,
                 minRange: t.type.minRange,
                 maxRange: t.type.maxRange,
                 passable: t.type.passable,
@@ -1552,6 +1600,11 @@ export class WorldMapScreen {
             messageWindow: { collapsed: w.messageCollapsed, x: g.x, y: g.y, width: g.w, height: g.h, fontBig: this.messageFontBig },
             buttons,
             blocked: w.blocked ? { ...w.blocked } : null,
+            battleEntry: w.battleEntry ? { ...w.battleEntry } : null,
+            battle: w.battle ? { ...w.battle, combatants: w.battle.combatants.map((a) => ({ ...a, conditions: [...a.conditions] })),
+                pairs: w.battle.pairs.map((p) => ({ ...p })) } : null,
+            battlePanel: { open: this.battlePanel.visible, text: this.battlePanelDescription },
+            battleLastAttempt: w.battleLastAttempt ? { ...w.battleLastAttempt } : null,
             pendingEncounters: [...w.pendingEncounters],
             creatures: w.ai.creatures.map((c) => ({ ...c, home: { ...c.home }, conditions: [...c.conditions],
                 factionRep: Object.fromEntries(c.factionRep), waypoints: c.waypoints.map((p) => ({ ...p })),

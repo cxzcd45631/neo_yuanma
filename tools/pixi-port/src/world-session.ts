@@ -46,6 +46,7 @@ import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
 import { CreatureWorld, canDetect, type AIBlock, type MapCreature } from './creature-world';
 import { playerAttackModes, previewCombat, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
+import { makeBattle, previewBattleMoves, type BattleActor, type BattleState, type MoveFilter } from './battle-runtime';
 
 export type MoveResult = {
     result: 'moved' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
@@ -103,6 +104,9 @@ export class WorldSession {
     spyMode = false;
     messageCollapsed = true;
     blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; reason?: string; combatPreview?: CombatPreview } | null = null;
+    battle: BattleState | null = null;
+    battleEntry: { creatureId: number; templateId: number; at: { x: number; y: number }; reason: string } | null = null;
+    battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
     pendingEncounters: number[] = [];
@@ -342,6 +346,15 @@ export class WorldSession {
 
     private blockCreature(b: AIBlock): void {
         if (this.blocked) return;
+        if (b.kind === 'combat') {
+            this.battleEntry = { creatureId: b.creatureId, templateId: b.templateId, at: { ...b.at },
+                reason: b.reason };
+            // A map contact is only a prospective battle: never create a pair with a
+            // player still standing on the adjacent tile, or spend an RNG draw.
+            if (this.currentHex.col === b.at.x && this.currentHex.row === b.at.y) {
+                this.createBattleAtCurrentHex();
+            }
+        }
         const def = this.host.data.creatures.templates.get(b.templateId);
         const name = def?.namePublic || def?.namePrivate || String(b.templateId);
         const combatPreview = b.kind === 'combat' ? this.previewCreatureAction(b.creatureId) ?? undefined : undefined;
@@ -354,6 +367,71 @@ export class WorldSession {
         this.pendingEncounters = [...b.encounterIds];
         this.emit(`未实现: 生物 #${b.creatureId}「${name}」${reason}；世界结算已停止。`, COLORS.bad);
         this.noteOnce(`生物 ${b.kind} 阻断: #${b.creatureId} 模板 ${b.templateId} @${b.at.x},${b.at.y}: ${reason}`);
+    }
+
+    // Only co-located *real* actors from CreatureWorld may enter Battle.  This
+    // models initialization; equipment, AI moves and corpse loot remain blocked.
+    createBattleAtCurrentHex(rng: () => number = Math.random): BattleState | null {
+        if (this.battle) return this.battle;
+        if (this.blocked && this.blocked.kind !== 'combat') return null;
+        const occupants = this.ai.at(this.currentHex);
+        if (!occupants.length || this.host.alive === false) return null;
+        if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId))) return null;
+        const playerMode = this.currentAttackMode;
+        const actors: BattleActor[] = [{ id: 'player', creatureId: null, templateId: 23, faction: 0,
+            leader: null, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
+            asleep: this.asleep, modeId: playerMode?.id ?? null, modeType: playerMode?.type ?? null,
+            modeRange: playerMode?.range ?? null, chargesLeft: playerMode?.chargesLeft ?? null,
+            equipped: playerMode?.itemUid != null || !!playerMode }];
+        for (const c of occupants) actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
+            faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
+            modeId: null, modeType: null, modeRange: null, chargesLeft: null, equipped: false });
+        try {
+            this.battle = makeBattle(this.currentHex, actors, this.weather?.bPrecip ?? false, rng, (a, b) => {
+                if (a.id === 'player') return this.canSeeCreature(occupants.find((c) => `ai:${c.id}` === b.id)!);
+                if (b.id === 'player') {
+                    const c = occupants.find((v) => `ai:${v.id}` === a.id)!;
+                    const stats = computePlayerStats(this.host.data, new Map(c.conditions.map((id) => [id, 1]))).stats;
+                    return canDetect({ asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel,
+                        minLight: stats.fMinLightLevel }, { tile: this.currentHex, visibility: this.stats.stats.m_fVisibility,
+                        light: this.stats.stats.m_fLightLevel }, this.timeOfDay);
+                }
+                return null; // AI-to-AI sight is not settled by the map model.
+            });
+        } catch {
+            return null; // invalid terrain/occupants: preserve the unmodified world
+        }
+        if (!this.battleEntry) {
+            const first = occupants[0];
+            this.battleEntry = { creatureId: first.id, templateId: first.templateId,
+                at: { x: first.col, y: first.row }, reason: '同格真实生物战斗入口；结算仍安全阻断' };
+        }
+        return this.battle;
+    }
+
+    battleOptions(creatureId: number): MoveFilter[] {
+        const battle = this.battle;
+        const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
+        if (!battle || !pair) return [];
+        // Never consume the live random stream on a UI refresh; only fChance=1
+        // moves can be labeled available. Random-availability moves stay unknown.
+        return previewBattleMoves(battle, pair, this.host.data.battleMoves);
+    }
+
+    tryBattleMove(creatureId: number, moveId: string): { ok: false; reason: string } {
+        const c = this.ai.creatures.find((v) => v.id === creatureId);
+        const move = this.host.data.battleMoves.find((m) => m.id === moveId);
+        const reason = this.blocked && this.blocked.kind !== 'combat' ? '当前为其他未结算世界事件' :
+            !c ? '生物已不存在' : !move ? '战斗行动 XML 未定义' :
+            !this.battle ? '战场尚未创建：玩家和目标尚未同格' :
+            c.equipmentUnresolved ? '敌人初始 treasure、装备/护甲与 EquipBestWeapon 未可靠实例化' :
+            '该行动的 AI、伤口、死亡/掉落和战斗回合结算尚未验证';
+        if (c) {
+            this.battleLastAttempt = { creatureId: c.id, templateId: c.templateId, action: moveId,
+                at: { x: c.col, y: c.row }, reason };
+            this.noteOnce(`战斗回合原子阻断: creature #${c.id} 模板 ${c.templateId} 动作 ${moveId} @${c.col},${c.row}: ${reason}`);
+        }
+        return { ok: false, reason };
     }
 
     createTensionNow(rng: () => number = Math.random): number {

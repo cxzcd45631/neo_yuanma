@@ -1,4 +1,4 @@
-# NEO Scavenger PixiJS 稳定移植（战斗只读预检阶段）
+# NEO Scavenger PixiJS 稳定移植（战斗状态模型与安全阻断阶段）
 
 独立于旧 `tools/pixi/` 的新移植工程，只修改本目录；不修改旧 `tools/pixi/`，也不复制或改动
 `img/`、`data/`、`assets/` 等原始资源，运行时直接读取仓库根目录原始资源。
@@ -14,7 +14,8 @@
 7. **第七阶段**：在真实 `ItemInstance`、伤口与世界状态上实现**角色/健康面板医疗交互与基础物品使用**：完整 `PlayerCondition` 层数/一次性永久条件（`bPermanent` 不进 `aCurrentStates`）/计时器重置/堆叠与到期 `vIDNext` 转换/阈值与 `aEffects`（`SetImmunity`/`ChainCondition`/`ArmorWound`）与 `m_vImmunities` 免疫表；伤口槽（100–116）穿卸包扎/脏布/夹板与双侧装备条件、伤口清洗/消毒使用与槽 211 口服/全身使用严格分离；右键原版上下文菜单（Use 按 `ListUsableItems` 判定显示，Take 走拿取/放下）；部位选择、伤口状态与可用医疗操作按钮、消耗/放电/磨损/损坏替换与失败原子回滚；死亡安全阻断。
 8. **第八阶段**：制作/配方基础闭环（`GUIInventory` `PANEL_CRAFT`、`Recipe`、`Ingredient`、`Player.AddRecipe`/`ItemRecipeHint`）：材料/工具区 205、产物区 206、可用材料区 210 与快速配方列表、按属性/充能工具匹配、原版 `PreSortItems` 价格排序、`m_vRecipesSorted` 复杂度降序匹配、`vAlsoTry` 备选、`m_nTempTreasureID` 临时预览产物、`bDegradeOutput` 最低消耗材料耐久传递、`m_vComponents` 真实部件生成/部件转移/`m_vDestroyed` 过滤与逆向拆解还原、`UseDegrade`/`Discharge` 工具磨损与放电及损坏替换、内容物与溢出安全落地、产物落地面、`m_fHours` 行动点扣除、配方学习与 `nHiddenID` 重定向、失败原子回滚与安全阻止未支持分支。
 9. **第九阶段**：营地、睡眠/休息与时间推进闭环——`camptypes.xml`/`ItemCamp` 营地实例与随机化增益、地块 `m_vCampItems`/记忆索引 `m_dictCamps`/`IsCampTile` 标志与 `IcoCamp` 地图图标、槽位 208 当前营地与 209 `93.5` 可用营地的切换、营地/地面 `aPossessConditions` 条件（睡袋、油布、营火、警报陷阱等）、营地物品参与制作与产物地面→营地溢出、搜寻/遭遇发现营地与 `m_vRemoveTreasure` 移除营地、`PlayerSleep`/`PlayerRest` 与 `DMRUNNING` 逐时循环、`Asleep` 概率清醒与 `Resting`/条件 185、逐时 `TimeDegrade`/`EquipDegrade` 与损坏替换，以及多项原版 parity 样本精确对照。
-10. **战斗预检阶段（当前）**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检；所有接触、撤退、AI 装备/伤口/掉落仍在变更前安全阻断，不冒充已结算。原版依据、测试和限制见 `COMBAT-PREFLIGHT-PARITY.md`。
+10. **战斗预检阶段**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检；所有接触仍阻断。详见 `COMBAT-PREFLIGHT-PARITY.md`。
+11. **战斗状态模型（当前）**：解析 63 个原版 BattleMove，建立仅限真实同格生物的 Battle/双向 CombatPair 距离模型、行动门槛分类及普通命中/撤退概率纯公式；地图接触显示可追踪的只读入口，攻击/AI/伤口/弹药/耐久/死亡/掉落仍**未结算且原子阻断**，不能称作真实战斗闭环。证据与限制见 `COMBAT-STAGE-PARITY.md`。
 - 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
@@ -24,7 +25,7 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 包含既有阶段、生物 AI 与战斗只读预检；以当次测试输出为准
+npm test             # 包含既有阶段、生物 AI、战斗预检及状态模型；以当次测试输出为准
 ```
 
 - `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
@@ -54,6 +55,7 @@ npm test             # 包含既有阶段、生物 AI 与战斗只读预检；�
 | `src/world-core.ts` | 世界地图纯规则：`maps.xml` 解析与 `RandomizeTerrain`、`loadHexMap` 坐标/尺寸、`GetHexDistance`、`GetHexRing`、`GetVisibleHexes`、`GetHexUnderPoint`、`GetTimeOfDay`、`WeatherNode` 温度/降水/云量公式、条件字段修饰白名单；参考样本验证辅助 |
 | `src/world-session.ts` | 世界地图运行状态：起点/传送轨迹与 `RevealHex`、视野/迷雾、移动拒绝与费用、AP/预备行动点/奔跑/隐匿/侦查、`EndPlayerTurn(1)`+`EndDMTurn`、日期/天气/时间带换图、饥饿/口渴/睡眠/体温/状态阈值、`RandomizeEncounters`、真实地形/条件/日期的触发检查与未实现遭遇阻塞、状态快照数据 |
 | `src/combat-preflight.ts` / `COMBAT-PREFLIGHT-PARITY.md` | 真正装备的 XML 模式/充能只读判定、CombatPair 战斗格内部距离与侦测/AP 预检、独立伤害公式；任何实际战斗/撤退仍保持 `settled:false`，详见 parity 文档 |
+| `src/battle-runtime.ts` / `COMBAT-STAGE-PARITY.md` | XML `BattleMove` 条件与分组、真实同格 `Battle` / 双向 `CombatPair` 只读状态、命中/撤退概率公式；装备未实例化时禁止真实攻防、死亡/掉落、回合时间等任何结算 |
 | `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel` |
 | `src/inventory.ts` | 独立 `ItemInstance` 模型：uid/def/耐久/内容物/父容器/偏移/槽位深度；按地块地面容器 `93.4`、装备槽允许深度与携带标记、`AcceptsItem` 格式/容量/同 ID/嵌套、`TestItemInCapBox`/`FindSpaceInCapBox`（20px 网格）、`TestItemInSocket`、穿卸/交换/自动装备/右键放下/整理/销毁；重量与负重动态计算；容量失败/未放置保留实例并报告 |
 | `src/medical.ts` | `CreatureConditionEngine`（`PlayerCondition.ApplyConditionEffects`/`RemoveConditionEffects`/`Update` 的 `m_nStacked` 层数、`bPermanent` 一次性效果、`bResetTimer`/`m_objDate` 计时、`bRemoveAll`/`bStackable`、`vIDNext`/`vChanceNext` 转换游标规则、`aThresholds` 及 `aEffects`）与 `ItemUseSystem`（`ListUsableItems`、`UseItemNew` 预检 + 快照原子回滚、`UseDegrade`/`Discharge`/`ReplaceDegradedItem`、伤口槽装备/卸下/损坏替换与穿戴磨损）；`isCreatureConditionFullySupported` 预检支持集合 |
