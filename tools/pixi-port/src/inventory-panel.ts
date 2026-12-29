@@ -19,7 +19,7 @@ import {
 } from './inventory';
 import { WOUND_SLOT_DEFS, WOUND_SLOT_IDS } from './wounds';
 
-export type InventoryPanelMode = 'none' | 'items' | 'health';
+export type InventoryPanelMode = 'none' | 'items' | 'health' | 'camp';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -85,7 +85,7 @@ export type MedicalActionMeta = {
 };
 
 type ContextButtonMeta = {
-    key: 'use' | 'take';
+    key: 'use' | 'take' | 'empty' | 'craft';
     x: number;
     y: number;
     w: number;
@@ -127,6 +127,15 @@ export type InventoryPanelSnapshot = {
         y: number;
         buttons: ContextButtonMeta[];
     };
+    campUI: {
+        activeCampUid: number | null;
+        campBox: CapBoxMeta | null;
+        availBox: CapBoxMeta | null;
+        campSlotRect: Rect;
+        campSortRect: Rect | null;
+        campDesc: string;
+        bars: { key: string; label: string; x: number; y: number; fill: number; visible: boolean }[];
+    } | null;
     conditions: { id: number; name: string; color: number; x: number; y: number }[];
     bars: { key: string; label: string; x: number; y: number; fill: number }[];
     warning: { text: string; x: number; y: number; visible: boolean } | null;
@@ -215,6 +224,7 @@ export class InventoryPanel {
     private readonly loadedImages = new Set<string>();
     private meta = {
         groundBox: null as (Rect & { containerUid: number; capacity: { w: number; h: number } | null }) | null,
+        campUI: null as InventoryPanelSnapshot['campUI'],
         capBoxes: [] as CapBoxMeta[],
         slotHits: [] as SlotHitMeta[],
         items: [] as RenderedItem[],
@@ -236,6 +246,8 @@ export class InventoryPanel {
     private contextMenu: { uid: number; x: number; y: number } | null = null;
     private contextButtons: ContextButtonMeta[] = [];
     private medicalUI: InventoryPanelSnapshot['medicalUI'] = null;
+    // Callback set by WorldMapScreen to open craft panel and stage a context item.
+    onCampContextCraft: ((uid: number) => void) | null = null;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -262,8 +274,12 @@ export class InventoryPanel {
         return `${this.engine.hex.x},${this.engine.hex.y}`;
     }
 
-    open(mode: 'items' | 'health'): void {
+    open(mode: 'items' | 'health' | 'camp'): void {
         this.mode = mode;
+        if (mode === 'camp') {
+            // Opening ShowCamp refreshes camp items from Creature.GetCamp / GetCampList.
+            this.engine.campService.updateCampItems();
+        }
         this.drag = null;
         this.hoverItem = null;
         this.hoverWound = null;
@@ -295,6 +311,7 @@ export class InventoryPanel {
         this.staticLayer.removeChildren();
         this.dragSprite.visible = false;
         this.meta.groundBox = null;
+        this.meta.campUI = null;
         this.meta.capBoxes = [];
         this.meta.slotHits = [];
         this.meta.items = [];
@@ -307,7 +324,7 @@ export class InventoryPanel {
         this.sig = '';
     }
 
-    toggle(mode: 'items' | 'health'): void {
+    toggle(mode: 'items' | 'health' | 'camp'): void {
         if (this.mode === mode) this.close();
         else this.open(mode);
     }
@@ -376,6 +393,12 @@ export class InventoryPanel {
             cond,
             wounds,
             fail: this.inv.lastFailure,
+            ...(this.mode === 'camp' ? {
+                camps: this.inv.tileCamps.size > 0 ? [...this.inv.tileCamps.entries()] : [],
+                known: [...this.inv.campKnownIndices.entries()],
+                markers: [...this.inv.campMarkers],
+                campStats: [...this.inv.items.values()].filter((i) => i.camp).map((i) => [i.uid, i.camp!.stats, i.contents]),
+            } : {}),
         });
     }
 
@@ -454,6 +477,11 @@ export class InventoryPanel {
     }
 
     private refresh(): void {
+        if (this.mode === 'camp') {
+            this.refreshCamp();
+            return;
+        }
+        this.meta.campUI = null;
         this.staticLayer.removeChildren();
         this.meta.items = [];
         this.meta.capBoxes = [];
@@ -621,6 +649,167 @@ export class InventoryPanel {
         this.drawContextMenu();
     }
 
+    private drawCampTintBar(key: string, label: string, guiKey: string, rawValue: number): { key: string; label: string; x: number; y: number; fill: number } {
+        const pt = point(guiKey);
+        const spec = tinyStyle(label, 118, 0xffffff);
+        const labelFlx = this.addText('campBar_' + key, spec, pt.x, pt.y);
+        const bgY = pt.y + labelFlx.height - 1;
+        const bg = new Graphics();
+        bg.rect(pt.x, bgY, 59, 10).fill({ color: 0x333333, alpha: 1 });
+        this.staticLayer.addChild(bg);
+        // GUITintBar.UpdateBars with thresholds [0, 0.25, 0.5, 0.75, 1] and 4 colors.
+        const thresholds = [0, 0.25, 0.5, 0.75, 1];
+        let v = rawValue;
+        if (v < 0) v = 0;
+        else if (v > 1) v = 1;
+        const ratio = v;
+        const total = 59 - 2 - 4;
+        const width = Math.max(1, Math.trunc(1 + ratio * (total - 1)));
+        const colors = [0xffd80001, 0xfff96100, 0xfff6d000, 0xff88fd01]; // 4292345857, 4294533376, 4294365184, 4287167745
+        let colorIdx = colors.length - 1;
+        for (let i = thresholds.length - 1; i >= 0; i--) {
+            if (v >= thresholds[i]) { colorIdx = Math.min(i, colors.length - 1); break; }
+        }
+        const fill = new Graphics();
+        fill.position.set(pt.x, bgY + 1);
+        fill.rect(0, 0, width, 8).fill({ color: colors[colorIdx] & 0xffffff, alpha: 1 });
+        this.staticLayer.addChild(fill);
+        const overlay = new Sprite(this.cachedImage('GUINBar.png'));
+        overlay.position.set(pt.x, bgY);
+        this.staticLayer.addChild(overlay);
+        const arrow = new Sprite(this.cachedImage('GUINBarArrowGreen.png'));
+        arrow.position.set(pt.x, bgY);
+        this.staticLayer.addChild(arrow);
+        void bgY;
+        return { key, label, x: pt.x, y: pt.y, fill: width };
+    }
+
+    private refreshCamp(): void {
+        this.staticLayer.removeChildren();
+        this.meta.items = [];
+        this.meta.capBoxes = [];
+        this.meta.slotHits = [];
+        this.meta.wounds = [];
+        this.meta.woundSlots = [];
+        this.meta.conditions = [];
+        this.meta.bars = [];
+        this.meta.warning = null;
+        this.meta.texts = {};
+        this.meta.groundBox = null;
+        this.meta.campUI = null;
+        this.medicalUI = null;
+        this.contextLayer.removeChildren().forEach((c) => c.destroy());
+
+        const bgPos = point('GUIInventory.sprBG');
+        const bgSize = point('GUIInventory.sprBG.size');
+        const bgTex = this.cachedImage('GUIBG.png');
+        const bg = new Sprite(bgTex);
+        bg.position.set(bgPos.x, bgPos.y);
+        bg.scale.set(bgSize.x / bgTex.width, bgSize.y / bgTex.height);
+        this.staticLayer.addChild(bg);
+
+        // Ground slot 200 (same position as items/camp layers: grpGroundSlot.Cap).
+        const groundKey = this.hexKey();
+        const groundContainer = this.inv.groundContainer(groundKey, true)!;
+        const gCap = capacityPx(groundContainer.def) ?? { w: 400, h: 580 };
+        const gPos = point('GUIInventory.grpGroundSlot.Cap');
+        const gBox = { x: gPos.x, y: gPos.y, w: gCap.w, h: gCap.h };
+        const gGrid = makeGridSprite(this.dh, gBox.x, gBox.y, gBox.w, gBox.h, 2);
+        this.staticLayer.addChild(gGrid);
+        const snapItems = this.inv.snapshot().items;
+        const itemByUid = new Map(snapItems.map((i) => [i.uid, i]));
+        for (const childUid of groundContainer.contents) {
+            const c = itemByUid.get(childUid);
+            if (!c) continue;
+            this.itemSpriteRectPlacement(
+                { uid: childUid, image: c.image, width: c.width, height: c.height },
+                'ground',
+                gBox.x + (c.location.x ?? 0),
+                gBox.y + (c.location.y ?? 0),
+                { containerUid: groundContainer.uid },
+            );
+        }
+        this.addRaw('btn_inv_sort.png', gBox.x + gBox.w, gBox.y);
+        this.meta.groundBox = { x: gBox.x, y: gBox.y, w: gBox.w, h: gBox.h, containerUid: groundContainer.uid, capacity: gCap };
+
+        // Camp slot 208 button + active camp capacity box.
+        const active = this.inv.topItemInSlot(208);
+        const campBtnPos = point('GUIInventory.grpCampSlot');
+        const campBtnTex = this.image('btn_camp.png');
+        this.addRaw('btn_camp.png', campBtnPos.x, campBtnPos.y);
+        const campSlotRect: Rect = { x: campBtnPos.x, y: campBtnPos.y, w: campBtnTex?.width ?? 82, h: campBtnTex?.height ?? 56 };
+        if (active) {
+            const iconImg = itemImageName(active.def, itemImageIndex(active.def, { hasContents: active.contents.length > 0 }));
+            const iconTex = this.image(iconImg);
+            if (iconTex) {
+                const sp = new Sprite(iconTex);
+                sp.position.set(campSlotRect.x + (campSlotRect.w - iconTex.width) / 2, campSlotRect.y + (campSlotRect.h - iconTex.height) / 2);
+                this.staticLayer.addChild(sp);
+            }
+        }
+
+        let campBox: CapBoxMeta | null = null;
+        let campSortRect: Rect | null = null;
+        const campCapPos = point('GUIInventory.grpCampSlot.Cap');
+        if (active) {
+            const cap = capacityPx(active.def) ?? { w: 600, h: 520 };
+            const children = active.contents
+                .map((cuid) => itemByUid.get(cuid))
+                .filter((c): c is NonNullable<typeof c> => !!c)
+                .map((c) => ({ uid: c.uid, image: c.image, width: c.width, height: c.height, x: c.location.x ?? 0, y: c.location.y ?? 0 }));
+            campBox = this.drawCapBox({ x: campCapPos.x, y: campCapPos.y, w: cap.w, h: cap.h }, active.uid, children, 208);
+            this.addRaw('btn_inv_sort.png', campCapPos.x + cap.w, campCapPos.y);
+            campSortRect = { x: campCapPos.x + cap.w, y: campCapPos.y, w: 20, h: 20 };
+        }
+        this.meta.slotHits.push({
+            slotIndex: 208,
+            name: 'CAMP',
+            x: campSlotRect.x,
+            y: campSlotRect.y,
+            w: campSlotRect.w,
+            h: campSlotRect.h,
+            items: active ? [active.uid] : [],
+            capBox: campBox,
+        });
+
+        // Available camp sites container 93.5 in slot 209 area.
+        const avail = this.inv.availCampContainer(true)!;
+        const aCap = capacityPx(avail.def) ?? { w: 120, h: 520 };
+        const aPos = point('GUIInventory.grpAvailCampSlot.Cap');
+        const availChildren = avail.contents
+            .map((cuid) => itemByUid.get(cuid))
+            .filter((c): c is NonNullable<typeof c> => !!c)
+            .map((c) => ({ uid: c.uid, image: c.image, width: c.width, height: c.height, x: c.location.x ?? 0, y: c.location.y ?? 0 }));
+        const availBox = this.drawCapBox({ x: aPos.x, y: aPos.y, w: aCap.w, h: aCap.h }, avail.uid, availChildren, 209);
+
+        const gText = point('GUIInventory.txtGroundAvail');
+        this.addText('txtGround', bodyStyle('此处显示地面上的物品.', number('GUIInventory.txtSklAvail.size'), 0xffffff), gText.x, gText.y);
+        const cText = point('GUIInventory.txtCamp');
+        this.addText('txtCamp', bodyStyle('当前使用的营地.', number('GUIInventory.txtCamp.size'), 0xffffff), cText.x, cText.y);
+        const aText = point('GUIInventory.txtAvailCamp');
+        this.addText('txtAvailCamp', bodyStyle('可用的营地.', number('GUIInventory.txtAvailCamp.size'), 0xffffff), aText.x, aText.y);
+
+        const campBarSpecs = this.engine.campService.campBars(active);
+        const campBarsMeta: { key: string; label: string; x: number; y: number; fill: number; visible: boolean }[] = [];
+        for (const b of campBarSpecs) {
+            if (!b.visible) continue;
+            const m = this.drawCampTintBar(b.key, b.label, b.guiKey, b.value);
+            this.meta.bars.push(m);
+            campBarsMeta.push({ ...m, visible: true });
+        }
+
+        this.meta.campUI = {
+            activeCampUid: active?.uid ?? null,
+            campBox,
+            availBox,
+            campSlotRect,
+            campSortRect,
+            campDesc: active ? (active.desc || active.def.desc) : '当前没有使用的营地。',
+            bars: campBarsMeta,
+        };
+        this.drawContextMenu();
+    }
+
     private partRectForDef(wid: number): Rect {
         return WOUND_SLOT_HIT_BOXES[wid] ?? { x: BODY_X + 210, y: BODY_Y + 120, w: 40, h: 40 };
     }
@@ -781,9 +970,23 @@ export class InventoryPanel {
             return;
         }
         const canUse = this.engine.canUseItemOnSlot(inst.uid, 211);
-        const defs: { key: 'use' | 'take'; img: string; label: string }[] = [];
-        if (canUse) defs.push({ key: 'use', img: 'btn_context_use_up.png', label: '使用(全身)' });
-        defs.push({ key: 'take', img: 'btn_context_take_up.png', label: '拿取/放下' });
+        const defs: { key: 'use' | 'take' | 'empty' | 'craft'; img: string; label: string }[] = [];
+        if (this.mode === 'camp') {
+            const avail = this.inv.availCampContainer(false);
+            const inAvail = !!avail && inst.parentUid === avail.uid;
+            if (canUse) defs.push({ key: 'use', img: 'btn_context_use_up.png', label: '使用(全身)' });
+            defs.push({ key: 'take', img: 'btn_context_take_up.png', label: inAvail ? '切换营地' : '拿取/放下' });
+            const effSlot = this.inv.effectivePlayerSlot(inst.uid);
+            if (inst.contents.length > 0 && (effSlot === 200 || effSlot === 208)) {
+                defs.push({ key: 'empty', img: 'btn_context_empty_up.png', label: '倒出内容物' });
+            }
+            if (this.engine.canStageItemInCraft(this.contextMenu.uid)) {
+                defs.push({ key: 'craft', img: 'btn_context_craft_up.png', label: '放入制作' });
+            }
+        } else {
+            if (canUse) defs.push({ key: 'use', img: 'btn_context_use_up.png', label: '使用(全身)' });
+            defs.push({ key: 'take', img: 'btn_context_take_up.png', label: '拿取/放下' });
+        }
         let cy = this.contextMenu.y;
         for (const d of defs) {
             const tex = this.image(d.img);
@@ -1027,6 +1230,13 @@ export class InventoryPanel {
                 return;
             }
         }
+        if (this.mode === 'camp' && this.meta.campUI) {
+            const r = this.meta.campUI.campSlotRect;
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+                this.tooltip.show(this.meta.campUI.campDesc, null, x, y);
+                return;
+            }
+        }
         this.tooltip.hide();
     }
 
@@ -1070,6 +1280,19 @@ export class InventoryPanel {
             this.consumedPress = true;
             return true;
         }
+        const campSort = this.meta.campUI?.campSortRect;
+        if (this.mode === 'camp' && campSort && x >= campSort.x && x < campSort.x + campSort.w && y >= campSort.y && y < campSort.y + campSort.h) {
+            const cb = this.meta.campUI?.campBox;
+            if (cb) {
+                const ok = this.inv.sortContainer(cb.containerUid);
+                if (!ok) this.failMessage('没有足够的空间整理该容器。');
+                this.sig = '';
+                this.sync();
+                this.onWorldRefresh();
+            }
+            this.consumedPress = true;
+            return true;
+        }
         this.consumedPress = false;
         const hit = this.itemAt(x, y);
         if (hit) {
@@ -1099,6 +1322,17 @@ export class InventoryPanel {
             const press = this.pressItem;
             this.pressItem = null;
             if (!press.moved && button === 0) {
+                const avail = this.inv.availCampContainer(false);
+                const inst = this.inv.items.get(press.uid);
+                if (this.mode === 'camp' && avail && inst?.parentUid === avail.uid) {
+                    const r = this.engine.campService.switchCampFromAvail(undefined, press.uid);
+                    if (!r.ok && r.message) this.failMessage(r.message);
+                    this.lastClick = null;
+                    this.sig = '';
+                    this.sync();
+                    this.onWorldRefresh();
+                    return true;
+                }
                 const now = performance.now();
                 if (this.lastClick && this.lastClick.uid === press.uid && now - this.lastClick.time <= 380) {
                     // Double-click: ContextTakeDrop semantics.
@@ -1121,12 +1355,24 @@ export class InventoryPanel {
         return true;
     }
 
-    private runContextButton(key: 'use' | 'take', uid: number): void {
+    private runContextButton(key: ContextButtonMeta['key'], uid: number): void {
         if (key === 'use') {
             const inst = this.inv.items.get(uid);
             const res = this.engine.useItemNew(uid, 211);
             if (!res.ok) this.failMessage(res.message ?? '无法使用该物品。');
             else if (inst) this.engine.message(`使用 ${inst.def.name}（槽211）。`, 0xffffff);
+        } else if (key === 'empty') {
+            const r = this.engine.campService.emptyContainerContents(uid);
+            if (!r.ok && r.message) this.failMessage(r.message);
+            else if (r.ok) this.engine.message(`已倒出容器物品 ${r.moved ?? 0} 件${r.kept ? `，${r.kept} 件因地面空间不足放回` : ''}。`, 0xffffff);
+        } else if (key === 'craft') {
+            this.onCampContextCraft?.(uid);
+            this.close();
+            this.onWorldRefresh();
+            return;
+        } else if (this.mode === 'camp') {
+            const r = this.engine.campService.contextTakeDrop(undefined, uid);
+            if (!r.ok && r.message) this.failMessage(r.message);
         } else {
             this.handleDoubleClick(uid);
         }
@@ -1188,6 +1434,30 @@ export class InventoryPanel {
     }
 
     private dropTargetValidity(uid: number, x: number, y: number): { target: string; valid: boolean } {
+        if (this.mode === 'camp') {
+            const cu = this.meta.campUI;
+            const avail = this.inv.availCampContainer(false);
+            const inst = this.inv.items.get(uid);
+            const inAvail = !!avail && inst?.parentUid === avail.uid;
+            const inSlotBtn = !!cu && x >= cu.campSlotRect.x && x < cu.campSlotRect.x + cu.campSlotRect.w && y >= cu.campSlotRect.y && y < cu.campSlotRect.y + cu.campSlotRect.h;
+            if (cu) {
+                if (inAvail) {
+                    const inCampBox = cu.campBox && x >= cu.campBox.x && x < cu.campBox.x + cu.campBox.w && y >= cu.campBox.y && y < cu.campBox.y + cu.campBox.h;
+                    return { target: 'switch-camp', valid: !!(inSlotBtn || inCampBox) };
+                }
+            }
+            const g = this.meta.groundBox;
+            if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
+                return { target: 'ground', valid: this.inv.acceptsContainerItem(g.containerUid, uid) };
+            }
+            if (cu?.campBox && x >= cu.campBox.x && x < cu.campBox.x + cu.campBox.w && y >= cu.campBox.y && y < cu.campBox.y + cu.campBox.h) {
+                return { target: 'camp', valid: this.inv.acceptsContainerItem(cu.campBox.containerUid, uid) };
+            }
+            if (cu && inSlotBtn) {
+                return { target: 'camp-slot', valid: !!cu.activeCampUid && uid !== cu.activeCampUid && this.inv.acceptsContainerItem(cu.activeCampUid, uid) };
+            }
+            return { target: 'none', valid: false };
+        }
         if (this.mode === 'health') {
             const wslot = this.woundSlotAt(x, y);
             if (wslot) {
@@ -1252,6 +1522,10 @@ export class InventoryPanel {
     }
 
     private applyDrop(drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number }, x: number, y: number): void {
+        if (this.mode === 'camp') {
+            this.applyDropCamp(drag, x, y);
+            return;
+        }
         const topLeftX = x - drag.grabDX;
         const topLeftY = y - drag.grabDY;
         const g = this.meta.groundBox;
@@ -1305,6 +1579,44 @@ export class InventoryPanel {
         }
     }
 
+    private applyDropCamp(drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number }, x: number, y: number): void {
+        const topLeftX = x - drag.grabDX;
+        const topLeftY = y - drag.grabDY;
+        const cu = this.meta.campUI;
+        const avail = this.inv.availCampContainer(false);
+        const inst = this.inv.items.get(drag.uid);
+        const inAvail = !!avail && inst?.parentUid === avail.uid;
+        const inRect = (r: Rect | null) => !!r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        let handled = false;
+        if (inAvail) {
+            if (cu && (inRect(cu.campSlotRect) || inRect(cu.campBox))) {
+                const r = this.engine.campService.switchCampFromAvail(undefined, drag.uid);
+                if (!r.ok && r.message) this.failMessage(r.message);
+                handled = true;
+            }
+        } else if (this.meta.groundBox && inRect(this.meta.groundBox)) {
+            const g = this.meta.groundBox;
+            const out = this.inv.moveToContainer(drag.uid, g.containerUid, { x: topLeftX - g.x, y: topLeftY - g.y, auto: false });
+            if (!out.ok) this.failMessage(out.message ?? '无法放置该物品。');
+            handled = true;
+        } else if (cu?.campBox && inRect(cu.campBox)) {
+            const cb = cu.campBox;
+            const out = this.inv.moveToContainer(drag.uid, cb.containerUid, { x: topLeftX - cb.x, y: topLeftY - cb.y, auto: false });
+            if (!out.ok) this.failMessage(out.message ?? '无法放入营地容器。');
+            handled = true;
+        } else if (cu && inRect(cu.campSlotRect) && cu.activeCampUid && drag.uid !== cu.activeCampUid) {
+            // AddItemToSlot onto slot 208 button defaults into slot's active camp container.
+            const out = this.inv.moveToContainer(drag.uid, cu.activeCampUid, { auto: true });
+            if (!out.ok) this.failMessage(out.message ?? '无法放入当前营地。');
+            handled = true;
+        }
+        if (handled) {
+            this.sig = '';
+            this.sync();
+            this.onWorldRefresh();
+        }
+    }
+
     private locationOf(uid: number) {
         return this.inv.locationOf(uid);
     }
@@ -1316,6 +1628,14 @@ export class InventoryPanel {
     }
 
     private handleDoubleClick(uid: number): void {
+        if (this.mode === 'camp') {
+            const r = this.engine.campService.contextTakeDrop(undefined, uid);
+            if (!r.ok && r.message) this.failMessage(r.message);
+            this.sig = '';
+            this.sync();
+            this.onWorldRefresh();
+            return;
+        }
         const loc = this.locationOf(uid);
         if (loc.kind === 'container' && loc.hexKey === this.hexKey()) {
             const outcome = this.inv.takeFromGroundAuto(uid);
@@ -1359,6 +1679,16 @@ export class InventoryPanel {
                       panel: { ...this.medicalUI.panel },
                       lines: [...this.medicalUI.lines],
                       actions: this.medicalUI.actions.map((a) => ({ ...a })),
+                  }
+                : null,
+            campUI: this.meta.campUI
+                ? {
+                      ...this.meta.campUI,
+                      campSlotRect: { ...this.meta.campUI.campSlotRect },
+                      campBox: this.meta.campUI.campBox ? { ...this.meta.campUI.campBox, items: [...this.meta.campUI.campBox.items] } : null,
+                      availBox: this.meta.campUI.availBox ? { ...this.meta.campUI.availBox, items: [...this.meta.campUI.availBox.items] } : null,
+                      campSortRect: this.meta.campUI.campSortRect ? { ...this.meta.campUI.campSortRect } : null,
+                      bars: this.meta.campUI.bars.map((b) => ({ ...b })),
                   }
                 : null,
             contextMenu: this.contextMenu

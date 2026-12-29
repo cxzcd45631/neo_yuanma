@@ -112,6 +112,19 @@ export class WorldSession {
     private restCond = 103;
     private loadCond = 102;
     private tempCond = 63;
+    // Creature sleep/rest flags and timers.
+    asleep = false;
+    hoursSlept = 0;
+    lastSleepQualityUsed = 1;
+    private m_bResting = false;
+    private settingResting = false;
+    dmRunning = false;
+    detectionLevel = 0.25;
+    floatyText = '';
+    lastRestStopReason = '';
+    autoTurnsAdvanced = 0;
+    sleepQualityOverride: number | null = null; // legacy manual assignment value (with delta tracking)
+    private sleepQualityManual: { value: number; baseSum: number } | null = null;
     private bloodCond = 173;
     private painCond = 177;
     private infectionCond = 181;
@@ -147,7 +160,7 @@ export class WorldSession {
         for (const [id, count] of host.conditions) {
             if (count > 0 && !data.conditions.has(id)) this.noteOnce(`未定义的条件 id: ${id}`);
         }
-        this.stats = computePlayerStats(data, host.conditions);
+        this.stats = computePlayerStats(data, host.conditions, this.host.activeCampExtraMods?.());
         this.ignoredFields = [...this.stats.ignoredFields];
         this.movesLeft = this.movesPerTurn;
         this.reserveRemaining = 1 + (this.stats.stats.m_fMoveReserveRemainingMod ?? 0);
@@ -216,11 +229,11 @@ export class WorldSession {
         // StartGame messages: "游戏开始." and explicit port limitation notice.
         this.emit('游戏开始.');
         this.emit(
-            '移植说明: 搜寻/地面宝物、开场伤口模型与基础医疗（包扎/夹板/清洗/消毒/止痛药等）已接入；复杂手术、战斗、死亡 EndGame、随机世界剧情、生物AI、天气粒子与音效尚未实现。',
+            '移植说明: 搜寻/地面宝物、伤口基础医疗、制作、营地（物品进出/切换/增益）与睡眠/休息/逐时推进已接入；复杂手术、战斗、死亡 EndGame、随机世界剧情、生物AI、天气粒子与音效尚未实现。',
             COLORS.important,
         );
         this.noteOnce('复杂伤口治疗(手术/嵌物并发症)、战斗医疗与伤口EndGame死亡结算未实现（基础清洗/消毒/包扎/夹板/止痛药已实现）');
-        this.noteOnce('物品磨损仅部分实现：宝物生成时的初始随机耐久与搜寻工具放电/磨损已实现；逐时 TimeDegrade/EquipDegrade 全局计时未实现');
+        // TimeDegrade / EquipDegrade hooks run in EndTurn, AlignPlayerToHex and EndDMTurn.
         this.noteOnce('世界遭遇(战斗/搜索等 Encounter 结算)未实现：触发器命中时阻止继续结算并提示');
         this.noteOnce('生物 AI、CreateTension、商店补货(RestockShops)未实现');
         this.noteOnce('天气粒子与音效未实现（温度/降水/云量公式按 WeatherNode 实现）');
@@ -252,7 +265,10 @@ export class WorldSession {
     }
 
     private recomputeStats(): void {
-        const next = computePlayerStats(this.host.data, this.host.conditions);
+        const next = computePlayerStats(this.host.data, this.host.conditions, this.host.activeCampExtraMods?.());
+        if (this.sleepQualityManual) {
+            next.stats.fSleepQuality = this.sleepQualityManual.value + ((next.stats.fSleepQuality - 1) - this.sleepQualityManual.baseSum);
+        }
         this.stats = next;
         this.ignoredFields.length = 0;
         this.ignoredFields.push(...next.ignoredFields);
@@ -439,7 +455,11 @@ export class WorldSession {
         target.visited = true;
         this.currentHex = target;
         this.host.hex = { x: target.col, y: target.row };
+        // AS3 AlignPlayerToHex line 2138: UpdateCampItems before UpdateVisibility (line 2146).
+        this.host.updateCampItems?.();
         this.updateVisibility(target);
+        this.host.onMoveTimeDegrade?.();
+        this.host.onHexMovedCraftClear?.();
         // AlignPlayerToHex -> UpdateVisibility already updates scavenge/ground loot above.
         if (target.code === 20 && !this.hasCondition(366)) {
             this.rawAdd(366);
@@ -471,6 +491,11 @@ export class WorldSession {
             // PlayState.MovePlayer same hex -> ShowItems(): world screen opens
             // GUIInventory PANEL_ITEMS.
             this.lastMove = { ...base, result: 'show-items' };
+            return this.lastMove;
+        }
+        if (this.asleep) {
+            this.emit('正在睡眠中，无法移动。');
+            this.lastMove = { ...base, result: 'rejected', reason: 'asleep', message: '正在睡眠中，无法移动。' };
             return this.lastMove;
         }
         const dist = hexDistance({ x: from.col, y: from.row }, { x: target.col, y: target.row });
@@ -666,75 +691,271 @@ export class WorldSession {
         );
     }
 
-    private playerEndTurn(hours: number, weather: WeatherState | null): void {
+    private playerEndTurn(hours: number, weather: WeatherState | null, rng: () => number = Math.random): void {
         if (hours > 0) {
             // Creature.EndTurn: condition.Update loop runs BEFORE RemoveCondition(106) and wound EndTurn.
-            this.host.onCreatureEndTurnConditions?.(hours, Math.random);
+            this.host.onCreatureEndTurnConditions?.(hours, rng);
             // Creature.EndTurn: RemoveCondition(106) before wounds update; each
             // bleeding wound re-adds it through its own EndTurn.
             if (this.hasCondition(106)) {
                 this.rawRemove(106);
                 this.recomputeStats();
             }
-            this.host.wounds.endTurnAll(hours, Math.random, this.host.gameNowMs?.());
-            this.host.degradeWoundEquipmentForTurn?.(hours, Math.random);
+            this.host.wounds.endTurnAll(hours, rng, this.host.gameNowMs?.());
+            // Creature.EndTurn lines 1028-1046: GetItems(true,true,false,true) EquipDegrade + TimeDegrade.
+            if (this.host.onCreatureEquipAndTimeDegrade) this.host.onCreatureEquipAndTimeDegrade(hours, this.host.gameNowMs?.() ?? 0, rng);
+            else this.host.degradeWoundEquipmentForTurn?.(hours, rng);
             this.recomputeStats();
             const s = this.stats.stats;
             // Wound EndTurn adds condition 106 before debts accrue, so bleeding
-            // raises fWaterConsumptionRate for this hour (matches reference after
-            // waterDebt 1.5).
+            // raises fWaterConsumptionRate for this hour.
             if (s.fFoodConsumptionRate > 0) this.foodDebt += hours * s.fFoodConsumptionRate;
             if (s.fWaterConsumptionRate > 0) this.waterDebt += hours * s.fWaterConsumptionRate;
-            if (this.sleepDebt <= 0) this.sleepDebt = 0;
-            this.sleepDebt += hours;
+            // Creature.EndTurn lines 1055-1077: sleep vs awake fatigue branch.
+            const fullyRested = 7; // Creature.Initialize fFullyRested = 7 (not modified by conditions).
+            if (this.asleep) {
+                this.hoursSlept += hours;
+                this.lastSleepQualityUsed = s.fSleepQuality;
+                this.sleepDebt = (this.sleepDebt * (fullyRested - this.hoursSlept * s.fSleepQuality)) / fullyRested;
+                if (this.sleepDebt <= 0) {
+                    this.sleepDebt = 0;
+                    this.setAsleep(false, rng);
+                }
+                // m_tilCurrentHex.m_objBattle null in this port -> no condition 147 branch.
+            } else {
+                if (this.sleepDebt <= 0) this.sleepDebt = 0;
+                this.sleepDebt += hours;
+                this.hoursSlept = 0;
+            }
             if (weather) this.exposure(hours, weather);
+            if (this.resting) this.floatyText = '恢复中...';
             if (this.movesLeft < 0) this.movesLeft = 0;
-            // Creature.EndTurn blood / immune restore against m_fBloodLeftBase / m_fImmuneLeftBase
             const baseBlood = this.host.vitalsBase?.blood ?? 1;
             if (this.blood < baseBlood) {
                 let factor = 10 - 10 * (1 - (baseBlood - this.blood) / baseBlood);
                 if (factor < 1) factor = 1;
-                this.blood += hours * s.m_fBloodRestoreRate * factor;
-                if (this.blood > baseBlood) this.blood = baseBlood;
+                this.blood += hours * this.stats.stats.m_fBloodRestoreRate * factor;
             }
             const baseImmune = this.host.vitalsBase?.immune ?? 1;
             if (this.immune < baseImmune) {
-                this.immune += hours * s.m_fImmuneRestoreRate;
+                this.immune += hours * this.stats.stats.m_fImmuneRestoreRate;
             }
             if (this.blood > baseBlood) this.blood = baseBlood;
             if (!this.hasCondition(376)) {
                 this.reserveRemaining += this.movesLeft;
-                this.reserveRemaining = Math.min(s.m_fMoveReserve, this.reserveRemaining);
-                this.movesLeft += ((this.movesPerTurn + s.fMovesPerTurnModifier) * hours) / HOURS_PER_TURN;
-                if (this.movesLeft > this.movesPerTurn + s.fMovesPerTurnModifier) {
-                    this.movesLeft = this.movesPerTurn + s.fMovesPerTurnModifier;
+                this.reserveRemaining = Math.min(this.stats.stats.m_fMoveReserve, this.reserveRemaining);
+                this.movesLeft += ((this.movesPerTurn + this.stats.stats.fMovesPerTurnModifier) * hours) / HOURS_PER_TURN;
+                if (this.movesLeft > this.movesPerTurn + this.stats.stats.fMovesPerTurnModifier) {
+                    this.movesLeft = this.movesPerTurn + this.stats.stats.fMovesPerTurnModifier;
                 }
                 if (this.movesLeft < -50) this.movesLeft = 0;
                 else if (this.movesLeft < 1) this.movesLeft = 1;
                 if (this.reserveRemaining < 0) this.reserveRemaining = 0;
             }
         }
+        // Creature.EndTurn lines 1130-1143 run even when hours === 0.
         this.updateStatus();
+        this.detectionLevel = 0.25;
         if (this.foodDebt < 0) this.foodDebt = 0;
         if (this.waterDebt < 0) this.waterDebt = 0;
+        if (this.hasCondition(143) && !this.asleep) {
+            if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(143, rng);
+            else {
+                this.rawRemove(143);
+                this.host.applyPointerConditionFields?.(143, -1);
+            }
+            this.recomputeStats();
+        }
+    }
+
+    // Creature.Restart/set Resting (lines 1668-1685).
+    get resting(): boolean {
+        return this.m_bResting;
+    }
+
+    setResting(value: boolean): void {
+        this.m_bResting = value;
+        if (this.settingResting) return;
+        this.settingResting = true;
+        try {
+            if (value) {
+                if (this.host.worldAddCondition) this.host.worldAddCondition(185);
+                else { this.rawAdd(185); this.recomputeStats(); }
+            } else {
+                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(185);
+                else { this.rawRemove(185); this.recomputeStats(); }
+            }
+        } finally {
+            this.settingResting = false;
+        }
+    }
+
+    get restButtonHint(): boolean {
+        const b = this.host.vitalsBase;
+        return this.blood + this.pain + this.immune < (b?.blood ?? 1) + (b?.pain ?? 1) + (b?.immune ?? 1);
+    }
+
+    get sleepButtonHint(): boolean {
+        return this.sleepDebt > 16;
+    }
+
+    // Creature.set Asleep (lines 1567-1610). Returns current asleep state.
+    setAsleep(value: boolean, rng: () => number = Math.random): boolean {
+        this.recomputeStats();
+        if (!value) {
+            const sq = this.stats.stats.fSleepQuality;
+            const chance = 1 - sq + Math.max(0, (7 + 8 - this.sleepDebt) / 7);
+            const roll = rng();
+            if (roll < chance) {
+                this.asleep = false;
+                if (this.hasCondition(18)) {
+                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(18, rng);
+                    else { this.rawRemove(18); this.recomputeStats(); }
+                }
+                this.recomputeStats();
+                this.movesLeft = this.movesPerTurn + this.stats.stats.fMovesPerTurnModifier;
+                if (this.hoursSlept <= 1 && roll <= 1 - sq) this.emit(this.playerName + ' 难以入睡.');
+                else this.emit(this.playerName + ' 醒来.');
+            } else if (this.host.alive !== false) {
+                this.emit(this.playerName + ': ...zzz...');
+            }
+        } else if (!this.asleep) {
+            this.asleep = true;
+            this.hoursSlept = 0;
+            if (this.host.worldAddCondition) this.host.worldAddCondition(18, rng);
+            // KnockDown = 1 adds conditions 143 and 147 (Creature.as:1662-1666).
+            this.host.worldAddCondition?.(143, rng);
+            this.host.worldAddCondition?.(147, rng);
+            this.recomputeStats();
+            this.updateStatus();
+        }
+        return this.asleep;
+    }
+
+    // Creature.ForceAwake (lines 1524-1530).
+    forceAwake(rng: () => number = Math.random): void {
+        const saved = this.sleepDebt;
+        this.sleepDebt = 0;
+        this.setAsleep(false, rng);
+        this.sleepDebt = saved;
+    }
+
+    // Single tick of PlayState GAMESTATE_DMRUNNING loop (lines 405-431), assuming
+    // DM.MoveCreatures has no remaining AI movers (this port has no map AI creatures).
+    stepAutoTurnOnce(rng: () => number = Math.random): { advanced: boolean; stillActive: boolean; reason?: string } {
+        if (this.asleep) this.setAsleep(false, rng);
+        if (this.asleep || this.resting) {
+            this.playerEndTurn(0, this.weather, rng);
+            if (this.host.alive === false) return { advanced: false, stillActive: false, reason: 'dead' };
+            this.endDMTurn(HOURS_PER_TURN, true, true, rng);
+            this.autoTurnsAdvanced += 1;
+            if (this.blocked) return { advanced: true, stillActive: false, reason: 'blocked' };
+            if ((this.host.alive as unknown) === false) return { advanced: true, stillActive: false, reason: 'dead' };
+            return { advanced: true, stillActive: this.asleep || this.resting };
+        }
+        this.encounterCheck(this.currentHex, true);
+        return { advanced: false, stillActive: false, reason: this.blocked ? 'blocked' : 'natural-stop' };
+    }
+
+    runAutoTurnLoop(rng: () => number = Math.random, maxSteps = 720): { ok: boolean; hoursAdvanced: number; stopReason: string; asleep: boolean; resting: boolean } {
+        this.dmRunning = true;
+        this.autoTurnsAdvanced = 0;
+        // EndPlayerTurn(HOURS_PER_TURN) inside PlayerSleep/PlayerRest before DMRUNNING loop.
+        this.playerEndTurn(0, this.weather, rng);
+        let reason = 'natural-stop';
+        let steps = 0;
+        while (steps < maxSteps) {
+            steps++;
+            const r = this.stepAutoTurnOnce(rng);
+            if (!r.stillActive) {
+                reason = r.reason ?? 'natural-stop';
+                break;
+            }
+            if (steps >= maxSteps) reason = 'step-cap';
+        }
+        this.dmRunning = false;
+        this.lastRestStopReason = reason;
+        if (reason === 'step-cap') {
+            this.noteOnce('睡眠/休息自动循环达到安全步数上限(720小时)，已暂停自动推进；可手动唤醒或停止休息。');
+        }
+        return { ok: reason !== 'dead', hoursAdvanced: this.autoTurnsAdvanced, stopReason: reason, asleep: this.asleep, resting: this.resting };
+    }
+
+    // PlayState.PlayerSleep (lines 1931-1952). campPanelOpen mirrors m_nGameState != GAMESTATE_GAMEREADY.
+    playerSleep(campPanelOpen: boolean, rng: () => number = Math.random): { ok: boolean; openedCamp?: boolean; reason?: string; hoursAdvanced?: number; asleep?: boolean; stopReason?: string } {
+        if (this.host.alive === false) {
+            this.emit('角色已死亡，无法睡眠。', COLORS.bad);
+            return { ok: false, reason: 'dead' };
+        }
+        if (this.blocked) {
+            this.emit('当前有未结算的遭遇/阻塞，无法睡眠。', COLORS.bad);
+            return { ok: false, reason: 'blocked' };
+        }
+        if (!this.asleep && !campPanelOpen) {
+            // Original first click on map HUD opens Camp panel and returns without sleeping.
+            return { ok: true, openedCamp: true };
+        }
+        this.setAsleep(!this.asleep, rng);
+        if (this.asleep) {
+            const r = this.runAutoTurnLoop(rng);
+            return { ...r, openedCamp: false, reason: r.stopReason };
+        }
+        // PlayerSleep else branch: UpdatePlayer() -> EndTurn(0, weather).
+        this.playerEndTurn(0, this.weather, rng);
+        return { ok: true, openedCamp: false, reason: 'woke', hoursAdvanced: 0, asleep: false };
+    }
+
+    // PlayState.PlayerRest (lines 1913-1929).
+    playerRest(campPanelOpen: boolean, rng: () => number = Math.random): { ok: boolean; openedCamp?: boolean; reason?: string; hoursAdvanced?: number; resting?: boolean; stopReason?: string } {
+        if (this.host.alive === false) {
+            this.emit('角色已死亡，无法休息。', COLORS.bad);
+            return { ok: false, reason: 'dead' };
+        }
+        if (this.blocked) {
+            this.emit('当前有未结算的遭遇/阻塞，无法休息。', COLORS.bad);
+            return { ok: false, reason: 'blocked' };
+        }
+        if (!this.resting && !campPanelOpen) {
+            return { ok: true, openedCamp: true };
+        }
+        this.setResting(!this.resting);
+        if (this.resting) {
+            const r = this.runAutoTurnLoop(rng);
+            return { ok: r.ok, openedCamp: false, reason: r.stopReason, hoursAdvanced: r.hoursAdvanced, resting: r.resting, stopReason: r.stopReason };
+        }
+        this.playerEndTurn(0, this.weather, rng);
+        return { ok: true, openedCamp: false, reason: 'stopped-rest', hoursAdvanced: 0, resting: false };
+    }
+
+    // Manual wake button path (btnWake -> PlayerSleep when already Asleep).
+    tryManualWake(rng: () => number = Math.random): boolean {
+        this.setAsleep(false, rng);
+        this.playerEndTurn(0, this.weather, rng);
+        return this.asleep;
     }
 
     // Creature.Exposure
     private exposure(hours: number, weather: WeatherState): void {
         const s = this.stats.stats;
         const adj = this.derivedStats;
-        const minSafe = Math.min(adj.fAdjMinSafeTemp, this.coreTemp);
+        // Exposure lines 1156-1167 re-invokes MinSafeTemp/MaxSafeTemp setters, which use
+        // objWeatherLast.bPrecip (the weather passed to Exposure).
+        const wet = weather.bPrecip ? 15 + s.WetTempAdjustMod : 0;
+        const adjMin = s.fMinSafeTemp + wet;
+        const adjMax = s.fMaxSafeTemp + wet;
+        const minSafe = Math.min(adjMin, this.coreTemp);
         if (weather.fTemp < minSafe) {
             this.coreTemp += (-s.fBodyInsulation / Math.exp((weather.fTemp - minSafe) / 40) + s.fBodyInsulation) * hours;
         } else {
             this.coreTemp += s.fPassiveRewarmPerHour * hours;
-            if (weather.fTemp < adj.fAdjMaxSafeTemp && this.coreTemp > 98.6) this.coreTemp = 98.6;
+            if (weather.fTemp < adjMax && this.coreTemp > 98.6) this.coreTemp = 98.6;
         }
     }
 
     private setPointerCondition(
         pointer: 'hunger' | 'thirst' | 'rest' | 'load' | 'temp' | 'blood' | 'pain' | 'infection' | 'morality',
         nextId: number,
+        stopsRest = true,
     ): void {
         const map = {
             hunger: 'hungerCond',
@@ -755,6 +976,7 @@ export class WorldSession {
             this.host.applyPointerConditionFields?.(oldId, -1);
         }
         this[key] = nextId;
+        if (stopsRest && this.m_bResting) this.setResting(false);
         if (!this.hasCondition(nextId)) {
             this.rawAdd(nextId);
             this.host.applyPointerConditionFields?.(nextId, 1);
@@ -831,9 +1053,40 @@ export class WorldSession {
         else if (immuneRatio >= 0.35) this.setPointerCondition('infection', 182);
         else if (immuneRatio >= 0.05) this.setPointerCondition('infection', 183);
         else this.setPointerCondition('infection', 184);
-        if (s.m_nMorality >= 3) this.setPointerCondition('morality', 862);
-        else if (s.m_nMorality >= -3) this.setPointerCondition('morality', 861);
-        else this.setPointerCondition('morality', 863);
+        // aMoralityStates block (Creature.as:1442-1456) does not stop Resting.
+        if (s.m_nMorality >= 3) this.setPointerCondition('morality', 862, false);
+        else if (s.m_nMorality >= -3) this.setPointerCondition('morality', 861, false);
+        else this.setPointerCondition('morality', 863, false);
+    }
+
+    restoreSleepFlags(s: { asleep: boolean; hoursSlept: number; resting: boolean; floatyText?: string }): void {
+        this.asleep = s.asleep;
+        this.hoursSlept = s.hoursSlept;
+        this.m_bResting = s.resting;
+        if (s.floatyText !== undefined) this.floatyText = s.floatyText;
+        this.recomputeStats();
+    }
+
+    // Mirrors direct assignment to Creature.fSleepQuality setter (m_fSleepQuality = v):
+    // future condition add/remove deltas still apply relative to the assigned value.
+    setSleepQualityOverride(v: number | null): void {
+        this.sleepQualityOverride = v;
+        this.sleepQualityManual = null;
+        if (v != null) {
+            const raw = computePlayerStats(this.host.data, this.host.conditions, this.host.activeCampExtraMods?.());
+            this.sleepQualityManual = { value: v, baseSum: raw.stats.fSleepQuality - 1 };
+        }
+        this.recomputeStats();
+    }
+
+    exposureForProbe(hours: number, weather: WeatherState): void {
+        this.exposure(hours, weather);
+    }
+
+    // Direct Creature.EndTurn(hours, weather) on the current date (probe semantics,
+    // e.g. survival.json/dynamic.json where objDate is not advanced by the probe).
+    playerEndTurnForProbe(hours: number, weather: WeatherState | null, rng: () => number = Math.random): void {
+        this.playerEndTurn(hours, weather, rng);
     }
 
     // PlayState.UpdateDate + WeatherNode.UpdateWeather + FlxHexmap.SwapImage
@@ -857,7 +1110,7 @@ export class WorldSession {
     advanceTurnForTest(hours: number): void {
         this.advanceDate(hours);
         this.updateDate();
-        this.playerEndTurn(hours, this.weather);
+        this.playerEndTurn(hours, this.weather, Math.random);
         this.centerCameraOnHex(this.currentHex);
         this.updateStatus();
     }
@@ -870,8 +1123,18 @@ export class WorldSession {
             this.emit('角色已死亡，回合推进已安全停止（EndGame 结算未移植）。', COLORS.bad);
             return;
         }
-        this.playerEndTurn(0, this.weather);
-        this.endDMTurn(HOURS_PER_TURN, true, true);
+        if (this.asleep) return; // Space / BtnEndTurn while Asleep in DMRUNNING does nothing.
+        if (this.resting) {
+            this.setResting(false);
+            return;
+        }
+        this.dmRunning = true;
+        try {
+            this.playerEndTurn(0, this.weather);
+            this.endDMTurn(HOURS_PER_TURN, true, true, Math.random);
+        } finally {
+            this.dmRunning = false;
+        }
     }
 
     private advanceDate(hours: number): void {
@@ -892,21 +1155,27 @@ export class WorldSession {
         }
     }
 
-    private endDMTurn(hours: number, _weatherFlag: boolean, _creaturesFlag: boolean): void {
+    private endDMTurn(hours: number, _weatherFlag: boolean, _creaturesFlag: boolean, rng: () => number = Math.random): void {
         const oldDay = this.host.date.day;
         this.advanceDate(hours);
         this.updateDate();
         this.centerCameraOnHex(this.currentHex);
         const last = this.messages[this.messages.length - 1];
         if (!last || last.text !== END_TURN_MSG) this.emit(END_TURN_MSG);
-        this.playerEndTurn(hours, this.weather);
-        this.noteOnce('地面/可见格物品 TimeDegrade 未实现(EndDMTurn)');
+        this.playerEndTurn(hours, this.weather, rng);
+        if (this.host.alive === false) {
+            this.turns += 1;
+            return;
+        }
+        // EndDMTurn lines 1456-1475: TimeDegrade on ground and camp contents of visible hexes.
+        this.host.onEndDMTurnTimeDegrade?.();
         this.noteOnce('AI 生物更新 UpdateCreatures 未实现(EndDMTurn)');
         if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
             this.rawAdd(COND_RESTOCK);
             this.recomputeStats();
             this.noteOnce('跨日商店补货(RestockShops)未实现，仅记录条件 807');
         }
+        // EndDMTurn line 1476 CheckRecipe via hook on world refresh.
         this.encounterCheck(this.currentHex, false, true);
         this.turns += 1;
     }

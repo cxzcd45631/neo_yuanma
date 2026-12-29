@@ -155,7 +155,7 @@ async function boot(): Promise<void> {
     });
 
     let probeGameData: GameData | null = null;
-    const probes = createScavengeProbes(() => (engine ? engine.data : (probeGameData ??= buildGameData(dh))), () => dh);
+    const probes = createScavengeProbes(() => (engine ? engine.data : (probeGameData ??= buildGameData(dh))), () => dh, () => engine);
 
     (window as unknown as { __neoPort: unknown }).__neoPort = {
         getState: snapshot,
@@ -292,6 +292,94 @@ async function boot(): Promise<void> {
 
         debugWorldSetMovesLeft: (v: number) => { worldScreen?.debugWorldSetMovesLeft(v); return true; },
         debugScavengeSetNow: (ms: number | null) => { worldScreen?.debugScavengeSetNow(ms); return true; },
+        debugCampOpen: () => { worldScreen?.publicCampOpen(); return true; },
+        debugCampClose: () => { worldScreen?.publicCampClose(); return true; },
+        debugCampUpdate: () => { engine?.campService.updateCampItems(); worldScreen?.sync(); return true; },
+        debugCampSwitch: (uid: number) => { const r = engine?.campService.switchCampFromAvail(undefined, uid) ?? null; worldScreen?.sync(); return r; },
+        debugCampDiscover: (defId: string) => {
+            if (!engine || !engine.world) return null;
+            const before = engine.campService.campCountOnHex(engine.world.currentHex.index);
+            const r = engine.debugSpawnFullItemForTest(defId, false);
+            const uid = r[0];
+            if (uid == null) return null;
+            const added = engine.campService.tryPlaceFoundCamp(uid);
+            worldScreen?.sync();
+            return { uid, added, before, after: engine.campService.campCountOnHex(engine.world.currentHex.index) };
+        },
+        debugCampRemoveByDef: (defId: string) => {
+            const ok = engine?.campService.removeCampByDefId(defId) ?? false;
+            worldScreen?.sync();
+            return ok;
+        },
+        debugCampToggleMarkerAt: (col: number, row: number) => {
+            if (!engine) return false;
+            const t = engine.world?.grid.getTile(col, row);
+            if (!t) return false;
+            const markers = engine.inv.campMarkers;
+            if (markers.has(t.index)) markers.delete(t.index); else markers.add(t.index);
+            if (engine.world) engine.world.mapVersion += 1;
+            worldScreen?.sync();
+            return markers.has(t.index);
+        },
+        debugPlayerSleep: (inCampPanel = false) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const res = w.playerSleep(inCampPanel);
+            if (res.openedCamp) worldScreen?.publicCampOpen();
+            else worldScreen?.closePanelsForTransition();
+            worldScreen?.sync();
+            return res;
+        },
+        debugPlayerRest: (inCampPanel = false) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const res = w.playerRest(inCampPanel);
+            if (res.openedCamp) worldScreen?.publicCampOpen();
+            else worldScreen?.closePanelsForTransition();
+            worldScreen?.sync();
+            return res;
+        },
+        debugTryWake: () => { const r = engine?.world?.tryManualWake() ?? null; worldScreen?.sync(); return r; },
+        debugSetSleepQuality: (v: number | null) => { engine?.world?.setSleepQualityOverride(v); worldScreen?.sync(); return true; },
+        debugSetAsleepForTest: (v: boolean) => { const r = engine?.world?.setAsleep(v) ?? null; worldScreen?.sync(); return r; },
+        debugSetRestingForTest: (v: boolean) => { engine?.world?.setResting(v); worldScreen?.sync(); return true; },
+        debugSingleAutoTurnStep: () => {
+            const w = engine?.world;
+            if (!w) return null;
+            const r = w.stepAutoTurnOnce(Math.random);
+            worldScreen?.sync();
+            return { ...r, asleep: w.asleep, resting: w.resting, hoursSlept: w.hoursSlept, sleepDebt: w.sleepDebt, date: { ...engine!.date } };
+        },
+        debugStepAutoTurnWithRolls: (rolls: number[]) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const q = [...rolls];
+            const r = w.stepAutoTurnOnce(() => (q.length > 0 ? q.shift()! : 0.5));
+            worldScreen?.sync();
+            return { ...r, asleep: w.asleep, resting: w.resting, hoursSlept: w.hoursSlept, sleepDebt: w.sleepDebt, foodDebt: w.foodDebt, waterDebt: w.waterDebt, coreTemp: w.coreTemp, sleepQualityUsed: w.lastSleepQualityUsed, ap: w.movesLeft, activeConditions: [...engine!.conditions.keys()], date: { ...engine!.date } };
+        },
+        debugProbeEndTurnWithWeather: (hours: number, temp: number, bPrecip: boolean) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const wx = { ...(w.weather ?? {}), fTemp: temp, bPrecip } as NonNullable<typeof w.weather>;
+            w.playerEndTurnForProbe(hours, wx, Math.random);
+            worldScreen?.sync();
+            return { resting: w.resting, asleep: w.asleep, sleepDebt: w.sleepDebt, foodDebt: w.foodDebt, waterDebt: w.waterDebt, coreTemp: w.coreTemp, hoursSlept: w.hoursSlept };
+        },
+        debugSetVitalsForTest: (patch: { sleepDebt?: number; foodDebt?: number; waterDebt?: number; coreTemp?: number; blood?: number; immune?: number; pain?: number }) => {
+            if (!engine) return false;
+            if (patch.sleepDebt != null) engine.vitals.sleepDebt = patch.sleepDebt;
+            if (patch.foodDebt != null) engine.vitals.foodDebt = patch.foodDebt;
+            if (patch.waterDebt != null) engine.vitals.waterDebt = patch.waterDebt;
+            if (patch.coreTemp != null) engine.vitals.coreTemp = patch.coreTemp;
+            if (patch.blood != null) engine.vitals.blood = patch.blood;
+            if (patch.immune != null) engine.vitals.immune = patch.immune;
+            if (patch.pain != null) engine.vitals.pain = patch.pain;
+            engine.world?.onExternalConditionsChanged();
+            engine.world?.updateStatus();
+            worldScreen?.sync();
+            return true;
+        },
         worldCore: {
             visibleFromSample: (
                 sample: Record<string, [number, number, string]>,

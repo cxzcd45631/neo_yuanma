@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { DataHandler } from './data-handler';
 import type { EncounterEngine } from './game-state';
-import { textureOf } from './assets';
+import { rawTexture, textureOf } from './assets';
 import { ImgButton, type ButtonTextures } from './img-button';
 import { FlxTextSprite, type TextSpec } from './text';
 import { bodyStyle, point, tinyStyle, toLogical, Tooltip } from './ui-kit';
@@ -152,6 +152,7 @@ export class WorldMapScreen {
     private pressedButton: ImgButton | null = null;
     private messagePressed = false;
     private pressedMapTile: HexTile | null = null;
+    private pressedMapButton = 0;
     private messageFontBig = true;
     private messageSig = '';
     private mapSig = '';
@@ -183,6 +184,14 @@ export class WorldMapScreen {
         this.inventoryPanelObj = new InventoryPanel(canvas, dh, engine, this.tooltip, () => {
             // Image onReady callbacks only dirty `sig`; periodic world sync coalesces redraws.
         });
+        this.inventoryPanelObj.onCampContextCraft = (uid: number) => {
+            // GUIInventory.ContextCraft -> open craft panel and add item to 205.
+            this.inventoryPanelObj.close();
+            this.craftPanel.open();
+            this.engine.getCraftSession().addToIngredients(`uid:${uid}`);
+            this.craftPanel.refreshNow();
+            this.sync();
+        };
         this.craftPanel = new CraftingPanel(this.canvas, this.dh, this.engine, this.tooltip, () => {
             // Coalesced redraw via periodic world sync; actions also call craftPanel.sync().
         });
@@ -295,6 +304,16 @@ export class WorldMapScreen {
                         this.tileLayer.addChild(icon);
                         this.tileSprites.push(icon);
                     }
+                    if (this.engine.inv.campMarkers.has(tile.index)) {
+                        // FlxHexmap: ptIcon (x+65, y+22) then x += 5, y += bmpCamp.height - 9 (20-9=11).
+                        const campTex = rawTexture('IcoCamp.png', () => { this.world.mapVersion += 1; });
+                        if (campTex) {
+                            const icon = new Sprite(campTex);
+                            icon.position.set(tile.x + 70, tile.y + 33);
+                            this.tileLayer.addChild(icon);
+                            this.tileSprites.push(icon);
+                        }
+                    }
                 }
             }
         }
@@ -369,6 +388,10 @@ export class WorldMapScreen {
                         if (this.scavengePanel.isOpen) this.scavengePanel.close();
                         this.craftPanel.open();
                     }
+                    return;
+                }
+                if (def.key === 'camp') {
+                    this.toggleCampPanel();
                     return;
                 }
                 if (def.key === 'mainMap') {
@@ -556,12 +579,35 @@ export class WorldMapScreen {
             w.toggleSpy();
             this.buttons.get('spy')?.setStatus('normal');
         } else if (key === 'sleep') {
-            w.logUnimplemented('营地/睡眠界面 (btnSleep)');
+            // PlayState.PlayerSleep: first click on map (GAMEREADY) opens Camp panel; click inside camp sleeps.
+            const inCamp = this.inventoryPanelObj.panelMode === 'camp';
+            if (!w.asleep && !inCamp) {
+                this.toggleCampPanel(true);
+            } else {
+                this.closePanelsForTransition();
+                const res = w.playerSleep(true);
+                if (res.openedCamp) this.toggleCampPanel(true);
+                this.sync();
+            }
+            this.buttons.get('sleep')?.setOn(false);
             this.buttons.get('sleep')?.setStatus('normal');
         } else if (key === 'wake') {
+            w.tryManualWake();
+            this.buttons.get('wake')?.setOn(false);
             this.buttons.get('wake')?.setStatus('normal');
+            this.sync();
         } else if (key === 'rest') {
-            w.logUnimplemented('休息机制 (btnRest)');
+            // PlayState.PlayerRest: first click on map opens Camp panel; click inside camp rests.
+            const inCamp = this.inventoryPanelObj.panelMode === 'camp';
+            if (!w.resting && !inCamp) {
+                this.toggleCampPanel(true);
+                this.buttons.get('rest')?.setOn(false);
+            } else {
+                this.closePanelsForTransition();
+                const res = w.playerRest(true);
+                if (res.openedCamp) this.toggleCampPanel(true);
+                this.sync();
+            }
             this.buttons.get('rest')?.setStatus('normal');
         } else if (key === 'scavenge') {
             // PlayState.PlayerScavenge: gated by bScavenge (AP>0, site pool non-empty, arms not crippled).
@@ -571,6 +617,34 @@ export class WorldMapScreen {
             }
             this.buttons.get('scavenge')?.setStatus('normal');
         }
+    }
+
+    openCampPanel(): void {
+        this.toggleCampPanel(true);
+    }
+
+    closeCampPanel(): void {
+        if (this.inventoryPanelObj.panelMode === 'camp') this.inventoryPanelObj.close();
+    }
+
+    closePanelsForTransition(): void {
+        this.inventoryPanelObj.close();
+        this.craftPanel.close();
+        if (this.scavengePanel.isOpen) this.scavengePanel.close();
+        this.tooltip.hide();
+    }
+
+    private toggleCampPanel(forceOpen = false): void {
+        if (this.inventoryPanelObj.panelMode === 'camp' && !forceOpen) {
+            this.inventoryPanelObj.close();
+        } else {
+            this.craftPanel.close();
+            if (this.scavengePanel.isOpen) this.scavengePanel.close();
+            this.inventoryPanelObj.open('camp');
+            this.buttons.get('camp')?.setOn(true);
+        }
+        this.tooltip.hide();
+        this.sync();
     }
 
     // ---------- input ----------
@@ -640,6 +714,7 @@ export class WorldMapScreen {
             }
             const tile = this.hexAtScreen(pt.x, pt.y);
             this.pressedMapTile = tile;
+            this.pressedMapButton = ev.button;
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
             const pt = toLogical(this.canvas, ev);
@@ -672,12 +747,21 @@ export class WorldMapScreen {
             if (this.pressedMapTile) {
                 const pressed = this.pressedMapTile;
                 this.pressedMapTile = null;
-                if (this.isMapArea(pt.x, pt.y)) {
+                if (this.isMapArea(pt.x, pt.y) && !this.world.asleep) {
                     const tile = this.hexAtScreen(pt.x, pt.y) ?? pressed;
-                    if (this.world.spyMode) this.world.spyClick(tile);
-                    else {
-                        const res = this.world.movePlayer(tile);
-                        if (res.result === 'show-items') this.inventoryPanelObj.open('items');
+                    if (this.pressedMapButton === 2) {
+                        // ToggleCampIcon (context menu single action 营地标志).
+                        const inv = this.engine.inv;
+                        if (inv.campMarkers.has(tile.index)) inv.campMarkers.delete(tile.index);
+                        else inv.campMarkers.add(tile.index);
+                        this.world.mapVersion += 1;
+                        this.world.emitMessageFromSession(inv.campMarkers.has(tile.index) ? '已标记营地标志。' : '已取消营地标志。');
+                    } else if (this.pressedMapButton === 0) {
+                        if (this.world.spyMode) this.world.spyClick(tile);
+                        else {
+                            const res = this.world.movePlayer(tile);
+                            if (res.result === 'show-items') this.inventoryPanelObj.open('items');
+                        }
                     }
                 }
             }
@@ -730,6 +814,12 @@ export class WorldMapScreen {
                     this.inventoryPanelObj.open('health');
                     return;
                 }
+                if (ev.code === 'KeyR') {
+                    ev.preventDefault();
+                    this.craftPanel.close();
+                    this.inventoryPanelObj.open('camp');
+                    return;
+                }
                 return;
             }
             if (invOpen) {
@@ -758,6 +848,12 @@ export class WorldMapScreen {
                     this.inventoryPanelObj.close();
                     return;
                 }
+                if (ev.code === 'KeyR') {
+                    ev.preventDefault();
+                    if (this.inventoryPanelObj.panelMode === 'camp') this.inventoryPanelObj.close();
+                    else this.inventoryPanelObj.open('camp');
+                    return;
+                }
                 return;
             }
             if (ev.code === 'Space') {
@@ -776,6 +872,9 @@ export class WorldMapScreen {
                 ev.preventDefault();
                 // PlayState justReleased("E"): btnScavenge alive -> PlayerScavenge; else btnEncounter (unimplemented).
                 if (this.world.canScavenge) this.scavengePanel.openFromMap();
+            } else if (ev.code === 'KeyR') {
+                ev.preventDefault();
+                this.toggleCampPanel();
             } else if (ev.key === 'Escape') {
                 ev.preventDefault();
                 this.inventoryPanelObj.close();
@@ -1030,7 +1129,8 @@ export class WorldMapScreen {
         const craftOpen = this.craftPanel.isOpen;
         const invOpen = invMode !== 'none' || craftOpen;
         const scavOpen = this.scavengePanel.isOpen;
-        const canAct = !w.blocked && !invOpen && !scavOpen;
+        const canAct = !w.blocked && !invOpen && !scavOpen && !w.asleep;
+        const campOpen = invMode === 'camp';
         const setVis = (key: string, visible: boolean) => {
             const btn = this.buttons.get(key);
             if (btn) btn.visible = visible && canAct;
@@ -1044,13 +1144,27 @@ export class WorldMapScreen {
         setVis('spy', w.movesLeft > 0);
         setVis('hide', w.movesLeft > 0 || w.hasCondition(120) || w.hasCondition(121));
         setVis('wait', true);
-        setVis('sleep', w.sleepDebt > 16);
+        setVis('sleep', w.sleepButtonHint);
         setVis('wake', false);
-        const bRest = w.pain + w.blood + w.immune < 3;
+        const bRest = w.restButtonHint;
         setVis('rest', bRest);
         setVis('scavenge', w.canScavenge);
         // Screen buttons stay visible in Mode(INVENTORY) / UpdateScreens(normal)
         // except btnEncounter which is killed in STATE_NORMAL.
+        // In camp panel grpCampLayer revives btnSleep/btnRest selectively by bSleep/bRest (PANEL_CAMP).
+        if (campOpen && !w.blocked && this.engine.alive) {
+            const sBtn = this.buttons.get('sleep')!;
+            sBtn.visible = w.sleepButtonHint;
+            sBtn.place(0, 270);
+            const rBtn = this.buttons.get('rest')!;
+            rBtn.visible = bRest;
+            rBtn.place(0, 290);
+        }
+        if (w.asleep && invMode === 'none' && !craftOpen && !scavOpen) {
+            const wakeBtn = this.buttons.get('wake')!;
+            wakeBtn.visible = true;
+            wakeBtn.place(0, 270);
+        }
         for (const def of SCREEN_BUTTONS) {
             const btn = this.buttons.get(def.key);
             if (!btn) continue;
@@ -1084,6 +1198,7 @@ export class WorldMapScreen {
         if (!invOpen) {
             for (const key of ['map', 'skills', 'craft', 'camp', 'vehicle']) this.buttons.get(key)?.setOn(false);
         }
+        this.buttons.get('camp')?.setOn(campOpen);
         for (const b of this.buttons.values()) {
             if (b.status === 'down') b.setStatus('normal');
         }
@@ -1182,6 +1297,9 @@ export class WorldMapScreen {
     debugScavengeSetNow(ms: number | null): void {
         this.scavengePanel.session.nowMsOverride = ms;
     }
+
+    publicCampOpen(): void { this.openCampPanel(); }
+    publicCampClose(): void { this.closeCampPanel(); }
 
     craftPanelPublic(): CraftingPanel {
         return this.craftPanel;
@@ -1338,6 +1456,12 @@ export class WorldMapScreen {
                 coreTemp: w.coreTemp,
                 encumberance: w.encumberance,
                 spyMode: w.spyMode,
+                asleep: w.asleep,
+                resting: w.resting,
+                hoursSlept: w.hoursSlept,
+                dmRunning: w.dmRunning,
+                sleepQuality: w.stats.stats.fSleepQuality,
+                lastRestStopReason: w.lastRestStopReason,
                 equipment: this.engine.equipment.map((e) => ({ ...e })),
             },
             current: tileBrief(cur),
@@ -1382,6 +1506,17 @@ export class WorldMapScreen {
             tooltip: this.tooltip.snapshot(),
             inventoryUI: this.inventoryPanelObj.snapshot(),
             craftUI: this.craftPanel.snapshot(),
+            camp: {
+                active: this.engine.campService.activeCampStats(),
+                bars: this.engine.campService.campBars(),
+                tileCampUids: this.engine.campService.tileCampUids(cur.index),
+                availCampUids: this.engine.inv.availCampContainer(false)?.contents ?? [],
+                markers: [...this.engine.inv.campMarkers],
+                currentHexMarked: this.engine.inv.campMarkers.has(cur.index),
+                rememberedIndices: [...(this.engine.inv.campKnownIndices.get(cur.index) ?? [])],
+                bRestHint: w.restButtonHint,
+                bSleepHint: w.sleepButtonHint,
+            },
             scavengeUI: this.scavengePanel.snapshot(),
             canScavenge: w.canScavenge,
             tileScavenge: Object.fromEntries(

@@ -524,9 +524,6 @@ export class ItemUseSystem {
         }
         const res = this.inv.moveToSlot(sourceUid, woundId);
         if (!res.ok) return res;
-        if (item.def.possessConditions.length > 0) {
-            this.host.noteMedicalUnsupported(`伤口装备 ${item.def.name} 的 possessConditions 仅部分处理`);
-        }
         return { ...res, woundId };
     }
 

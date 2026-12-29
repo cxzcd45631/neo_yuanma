@@ -37,6 +37,12 @@ export type ItemDef = {
     chargeProfileIds: number[];
     degrades: boolean;
     ignoreSubGroupWhenStacking: boolean;
+    dischargeTime?: boolean;
+    dischargeHex?: boolean;
+    dischargeEquip?: boolean;
+    // camptypes.xml base modifiers in condition-394 field order:
+    // [m_fSleepAwareness, m_fVisibility, WetTempAdjustMod, m_fHealPerHourMod, fSleepQuality].
+    campBaseMods?: number[];
 };
 
 export type ResponseRule = {
@@ -80,6 +86,7 @@ export type EncounterRow = {
 export type TreasureEntry = { id: string; chance: number; amountMin: number; amountMax: number };
 export type TreasureGroupData = {
     name: string;
+    aTreasures?: string;
     groups: TreasureEntry[][];
     bNested: boolean;
     bSuppress: boolean;
@@ -578,6 +585,7 @@ export function buildGameData(dh: DataHandler): GameData {
     for (const row of rows('treasuretable')) {
         treasures.set(row.id, {
             name: row.strName ?? '',
+            aTreasures: row.aTreasures ?? '',
             groups: parseTreasureGroups(row.aTreasures),
             bNested: row.bNested === '1',
             bSuppress: row.bSuppress === '1',
@@ -603,6 +611,13 @@ export function buildGameData(dh: DataHandler): GameData {
                 imageNames,
                 capacities: parseCapacities(row.aCapacities),
                 treasureId: Number(row.nTreasureID ?? 0) || 0,
+                campBaseMods: [
+                    Number(row.m_fAlertness ?? 0) || 0,
+                    Number(row.m_fVisibility ?? 0) || 0,
+                    Number(row.WetTempAdjustMod ?? 0) || 0,
+                    Number(row.m_fHealPerHourMod ?? 0) || 0,
+                    Number(row.fSleepQuality ?? 0) || 0,
+                ],
             });
         }
     }
@@ -633,6 +648,12 @@ export function buildGameData(dh: DataHandler): GameData {
             perHex: Number(row.fPerHex ?? 0) || 0,
             degrade: row.bDegrade === '1',
         });
+    }
+    // Item.Initialize (src/Item.as:138-157) sets discharge flags from charge profile rates.
+    for (const it of items.values()) {
+        it.dischargeTime = it.chargeProfileIds.some((id) => (chargeProfiles.get(id)?.perHour ?? 0) !== 0);
+        it.dischargeHex = it.chargeProfileIds.some((id) => (chargeProfiles.get(id)?.perHex ?? 0) !== 0);
+        it.dischargeEquip = it.chargeProfileIds.some((id) => (chargeProfiles.get(id)?.perHourEquipped ?? 0) !== 0);
     }
     const headlines = rows('headlines')
         .sort((a, b) => Number(a.id) - Number(b.id))

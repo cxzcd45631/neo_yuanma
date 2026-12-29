@@ -114,6 +114,8 @@ export type WoundHost = {
     onOwnerUpdateStatus?(): void;
     getDefDmgMult?(): number;
     equipDegradeInSlot?(slotIndex: number, amount: number): void;
+    onWoundConditionCross?(): void;
+    onPlayerWounded?(): void;
 };
 
 function clamp01(v: number): number {
@@ -402,6 +404,7 @@ export class WoundSystem {
             this.host.addCondition(145);
         }
         this.host.onWoundsChanged();
+        this.host.onPlayerWounded?.();
         return w;
     }
 
@@ -432,6 +435,7 @@ export class WoundSystem {
                 }
                 const condId = Math.abs(cond);
                 if (added) {
+                    this.host.onWoundConditionCross?.();
                     this.host.addCondition(condId);
                     const desc = this.host.getConditionDesc(condId);
                     if (desc && desc !== 'fatal-marker') {

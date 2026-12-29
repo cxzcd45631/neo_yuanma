@@ -307,6 +307,7 @@ export class ScavengeSession {
         }
         for (const id of removeIds) {
             if (!id.includes('.')) continue;
+            if (id.startsWith('12.') && this.engine.campService.removeCampByDefId(id, undefined, this.rng)) continue;
             removeOneByDef(id);
         }
 
@@ -351,7 +352,26 @@ export class ScavengeSession {
             }
             const ground = this.inv.groundContainer(hexKey, true);
             if (ground && units.length > 0) {
-                const res = this.inv.placeManyAuto(ground.uid, units, { allowSub: true });
+                // UpdateEncounterItems lines 3473-3482: group 12 camps go into camp list / avail camp slot,
+                // other items into ground; camp overflow when nCampItems reached cannot enter ground format 6.
+                const nonCampUnits: number[] = [];
+                for (const u of units) {
+                    const inst = this.inv.items.get(u);
+                    if (!inst) continue;
+                    if (inst.def.group === 12) {
+                        if (this.engine.campService.tryPlaceFoundCamp(u, undefined, this.rng)) {
+                            rewards.push({ uid: u, id: inst.defId, name: inst.def.name });
+                            placedRewardUids.push(u);
+                        } else {
+                            this.inv.markUnplaced(u);
+                            this.message(`营地数量已达上限，未能安置 ${inst.def.name}。`, 0xffc600);
+                            this.noteWorld(`搜寻奖励露营地 ${inst.def.name}(uid=${u}) 超过地块营地数上限且格式不能入地面，已保留在未放置列表`);
+                        }
+                    } else {
+                        nonCampUnits.push(u);
+                    }
+                }
+                const res = this.inv.placeManyAuto(ground.uid, nonCampUnits, { allowSub: true });
                 for (const uid of res.placed) {
                     const inst = this.inv.items.get(uid);
                     if (inst) rewards.push({ uid, id: inst.defId, name: inst.def.name });
@@ -514,6 +534,7 @@ export class ScavengeSession {
                     minLightLevel: this.world.stats.stats.fMinLightLevel,
                     dmcCoeff: this.world.dmcCoefficient(this.world.currentHex),
                     campItemsOnTile: this.world.currentHex.type.campItems,
+                    campCountOnTile: this.engine.campService.campCountOnHex(this.world.currentHex.index),
                     nowMs: this.now(),
                     lastRewardMs: this.rewardClockMs,
                     roll: this.rng,

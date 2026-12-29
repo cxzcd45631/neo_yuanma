@@ -386,7 +386,8 @@ export type ScavengeRollCtx = ScavengeRuleCtx & {
     lightLevel: number;
     minLightLevel: number;
     dmcCoeff: number;
-    campItemsOnTile: number; // tile.nCampItems (for camp-found text rule)
+    campItemsOnTile: number; // hextype nCampItems (max camp sites on hex)
+    campCountOnTile?: number; // current m_vCampItems.length
     nowMs: number;
     lastRewardMs: number;
     roll: () => number;
@@ -474,14 +475,13 @@ export function computeScavengeRollOutcome(data: GameData, enc: EncounterRow, pr
     if (treasureGeneratedNow && treasureCount > 0) {
         desc = '你发现了一些东西！';
         if (treasureCount > 1) desc += '\n(查看物品菜单去看看它是什么)';
-        // Camp discovery line 578-583: record separately; session marks camp storage unimplemented.
+        // Encounter.as lines 576-583: group 12 item and m_vCampItems.length < nCampItems.
         let hasCampGroupItem = false;
         for (const uid of treasureRoots) {
             if (ctx.rootGroupOf(uid) === 12) { hasCampGroupItem = true; break; }
         }
-        if (hasCampGroupItem) {
-            // Do NOT claim a camp was added: camps UI/conditions are not ported.
-            desc += '\n\n[发现露营地物品：营地栏/营地条件未移植，物品已放到地面]';
+        if (hasCampGroupItem && (ctx.campCountOnTile ?? 0) < ctx.campItemsOnTile) {
+            desc += '\n\n你找到了一个露营地！';
         }
     } else {
         // Note: for accident clones m_vTreasure.length is 0 here, so "这次什么也没找到" is appended

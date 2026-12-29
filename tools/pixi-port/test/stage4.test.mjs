@@ -566,8 +566,11 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
     assert.equal(w.player.waterDebt, 3.5);
 
     // Cold exposure in the deterministic seeded weather drops coreTemp below
-    // the 68.1F threshold (condition 10 体温过低) at hour 20 (initial ground
-    // loot rolls shift the deterministic weather stream); encounter trigger
+    // the threshold (condition 10 体温过低) at hour 19. Stage 9 implements
+    // original EndDMTurn TimeDegrade before EncounterCheck (GUIInventory/PlayState
+    // order: lines 1468-1496), so ground item decay replacements consume RNG and
+    // shift the deterministic weather/trigger stream from hour 20 to hour 19;
+    // encounter trigger
     // 123「体温开始过低」then matches encounter 1072「低温车」. The port blocks
     // that world encounter instead of faking its settlement.
     for (let h = 9; h < 22; h++) {
@@ -576,7 +579,7 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
         if (current.world.blocked) break;
     }
     w = current.world;
-    assert.deepEqual(w.date, { year: 2064, month: 9, day: 14, hour: 20 });
+    assert.deepEqual(w.date, { year: 2064, month: 9, day: 14, hour: 19 });
     assert.equal(w.timeOfDay, 4);
     assert.equal(w.timeLabel, '黄昏');
     assert.equal(w.sheet, 'HexSheetSummerDusk.png');

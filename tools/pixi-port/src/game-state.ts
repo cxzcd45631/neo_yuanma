@@ -14,9 +14,11 @@ import {
 import type { SkillSelection } from './new-game';
 import { WorldSession, type MoveResult } from './world-session';
 import { computePlayerStats, hexDistance, type WorldHost, type WorldMessage } from './world-core';
-import { InventorySystem, type ItemInstance, type InventoryHost } from './inventory';
-import { WoundSystem } from './wounds';
-import { generateTreasureLoot, applyToolWearAndDischarge, spawnFullItem } from './loot';
+import { GUIFIT_CAN_SOCKET, GUIFIT_CAN_SOCKET_SWAP, INV_SLOT_ORDER, InventorySystem, type ItemInstance, type InventoryHost } from './inventory';
+import { WOUND_SLOT_IDS, WoundSystem } from './wounds';
+import { generateTreasureLoot, applyToolWearAndDischarge, chargeSupplyForInstance, dischargeInstance, isChargedProfiles, spawnFullItem } from './loot';
+import { CampService, type CampHost, type CampHexRef } from './camps';
+import type { HexTile } from './world-core';
 import { CraftSession, type CraftHost } from './crafting';
 import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, type UseOutcome, type DressOutcome } from './medical';
 
@@ -75,6 +77,7 @@ export class EncounterEngine {
     readonly wounds: WoundSystem;
     readonly condEngine: CreatureConditionEngine;
     readonly itemUse: ItemUseSystem;
+    readonly campService: CampService;
     readonly vitals = { blood: 1, immune: 1, pain: 1, coreTemp: 98.6, foodDebt: 0, waterDebt: 0, sleepDebt: 0 };
     readonly vitalsBase = { blood: 1, immune: 1, pain: 1 }; // m_fBloodLeftBase / m_fImmuneLeftBase / m_fPainLeftBase
     alive = true;
@@ -120,6 +123,22 @@ export class EncounterEngine {
             noteUnsupported: (text) => (this.world ? this.noteWorldUnsupported(text) : this.noteUnsupported(text)),
             onInventoryChanged: () => this.onInventoryChanged(),
             onWoundSlotEquipChange: (slotIndex, item, add) => this.applyWoundItemEquipConditions(slotIndex, item, add),
+            gameNowMs: () => this.gameNowMs(),
+            conditionDef: (id) => this.data.conditions.get(id),
+            isCharged: (uid, uses, hours, hexes) => {
+                const it = this.inv.items.get(uid);
+                if (!it) return false;
+                return isChargedProfiles(this.data, it.def.chargeProfileIds, chargeSupplyForInstance(this.inv, uid), uses, hours, hexes);
+            },
+            currentHexMapIndex: () => (this.world ? this.world.currentHex.index : null),
+            setCampConditionFlag: (active) => {
+                // ItemCamp.Condition is a custom PlayerCondition with m_nID=394 (fDuration=0, 5 custom modifiers).
+                if (active) this.conditions.set(394, 1);
+                else if (this.conditions.has(394)) {
+                    this.conditions.delete(394);
+                    this.conditionStartMs.delete(394);
+                }
+            },
         };
         this.inv = new InventorySystem((id) => this.data.items.get(id), invHost);
         this.condEngine = new CreatureConditionEngine(
@@ -151,8 +170,16 @@ export class EncounterEngine {
             },
             isConditionFatal: (id) => this.data.conditions.get(id)?.fatal ?? false,
             getHealPerHour: () => {
-                const st = computePlayerStats(this.data, this.conditions).stats;
+                const st = computePlayerStats(this.data, this.conditions, this.activeCampExtraMods()).stats;
                 return st.m_fHealPerHour + st.m_fHealPerHourMod;
+            },
+            onWoundConditionCross: () => {
+                // GUIInventoryWound EndTurn threshold cross: m_sprOwner.Resting = false (line 504).
+                if (this.world?.resting) this.world.setResting(false);
+            },
+            onPlayerWounded: () => {
+                // Creature.CauseWound: sleeping creature is ForceAwake() after Damage (lines 897-900).
+                if (this.world?.asleep) this.world.forceAwake(Math.random);
             },
             getBlood: () => this.vitals.blood,
             setBlood: (v) => { this.vitals.blood = v; },
@@ -173,6 +200,7 @@ export class EncounterEngine {
             onOwnerUpdateStatus: () => { if (this.world) this.world.updateStatus(); },
             equipDegradeInSlot: (slotIndex, amount) => this.equipDegradeInSlotForArmor(slotIndex, amount),
         });
+        this.campService = new CampService(this.data, this.inv, this.createCampHost());
         this.itemUse = new ItemUseSystem(this.data, this.inv, this.wounds, {
             aliveFlag: () => this.alive,
             captureMedicalState: () => this.captureMedicalState(),
@@ -405,6 +433,300 @@ export class EncounterEngine {
         this.wounds.applyConditionFieldEffects(id, sign);
     }
 
+    // ---- Stage 9 camp / rest / time-degradation WorldHost hooks ----
+    private campHexRef(t?: HexTile): CampHexRef {
+        const tile = t ?? this.world?.currentHex;
+        if (tile) return { index: tile.index, col: tile.col, row: tile.row, defaultCampId: tile.type.defaultCampId, campItemsMax: tile.type.campItems };
+        return { index: 0, col: this.hex.x, row: this.hex.y, defaultCampId: 517, campItemsMax: 5 };
+    }
+
+    private createCampHost(): CampHost {
+        return {
+            currentHex: () => this.campHexRef(),
+            addCondition: (id, rng) => this.addCondition(id, { rng }),
+            removeCondition: (id, rng) => this.removeCondition(id, { rng }),
+            hasCondition: (id) => (this.conditions.get(id) ?? 0) > 0,
+            message: (text, color) => this.message(text, color),
+            noteUnsupported: (text) => (this.world ? this.noteWorldUnsupported(text) : this.noteUnsupported(text)),
+            onCampChanged: () => { if (this.world) this.world.mapVersion += 1; },
+        };
+    }
+
+    activeCampExtraMods(): { field: string; value: number }[] {
+        // ItemCamp.Condition custom PlayerCondition fields applied to player Creature.
+        const camp = this.inv.topItemInSlot(208);
+        if (!camp?.camp) return [];
+        const fields = ['m_fSleepAwareness', 'm_fVisibility', 'WetTempAdjustMod', 'm_fHealPerHourMod', 'fSleepQuality'];
+        return fields.map((field, i) => ({ field, value: camp.camp!.conditionModifiers[i] ?? 0 }));
+    }
+
+    worldAddCondition(id: number, rng?: () => number): void {
+        this.addCondition(id, { rng });
+    }
+
+    worldRemoveCondition(id: number, rng?: () => number): void {
+        this.removeCondition(id, { rng });
+    }
+
+    updateCampItems(): void {
+        if (this.world) this.campService.updateCampItems(this.campHexRef());
+    }
+
+    onHexMovedCraftClear(): void {
+        if (this.craftSession) this.craftSession.closePanel();
+        if (this.world) this.world.mapVersion += 1;
+    }
+
+    private equipDegradeTree(uid: number, hours: number): void {
+        const item = this.inv.items.get(uid);
+        if (!item) return;
+        for (const cu of [...item.components]) this.equipDegradeTree(cu, hours);
+        let nd = item.durability - item.def.degradePerEquipHour * hours;
+        if (!Number.isFinite(nd)) nd = 1;
+        if (nd <= 0) nd = 0;
+        item.durability = nd;
+    }
+
+    // ItemInstance.TimeDegrade (src/ItemInstance.as:984-1036) using m_objLastDegradeDate deltas.
+    private timeDegradeTree(uid: number, nowMs: number, rng: () => number): void {
+        const item = this.inv.items.get(uid);
+        if (!item) return;
+        for (const childUid of [...item.contents].reverse()) {
+            this.timeDegradeTree(childUid, nowMs, rng);
+            const child = this.inv.items.get(childUid);
+            if (child && child.durability <= 0) this.replaceDegradedWorld(childUid, 0, false, rng);
+        }
+        for (const compUid of [...item.components].reverse()) this.timeDegradeTree(compUid, nowMs, rng);
+        const self = this.inv.items.get(uid);
+        if (!self) return;
+        if (self.lastDegradeMs == null) {
+            self.lastDegradeMs = nowMs;
+            return;
+        }
+        const elapsed = (nowMs - self.lastDegradeMs) / 3600000;
+        let nd = self.durability - self.def.degradePerHour * elapsed;
+        if (!Number.isFinite(nd)) nd = 1;
+        if (nd <= 0) nd = 0;
+        self.durability = nd;
+        if (self.def.chargeProfileIds.length > 0) {
+            if (elapsed !== 0) {
+                dischargeInstance(this.data, this.inv, uid, 0, elapsed, 0, self.equipped, (m) => this.noteWorldUnsupported(m));
+            }
+        }
+        if (this.inv.items.has(uid)) self.lastDegradeMs = nowMs;
+    }
+
+    // GUIInventory.AddItemToSlot (lines 2093-2134): socket if possible, else default into
+    // slot's socketed container (ground 93.4 for slot 200, active ItemCamp for slot 208).
+    private addItemToSlotLike(uid: number, slotIndex: number, hexKey: string): boolean {
+        if (!this.inv.items.has(uid)) return false;
+        if (slotIndex === 200) {
+            const g = this.inv.groundContainer(hexKey, true)!;
+            return this.inv.moveToContainer(uid, g.uid, { auto: true }).ok;
+        }
+        const fit = this.inv.fitSocketSlot(uid, slotIndex);
+        if (fit.result === GUIFIT_CAN_SOCKET || fit.result === GUIFIT_CAN_SOCKET_SWAP) {
+            if (this.inv.moveToSlot(uid, slotIndex).ok) return true;
+        }
+        const top = this.inv.topItemInSlot(slotIndex);
+        if (top && top.uid !== uid) return this.inv.moveToContainer(uid, top.uid, { auto: true }).ok;
+        return false;
+    }
+
+    // ItemInstance.ReplaceDegradedItem + GetDegradedItems (lines 1038-1148): treasure at
+    // degradeTreasureIds[index] plus existing contents (moved, never cloned away), surviving
+    // components and re-degraded broken components. Old slot first, then DropItem ground/camp overflow.
+    replaceDegradedWorld(uid: number, degradeIndex: number, propFlag: boolean, rng: () => number): boolean {
+        void propFlag;
+        const item = this.inv.items.get(uid);
+        if (!item) return false;
+        const hexKey = this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey();
+        const oldParentUid = item.parentUid;
+        let panelSlot: number | null = item.slotIndex;
+        if (panelSlot == null && item.parentUid != null) panelSlot = this.inv.effectivePlayerSlot(item.parentUid);
+
+        const childUids = [...item.contents];
+        for (const cu of childUids) this.inv.unsocketToLoose(cu);
+
+        const compItems: number[] = [];
+        for (const cu of [...item.components]) {
+            const comp = this.inv.items.get(cu);
+            if (!comp) continue;
+            this.inv.detachComponent(cu);
+            if (comp.durability > 0) {
+                compItems.push(cu); // preserve surviving component identity
+            } else {
+                const loot = generateTreasureLoot(this.data, this.inv, comp.def.degradeTreasureIds[degradeIndex] ?? 0, {
+                    roll: rng,
+                    onUnsupported: (m) => this.noteWorldUnsupported(m),
+                });
+                compItems.push(...loot.allTopUids);
+                this.inv.consumeInstance(cu);
+            }
+        }
+
+        const loot = generateTreasureLoot(this.data, this.inv, item.def.degradeTreasureIds[degradeIndex] ?? 0, {
+            roll: rng,
+            onUnsupported: (m) => this.noteWorldUnsupported(m),
+        });
+        if (item.slotIndex != null) this.inv.unsocketToLoose(uid);
+        this.inv.consumeInstance(uid);
+
+        const replacements = [...loot.allTopUids, ...childUids, ...compItems];
+        for (const ru of replacements) {
+            if (!this.inv.items.has(ru)) continue;
+            let placed = false;
+            if (panelSlot != null) placed = this.addItemToSlotLike(ru, panelSlot, hexKey);
+            if (!placed && oldParentUid != null && this.inv.items.has(oldParentUid)) {
+                placed = this.inv.moveToContainer(ru, oldParentUid, { auto: true }).ok;
+            }
+            if (!placed) {
+                const r = this.campService.dropItemOverflowChain(ru, this.campHexRef());
+                if (!r.ok) this.noteWorldUnsupported(`损坏替换物 uid=${ru} 无法放入地面或营地，已保留在未放置列表`);
+            }
+        }
+        return true;
+    }
+
+    // Full snapshot of mutable world/medical/inventory/wound state for isolated probes.
+    captureWorldForProbe() {
+        return {
+            inv: this.inv.captureState(),
+            med: this.captureMedicalState(),
+            wounds: this.wounds.captureState(),
+            date: { ...this.date },
+            world: this.world ? {
+                movesLeft: this.world.movesLeft,
+                reserveRemaining: this.world.reserveRemaining,
+                asleep: this.world.asleep,
+                hoursSlept: this.world.hoursSlept,
+                resting: this.world.resting,
+                floatyText: this.world.floatyText,
+                detectionLevel: this.world.detectionLevel,
+                sleepQualityOverride: this.world.sleepQualityOverride,
+                sleepQualityManual: (this.world as unknown as { sleepQualityManual: unknown }).sleepQualityManual ? JSON.parse(JSON.stringify((this.world as unknown as { sleepQualityManual: unknown }).sleepQualityManual)) : null,
+                turns: this.world.turns,
+                weather: this.world.weather ? { ...this.world.weather } : null,
+            } : null,
+        };
+    }
+
+    restoreWorldForProbe(snap: ReturnType<EncounterEngine['captureWorldForProbe']>): void {
+        this.inv.restoreState(snap.inv);
+        this.restoreMedicalState(snap.med);
+        this.wounds.restoreState(snap.wounds);
+        Object.assign(this.date, snap.date);
+        if (this.world && snap.world) {
+            Object.assign(this.world, {
+                movesLeft: snap.world.movesLeft,
+                reserveRemaining: snap.world.reserveRemaining,
+                turns: snap.world.turns,
+                weather: snap.world.weather ? { ...snap.world.weather } : null,
+            });
+            (this.world as unknown as { sleepQualityManual: unknown }).sleepQualityManual = snap.world.sleepQualityManual ? JSON.parse(JSON.stringify(snap.world.sleepQualityManual)) : null;
+            this.world.restoreSleepFlags(snap.world);
+            this.world.detectionLevel = snap.world.detectionLevel;
+            this.world.setSleepQualityOverride(snap.world.sleepQualityOverride);
+            this.world.onExternalConditionsChanged();
+            this.world.updateStatus();
+        }
+    }
+
+    canStageItemInCraft(uid: number): boolean {
+        return this.getCraftSession().buildPoolCandidates().some((c) => c.uid === uid);
+    }
+
+    timeDegradeForProbe(uid: number, nowMs: number, rng: () => number = Math.random): number {
+        this.timeDegradeTree(uid, nowMs, rng);
+        return this.inv.items.get(uid)?.durability ?? 0;
+    }
+
+    // Creature.EndTurn lines 1028-1046: GetItems(true,true,false,true) top-level socketed items.
+    onCreatureEquipAndTimeDegrade(hours: number, nowMs: number, rng: () => number): void {
+        const roots: number[] = [];
+        const seen = new Set<number>();
+        for (const slotIndex of [...INV_SLOT_ORDER, ...WOUND_SLOT_IDS]) {
+            for (const uid of this.inv.slotItems(slotIndex)) {
+                if (!seen.has(uid)) { seen.add(uid); roots.push(uid); }
+            }
+        }
+        let changedAny = false;
+        for (const uid of roots) {
+            const item = this.inv.items.get(uid);
+            if (!item) continue;
+            if (item.durability <= 0) {
+                const prop82 = item.def.properties.includes(82);
+                this.replaceDegradedWorld(uid, 1, prop82, rng);
+                changedAny = true;
+            } else {
+                this.equipDegradeTree(uid, hours);
+                const prop83 = item.durability <= 0 && item.def.properties.includes(83);
+                this.timeDegradeTree(uid, nowMs, rng);
+                const after = this.inv.items.get(uid);
+                if (after && after.durability <= 0) {
+                    this.replaceDegradedWorld(uid, 0, prop83, rng);
+                    changedAny = true;
+                }
+                changedAny = true;
+            }
+        }
+        if (changedAny) {
+            // Possess conditions may have changed from replaced items.
+            this.inv.syncPossessConditions();
+            this.onInventoryChanged();
+        }
+    }
+
+    // EndDMTurn lines 1456-1475: visible hexes' ground contents + m_vCampItems contents.
+    onEndDMTurnTimeDegrade(): void {
+        if (!this.world) return;
+        const nowMs = this.gameNowMs();
+        const uids: number[] = [];
+        const seen = new Set<number>();
+        for (const tile of this.world.visibleTiles) {
+            const key = `${tile.col},${tile.row}`;
+            const ground = this.inv.groundContainer(key, false);
+            if (ground && ground.contents.length > 0) {
+                for (const cu of ground.contents) if (!seen.has(cu)) { seen.add(cu); uids.push(cu); }
+            }
+            for (const campUid of this.inv.tileCamps.get(tile.index) ?? []) {
+                const camp = this.inv.items.get(campUid);
+                if (!camp) continue;
+                for (const cu of camp.contents) if (!seen.has(cu)) { seen.add(cu); uids.push(cu); }
+            }
+        }
+        for (const uid of uids) {
+            const item = this.inv.items.get(uid);
+            if (!item) continue;
+            this.timeDegradeTree(uid, nowMs, Math.random);
+            const after = this.inv.items.get(uid);
+            if (after && after.durability <= 0) this.replaceDegradedWorld(uid, 0, false, Math.random);
+        }
+        this.inv.syncPossessConditions();
+        if (this.craftSession?.open) this.craftSession.checkRecipe();
+    }
+
+    // AlignPlayerToHex lines 2147-2160: ground + all camp contents on current hex TimeDegrade.
+    onMoveTimeDegrade(): void {
+        if (!this.world) return;
+        const nowMs = this.gameNowMs();
+        const uids: number[] = [];
+        const ground = this.inv.groundContainer(`${this.world.currentHex.col},${this.world.currentHex.row}`, false);
+        if (ground) uids.push(...ground.contents);
+        for (const campUid of this.inv.tileCamps.get(this.world.currentHex.index) ?? []) {
+            const camp = this.inv.items.get(campUid);
+            if (camp) uids.push(...camp.contents);
+        }
+        for (const uid of uids) {
+            const item = this.inv.items.get(uid);
+            if (!item) continue;
+            this.timeDegradeTree(uid, nowMs, Math.random);
+            const after = this.inv.items.get(uid);
+            if (after && after.durability <= 0) this.replaceDegradedWorld(uid, 0, false, Math.random);
+        }
+        this.inv.syncPossessConditions();
+    }
+
     useItemNew(uid: number, targetSlot: number, opts: { rng?: () => number } = {}): UseOutcome {
         return this.itemUse.useItemNew(uid, targetSlot, opts);
     }
@@ -523,6 +845,7 @@ export class EncounterEngine {
             unsupported: [...this.unsupported],
             unsupportedWorld: [...this.unsupportedWorld],
             worldMovesLeft: this.world ? this.world.movesLeft : null,
+            worldSleep: this.world ? { asleep: this.world.asleep, hoursSlept: this.world.hoursSlept, resting: this.world.resting } : null,
         };
     }
 
@@ -544,6 +867,7 @@ export class EncounterEngine {
         this.unsupported.splice(0, this.unsupported.length, ...s.unsupported);
         this.unsupportedWorld.splice(0, this.unsupportedWorld.length, ...s.unsupportedWorld);
         if (this.world && s.worldMovesLeft != null) this.world.movesLeft = s.worldMovesLeft;
+        if (this.world && s.worldSleep) this.world.restoreSleepFlags(s.worldSleep);
     }
 
     // ---- Stage 7 medical / probe test helpers (real engine paths, no fake state) ----
@@ -939,6 +1263,16 @@ export class EncounterEngine {
         };
         for (const item of removeList) {
             if (item.count <= 0 || !item.id.includes('.')) continue;
+            if (item.id.startsWith('12.') && this.leftFacility && this.world) {
+                let campRemoved = 0;
+                for (let k = 0; k < item.count; k++) {
+                    if (this.campService.removeCampByDefId(item.id, this.campHexRef(), Math.random)) campRemoved++;
+                }
+                if (campRemoved > 0) {
+                    removedItems.push({ id: item.id, count: campRemoved });
+                    if (campRemoved >= item.count) continue;
+                }
+            }
             let remaining = item.count;
             if (item.uid != null) {
                 // A response-selected instance is authoritative: if that uid
@@ -1177,6 +1511,18 @@ export class EncounterEngine {
                 return null;
             },
             skillIds: () => [...this.skills],
+            campPoolItems: () => {
+                const camp = this.campService.getCamp();
+                const out: ItemInstance[] = [];
+                const visit = (u: number) => {
+                    const it = this.inv.items.get(u);
+                    if (!it) return;
+                    out.push(it);
+                    for (const cu of it.contents) visit(cu);
+                };
+                for (const cu of camp.contents) visit(cu);
+                return out;
+            },
             knownRecipeIds: () => [...this.knownRecipeIds],
             learnRecipe: (id) => this.learnRecipe(id),
             sunlightAvailable: () => {

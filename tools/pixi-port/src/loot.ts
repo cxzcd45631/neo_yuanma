@@ -190,12 +190,17 @@ function createUnit(
         dryHasContents = (innerDry.dryStacks ?? []).length > 0;
     }
 
-    // GetCamp -> ItemCamp.Randomize(): loops m_aModifiers.length (5) modifiers.
+    // DataHandler.GetCamp -> ItemCamp.Randomize(): clones m_objCond and scales
+    // each of its 5 modifiers by 0.5 * (1 + Math.random()). Contents and components
+    // were already generated inside ItemInstance.set ItemDefinition above.
     if (def.group === 12) {
-        for (let i = 0; i < 5; i++) roll();
-        if (opts.materialize && !ctx.notedCamp.value) {
-            ctx.notedCamp.value = true;
-            ctx.onUnsupported('露营地物品(12.x, ItemCamp)已生成实例，但营地属性/条件槽/营地栏未移植');
+        const r = [roll(), roll(), roll(), roll(), roll()];
+        if (opts.materialize && parentUid != null) {
+            const inst = inv.items.get(parentUid);
+            if (inst) {
+                const base = def.campBaseMods ?? [0, 0, 0, 0, 0];
+                inv.initCampData(inst, base.map((m, i) => 0.5 * m * (1 + r[i])));
+            }
         }
     }
 

@@ -72,6 +72,7 @@ export type CraftHost = {
     onStatusChanged(): void;
     message(text: string, color?: number): void;
     noteUnsupported(text: string): void;
+    campPoolItems?(): ItemInstance[]; // sprPlayer.GetCamp().GetItems() (recursive contents)
     captureState(): unknown; // engine-level captureMedicalState
     restoreState(snap: unknown): void;
 };
@@ -519,6 +520,7 @@ export type CraftSnapshot = {
     currentRecipeId: number | null;
     reverseTemp: boolean;
     buttons: CraftButtonState;
+    spaceWarning: string;
     yieldPrevAlive: boolean;
     yieldNextAlive: boolean;
     prevAlive: boolean;
@@ -579,7 +581,6 @@ export class CraftSession {
         this.recipeFirstIndex = 0;
         this.mode = 'avail';
         this.refreshAvailPool();
-        this.host.noteUnsupported('制作可用材料来源不含营地栏（ItemCamp/营地栏未移植），已仅收集身上/地面/技能/天气材料');
     }
 
     closePanel(): void {
@@ -595,9 +596,9 @@ export class CraftSession {
         this.spaceWarning = '';
     }
 
-    // All crafting candidate sources (UpdateCraftingItems lines 2953-2962):
+    // All crafting candidate sources (UpdateCraftingItems lines 2950-2958):
     // player carried items + recursive contents, current hex ground items +
-    // recursive contents, camp items (NOT implemented), skill slot items,
+    // recursive contents, GetCamp().GetItems() camp contents, skill slot items,
     // and virtual sunlight 25.5 when daytime & not overcast. Excludes property 76.
     buildPoolCandidates(): CraftCandidate[] {
         const pool: CraftCandidate[] = [];
@@ -617,6 +618,7 @@ export class CraftSession {
             });
         };
         for (const item of this.inv.playerItemsRecursive()) pushReal(item);
+        for (const item of this.host.campPoolItems?.() ?? []) pushReal(item);
         const ground = this.inv.groundContainer(this.host.hexKey(), false);
         if (ground) {
             const visit = (it: ItemInstance) => {
@@ -788,30 +790,32 @@ export class CraftSession {
         return { placed, sources };
     }
 
-    // TestItemsFitGroundCamp (camp slot not ported -> ground container only; noted in limitations).
+    // GUIInventory.TestItemsFitGroundCamp (lines 2156-2195): simulate AddItemToCapBox
+    // into ground container first, then grpCampSlot.SocketedItem() (active camp), using
+    // a full snapshot rollback so real inventory/conditions/uid counter are untouched.
     private testYieldFitsGround(items: YieldEntry[]): boolean {
-        const groundBox = this.inv.groundContainer(this.host.hexKey(), false);
-        const groundDef = this.data.items.get('93.4');
-        const cap = (groundBox ? capacityPx(groundBox.def) : null) ?? capacityPx(groundDef!) ?? { w: 400, h: 580 };
-        const occupied: RectItem[] = [];
-        if (groundBox) {
-            for (const uid of groundBox.contents) {
-                const it = this.inv.items.get(uid);
-                if (!it) continue;
-                const sz = itemSize(it.def, { hasContents: it.contents.length > 0 });
-                occupied.push({ key: `g${uid}`, x: it.offsetX, y: it.offsetY, w: sz.w, h: sz.h });
+        const invSnap = this.inv.captureState();
+        const hostSnap = this.host.captureState();
+        try {
+            const ground = this.inv.groundContainer(this.host.hexKey(), true)!;
+            const camp = this.inv.topItemInSlot(208);
+            for (const y of items) {
+                if (y.kind === 'tool-preview') continue; // m_objProxy != null excluded in SetYieldItems
+                const uids = this.inv.createInstance(y.defId, Math.max(1, y.count)).map((i) => i.uid);
+                for (const u of uids) {
+                    // Default TestItemInCapBox param4 excludes RESULT_CAN_FIT_SUB -> direct box fit only.
+                    let ok = this.inv.placeManyAuto(ground.uid, [u], { allowSub: false }).placed.includes(u);
+                    if (!ok && camp && this.inv.items.has(camp.uid)) {
+                        ok = this.inv.placeManyAuto(camp.uid, [u], { allowSub: false }).placed.includes(u);
+                    }
+                    if (!ok) return false;
+                }
             }
+            return true;
+        } finally {
+            this.inv.restoreState(invSnap);
+            this.host.restoreState(hostSnap);
         }
-        for (const y of items) {
-            if (y.kind === 'tool-preview') continue; // m_objProxy != null previews excluded in SetYieldItems
-            const fp = itemSize(y.def, { hasContents: y.hasContents });
-            for (let unit = 0; unit < Math.max(1, y.count); unit++) {
-                const spot = findBoxSpace(cap.w, cap.h, occupied, fp.w, fp.h);
-                if (!spot) return false;
-                occupied.push({ key: `n${unit}_${spot.x}_${spot.y}`, x: spot.x, y: spot.y, w: fp.w, h: fp.h });
-            }
-        }
-        return true;
     }
 
     private applyYieldPage(index: number): void {
@@ -1255,19 +1259,14 @@ export class CraftSession {
                 if (uids.length === 0) continue;
                 // Original Clone() before AddItemToSlot -> consume clone tree rolls on leader tree.
                 consumeCloneTreeRolls(this.data, this.inv, uids[0], Math.random);
-                const placedRes = this.inv.placeManyAuto(ground.uid, uids, { allowSub: false });
-                for (const u of placedRes.placed) {
+                for (const u of uids) {
+                    const placedUnit = this.placeIntoGroundThenCamp(u, ground.uid);
                     outputUids.push(u);
                     const inst = this.inv.items.get(u);
                     if (inst) outputIds.push(inst.defId);
-                }
-                for (const u of placedRes.unplaced) {
-                    this.inv.markUnplaced(u);
-                    outputUids.push(u);
-                    const inst = this.inv.items.get(u);
-                    if (inst) {
-                        outputIds.push(inst.defId);
-                        this.host.message(`地面没有足够空间放置 ${inst.def.name}。`, 0xffc600);
+                    if (!placedUnit) {
+                        this.inv.markUnplaced(u);
+                        if (inst) this.host.message(`地面和营地没有足够空间放置 ${inst.def.name}。`, 0xffc600);
                     }
                 }
             }
@@ -1285,14 +1284,13 @@ export class CraftSession {
                 }
             }
 
-            // Spilled contents of consumed / broken items placed on ground AFTER yield (line 3856 loop).
+            // Spilled contents of consumed / broken items placed on ground then camp (line 3856 loop).
             for (const cu of deferredContents) {
                 if (!this.inv.items.has(cu)) continue;
                 const inst = this.inv.items.get(cu)!;
-                const resP = this.inv.placeManyAuto(ground.uid, [cu], { allowSub: false });
-                if (!resP.placed.includes(cu)) {
+                if (!this.placeIntoGroundThenCamp(cu, ground.uid)) {
                     this.inv.markUnplaced(cu);
-                    this.host.message(`地面没有足够空间放置 ${inst.def.name}。`, 0xffc600);
+                    this.host.message(`地面和营地没有足够空间放置 ${inst.def.name}。`, 0xffc600);
                 }
             }
 
@@ -1326,6 +1324,19 @@ export class CraftSession {
         } catch (err) {
             return rollback('exception-rolled-back', `制造过程中出现异常，已完整回滚所有物品与状态：${String(err)}`);
         }
+    }
+
+    // ConfirmCraft AddItemToSlot(ground) -> fallback AddItemToSlot(grpCampSlot): returns true if placed.
+    private placeIntoGroundThenCamp(uid: number, groundUid: number): boolean {
+        if (!this.inv.items.has(uid)) return false;
+        const r1 = this.inv.placeManyAuto(groundUid, [uid], { allowSub: false });
+        if (r1.placed.includes(uid)) return true;
+        const camp = this.inv.topItemInSlot(208);
+        if (camp && camp.uid !== uid) {
+            const r2 = this.inv.placeManyAuto(camp.uid, [uid], { allowSub: false });
+            if (r2.placed.includes(uid)) return true;
+        }
+        return false;
     }
 
     private disposeLooseComponentTree(uid: number, deferredContents: number[]): void {
@@ -1424,6 +1435,7 @@ export class CraftSession {
             currentRecipeId: this.objCurrentRecipe ? this.objCurrentRecipe.id : null,
             reverseTemp: this.reverseTemp,
             buttons,
+            spaceWarning: this.spaceWarning,
             yieldPrevAlive: this.yieldIndex > 0,
             yieldNextAlive: this.yieldIndex < this.yieldPages.length - 1,
             prevAlive: this.mode === 'avail' ? this.availPage > 0 : this.recipeFirstIndex > 0,
@@ -1431,7 +1443,7 @@ export class CraftSession {
                 ? this.availPage < this.availPages.length - 1
                 : knownPageEnd < knownIds.length,
             knownRecipes,
-            campSourceIncluded: false,
+            campSourceIncluded: true,
             lastFailure: this.lastFailure,
             confirmHistory: this.confirmHistory.map((h) => ({ ...h, outputIds: [...h.outputIds], outputUids: [...h.outputUids], consumedUids: [...h.consumedUids], toolUids: [...h.toolUids] })),
         };

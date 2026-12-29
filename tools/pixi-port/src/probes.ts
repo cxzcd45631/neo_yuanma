@@ -4,7 +4,7 @@ import { EncounterEngine } from './game-state';
 import { computePlayerStats } from './world-core';
 import { RecipeValidator, preSortCandidates, type CraftCandidate } from './crafting';
 import { InventorySystem, type InventoryHost } from './inventory';
-import { generateTreasureLoot } from './loot';
+import { generateTreasureDry, generateTreasureLoot } from './loot';
 import { computeScavengePreview, refreshScavengePool, type ScavItemRef, type RefreshPoolState } from './scavenge';
 import { initialConditionIds } from './game-data';
 
@@ -15,6 +15,7 @@ function makeIsolatedInv(data: GameData): InventorySystem {
         message: () => {},
         noteUnsupported: () => {},
         onInventoryChanged: () => {},
+        conditionDef: (id) => data.conditions.get(id),
     };
     return new InventorySystem((id) => data.items.get(id), host);
 }
@@ -63,7 +64,7 @@ function percent(v: number): number {
     return Math.min(100, Math.max(0, Math.round(v * 100)));
 }
 
-export function createScavengeProbes(getData: () => GameData | null, getDh?: () => DataHandler) {
+export function createScavengeProbes(getData: () => GameData | null, getDh?: () => DataHandler, getLiveEngine?: () => EncounterEngine | null) {
     return {
         // FlxHexTile.UpdateScavengeItems site-pool timeline against search-refresh.json.
         runRefreshTimeline(steps: { hour: number; visible?: boolean; passable?: boolean; take?: number }[]) {
@@ -286,6 +287,197 @@ export function createScavengeProbes(getData: () => GameData | null, getDh?: () 
             armEngine.wounds.endTurnOne(armWound, 1, armEngine.gameNowMs(), Math.random);
             condResults.armSplint = [armWound.splinted, heal, armWound.blunt];
             return condResults;
+        },
+
+        // FlxHexTile.GetCampObject / ItemCamp.Randomize / IncrementStackingStats against camps.json.
+        runCampReferenceSamples(samples: { table: number; ids: string[]; changes: { id: string; delta: number[] }[] }[]) {
+            const data = getData();
+            if (!data) throw new Error('GameData not available');
+            const inv = makeIsolatedInv(data);
+            const campStatsTuple = (camp: NonNullable<ReturnType<InventorySystem['createInstance']>[number]>['camp']) => [
+                camp!.stats.sleepQuality,
+                camp!.stats.healPerHourMod,
+                camp!.stats.wetTempAdjust,
+                camp!.stats.awareness,
+                camp!.stats.visibility,
+            ];
+            // Measure exact roll count consumed by one createUnit of a def id (components + contents + Randomize).
+            const unitRollCache = new Map<string, number>();
+            const countUnitRolls = (defId: string): number => {
+                const cached = unitRollCache.get(defId);
+                if (cached != null) return cached;
+                const clonedData: GameData = { ...data, treasures: new Map(data.treasures) };
+                clonedData.treasures.set('999999', {
+                    name: 'probe-unit', groups: [[{ id: defId, chance: 1, amountMin: 1, amountMax: 1 }]],
+                    bNested: false, bSuppress: false, bIdentify: false,
+                });
+                let n = 0;
+                generateTreasureDry(clonedData, inv, 999999, { roll: () => { n++; return 0.5; } });
+                // Exclude the synthetic table's own group-ticket and amount rolls.
+                unitRollCache.set(defId, n - 2);
+                return n - 2;
+            };
+            const amountRollFor = (min: number, max: number, target: number): number => {
+                if (max === min) return 0.5;
+                const r = (target - min) / (max - min);
+                const clamped = Math.max(0, Math.min(0.999999, r - 1e-6));
+                return clamped;
+            };
+            const candidateTicket = (entries: { id: string; chance: number }[], targetId: string): number => {
+                let left = 0;
+                for (const e of entries) {
+                    if (e.id === targetId) return left + e.chance / 2;
+                    left += e.chance;
+                }
+                throw new Error('candidate not found: ' + targetId);
+            };
+
+            const results: unknown[] = [];
+            for (const sample of samples) {
+                const outer = data.treasures.get(String(sample.table));
+                if (!outer || outer.groups.length !== 1 || outer.groups[0].length !== 1) throw new Error('unexpected camp table shape ' + sample.table);
+                const outerEntry = outer.groups[0][0];
+                const tickets: number[] = [candidateTicket(outer.groups[0], outerEntry.id), amountRollFor(outerEntry.amountMin, outerEntry.amountMax, sample.ids.length)];
+                if (!outerEntry.id.includes('.')) {
+                    const inner = data.treasures.get(outerEntry.id)!;
+                    for (const id of sample.ids) {
+                        tickets.push(candidateTicket(inner.groups[0], id));
+                        tickets.push(amountRollFor(inner.groups[0].find((e) => e.id === id)!.amountMin, inner.groups[0].find((e) => e.id === id)!.amountMax, 1));
+                        for (let k = 0; k < countUnitRolls(id); k++) tickets.push(0.5);
+                    }
+                } else {
+                    for (let k = 0; k < countUnitRolls(outerEntry.id); k++) tickets.push(0.5);
+                }
+                const dry = generateTreasureDry(data, inv, sample.table, {
+                    roll: () => tickets.shift() ?? 0.5,
+                    param1: false,
+                    param2: false,
+                    param3: false,
+                });
+                const generatedIds = dry.leaders.map((u) => u.id);
+
+                const campInst = inv.createInstance(sample.ids[0], 1)[0];
+                inv.initCampData(campInst, campInst.def.campBaseMods ?? [0, 0, 0, 0, 0]);
+                const changes: number[][] = [];
+                for (const ch of sample.changes) {
+                    const before = campStatsTuple(campInst.camp);
+                    const kitInst = inv.createInstance(ch.id, 1)[0];
+                    inv.incrementCampStackingStats(campInst, kitInst, 1);
+                    const after = campStatsTuple(campInst.camp);
+                    changes.push(after.map((v, i) => v - before[i]));
+                }
+                results.push({ table: sample.table, ids: generatedIds, expectedIds: sample.ids, changes, expectedChanges: sample.changes.map((c) => c.delta) });
+            }
+            return results;
+        },
+
+        runCampKitRemoveCheck(kitIds: string[]) {
+            const data = getData();
+            if (!data) throw new Error('GameData not available');
+            const inv = makeIsolatedInv(data);
+            const camp = inv.createInstance('12.1', 1)[0];
+            inv.initCampData(camp, (camp.def.campBaseMods ?? []).map((m) => 0.5 * m));
+            const before = { ...camp.camp!.stats };
+            const kitInsts = kitIds.map((id) => inv.createInstance(id, 1)[0]);
+            for (const k of kitInsts) inv.incrementCampStackingStats(camp, k, 1);
+            for (const k of [...kitInsts].reverse()) inv.incrementCampStackingStats(camp, k, -1);
+            const after = camp.camp!.stats;
+            const keys = ['sleepQuality', 'healPerHourMod', 'wetTempAdjust', 'awareness', 'visibility'] as const;
+            const maxErr = Math.max(...keys.map((k) => Math.abs(after[k] - before[k])));
+            return { maxErr, stacksEmpty: Object.keys(camp.camp!.condStacks).length === 0, equal: maxErr < 1e-12 && Object.keys(camp.camp!.condStacks).length === 0 };
+        },
+
+        // events.as.inc decay, survival (395-424), dynamic (347-372), longrun (376-393) on
+        // the live opening-chain character (restoring full state between sequences).
+        runSleepAndTimeSamples() {
+            const e = getLiveEngine?.();
+            if (!e || !e.world) throw new Error('Live world engine required for sleep/time probes');
+            const w = e.world;
+            const snap = () => e.captureWorldForProbe();
+            const restore = (s: ReturnType<typeof snap>) => e.restoreWorldForProbe(s);
+
+            const s0 = snap();
+            const decay: Record<string, number> = {};
+            const t0 = e.gameNowMs();
+            for (const id of ['101.6', '101.13', '101.8', '101.12', '97.0']) {
+                const inst = e.inv.createInstance(id, 1)[0];
+                inst.durability = 1;
+                inst.lastDegradeMs = t0;
+                decay['decay/' + id] = e.timeDegradeForProbe(inst.uid, t0 + 3600000, Math.random);
+            }
+            restore(s0);
+
+            // survival lines 395-425.
+            e.restoreWorldForProbe(s0);
+            e.vitals.coreTemp = 98.6;
+            e.vitals.foodDebt = 24;
+            e.vitals.waterDebt = 12;
+            e.vitals.sleepDebt = 12;
+            // Camp condition 394 on the parity capture contributed a random fSleepQuality
+            // modifier from camp 1 (-0.26 base); sample baseline 0.775384 is that environment input.
+            // Subsequent condition add/remove deltas apply on top via setSleepQualityOverride.
+            w.setSleepQualityOverride(0.7753840779233724);
+            const limits = [168, 72, 288, 7];
+            const history: number[][] = [];
+            for (let step = 0; step < 9; step++) {
+                if (step === 3) e.addCondition(185);
+                if (step === 5) e.removeCondition(185);
+                if (step === 6) w.setAsleep(true, () => 0.5);
+                const weather = { ...(w.weather ?? {}), fTemp: step < 3 ? 60 : 90, bPrecip: step < 3 } as NonNullable<typeof w.weather>;
+                if (step === 6) w.setSleepQualityOverride(0.65);
+                const sleepFactor = w.stats.stats.fSleepQuality;
+                w.playerEndTurnForProbe(1, weather, Math.random);
+                history.push([e.vitals.foodDebt, e.vitals.waterDebt, e.vitals.sleepDebt, e.vitals.coreTemp, sleepFactor, w.derivedStats.fAdjMinSafeTemp]);
+            }
+
+            // dynamic lines 347-372.
+            restore(s0);
+            e.vitals.coreTemp = 98.6;
+            e.vitals.foodDebt = 0;
+            e.vitals.waterDebt = 0;
+            e.vitals.sleepDebt = 0;
+            w.setSleepQualityOverride(1);
+            const dynamicRows: number[][] = [];
+            for (let hour = 0; hour < 100; hour++) {
+                const phase = hour % 20;
+                if (phase === 0 && hour > 0) {
+                    w.setSleepQualityOverride(0);
+                    w.setAsleep(false, () => 0.5);
+                    w.setSleepQualityOverride(1);
+                    e.vitals.waterDebt -= 16;
+                    e.vitals.foodDebt -= 10;
+                }
+                const bPrecip = phase === 2 || phase === 3;
+                const weather = { ...(w.weather ?? {}), bPrecip, fTemp: bPrecip ? 72 : phase >= 11 ? 98 : 89 } as NonNullable<typeof w.weather>;
+                if (phase === 11) e.addCondition(185);
+                if (phase === 13) e.removeCondition(185);
+                if (phase === 16) {
+                    w.setAsleep(true, () => 0.5);
+                    w.setSleepQualityOverride(1);
+                }
+                w.playerEndTurnForProbe(phase === 2 ? 0.01 : 1, weather, Math.random);
+                dynamicRows.push([e.vitals.foodDebt, e.vitals.waterDebt, e.vitals.sleepDebt, e.vitals.coreTemp]);
+            }
+
+            // longrun lines 376-393.
+            restore(s0);
+            e.vitals.coreTemp = 98.6;
+            e.vitals.foodDebt = 0;
+            e.vitals.waterDebt = 0;
+            e.vitals.sleepDebt = 0;
+            const longrunRows: number[][] = [];
+            for (let hourNo = 1; hourNo <= 100; hourNo++) {
+                if (hourNo % 24 === 1 && hourNo > 1) {
+                    e.vitals.waterDebt -= 24;
+                    e.vitals.foodDebt -= 12;
+                }
+                const weather = { ...(w.weather ?? {}), fTemp: 90, bPrecip: false } as NonNullable<typeof w.weather>;
+                w.playerEndTurnForProbe(1, weather, Math.random);
+                longrunRows.push([e.vitals.foodDebt, e.vitals.waterDebt, e.vitals.sleepDebt, e.vitals.coreTemp]);
+            }
+            restore(s0);
+
+            return { limits, history, dynamic: dynamicRows, longrun: longrunRows, decay };
         },
 
         // medical.json untreated / washed / dressed rows (wound-only EndTurn, skill 91.1 rate 0.14).

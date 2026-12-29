@@ -550,8 +550,8 @@ test('Craft panel keyboard (X/Q/Esc), real mouse drag/drop and right-click inter
     await context.close();
 });
 
-// 10. Virtual sunlight 25.5 tool availability & non-consumption, camp source omission noted, terrain resource tool support.
-test('Sunlight 25.5 virtual tool works only in clear daytime without becoming a real item; camp omission documented', { timeout: 120000 }, async () => {
+// 10. Virtual sunlight 25.5 tool availability & non-consumption, camp source now included (stage 9), terrain resource tool support.
+test('Sunlight 25.5 virtual tool works only in clear daytime without becoming a real item; camp sources now included', { timeout: 120000 }, async () => {
     const { context, page, pageErrors } = await newPage(env);
     await openWorldNormal(page, {});
     await page.evaluate(() => { window.__neoPort.debugSetSunlightEnv(false, 1); window.__neoPort.debugCraftOpen(); });
@@ -567,8 +567,8 @@ test('Sunlight 25.5 virtual tool works only in clear daytime without becoming a 
     assert.ok(w.craftUI.staged.some((s) => s.key === 'sun:25.5'), 'virtual sunlight staged as tool');
     // quickRecipe chooses PreSortItems-lowest matching lens + tinder + sunlight (3 staged entries).
     assert.ok(w.craftUI.staged.length >= 3, `lens, tinder and sunlight staged: ${JSON.stringify(w.craftUI.staged.map((s) => s.defId))}`);
-    assert.equal(w.craftUI.campSourceIncluded, false);
-    assert.ok(w.state.unsupported.some((u) => u.includes('制作可用材料来源不含营地栏')), 'camp source omission explicitly recorded');
+    assert.equal(w.craftUI.campSourceIncluded, true);
+    assert.ok(!w.state.unsupported.some((u) => u.includes('制作可用材料来源不含营地栏')), 'camp source now included without omission note');
 
     const hours = w.craftUI.confirmHistory.length === 0 ? null : null;
     void hours;

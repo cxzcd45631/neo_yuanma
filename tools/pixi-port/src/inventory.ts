@@ -1,4 +1,4 @@
-import type { ItemDef } from './game-data';
+import type { ConditionDef, ItemDef } from './game-data';
 import { WOUND_SLOT_IDS } from './wounds';
 
 // GUIInventorySlot.CapacityPixel = GUIValues.m_fItemZoom * 10; res2 has Item.zoom=2.
@@ -35,8 +35,29 @@ export const SLOT_DEFS: Record<number, { name: string; allowances: number[]; car
     21: { name: 'HOLD IN RIGHT HAND', allowances: [1], carried: true, button: 'btn_inv_body_holdr.png', buttonOn: 'btn_inv_body_holdr_on.png' },
     22: { name: 'BACKPACK', allowances: [1], carried: true, button: 'btn_inv_backpack.png', buttonOn: 'btn_inv_backpack_on.png' },
     23: { name: 'NECK #1', allowances: [3], carried: true, button: 'btn_inv_neck.png', buttonOn: 'btn_inv_neck_on.png' },
+    // GUIInventory.as:576-577: camp slot 208 and available-camp list slot 209 are NOT carried and NOT in vInvCategories.
+    208: { name: 'CAMP', allowances: [1], carried: false, button: 'btn_camp.png', buttonOn: 'btn_camp_on.png' },
+    209: { name: 'AVAILABLE CAMP SITES', allowances: [1], carried: false, button: 'blank.png', buttonOn: 'blank.png' },
 };
 export const GROUND_SLOT = 200;
+
+export type CampStatsFields = {
+    awareness: number;
+    visibility: number;
+    wetTempAdjust: number;
+    healPerHourMod: number;
+    sleepQuality: number;
+};
+
+export type CampRuntimeData = {
+    subType: number;
+    // m_objCond.m_aModifiers after ItemCamp.Randomize: [m_fSleepAwareness, m_fVisibility, WetTempAdjustMod, m_fHealPerHourMod, fSleepQuality].
+    conditionModifiers: number[];
+    // ItemCamp's own 5 public fields used by GUITintBar UpdateCampStats (include gear stats from contents).
+    stats: CampStatsFields;
+    // m_dictConds[id].m_nStacked counts.
+    condStacks: Record<string, number>;
+};
 
 export type ItemInstance = {
     uid: number;
@@ -58,6 +79,9 @@ export type ItemInstance = {
     components: number[];
     componentOf: number | null;
     hintRecipeId?: number;
+    camp?: CampRuntimeData;
+    // ItemInstance.m_objLastDegradeDate (ms timestamp; undefined/null means uninitialized).
+    lastDegradeMs?: number | null;
 };
 
 export type LocationSnapshot = {
@@ -115,6 +139,11 @@ export type InventoryHost = {
     noteUnsupported(text: string): void;
     onInventoryChanged(): void;
     onWoundSlotEquipChange?(slotIndex: number, item: ItemInstance, add: boolean): void;
+    gameNowMs?(): number;
+    conditionDef?(id: number): ConditionDef | undefined;
+    isCharged?(uid: number, uses: number, hours: number, hexes: number): boolean;
+    currentHexMapIndex?(): number | null;
+    setCampConditionFlag?(active: boolean): void;
 };
 
 function imageSizeForSize(def: ItemDef, imageIndex: number): { w: number; h: number } {
@@ -162,6 +191,16 @@ export class InventorySystem {
     readonly groundContainers = new Map<string, number>();
     readonly siteContainers = new Map<string, number>();
     readonly unplaced: number[] = [];
+    // FlxHexTile.m_vCampItems by hex.nMapIndex, and ItemCamp home hex lookup.
+    readonly tileCamps = new Map<number, number[]>();
+    readonly campHomeHex = new Map<number, number>();
+    // Creature.m_dictCamps (mapIndex -> remembered indices into tileCamps).
+    readonly campKnownIndices = new Map<number, number[]>();
+    // FlxHexTile.IsCampTile (m_bCampTile) by mapIndex.
+    readonly campMarkers = new Set<number>();
+    availCampContainerUid: number | null = null;
+    private possessApplied = new Map<number, number>();
+    private inPossessSync = false;
     lastFailure: { operation: string; uid: number; reason: string; message: string } | null = null;
     private nextUid = 1;
 
@@ -212,6 +251,12 @@ export class InventorySystem {
                 components: [],
                 componentOf: null,
             };
+            if (def.degrades || def.dischargeEquip || def.dischargeTime) {
+                inst.lastDegradeMs = this.host.gameNowMs?.() ?? null;
+            }
+            if (def.group === 12) {
+                this.initCampData(inst, def.campBaseMods ?? [0, 0, 0, 0, 0]);
+            }
             this.items.set(uid, inst);
             result.push(inst);
         }
@@ -265,6 +310,190 @@ export class InventorySystem {
             this.slots.set(slotIndex, levels);
         }
         return levels;
+    }
+
+    availCampContainer(create = true): ItemInstance | null {
+        if (this.availCampContainerUid != null) {
+            const found = this.items.get(this.availCampContainerUid);
+            if (found) return found;
+        }
+        if (!create) return null;
+        const container = this.createInstance('93.5', 1)[0];
+        if (!container) return null;
+        this.availCampContainerUid = container.uid;
+        return container;
+    }
+
+    // ItemInstance.Slot resolution: root socketed slot or recursive parent container's slot;
+    // ground 93.4 container behaves as slot 200, avail camp 93.5 container as slot 209.
+    effectivePlayerSlot(uid: number, guard = 0): number | null {
+        if (guard > 64) return null;
+        const item = this.items.get(uid);
+        if (!item || item.unplaced || item.componentOf != null) return null;
+        if (item.slotIndex != null) return item.slotIndex;
+        for (const cid of this.groundContainers.values()) if (cid === uid) return GROUND_SLOT;
+        if (uid === this.availCampContainerUid) return 209;
+        if (item.parentUid != null) return this.effectivePlayerSlot(item.parentUid, guard + 1);
+        return null;
+    }
+
+    private purgeCampRefs(uid: number): void {
+        this.campHomeHex.delete(uid);
+        for (const [k, list] of this.tileCamps) {
+            const i = list.indexOf(uid);
+            if (i >= 0) list.splice(i, 1);
+            if (list.length === 0) this.tileCamps.delete(k);
+        }
+    }
+
+    releaseToLooseTileList(uid: number): void {
+        const item = this.items.get(uid);
+        if (!item) return;
+        if (item.parentUid == null && item.slotIndex == null) return;
+        this.unsocketToLoose(uid);
+    }
+
+    unsocketToLoose(uid: number): void {
+        const item = this.items.get(uid);
+        if (!item) return;
+        const oldSlot = item.slotIndex;
+        this.detach(uid);
+        if (oldSlot != null) this.commitEquipChange(uid, oldSlot, null);
+        this.changed();
+    }
+
+    // ItemCamp initialization after ItemCamp.Randomize.
+    initCampData(inst: ItemInstance, conditionModifiers: number[]): void {
+        inst.camp = {
+            subType: inst.def.sub,
+            conditionModifiers: [...conditionModifiers],
+            stats: { awareness: 0, visibility: 1, wetTempAdjust: 0, healPerHourMod: 0, sleepQuality: 0 },
+            condStacks: {},
+        };
+        this.recomputeCampStats(inst);
+    }
+
+    // Deterministic recomputation of ItemCamp's 5 public fields from base modifiers +
+    // contents' slot-208 possess conditions (ItemCamp.UpdateCampStats / GetStatsFromCondition).
+    // Only field names that are own properties on AS3 ItemCamp apply.
+    recomputeCampStats(campItem: ItemInstance): void {
+        const c = campItem.camp;
+        if (!c) return;
+        const stats: CampStatsFields = { awareness: 0, visibility: 1, wetTempAdjust: 0, healPerHourMod: 0, sleepQuality: 0 };
+        const cm = c.conditionModifiers;
+        stats.awareness += cm[0] ?? 0;
+        stats.visibility += cm[1] ?? 0;
+        stats.wetTempAdjust += cm[2] ?? 0;
+        stats.healPerHourMod += cm[3] ?? 0;
+        stats.sleepQuality += cm[4] ?? 0;
+
+        const counts = new Map<number, number>();
+        const visit = (uid: number) => {
+            const it = this.items.get(uid);
+            if (!it) return;
+            for (const entry of it.def.possessConditions) {
+                if (entry.slot !== 208 || entry.condition <= 0) continue;
+                counts.set(entry.condition, (counts.get(entry.condition) ?? 0) + 1);
+            }
+            for (const childUid of it.contents) visit(childUid);
+        };
+        for (const childUid of campItem.contents) visit(childUid);
+        c.condStacks = {};
+        for (const [cid, count] of [...counts.entries()].sort((a, b) => a[0] - b[0])) {
+            c.condStacks[String(cid)] = count;
+            this.addCampConditionFields(stats, cid, count);
+        }
+        c.stats = stats;
+    }
+
+    // Applies a condition's positive field effects onto ItemCamp's own 5 fields,
+    // honoring PlayerCondition.ApplyConditionEffects stackability (times applied).
+    private addCampConditionFields(stats: CampStatsFields, cid: number, count: number, removeSign = 1): void {
+        const def = this.host.conditionDef?.(cid);
+        if (!def || count <= 0) return;
+        const applications = def.stackable ? count : 1;
+        for (let a = 0; a < applications; a++) {
+            for (let i = 0; i < def.fieldNames.length; i++) {
+                const f = def.fieldNames[i];
+                const m = Number(def.modifiers[i] ?? 0) * removeSign;
+                if (f === 'm_fSleepAwareness') stats.awareness += m;
+                else if (f === 'm_fVisibility') stats.visibility += m;
+                else if (f === 'WetTempAdjustMod') stats.wetTempAdjust += m;
+                else if (f === 'm_fHealPerHourMod') stats.healPerHourMod += m;
+                else if (f === 'fSleepQuality') stats.sleepQuality += m;
+            }
+        }
+    }
+
+    // ItemCamp.IncrementStackingStats for a kit item (camps.json probe / direct stat updates).
+    incrementCampStackingStats(campItem: ItemInstance, kit: ItemInstance | ItemDef, delta: number): void {
+        if (!campItem.camp || !Number.isFinite(delta)) return;
+        const steps = Math.abs(Math.trunc(delta));
+        const kitDef = 'def' in kit ? kit.def : kit;
+        const entries = kitDef.possessConditions.filter((e) => e.slot === 208 && e.condition > 0);
+        for (let n = 0; n < steps; n++) {
+            for (const entry of entries) {
+                const cid = entry.condition;
+                const def = this.host.conditionDef?.(cid);
+                const key = String(cid);
+                if (delta > 0) {
+                    const cur = campItem.camp.condStacks[key] ?? 0;
+                    const next = cur + 1;
+                    campItem.camp.condStacks[key] = next;
+                    if (next === 1 || def?.stackable) this.addCampConditionFields(campItem.camp.stats, cid, 1);
+                } else {
+                    let working = campItem.camp.condStacks[key] ?? 0;
+                    if (def?.removeAll && working > 1) working = 1;
+                    working -= 1;
+                    if (working === 0) delete campItem.camp.condStacks[key]; else campItem.camp.condStacks[key] = working;
+                    if ((working === 0 || def?.stackable) && working >= 0) {
+                        this.addCampConditionFields(campItem.camp.stats, cid, 1, -1);
+                    }
+                }
+            }
+        }
+    }
+
+    // ItemInstance.UpdatePossessConditions for player conditions: computed declaratively
+    // from current item placements so moves, swaps, sort and rollback cannot drift stacks.
+    syncPossessConditions(): void {
+        if (this.inPossessSync) return;
+        this.inPossessSync = true;
+        try {
+            const desired = new Map<number, number>();
+            for (const [uid, item] of this.items) {
+                if (item.componentOf != null) continue;
+                const effSlot = this.effectivePlayerSlot(uid);
+                if (effSlot == null || effSlot === 212) continue;
+                if (item.def.dischargeTime || item.def.dischargeHex) {
+                    const charged = this.host.isCharged ? this.host.isCharged(uid, 0, 0.1, 1) : true;
+                    if (!charged) continue;
+                }
+                for (const entry of item.def.possessConditions) {
+                    if (entry.condition <= 0) continue;
+                    if (entry.slot !== null && entry.slot !== 0 && entry.slot !== effSlot) continue;
+                    desired.set(entry.condition, (desired.get(entry.condition) ?? 0) + 1);
+                }
+            }
+            const allIds = new Set<number>([...this.possessApplied.keys(), ...desired.keys()]);
+            for (const id of [...allIds].sort((a, b) => a - b)) {
+                const a = this.possessApplied.get(id) ?? 0;
+                const d = desired.get(id) ?? 0;
+                for (let i = 0; i < a - d; i++) this.host.removeCondition(id);
+                for (let i = 0; i < d - a; i++) this.host.addCondition(id);
+            }
+            this.possessApplied = new Map(desired);
+            const active208 = this.topItemInSlot(208);
+            this.host.setCampConditionFlag?.(!!active208?.camp);
+        } finally {
+            this.inPossessSync = false;
+        }
+    }
+
+    private changed(): void {
+        for (const item of this.items.values()) if (item.camp) this.recomputeCampStats(item);
+        this.syncPossessConditions();
+        this.host.onInventoryChanged();
     }
 
     groundContainer(hexKey: string, create = true): ItemInstance | null {
@@ -373,8 +602,16 @@ export class InventorySystem {
         if (oldSlot != null) this.commitEquipChange(uid, oldSlot, null);
         item.unplaced = true;
         if (!this.unplaced.includes(uid)) this.unplaced.push(uid);
-        this.host.onInventoryChanged();
+        this.changed();
         return { ok: true, uid, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    private static cloneCamp(c: CampRuntimeData | undefined): CampRuntimeData | undefined {
+        return c ? { subType: c.subType, conditionModifiers: [...c.conditionModifiers], stats: { ...c.stats }, condStacks: { ...c.condStacks } } : undefined;
+    }
+
+    private static cloneItem(it: ItemInstance): ItemInstance {
+        return { ...it, contents: [...it.contents], components: [...it.components], camp: InventorySystem.cloneCamp(it.camp) };
     }
 
     captureState(): {
@@ -385,9 +622,15 @@ export class InventorySystem {
         unplaced: number[];
         lastFailure: InventorySystem['lastFailure'];
         nextUid: number;
+        tileCamps: [number, number[]][];
+        campHomeHex: [number, number][];
+        campKnownIndices: [number, number[]][];
+        campMarkers: number[];
+        availCampContainerUid: number | null;
+        possessApplied: [number, number][];
     } {
         const cloned = new Map<number, ItemInstance>();
-        for (const [uid, it] of this.items) cloned.set(uid, { ...it, contents: [...it.contents], components: [...it.components] });
+        for (const [uid, it] of this.items) cloned.set(uid, InventorySystem.cloneItem(it));
         return {
             items: cloned,
             slots: [...this.slots.entries()].map(([k, lv]) => [k, lv.map((a) => [...a])] as [number, number[][]]),
@@ -396,12 +639,18 @@ export class InventorySystem {
             unplaced: [...this.unplaced],
             lastFailure: this.lastFailure ? { ...this.lastFailure } : null,
             nextUid: this.nextUid,
+            tileCamps: [...this.tileCamps.entries()].map(([k, v]) => [k, [...v]]),
+            campHomeHex: [...this.campHomeHex.entries()],
+            campKnownIndices: [...this.campKnownIndices.entries()].map(([k, v]) => [k, [...v]]),
+            campMarkers: [...this.campMarkers],
+            availCampContainerUid: this.availCampContainerUid,
+            possessApplied: [...this.possessApplied.entries()],
         };
     }
 
     restoreState(snap: ReturnType<InventorySystem['captureState']>): void {
         this.items.clear();
-        for (const [uid, it] of snap.items) this.items.set(uid, { ...it, contents: [...it.contents], components: [...it.components] });
+        for (const [uid, it] of snap.items) this.items.set(uid, InventorySystem.cloneItem(it));
         this.slots.clear();
         for (const [k, lv] of snap.slots) this.slots.set(k, lv.map((a) => [...a]));
         this.groundContainers.clear();
@@ -412,6 +661,16 @@ export class InventorySystem {
         this.unplaced.push(...snap.unplaced);
         this.lastFailure = snap.lastFailure ? { ...snap.lastFailure } : null;
         this.nextUid = snap.nextUid;
+        this.tileCamps.clear();
+        for (const [k, v] of snap.tileCamps) this.tileCamps.set(k, [...v]);
+        this.campHomeHex.clear();
+        for (const [k, v] of snap.campHomeHex) this.campHomeHex.set(k, v);
+        this.campKnownIndices.clear();
+        for (const [k, v] of snap.campKnownIndices) this.campKnownIndices.set(k, [...v]);
+        this.campMarkers.clear();
+        for (const m of snap.campMarkers) this.campMarkers.add(m);
+        this.availCampContainerUid = snap.availCampContainerUid;
+        this.possessApplied = new Map(snap.possessApplied);
     }
 
     // ---- slot equipment condition helpers ----
@@ -466,6 +725,14 @@ export class InventorySystem {
         item.unplaced = false;
         const uIdx = this.unplaced.indexOf(uid);
         if (uIdx >= 0) this.unplaced.splice(uIdx, 1);
+        if (old.parentUid != null) {
+            const parent = this.items.get(old.parentUid);
+            if (parent?.camp && parent.slotIndex === 208 && parent.contents.length === 0) {
+                // ItemCamp.RemoveItem lines 135-137: clears IsCampTile on current hex.
+                const curIdx = this.host.currentHexMapIndex?.();
+                if (curIdx != null) this.campMarkers.delete(curIdx);
+            }
+        }
         return old;
     }
 
@@ -482,6 +749,10 @@ export class InventorySystem {
         const uIdx = this.unplaced.indexOf(uid);
         if (uIdx >= 0) this.unplaced.splice(uIdx, 1);
         container.contents.push(uid);
+        if (container.camp && (container.slotIndex === 208 || this.topItemInSlot(208)?.uid === container.uid)) {
+            const curIdx = this.host.currentHexMapIndex?.();
+            if (curIdx != null) this.campMarkers.add(curIdx);
+        }
     }
 
     private attachSlot(uid: number, slotIndex: number): void {
@@ -652,7 +923,7 @@ export class InventorySystem {
             const old = this.detach(uid);
             this.attachSlot(uid, slotIndex);
             this.commitEquipChange(uid, old.slotIndex, slotIndex);
-            this.host.onInventoryChanged();
+            this.changed();
             return { ok: true, uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
         }
         // CAN_SOCKET_SWAP: the occupied item is unsocketed and must fit into the
@@ -695,7 +966,7 @@ export class InventorySystem {
         this.applyEquipConditions(existing, slotIndex, false);
         this.commitEquipChange(uid, oldSlotForMoved, slotIndex);
         if (old.slotIndex != null) this.applyEquipConditions(existing, old.slotIndex, true);
-        this.host.onInventoryChanged();
+        this.changed();
         return { ok: true, uid, result: GUIFIT_CAN_SOCKET_SWAP, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
@@ -715,7 +986,7 @@ export class InventorySystem {
         const old = this.detach(uid);
         this.attachContainer(uid, containerUid, fit.x!, fit.y!);
         if (old.slotIndex != null) this.commitEquipChange(uid, old.slotIndex, null);
-        this.host.onInventoryChanged();
+        this.changed();
         return { ok: true, uid, result: GUIFIT_CAN_FIT, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
@@ -810,7 +1081,7 @@ export class InventorySystem {
             }
             return false;
         }
-        this.host.onInventoryChanged();
+        this.changed();
         return true;
     }
 
@@ -825,7 +1096,7 @@ export class InventorySystem {
             if (this.placeUnitAuto(containerUid, uid, opts.allowSub ?? false, 0)) placed.push(uid);
             else unplaced.push(uid);
         }
-        if (placed.length > 0) this.host.onInventoryChanged();
+        if (placed.length > 0) this.changed();
         return { placed, unplaced };
     }
 
@@ -888,9 +1159,11 @@ export class InventorySystem {
             if (!inst) return;
             for (const childUid of [...inst.contents]) removeDeep(childUid);
             this.detach(uid);
+            this.purgeCampRefs(uid);
             this.items.delete(uid);
         };
         for (const uid of uids) removeDeep(uid);
+        if (uids.length > 0) this.changed();
     }
 
     // Ground rewards / spawns: add independent ItemInstance units with auto
@@ -914,7 +1187,7 @@ export class InventorySystem {
                 this.host.message(`地面没有足够空间放置 ${item.def.name}。`, 0xffc600);
             }
         }
-        if (placed.length > 0) this.host.onInventoryChanged();
+        if (placed.length > 0) this.changed();
         return { uids: created.map((i) => i.uid), placed, unplaced };
     }
 
@@ -924,6 +1197,9 @@ export class InventorySystem {
     consumeBlocker(uid: number): { reason: string; message: string } | null {
         const item = this.items.get(uid);
         if (!item) return { reason: 'missing-item', message: '物品不存在。' };
+        if (uid === this.availCampContainerUid) {
+            return { reason: 'ui-container', message: `无法消耗界面营地列表容器 ${item.defId}。` };
+        }
         for (const containerUid of this.groundContainers.values()) {
             if (containerUid === uid) {
                 return { reason: 'ground-container', message: `无法消耗地面容器 ${item.defId}。` };
@@ -959,8 +1235,9 @@ export class InventorySystem {
         if (!item) return false;
         if (item.slotIndex != null) this.commitEquipChange(uid, item.slotIndex, null);
         this.detach(uid);
+        this.purgeCampRefs(uid);
         this.items.delete(uid);
-        this.host.onInventoryChanged();
+        this.changed();
         return true;
     }
 
@@ -1018,9 +1295,10 @@ export class InventorySystem {
             if (it.slotIndex != null) this.commitEquipChange(uid, it.slotIndex, null);
             this.detach(uid);
             if (it.componentOf != null) this.detachComponent(uid);
+            this.purgeCampRefs(uid);
             this.items.delete(uid);
         }
-        this.host.onInventoryChanged();
+        this.changed();
         return true;
     }
 
@@ -1129,6 +1407,21 @@ export class InventorySystem {
     checkInvariants(): string[] {
         const errors: string[] = [];
         const rootContainerUids = new Set<number>([...this.groundContainers.values(), ...this.siteContainers.values()]);
+        if (this.availCampContainerUid != null) {
+            rootContainerUids.add(this.availCampContainerUid);
+            if (!this.items.has(this.availCampContainerUid)) errors.push('availCampContainer references missing item');
+        }
+        const listedCampUids = new Set<number>();
+        for (const [hexIdx, list] of this.tileCamps) {
+            for (const uid of list) {
+                const it = this.items.get(uid);
+                if (!it) errors.push(`tileCamps[${hexIdx}] references missing uid ${uid}`);
+                else if (!it.camp) errors.push(`tileCamps[${hexIdx}] uid ${uid} is not an ItemCamp`);
+                if (listedCampUids.has(uid)) errors.push(`camp uid ${uid} listed in multiple tileCamps entries`);
+                listedCampUids.add(uid);
+                if (this.campHomeHex.get(uid) !== hexIdx) errors.push(`camp uid ${uid} campHomeHex mismatch for ${hexIdx}`);
+            }
+        }
         for (const [uid, item] of this.items) {
             if (item.uid !== uid) errors.push(`item key ${uid} != uid ${item.uid}`);
             if (item.parentUid != null) {
@@ -1146,7 +1439,7 @@ export class InventorySystem {
                 if (!owner) errors.push(`component uid ${uid} has missing owner ${item.componentOf}`);
                 else if (!owner.components.includes(uid)) errors.push(`component uid ${uid} missing from owner ${item.componentOf}.components`);
                 if (item.parentUid != null || item.slotIndex != null || item.unplaced) errors.push(`component uid ${uid} has container/slot/unplaced state`);
-            } else if (!item.unplaced && item.parentUid == null && item.slotIndex == null && !rootContainerUids.has(uid)) {
+            } else if (!item.unplaced && item.parentUid == null && item.slotIndex == null && !rootContainerUids.has(uid) && !listedCampUids.has(uid)) {
                 errors.push(`uid ${uid} has no location and is not unplaced`);
             }
             const seenComp = new Set<number>();

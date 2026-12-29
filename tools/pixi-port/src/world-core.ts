@@ -613,7 +613,11 @@ export function isStatModifierField(field: string): boolean {
 
 export type ComputedStats = { stats: PlayerStats; ignoredFields: string[] };
 
-export function computePlayerStats(data: GameData, conditions: Map<number, number>): ComputedStats {
+export function computePlayerStats(
+    data: GameData,
+    conditions: Map<number, number>,
+    extraMods?: { field: string; value: number }[],
+): ComputedStats {
     const stats: PlayerStats = { ...STAT_BASE };
     const ignored = new Set<string>();
     for (const [id, count] of conditions) {
@@ -633,6 +637,10 @@ export function computePlayerStats(data: GameData, conditions: Map<number, numbe
             const mod = Number(def.modifiers[i] ?? 0);
             if (Number.isFinite(mod)) stats[key] += mod * times;
         }
+    }
+    for (const extra of extraMods ?? []) {
+        const key = FIELD_ALIAS[extra.field] ?? (extra.field as keyof PlayerStats);
+        if (key in stats && Number.isFinite(extra.value)) stats[key] += extra.value;
     }
     return { stats, ignoredFields: [...ignored].sort() };
 }
@@ -662,6 +670,14 @@ export type WorldHost = {
     gameNowMs?(): number;
     onCreatureEndTurnConditions?(hours: number, rng: () => number): void;
     degradeWoundEquipmentForTurn?(hours: number, rng: () => number): void;
+    activeCampExtraMods?(): { field: string; value: number }[];
+    worldAddCondition?(id: number, rng?: () => number): void;
+    worldRemoveCondition?(id: number, rng?: () => number): void;
+    updateCampItems?(): void;
+    onCreatureEquipAndTimeDegrade?(hours: number, nowMs: number, rng: () => number): void;
+    onEndDMTurnTimeDegrade?(): void;
+    onMoveTimeDegrade?(): void;
+    onHexMovedCraftClear?(): void;
     applyPointerConditionFields?(id: number, sign: number): void;
     money: number;
     revealedHexes: Set<string>;
