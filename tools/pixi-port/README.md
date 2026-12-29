@@ -489,7 +489,7 @@ npm test             # 包含既有阶段、生物 AI、战斗预检及状态模
 
 ### 6. 明确限制、有意差异与未实现（安全阻止或如实记录）
 - **实时节奏与睡眠黑屏**：原版 DMRUNNING 按真实时间约 1 秒一拍推进并在睡觉时隐藏地图显示黑底 HUD，本实现用一次同步循环跑完整个睡眠/休息段并落回地图（或阻塞/死亡状态），同时暴露 `stepAutoTurnOnce`/`debugStepAutoTurnWithRolls` 供逐拍精确测试；不做逐秒动画延时。
-- **AI 生物相关唤醒/警戒未模拟**：地图生物 AI 未移植，因此原版因附近生物可见/靠近停止休息（`UpdateVisibility`/`AlignCreatureToHex`）、生物接近触发警觉与睡眠中听声（`AICreature.as:1386`、`CombatPair`/`BattleMove` 睡眠偷袭）及战斗中 `ForceAwake` 不触发；`m_fSleepAwareness` 字段本身已作为角色统计与营地「警戒」条计算（受营地、警报陷阱、睡眠状态修饰）。`CampService` 仅支持营地内已放置物品的增益，不包含 AI 寻路拾取。
+- **AI 生物相关唤醒/警戒部分模拟**：地图生物 AI 已有受测子集（见 `CREATURE-AI-PARITY.md`）；休息中玩家在可见格看到 AI 移动落点时会按 `AlignCreatureToHex` 停止休息（移除条件 185，不推进该拍小时），玩家睡眠时 AI 接近可见邻格仍以 `unresolved` 整回合阻断；睡眠中听声/偷窃惊醒（`AICreature.as:1386`、`CombatPair`/`BattleMove` 睡眠偷袭）及战斗中 `ForceAwake` 仍未触发；`m_fSleepAwareness` 字段本身已作为角色统计与营地「警戒」条计算（受营地、警报陷阱、睡眠状态修饰）。`CampService` 仅支持营地内已放置物品的增益，不包含 AI 寻路拾取。
 - **初始营地刷新时机**：原版 `UpdateCampItems` 只在 `AlignPlayerToHex` 和营地移除后调用，从未移动的出生格在刚落地时槽 208 为空（`GetCamp()` 仍可取到默认营地供制作池）。本移植额外在打开营地界面时也执行一次 `UpdateCampItems`，避免首次打开营地面板看到空营地框；首次进入世界时的随机数序列与槽 208 未预装备状态保持不变。
 - **排序随机比较器次数**：`FlxHexTile.GetCampObject` 的 `Vector.sort(Randomize)` 使用比较器内 `Math.random() > 0.5 ? 1 : -1`，本移植用 JS `Array.sort` 执行同一比较器；JS 引擎与 AVM2 排序算法调用比较器的次数不同，排序消耗的具体随机次数与洗出的排列可能与 Flash 不同（默认营地表抽出的营地类型集合与数量抽取序列不变）。已避免在奖励放置中途额外生成默认营地表，不干扰掉落抽取流。
 - **损坏替换部件细节**：`GetDegradedItems` 原版对耐久>0 的 `m_vComponents` 做 `Clone()`（消耗部件克隆的构造随机并生成新部件实例），本移植为保留物品身份直接迁移原部件 uid（不额外掷 Clone 随机）；内容物同样按原实例迁移到替换物/原槽/地面而非原版部分路径的再 `Clone()`（遵守不丢物与实例身份约束，并记录此差异）。

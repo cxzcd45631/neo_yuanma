@@ -402,6 +402,200 @@ test('Creature.CanSeeCreature rejects equality and sleeping observer', async () 
     } finally { await context.close(); }
 });
 
+test('Other-faction AI detection blocks only when CanSeeCreature succeeds', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const spots = await page.evaluate(() => {
+            for (let y = 20; y < 156; y++) for (let x = 2; x < 45; x++) {
+                const w = window.__neoPort;
+                if (w.debugCreatureCanEnter(x, y) && w.debugCreatureCanEnter(x, y + 2))
+                    return { a: { x, y }, b: { x, y: y + 2 } };
+            }
+            return null;
+        });
+        assert.ok(spots);
+        const observer = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), spots.a);
+        const target = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), spots.b);
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.o, { movesLeft: 1, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+            w.debugCreaturePatch(a.t, { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 });
+        }, { o: observer.id, t: target.id });
+        const before = structuredClone((await state(page)).world);
+        const step = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        assert.equal(step.blocked.kind, 'combat');
+        assert.equal(step.blocked.creatureId, observer.id);
+        assert.match(step.blocked.reason, /其他阵营生物/);
+        assert.equal(step.rngCursor, 0);
+        const after = (await state(page)).world;
+        assert.deepEqual(after.creatures, before.creatures);
+        assert.deepEqual(after.date, before.date);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Blind AI and observer conditions 367/464 skip hostile detection', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        await openWorld(page);
+        const start = await page.evaluate(() => {
+            for (let y = 20; y < 156; y++) for (let x = 2; x < 45; x++)
+                if (window.__neoPort.debugCreatureCanEnter(x, y)) return { x, y };
+            return null;
+        });
+        assert.ok(start);
+        const blind = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), start);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 1, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 }), blind.id);
+        const visible = await page.evaluate((id) => window.__neoPort.debugCreatureVisible(id), blind.id);
+        const layout = await page.evaluate((a) => {
+            const w = window.__neoPort;
+            const player = w.getState().world.player.hex;
+            const odd = a.start.y % 2 === 1;
+            const ring = [[0, -2], [0.5, -1], [0.5, 1], [0, 2], [-0.5, 1], [-0.5, -1]]
+                .map(([dx, dy]) => ({ x: odd ? Math.ceil(a.start.x + dx) : a.start.x + dx, y: a.start.y + dy }));
+            const passable = ring.filter((t) => w.debugCreatureCanEnter(t.x, t.y));
+            const target = passable.find((t) => !(t.x === player.x && t.y === player.y) &&
+                a.visible.some((v) => v.x === t.x && v.y === t.y));
+            if (!target) return null;
+            const safe = passable.find((t) => !(t.x === target.x && t.y === target.y));
+            if (!safe) return null;
+            return { target, safeRoll: (passable.indexOf(safe) + 0.5) / passable.length };
+        }, { visible, start });
+        assert.ok(layout, 'visible hostile adjacent tile and a safe random target');
+        const target = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), layout.target);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 }), target.id);
+        const s1 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll]), layout.safeRoll);
+        assert.equal(s1.blocked, null, 'blind AI cannot see hostile target');
+
+        const obs367 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), start);
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.blind, { movesLeft: 0, conditions: [], leader: -1 });
+            w.debugCreaturePatch(a.target, { movesLeft: 0, conditions: [], leader: -1 });
+            w.debugCreaturePatch(a.obs, { movesLeft: 1, conditions: [367], sleepDebt: 0, detectionLevel: -999, leader: -1 });
+        }, { blind: blind.id, target: target.id, obs: obs367.id });
+        const s2 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll]), layout.safeRoll);
+        assert.equal(s2.blocked, null, 'condition 367 skips all AI targets');
+
+        const obs464 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), start);
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.blind, { movesLeft: 0, conditions: [], leader: -1 });
+            w.debugCreaturePatch(a.obs367, { movesLeft: 0, conditions: [367], leader: -1 });
+            w.debugCreaturePatch(a.target, { movesLeft: 0, conditions: [], leader: -1 });
+            w.debugCreaturePatch(a.obs, { movesLeft: 1, conditions: [464], sleepDebt: 0, detectionLevel: -999, leader: -1 });
+        }, { blind: blind.id, obs367: obs367.id, target: target.id, obs: obs464.id });
+        const s3 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll]), layout.safeRoll);
+        assert.equal(s3.blocked, null, 'condition 464 skips awake targets');
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Scent tracking owner null allows generic tracks and same-faction owner is excluded', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        let w = await openWorld(page);
+        const far = await page.evaluate(() => {
+            for (let y = 50; y < 160; y++) for (let x = 8; x < 45; x++) {
+                const w = window.__neoPort;
+                if (w.debugCreatureCanEnter(x, y) && w.debugCreatureCanEnter(x, y + 2)) return { x, y };
+            }
+            return null;
+        });
+        assert.ok(far);
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), far);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 1, conditions: [493], sleepDebt: 0, detectionLevel: 999, leader: 0.5 }), c.id);
+        const visible = await page.evaluate((id) => window.__neoPort.debugCreatureVisible(id), c.id);
+        const track = visible.find((t) => distance(far, t) === 1 && t.y > far.y &&
+            !w.visible.some((p) => p.col === t.x && p.row === t.y)) ??
+            visible.find((t) => distance(far, t) === 1 && t.y > far.y);
+        assert.ok(track);
+        assert.equal(await page.evaluate((p) => window.__neoPort.debugCreatureCanEnter(p.x, p.y), track), true);
+        await page.evaluate((p) => window.__neoPort.debugCreatureScent(p.x, p.y, 4, null), track);
+        const s1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.1]));
+        assert.equal(s1.blocked, null);
+        w = (await state(page)).world;
+        let snap = w.creatures.find((v) => v.id === c.id);
+        assert.deepEqual([snap.col, snap.row], [track.x, track.y]);
+        assert.equal(snap.activity, 'following tracks', 'ownerless scent has no of-name suffix');
+
+        const owner = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), far);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 }), owner.id);
+        const cur = { x: snap.col, y: snap.row };
+        const visible2 = await page.evaluate((id) => window.__neoPort.debugCreatureVisible(id), c.id);
+        const track2 = visible2.find((t) => distance(cur, t) === 1 && !(t.x === far.x && t.y === far.y)) ??
+            visible2.find((t) => distance(cur, t) === 1);
+        assert.ok(track2);
+        assert.equal(await page.evaluate((p) => window.__neoPort.debugCreatureCanEnter(p.x, p.y), track2), true);
+        await page.evaluate((a) => {
+            const w = window.__neoPort;
+            w.debugCreaturePatch(a.id, { movesLeft: 1, conditions: [493], sleepDebt: 0, detectionLevel: 999, leader: 0.5 });
+            w.debugCreaturePatch(a.owner, { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 });
+            w.debugCreatureScent(a.cur.x, a.cur.y, 0, null);
+            w.debugCreatureScent(a.track.x, a.track.y, 4, 'ai:' + a.owner);
+        }, { id: c.id, owner: owner.id, track: track2, cur });
+        const s2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.1]));
+        assert.equal(s2.blocked, null);
+        w = (await state(page)).world;
+        snap = w.creatures.find((v) => v.id === c.id);
+        assert.ok(!snap.activity.startsWith('following tracks'), 'same-faction scent must not be tracked: ' + snap.activity);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
+test('Resting stops when an AI moves onto a visible tile the player can see', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w = await openWorld(page);
+        const pair = await page.evaluate((visible) => {
+            const w = window.__neoPort;
+            const isVis = (x, y) => visible.some((t) => t.col === x && t.row === y);
+            const d = (p, q) => {
+                const dx = Math.abs(2 * p[0] + (p[1] % 2) - 2 * q[0] - (q[1] % 2));
+                const dy = Math.abs(p[1] - q[1]);
+                return dx + Math.max(0, dy - dx) / 2;
+            };
+            const player = w.getState().world.player.hex;
+            for (const a of visible) {
+                if (a.col === player.x && a.row === player.y) continue;
+                if (!w.debugCreatureCanEnter(a.col, a.row)) continue;
+                for (let y = a.row - 4; y <= a.row + 4; y++) for (let x = a.col - 4; x <= a.col + 4; x++) {
+                    if (x === player.x && y === player.y) continue;
+                    if (!isVis(x, y) || !w.debugCreatureCanEnter(x, y)) continue;
+                    if (d([a.col, a.row], [x, y]) !== 1) continue;
+                    return { a: { x: a.col, y: a.row }, b: { x, y } };
+                }
+            }
+            return null;
+        }, w.visible);
+        assert.ok(pair);
+        const c = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), pair.a);
+        await page.evaluate((a) => window.__neoPort.debugCreaturePatch(a.id, {
+            movesLeft: 1, conditions: [25], sleepDebt: 0, detectionLevel: 999, leader: -1, home: a.home, headHomeSleep: true,
+        }), { id: c.id, home: pair.b });
+        assert.equal(await page.evaluate((id) => window.__neoPort.debugCreatureDetect(id), c.id), true,
+            'player CanSeeCreature is true for the lit creature');
+        await page.evaluate(() => window.__neoPort.debugSetRestingForTest(true));
+        const before = await state(page);
+        const step = await page.evaluate(() => window.__neoPort.debugSingleAutoTurnStep());
+        assert.equal(step.reason, 'rest-stopped');
+        assert.equal(step.advanced, false);
+        assert.equal(step.resting, false);
+        const after = await state(page);
+        assert.deepEqual(after.world.date, before.world.date, 'stop-rest happens before hour advance');
+        assert.ok(!after.world.state.activeConditionIds.includes(185), 'condition 185 removed when rest stops');
+        const snap = after.world.creatures.find((v) => v.id === c.id);
+        assert.deepEqual([snap.col, snap.row], [pair.b.x, pair.b.y]);
+        assert.equal(snap.headHomeSleep, true);
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});
+
 test('Scent tracking and sleep-to-combat preflight preserve player state', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {

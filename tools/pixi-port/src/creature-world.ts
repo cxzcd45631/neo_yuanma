@@ -519,8 +519,14 @@ export class CreatureWorld {
                 }
                 for (const other of this.creatures) {
                     if (other.id === c.id || other.faction === c.faction) continue;
+                    if (c.conditions.includes(367)) continue;
+                    if (c.conditions.includes(464) && (!other.conditions.includes(460) || !other.asleep)) continue;
                     const otherTile = positions.get(other.id)!;
-                    if (visible.includes(otherTile) && factionRep(c, other.faction) <= 0) {
+                    if (!visible.includes(otherTile) || factionRep(c, other.faction) > 0) continue;
+                    const otherStats = computePlayerStats(this.game, new Map(other.conditions.map((id) => [id, 1]))).stats;
+                    if (canDetect({ asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel,
+                        minLight: stats.fMinLightLevel }, { visibility: otherStats.m_fVisibility, light: otherStats.m_fLightLevel,
+                        tile: otherTile }, timeOfDay)) {
                         return block(c, from, 'combat', '发现其他阵营生物；战斗结算未移植', def.encounterIds);
                     }
                 }

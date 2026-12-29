@@ -452,7 +452,11 @@ export class WorldSession {
     canSeeCreature(c: MapCreature): boolean {
         const tile = this.grid.getTile(c.col, c.row);
         if (!tile) return false;
-        const stats = computePlayerStats(this.host.data, new Map(c.conditions.map((id) => [id, 1]))).stats;
+        return this.playerCanSeeCreatureAt(c.conditions, tile);
+    }
+
+    private playerCanSeeCreatureAt(conditions: number[], tile: HexTile): boolean {
+        const stats = computePlayerStats(this.host.data, new Map(conditions.map((id) => [id, 1]))).stats;
         return canDetect({ asleep: this.asleep, detection: this.stats.stats.m_fBaseDetectionLevel + this.detectionLevel,
             minLight: this.stats.stats.fMinLightLevel },
             { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile }, this.timeOfDay);
@@ -1039,6 +1043,28 @@ export class WorldSession {
             turnRng.restore(snap);
             this.blockCreature(plan.block);
             return { advanced: false, stillActive: false, reason: 'blocked' };
+        }
+        // AlignCreatureToHex stops Resting when a creature enters a currently
+        // visible tile (exploredState 0) that the player can see.
+        if (this.resting && !this.asleep) {
+            const conditions = new Map(this.ai.creatures.map((c) => [c.id, [...c.conditions]]));
+            for (const s of plan.steps) {
+                const conds = conditions.get(s.id);
+                if (!conds) continue;
+                if (s.blur === 'add' && !conds.includes(109)) conds.push(109);
+                else if (s.blur === 'remove') {
+                    const idx = conds.indexOf(109);
+                    if (idx >= 0) conds.splice(idx, 1);
+                }
+                const tile = this.grid.getTile(s.to.col, s.to.row);
+                if (tile && tile.exploredState === 0 && this.playerCanSeeCreatureAt(conds, tile)) {
+                    this.ai.applyPlan(plan);
+                    if (plan.steps.length) this.mapVersion++;
+                    this.setResting(false);
+                    this.floatyText = '停止休息: 附近有生物.';
+                    return { advanced: false, stillActive: false, reason: 'rest-stopped' };
+                }
+            }
         }
         // If AI movement would merely end the auto-sleep loop by revealing a
         // nearby creature, the player wake/alert path is not yet fully modeled.

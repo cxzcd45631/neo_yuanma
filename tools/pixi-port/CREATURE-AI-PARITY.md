@@ -39,6 +39,14 @@
 - **测试命令**：`node --test --test-name-pattern="Waypoint arrival|headHomeLoot approach|headHomeSleep approach|lastFail tile gate|Visible same-faction leader priority|Dynamic forbidden rings" tools/pixi-port/test/creature-ai.test.mjs`。
 - **仍未覆盖**：`AICreature.Spawn -> Move(false)` 目前仍只重放首个活动抽签；`Move` 后续 `RAND_MID`/气味扫描/`TimeToSleep`/目标随机在 `planTurn` 已覆盖，但出生瞬间的完整 `Move(false)` 流程、`ExchangeFactionInfo`、`HandleEncounter`、`LootHex`/`DepositLoot`、商店买卖与战斗结算仍明确阻断或不宣称 parity。
 
+## 阶段四：侦测、气味与睡眠/休息边界
+
+- **其他阵营侦测（`AICreature.Move` `src/AICreature.as:986-1035`, `Creature.CanSeeCreature` `src/Creature.as:1542-1560`）**：只有目标所在格在观察者可见列表内且 `CanSeeCreature` 成立（严格 `<`：`BaseDetectionLevel + detectionLevel < 目标 m_fVisibility + 地块光照 + 目标 LightLevel - 观察者 MinLightLevel`）才判定发现敌对 AI；`factionRep > 0` 的友好阵营不阻断。观察者带条件 367 时跳过全部 AI 目标（玩家带 136 也跳过）；带条件 464 时只观察带 460 且睡眠的 AI 目标（玩家侧要求带 461 且睡眠）。`Other-faction AI detection blocks only when CanSeeCreature succeeds` 与 `Blind AI and observer conditions 367/464 skip hostile detection` 覆盖；后者用固定安全随机目标避免盲目移动恰好撞入敌对格。
+- **气味追踪所有者（`src/AICreature.as:1044-1058`, `src/PlayState.as:1409-1452,2044-2127`）**：`scentOwner == null` 仍可被追踪，活动文本为无后缀 `following tracks`；同阵营所有者的气味被排除；玩家所有者输出 `following tracks of <玩家名>`，AI 所有者输出 `following tracks of <模板公开名>`；追踪扫描对所有可见格按顺序抽签，最后一个通过 `scent >= m_fTrackingThreshold` 且 `Math.random() < 0.85` 的格生效。雨天每小时 -2、晴天 -1 的衰减沿用阶段二测试；`Scent tracking owner null allows generic tracks and same-faction owner is excluded` 覆盖所有者分支。
+- **休息中 AI 接近（`src/PlayState.as:2078-2108`）**：`stepAutoTurnOnce` 在应用 AI 计划前按 `AlignCreatureToHex` 语义检查每个移动步骤的落点；若玩家正在 `Resting`、落点 `exploredState === 0` 且玩家 `CanSeeCreature` 对移动后的生物成立（含本步 109 模糊增删后的条件），则提交 AI 移动、`setResting(false)` 移除条件 185、写浮动提示 `停止休息: 附近有生物.`，以 `rest-stopped` 停止自动循环且不推进小时（`advanced:false`）。`Resting stops when an AI moves onto a visible tile the player can see` 校验日期、条件 185、AI 落点与 `headHomeSleep`。
+- **睡眠边界**：玩家睡眠时 AI 接近可见邻格仍以 `unresolved` 整回合阻断（`Sleeping player: adjacent AI approach...`）；AI 自身 `asleep=true` 的 EndTurn/睡眠条件结算仍未移植并在 `unresolvedEndTurn` 阻断，因此 464 观察睡眠 AI 目标（带 460）在计划阶段会先被该睡眠阻断拦截，不宣称可观察。
+- **测试命令**：`node --test --test-name-pattern="Other-faction AI detection|Blind AI and observer|Scent tracking owner null|Resting stops when|Creature.CanSeeCreature" tools/pixi-port/test/creature-ai.test.mjs`。
+
 ## 明确未移植/近似项
 
 - 生物 **真实起始装备、宝物归属、容器容量、医疗/伤口/死亡与战后掉落** 未实现。`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 显式保留此事实；不会生成假敌人或硬编码战利品。初始伤口只保留 `initialWound` 未解析记录并阻断，不创建真实伤口实例。中断时保留的 `InventorySystem.releaseItemToUnplaced` 暂不用于 AI 搜刮，以免制造无法核对的所有权转移。
