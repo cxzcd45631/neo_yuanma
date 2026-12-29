@@ -2,6 +2,7 @@ import type { GameData } from './game-data';
 import type { DataHandler } from './data-handler';
 import { EncounterEngine } from './game-state';
 import { computePlayerStats } from './world-core';
+import { RecipeValidator, preSortCandidates, type CraftCandidate } from './crafting';
 import { InventorySystem, type InventoryHost } from './inventory';
 import { generateTreasureLoot } from './loot';
 import { computeScavengePreview, refreshScavengePool, type ScavItemRef, type RefreshPoolState } from './scavenge';
@@ -207,7 +208,7 @@ export function createScavengeProbes(getData: () => GameData | null, getDh?: () 
                     .map((inst) => plainItem(inv, inst.uid, wornSet, 0));
                 const countUnits = (arr: PlainDrop[]): number => arr.reduce((n, a) => n + a.n + countUnits(a.inside), 0);
                 const unitSum = countUnits(items);
-                return { table: s.table, items, instanceCount: inv.items.size, unitSum };
+                return { table: s.table, items, instanceCount: [...inv.items.values()].filter((it) => it.componentOf == null).length, unitSum };
             });
         },
         // Exact replay of events.as.inc:608-652 and 771-778 against reference.json.
@@ -321,6 +322,51 @@ export function createScavengeProbes(getData: () => GameData | null, getDh?: () 
             return out;
         },
         // Exact 171 (4h +0.25 painLeft -> 172 1h +0.12 -> baseline) lifecycle with clean condition set.
+        // Exact replay of events.as.inc:486-509 against reference.json recipe/* & craftedWear.
+        runRecipeReferenceSamples() {
+            const dh = getDh?.();
+            if (!dh) throw new Error('DataHandler not available for recipe probes');
+            const engine = new EncounterEngine(dh, { skills: [], traits: [], used: 0, limit: 0, left: 0 });
+            const validator = new RecipeValidator(engine.data, engine.inv);
+            const specs = [
+                [35,'86.1','86.1','86.1'],[35,'86.1','86.1'],[19,'13.0','4.0'],
+                [26,'13.0','86.1','86.1'],[20,'13.0','4.0','13.2','13.2'],
+                [20,'13.0','13.2','13.2','4.0'],[20,'13.0','4.0','4.0','4.0'],[26,'13.0','86.1','4.0'],
+                [46,'86.6','86.1'],[51,'86.2','86.2','4.0'],[36,'86.2','23.0'],
+                [37,'86.2','100.0'],[39,'86.2','100.1'],[2,'39.0','13.2'],[33,'97.1','13.0'],[6,'101.9','97.0','13.0'],[61,'16.1','21.0','91.11'],[60,'16.1','21.0'],[33,'97.0','13.0'],[1,'39.0','13.2','13.0'],[1,'13.2','13.0'],
+                [3,'98.2','55.2'],[4,'98.2','32.0','97.0'],[4,'98.2','97.0'],
+                [63,'101.6','97.0','13.0'],[63,'101.6','97.0'],[76,'98.10','32.0','97.0'],
+            ];
+            const out: Record<string, unknown> = {};
+            for (const spec of specs) {
+                const inputs: CraftCandidate[] = [];
+                for (let j = 1; j < spec.length; j++) {
+                    const created = engine.inv.createInstance(String(spec[j]), 1)[0];
+                    if (!created) continue;
+                    if (spec[0] === 46) created.durability = 0.6;
+                    if (spec[j] === '39.0') {
+                        const inner = engine.inv.createInstance('98.3', 1)[0];
+                        if (inner) { created.contents.push(inner.uid); inner.parentUid = created.uid; }
+                    }
+                    inputs.push({
+                        key: 'p' + created.uid,
+                        uid: created.uid,
+                        def: created.def,
+                        durability: created.durability,
+                        identified: created.identified,
+                        inIngredients: false,
+                        socketedProxy: false,
+                    });
+                }
+                const r = engine.data.recipes.get(spec[0] as number)!;
+                const pool = preSortCandidates(engine.inv, inputs);
+                const res = validator.validate(r, pool, true, [], [], { roll: Math.random, materialize: false });
+                if (spec[0] === 46 && res.items.length) out.craftedWear = res.items[0].durability;
+                out['recipe/' + spec.join('/')] = [r.hours, res.items.map((i) => i.defId)];
+            }
+            return out;
+        },
+
         runAnalgesicLifecycleSample() {
             const dh = getDh?.();
             if (!dh) throw new Error('DataHandler not available');

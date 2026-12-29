@@ -11,8 +11,9 @@
 4. **第四阶段**：离开设施后进入**真实可交互世界地图**（`PlayState`/`MapUtils`/`FlxHexmap`/`Creature`/`WeatherNode`/`DM` 对应规则）：真实 `maps.xml` 地形随机化与渲染、起点/传送与事件揭露、视野/探索/时间带换图、相邻移动与非法移动、行动点/奔跑/隐匿/侦查、结束回合与日期/天气/时间推进、原版 HUD/消息窗/攻击面板/天气图标布局、跨界面状态保持；未实现的世界遭遇会**阻止继续结算并明确提示**。
 5. **第五阶段**：把合并计数的物品/地面状态重构为**独立 `ItemInstance`（uid）**，实现地面/装备槽/容器容量、拾取/放下/穿卸/拖放/交换/整理、右键放下与双击自动装备、负重与非法操作安全拒绝；按 `GUIInventoryWound`/`Creature` 实现**开场伤口模型**（条件 67/69/75 的 `WoundCut`/`WoundBruise` 实际致伤、17 个身体部位、逐回合感染/愈合/流血/疼痛/失血/免疫/耐痛、条件阈值），并提供原版 `GUIInventory` 物品面板与角色/健康面板用于查看与拖放交互。
 6. **第六阶段**：修复物品消耗/移除的原子性与指定 uid 语义；实现原版宝物表 `TreasureGroup.GenerateTreasure`（容器内容物、`bSuppress`/`bNested`/`bIdentify`、初始随机磨损、堆叠分组、报纸/配方提示/营地模板物品）与**地块初始地面战利品生成**、可见地块搜寻点池（`m_vScavengeItems`）刷新；实现世界地图搜寻（`btnScavenge`/E → 事件 42 选点/教程图文 → TYPE_SCAVENGE 事件及 1327 等中间普通事件 → `HandleScavengeResponse` 概率预览/工具技能加成/事故/保底与掉落/引怪提示/条件 99 扣 AP/工具放电与磨损替换 → 结果事件 → 返回地图），并提供原版坐标与 `GUITintBar` 风格搜寻条的搜寻面板。
-7. **第七阶段（本轮）**：在真实 `ItemInstance`、伤口与世界状态上实现**角色/健康面板医疗交互与基础物品使用**：完整 `PlayerCondition` 层数/一次性永久条件（`bPermanent` 不进 `aCurrentStates`）/计时器重置/堆叠与到期 `vIDNext` 转换/阈值与 `aEffects`（`SetImmunity`/`ChainCondition`/`ArmorWound`）与 `m_vImmunities` 免疫表；伤口槽（100–116）穿卸包扎/脏布/夹板与双侧装备条件、伤口清洗/消毒使用与槽 211 口服/全身使用严格分离；右键原版上下文菜单（Use 按 `ListUsableItems` 判定显示，Take 走拿取/放下）；部位选择、伤口状态与可用医疗操作按钮、消耗/放电/磨损/损坏替换与失败原子回滚；死亡安全阻断。
-8. 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
+7. **第七阶段**：在真实 `ItemInstance`、伤口与世界状态上实现**角色/健康面板医疗交互与基础物品使用**：完整 `PlayerCondition` 层数/一次性永久条件（`bPermanent` 不进 `aCurrentStates`）/计时器重置/堆叠与到期 `vIDNext` 转换/阈值与 `aEffects`（`SetImmunity`/`ChainCondition`/`ArmorWound`）与 `m_vImmunities` 免疫表；伤口槽（100–116）穿卸包扎/脏布/夹板与双侧装备条件、伤口清洗/消毒使用与槽 211 口服/全身使用严格分离；右键原版上下文菜单（Use 按 `ListUsableItems` 判定显示，Take 走拿取/放下）；部位选择、伤口状态与可用医疗操作按钮、消耗/放电/磨损/损坏替换与失败原子回滚；死亡安全阻断。
+8. **第八阶段（本轮）**：制作/配方基础闭环（`GUIInventory` `PANEL_CRAFT`、`Recipe`、`Ingredient`、`Player.AddRecipe`/`ItemRecipeHint`）：材料/工具区 205、产物区 206、可用材料区 210 与快速配方列表、按属性/充能工具匹配、原版 `PreSortItems` 价格排序、`m_vRecipesSorted` 复杂度降序匹配、`vAlsoTry` 备选、`m_nTempTreasureID` 临时预览产物、`bDegradeOutput` 最低消耗材料耐久传递、`m_vComponents` 真实部件生成/部件转移/`m_vDestroyed` 过滤与逆向拆解还原、`UseDegrade`/`Discharge` 工具磨损与放电及损坏替换、内容物与溢出安全落地、产物落地面、`m_fHours` 行动点扣除、配方学习与 `nHiddenID` 重定向、失败原子回滚与安全阻止未支持分支。
+9. 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
 
@@ -21,7 +22,7 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶段 + 7 第二阶段 + 4 第三阶段 + 7 第四阶段 + 5 第五阶段 + 7 第六阶段 + 8 第七阶段
+npm test             # 62 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶段 + 7 第二阶段 + 4 第三阶段 + 7 第四阶段 + 5 第五阶段 + 7 第六阶段 + 8 第七阶段 + 11 第八阶段
 ```
 
 - `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
@@ -186,7 +187,7 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - 物品：第五阶段实现了独立实例、地面/装备/容器容量、拾取/放下/穿卸/拖放/交换/整理与重量；第五阶段初版未实现内容物自动生成/搜寻点生成；**第六阶段已补充宝物表 `nTreasureID` 内容物生成、搜寻工具 `Discharge`/`UseDegrade`/`EquipDegrade`/`ReplaceDegradedItem` 与地块初始地面宝物、搜寻点 `m_vScavengeItems` 刷新与搜寻面板**（详见第六阶段）。仍未实现全局逐时 `TimeDegrade`、物品右键使用/制作/Shop 补货（跨日仅记录 807）与拖拽堆叠合并 UI；地图格上的 `IcoSearch`/`IcoLoot` 小图标仍未绘制。
 - 生物与遭遇触发后的世界系统：AI 生物 `Populate/UpdateCreatures/CreateTension`、`RestockShops`、战场/阵营/侦测生物等未实现（地图不生成狗人等生物，截图与原版 map2 的狗人差异即来源）。
 - 天气粒子（雨/雪 VFX）与声音（`WeatherNode.UpdateSounds`、环境音）未实现；`SkyRain/SkySnow` 仅图标状态。
-- 其他界面按钮（地图/大地图/技能/制作/营地/载具/睡眠/休息/战斗方式切换）未实现：点击写消息并记录 `unsupported`，不改变状态（物品/角色按钮、同格 ShowItems 于第五阶段实现，搜索按钮于第六阶段实现）；F1/`btnMenu` 在移植版直接回主菜单（原版游戏内 ESC 菜单/存取档未移植）。
+- 其他界面按钮（地图/大地图/技能/营地/载具/睡眠/休息/战斗方式切换）未实现：点击写消息并记录 `unsupported`，不改变状态（物品/角色按钮、同格 ShowItems 于第五阶段实现，搜索按钮于第六阶段实现，制作按钮与 X 键于第八阶段实现）；F1/`btnMenu` 在移植版直接回主菜单（原版游戏内 ESC 菜单/存取档未移植）。
 - 键盘：仅 SPACE 结束回合、F1 回主菜单；WASD/方向键镜头滚动、滚轮消息滚动、M/TAB/C/Q/E/R/X/V/数字键等未实现。
 - 大地图/小地图（Minimap/M 面板）、营地标志右键菜单、右键拖动镜头、存档/读档/自动保存未实现；浏览器刷新从头开始。
 - 条件阈值中的部分字段（如 `BaseDetectionLevel` 只存入统计但无生物侦测系统使用）不产生可观察效果。
@@ -248,10 +249,10 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 依据 `src/TreasureGroup.as`、`Treasure.as`、`DataHandler.as`（`GetItem`/`GetItemDef`/`GetTreasure`/`ParseCampTypes`/`ParseItemTypes`）、`ItemInstance.as`（`ItemDefinition` setter、`AcceptsItem`、`Identified` setter、`IdentifyContents`、`IsCharged`、`Discharge`、`UseDegrade`、`EquipDegrade`、`ReplaceDegradedItem`）：
 - **宝物组抽样**：每个 `,` 组消耗 1 次 `DM.Rand(RAND_FLAT)`（`Math.random`）ticket；`|` 候选按累计 `fChance` 判定（`ticket < cumulative`）；`param2`（奖励保底）且该组只有 1 个候选时用 `DM.m_fRewardMult(1.5) * fChance`；命中后**总是**调用 `amountMin + Math.round(rand * (amountMax - amountMin))`（`Treasure` 构造时 `ptAmount.y = max(0, high-low)`）消耗数量随机数。嵌套宝物表（id 无 `.`）按 `amount` 次递归并以 `param3 || m_bIdentify` 传递鉴定。
 - **`GetTreasure` 回退**：`id < 1` 或找不到表时回退到表 3（`0.0x0.0x0`），因此空表/3 表也会**消耗 1 次组 ticket 随机数**——不能跳过表 3 调用，否则改变后续随机序列。
-- **内容物与 `bSuppress`**：`GetItem(id, !m_bSuppress)` → `ItemInstance` setter 先执行 `m_vComponents = GetTreasure(m_nComponentID).GenerateTreasure()`（组件未独立建模，但**完整执行其随机抽取以保持随机序列一致**，并记录一次 `unsupported` 说明），再当 `m_bContents`（`!m_bSuppress`）时生成 `GetTreasure(nTreasureID).GenerateTreasure()`（默认 `param1=false`：内容物不随机磨损）并经 `AddItemToSlot` 等价放入该物品容量框；`bSuppress=1` 不生成自有内容物（与 `search-drops` 表 412 中 32.1 无内容物一致）。装入不下的新生成内容物进入 `unplaced` 并汇总报告，不删除成孤儿。
+- **内容物与 `bSuppress`**：`GetItem(id, !m_bSuppress)` → `ItemInstance` setter 先执行 `m_vComponents = GetTreasure(m_nComponentID).GenerateTreasure()`（第八阶段起已作为真实 `components` 子实例物化并挂到 `componentOf`，干跑预览同样消耗完全一致的随机序列而不产生临时实例），再当 `m_bContents`（`!m_bSuppress`）时生成 `GetTreasure(nTreasureID).GenerateTreasure()`（默认 `param1=false`：内容物不随机磨损）并经 `AddItemToSlot` 等价放入该物品容量框；`bSuppress=1` 不生成自有内容物（与 `search-drops` 表 412 中 32.1 无内容物一致）。装入不下的新生成内容物进入 `unplaced` 并汇总报告，不删除成孤儿。
 - **磨损、鉴定与模板物品**：`param1 && m_bDegrades`（`fDegradePerHour!=0` 或 `fEquipDegradePerHour!=0` 或 `0<fDegradePerUse<1`）时 `fDurability = rand()*fDurability`；`bIdentify || param3` 时 `Identified = true`（setter 把 `strDesc` 换成 `strDescAlt` 并递归 `IdentifyContents`），`strDescAlt==''` 的物品初始即 `identified=true`。
   - `7.0`：`floor(rand*headlines.length)+1` 选头条，克隆 `7.0` 改 `nSubgroupID/strDesc`，`IDString` 为 `7.<sub>`。
-  - `9.0`：`floor(rand*nRecipesLoaded)` 取子 id，不在 `bScrap` 提示物品集合中时回退为 `86.10`；构造 `ItemRecipeHint` 消耗其最多 10 次循环的 `Math.random()`；**其 `RecipeText` 正文与携带自动学习未实现**，记录 `unsupported`，不伪造配方正文。
+  - `9.0`：`floor(rand*nRecipesLoaded)` 取子 id，不在 `bScrap` 提示物品集合中时回退为 `86.10`；构造 `ItemRecipeHint` 消耗其最多 10 次循环的 `Math.random()`；第八阶段已补充真实 `RecipeText` 正文生成与携带到随身槽位时自动学习（`ItemRecipeHint.UpdatePossessConditions`）。
   - `12.x`：按 `ParseCampTypes` 从 `camptypes.xml` 克隆 `12.1` 合成 `ItemDef`（子 id、描述、首图、容量、`nTreasureID`），`GetCamp` 的 `Randomize` 消耗 5 次 `Math.random()`；营地条件/属性/营地栏未建模（见限制）。
 - **`bNested` 与堆叠（独立实例承载）**：每个生成单元都是独立 `ItemInstance`（不合并计数）；同一组触发按 `nStackLimit` 分批为堆叠批次（对应 `m_vStack`）。`bNested` 从后往前遍历堆叠批次、内层从 i-1 向前尝试放入前面物品的容量框，完全放入则从顶层列表移除并 break，部分放入则带着剩余继续向更早容器尝试（与 AS3 `_loc4_[_loc11_]` 返回值语义一致）。在容器中放置时允许同种物品叠放在既有堆叠组的 `(offsetX, offsetY)` 位置（同位置即同一堆叠组），地面/容器容量放不下时放入 `unplaced` 并明确提示。
 
@@ -304,7 +305,7 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 
 ### 本阶段明确未实现/差异（均已记录或安全处理）
 - **堆叠表示与拖拽差异**：宝物生成与自动放置支持同 `(offsetX,offsetY)` 位置的独立实例堆叠（用于原版 `m_vStack` 容量与 `n` 计数复现），但手动拖拽一次仍移动单个实例到非重叠空位，不提供 Shift/整体堆叠合并或拆分 UI。
-- **组件、配方提示与营地**：物品 `m_vComponents` 消耗原版随机序列但不作为独立部件参与磨损/属性；`9.x` 配方提示只生成实例与记录差异，不生成 `RecipeText`、不自动学习配方；`12.x` 露营地物品会出现在地面容器中（营地栏、`nCampItems` 上限入栏、`ItemCamp.Condition` 增益、`m_vCampItems` 与营地界面未实现），因此文案中不写「你找到了一个露营地！」而明确写「营地栏/营地条件未移植，物品已放到地面」并记录 `unsupported`。
+- **组件、配方提示与营地**：第八阶段起宝物生成/完整 `GetItem` 生成的物品会把 `m_vComponents` 物化为真实部件子实例（参与逆向拆解与组件转移、工具 `UseDegrade` 部件磨损）；直接裸构造（`createInstance`）的测试/调试实例不自动掷部件，需要部件的配方会安全拒绝；`9.x` 配方提示已生成真实 `RecipeText` 并在随身槽位自动学习；`12.x` 露营地物品会出现在地面容器中（营地栏、`nCampItems` 上限入栏、`ItemCamp.Condition` 增益、`m_vCampItems` 与营地界面未实现），因此文案中不写「你找到了一个露营地！」而明确写「营地栏/营地条件未移植，物品已放到地面」并记录 `unsupported`。
 - **生物引怪**：`m_fCreatureChanceTemp` 命中时保留原版文本提示，但不执行 AI 生物 `m_tilHome` 修改与 `DM.CreateTension` 生物生成（明确消息与 `unsupportedWorld`）。
 - **耐久/充能边界**：仅实现搜寻/遭遇使用的 `Discharge`/`UseDegrade`/`EquipDegrade` 与对应 `ReplaceDegradedItem(1)`；`bDegrade=1` 的充能配置放电（仅表 32）跳过并记录；全物品逐时 `TimeDegrade`、回合中装备自动磨损、物品右键使用/开关切换/装填仍未实现（手电 34.1 模型不会自动因时间耗尽而熄灭，除非搜寻工具扣电）。
 - **教程偏好与随机细节**：`bScavTut` 只在当前会话记忆（不写 FlxSave）；`UpdateResponseText` 的普通分支预览不消耗原版在预览时也调用的 `Math.random` 平局抽样（用确定性 `roll=0` 计算预览文本，正式确认时才用真实 `Math.random` 走概率分支）。
@@ -347,7 +348,7 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
   - 右键不再触发世界左侧按钮或浏览器默认菜单；死亡时显示明确提示并阻止继续医疗/移动/搜寻/回合。
 
 ### 3. 死亡安全处理
-- 添加 `bFatal=1` 条件时按 AS3 `Alive=false` 标记玩家死亡（原版由 `m_bKillQueue` 在 `EndTurn` 调 `KillCreature`，本移植立即置 `alive=false` 并给出明确中文提示，`deathReason` 与 `unsupported` 记录）。由于原版 `KillCreature` 尸体结算、`PlayState.CheckPlayerDeath` 淡出与 `EndGame` 游戏结束画面**尚未移植**，本移植安全阻断后续世界移动、回合推进（日期不变）、搜寻与医疗物品使用（`reason:'dead'`），绝不伪装继续正常存活游玩。`Crippled` 手臂失能条件继续驱动 `canScavenge` 禁用手臂判断；`Crippled` 的手持物掉落/腿部移动力、`KnockDown`/`Asleep` 复杂状态、`AddRecipe` 配方学习（`Player.set AddRecipe`）未完整建模并明确记录在 `unsupported`。
+- 添加 `bFatal=1` 条件时按 AS3 `Alive=false` 标记玩家死亡（原版由 `m_bKillQueue` 在 `EndTurn` 调 `KillCreature`，本移植立即置 `alive=false` 并给出明确中文提示，`deathReason` 与 `unsupported` 记录）。由于原版 `KillCreature` 尸体结算、`PlayState.CheckPlayerDeath` 淡出与 `EndGame` 游戏结束画面**尚未移植**，本移植安全阻断后续世界移动、回合推进（日期不变）、搜寻与医疗物品使用（`reason:'dead'`），绝不伪装继续正常存活游玩。`Crippled` 手臂失能条件继续驱动 `canScavenge` 禁用手臂判断；`Crippled` 的手持物掉落/腿部移动力、`KnockDown`/`Asleep` 复杂状态未完整建模并明确记录在 `unsupported`（`AddRecipe` 配方学习已在第八阶段实现）。
 
 ### 4. 衣物减伤与伤口装备磨损
 - 因支持 `ArmorWound`，角色穿着的衣物条件（19 浅色T恤 `bluntArmor=0.01` 等、37 厚衬衫等）真实写入部位 `m_fCutArmor/m_fBluntArmor`，并在 `GUIInventoryWound.Damage` 中按原版公式减伤（`cutArmor<1` 不减切割，`cutArmor>=1` 按穿透比折算、`bluntArmor` 直接抵扣钝伤、`DefDmgMult` 默认 1），并对重叠装备槽 `m_nSlotOverlap` 物品触发 `EquipDegrade` 磨损/损坏替换。开场测试原先未计入 T 恤钝伤减免，现已改为按目标部位实际 `bluntArmor` 精确验证（如 `0.3-0.01=0.29`）。
@@ -363,8 +364,8 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 8. **死亡阻断与失败原子性**：非致命用前快照在无效 uid/无效槽使用后完全不变；致命条件 194 触发 `alive=false` 并记录 EndGame 未实现说明，随后结束回合日期不推进、搜寻关闭、药品使用返回 `dead` 且不消耗。
 
 ### 6. 本阶段明确未实现/差异汇总（安全阻止或如实记录）
-- **充能与耐久**：`UseItemNew` 中 `bDegrade=1` 充能配置放电（XML 仅 CP 32）与 `q<0` 反向充能、`Discharge` 自耗型在预检直接拒绝使用；`m_vComponents` 部件未独立建模（只处理内容物与充能子物）；非伤口槽装备的全局逐时 `TimeDegrade`/回合 `EquipDegrade` 仍未做（搜寻工具与伤口槽固定物磨损已做，手电等不会随时间自动掉电）。
-- **医疗与身体复杂状态**：未实现战斗包扎/手术界面、`CleanAndDress` 之外的嵌物手术流程（嵌物条件 417/418 的计时转换本身按通用条件引擎支持）、`Crippled` 持物掉落与腿部行为、`KnockDown`/`Asleep` 复杂状态、配方学习 `AddRecipe`、物品右键 Delete/Craft/旋转/开关切换（`ChangeMode`）与堆叠合并/拆分；手动拖拽仍未做堆叠合并。
+- **充能与耐久**：`UseItemNew` 中 `bDegrade=1` 充能配置放电（XML 仅 CP 32）与 `q<0` 反向充能、`Discharge` 自耗型在预检直接拒绝使用；`m_vComponents` 部件未独立建模（只处理内容物与充能子物）；非伤口槽装备的全局逐时 `TimeDegrade`/回合 `EquipDegrade` 仍未做（搜寻工具与伤口槽固定物磨损已做，手电等不会随时间自动掉电）。组件模型见第八阶段（已物化的部件参与 `UseDegrade` 部件磨损与制作组件转移；医疗 `replaceDegradedInstance` 对损坏物部件迁移到地面保留，与原版 `GetDegradedItems` 部件替换宝物细节略有差异）。
+- **医疗与身体复杂状态**：未实现战斗包扎/手术界面、`CleanAndDress` 之外的嵌物手术流程（嵌物条件 417/418 的计时转换本身按通用条件引擎支持）、`Crippled` 持物掉落与腿部行为、`KnockDown`/`Asleep` 复杂状态、物品右键 Delete/旋转/开关切换（`ChangeMode`）与堆叠合并/拆分（右键 `Craft` 制作入口在物品面板未单独开放，制作面板内已支持完整交互）；手动拖拽仍未做堆叠合并。
 - **一次性使用条件与死亡**：`AddCondition` 的 `m_bCondQueue` 初始队列主要发生在原版新游戏初始化阶段，本引擎在角色创建后直接结算（非初始队列净额排序差异已在简单加/减顺序上一致）；死亡只做安全阻断，未移植 `KillCreature` 尸体生成与 `EndGame` 画面。
 - **持久化与界面**：伤口槽固定物在 `FlxSave` 存档读写未实现（刷新即新开局）；部位命中框为互不重叠解剖子矩形而非原版逐像素 `pixelsOverlapPoint`；上下文菜单贴图加载中短暂用占位矩形回退、无原版 Tooltip 文案位置细节；药品对部位使用成功的提示为移植版清晰中文提示而非原版虚构固定文案。
 
@@ -391,7 +392,55 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - 伤口：已对照 `actions.json` 初始伤口与 1 小时数值逐位一致；未实拍对比 Flash 的伤口图像叠加、疼痛 alpha、镜像与身体槽位精度，也未验证包扎/夹板/手术治疗与残废/倒地表现（未实现）。
 - 真实浏览器音频策略与音效。
 
-## 自动测试（`npm test`，51 项，约 145 秒）
+## 第八阶段：制作/配方基础闭环与工具/材料/组件/失败原子性
+
+### 1. 原版数据与调用链依据
+- **数据解析（`src/game-data.ts`）**：按 `DataHandler.ParseRecipes`（`DataHandler.as:1913-2057`）从 `recipes.xml` 解析全部 **105 个配方**：`m_strName = strType + " - " + strName`、`strTools`/`strConsumed`（`数量x材料ID` 以 `+` 分隔，映射为保持插入顺序的 `Map<ingredientId, count>`，重复键覆盖值）、`strDestroyed`（逗号分隔的纯材料 ID，非 `数量xID`）、`nTreasureID`、`nTempTreasureID`（`m_bOutputTemp = nTempTreasureID != 3`）、`fHours`、`nReverse`（0 `REVERSE_FALSE` / 1 `REVERSE_TRUE` / 2 `REVERSE_TOOLS`）、`nHiddenID`、`bIdentify`、`bTransferComponents`、`vAlsoTry`、`bDegradeOutput`、`bScrap`、`complexity`（工具数量之和 + 消耗数量之和）。`m_vRecipesSorted` 先按 `nID` 升序（`m_vRecipes[id-1]`）再按 `complexity` **降序**稳定排序（`CompareRecipe`）。材料属性匹配严格按 `Ingredient.ItemMatches`（`m_vRequiredProps` 全部存在、`m_vForbidProps` 均不存在；材料 XML 中 `&amp;` 由加载解析器还原为 `&`）。
+- **核心配方匹配（`src/crafting.ts` `RecipeValidator.validate`）**：逐行对照 `Recipe.as:151-330` `Validate(param1, param2, param3, param4)`：
+  - `PreSortItems` / `CompareItemsByPrice`：估值 `m_objProxy.GetTotalValue(false)`（`monetaryValue` 或已鉴定 `monetaryValueAlt` × 耐久）+ `bSocketed` 加 1000 + 不在槽 205 加 1000 + 已鉴定加 10 + `m_nUsefulness = vUseSlots.length + vEquipSlots.length` × 100，**升序**排序。
+  - 消耗循环与工具循环：每种材料内层扫描游标 `_loc15_` 在该材料的所有单元间**连续推进不重置**（只换材料键才归零），跳过已在 `param4` 中的实例；消耗材料只检查 `ItemMatches` 并记录最低消耗耐久 `_loc6_`（`minDur`）；工具还要求 `m_objProxy.IsCharged(1,0,0)`。
+  - 复杂度归零提前返回：表选择 `(!param2 && m_bOutputTemp) ? m_nOutputTemp : m_nOutput`，`GenerateTreasure(false,false,m_bIdentify)`；`bDegradeOutput=1` 时输出及堆叠成员的耐久设为最低消耗材料耐久；`param2=false` 工具分支返回「剩余工具预览克隆 + 产物」并附损坏工具替换预览，消耗分支提前返回只返回产物；`param2=true` 工具分支返回「产物 + 损坏工具替换预览」。**保留原版 `_loc12_`（损坏工具替换向量）是赋值而非累加的源码行为**。
+  - 工具预览模拟：在克隆上模拟 `Discharge(1,0,0)` 与 `UseDegrade()`（部件递归磨损后自身扣 `fDegradePerUse`、下限 0）计算模拟耐久；模拟耐久 ≤ 0 时调用 `GetDegradedItems(1)`（部件模拟耐久 > 0 则 `Clone()` 部件并**精确消耗 `Clone` 的 `GetItem` 随机序列**，否则抽取部件自身的 `vDegradeTreasureIDs[1]` 替换宝物），否则加入剩余工具预览（排除已进消耗列表者）。
+  - 失败回退：首次失败无条件缓存 `m_vTreasure = GetTreasure(m_nOutput).GenerateTreasure()`（默认 `param3=false`，缓存每引擎独立，缓存后再次失败不重复消耗这段随机），随后 `param4.length = 0`（同步清空辅助去重集合）；当 `m_nReverse != 0 && _loc14_ <= 0`（`_loc14_` 仅在 `REVERSE_TOOLS` 时累加工具需求数量）时按缓存首领 `IDString` 匹配输入物品：置 `m_bReverseTemp = true`、把该物品推入 `param4`（作为被拆解消耗物）、输出其 `m_vComponents` 克隆（`param2=false` 时前附 `_loc13_` 逆向工具克隆），否则返回空向量。
+
+### 2. 材料池、界面状态机与配方学习（`CraftSession`）
+- **可用材料来源（`UpdateCraftingItems`）**：身上 16 个随身槽位物品及递归内容物、当前格地面容器物品及递归内容物、技能槽物品（对应 `91.x` 已学技能，如捕猎技能 `91.11`、战斗技能 `91.3/91.16`）、以及**虚拟阳光 `25.5`**（天气 `bOvercast == false` 且 `timeOfDay > 0 && timeOfDay < 3` 时加入池，仅作为虚拟工具候选、从不生成到地面物品栏）。排除属性 76（`ignore in crafting screen`）的物品。营地栏物品（`sprPlayer.GetCamp().GetItems()`）因营地系统未移植**明确不加入**，每次打开面板记录一次 `unsupported` 说明，快照 `campSourceIncluded=false`，绝不假装包含营地物品。
+- **代理暂存与实例身份**：与原版 `Clone(false)` + `m_objProxy` 一致，加入材料区 205 的物品**只登记引用候选**，真实 `ItemInstance` 在确认前保留在原地（地面格/身上槽位/背包容器内，穿着的装备不提前脱下）；205 中占位与碰撞按 93.6 容量框（660×220，格式 17）的 20px 步进计算。移出 205（拖回可用区/右键放回/拖出 205）只是取消暂存，不改变真实物品位置。可用材料视图 210 按 `m_nSize` 降序排布在 10 个 `93.8` 页（400×580）上并排除已暂存项，支持 `btnPrevCraft/btnNextCraft` 翻页。
+- **`CheckRecipe` 自动匹配**：材料变化时对 `m_vRecipesSorted` 中每个配方运行 `Validate(param2=false)`（干跑宝物抽取消耗与真实 `GenerateTreasure` 完全一致的随机序列，但**不往 `inv.items` 塞临时预览实例**），每个匹配配方占一个 `93.7` 产物页（最多 10 页），并调用 `sprPlayer.AddRecipe = m_nID`（即 `learnRecipe`）自动学习；`SetYieldItems` 切换页时对非工具预览的新产物执行 `TestItemsFitGroundCamp`（营地未移植仅检地面），放不下则置原版提示 `"地面/营地空间不足，无法摆放."` 并禁用确认按钮。
+- **配方学习（`Player.set AddRecipe`）**：`nHiddenID > 0` 递归重定向到隐藏配方 ID（带防环）；不重复添加；`m_vKnownRecipes` 按 `m_strName` 字典序排列。已知配方来源：① `CheckRecipe` 成功匹配自动学习；② 携带配方提示物品 `9.x` 到随身槽位（或随身容器内）时 `ItemRecipeHint.UpdatePossessConditions` 学习其 `m_objRecipe.m_nID`，且 `9.x` 描述附带真实 `RecipeText`；③ 条件字段 `AddRecipe` 现在通过 `applyCreatureField` 调用 `learnRecipe`（整数截断、正 ID），不再记 `unsupported`（角色基础条件 819–822「基本配方 1–4」因此在开局即真实授予 34 个基础配方；同时按 `ParseRecipes` 在 `game-data.ts` 预生成了全部 `bScrap` 对应的 `9.<id>` 提示物品 `ItemDef` 克隆）（第 3/4 阶段相关断言已同步改为 `unsupported` 仅剩 `bHexBased` 一条）。
+- **快速配方列表（`ShowQuickRecipes`/`QuickRecipe`）**：按已知配方列表分页（每页最多 `QuickRecipe.size.y = 21` 个，上一页/下一页按钮按边界显示/隐藏），悬停显示工具+材料 `RecipeText`；点击行后清理旧产物预览、保留 205 现有材料，以「未进 205 的可用材料 + 205 材料」排除属性 81（`ignore in quick recipes`）后 `PreSortItems` 排序，先 `Validate(目标配方)` 失败再按 `vAlsoTry` 顺序尝试 `id > 0` 的备选配方；成功后自动把匹配的工具（先）和消耗品（后）放入 205（放不下则跳过，与原版 `AddItemToCapBox` 行为一致），并把产物放入第 0 产物页显示，`objCurrentRecipe` 指向最终匹配到的配方（因此可能指向 `vAlsoTry` 备选配方，与原版一致）。
+- **`UpdateCraftButton` 精确文案与按钮状态**：
+  - `m_fMovesLeft <= 0` → `"没有足够的行动点制造."`；战斗格 → `"对战中不能制造.
+"`（战斗未移植当前恒假）；商店格 → `"商店中不能制造.
+"`（商店未移植当前恒假）；条件 188 → `"双手骨折不能制造.
+"`；`objCurrentRecipe == null` → `"替换上方需制作的物品."`（此分支 `txtCraftMoves` 不可见，其余禁用分支可见）；地面放不下 → `"地面/营地空间不足，无法摆放."`。额外安全阻断：玩家死亡时显示 `"角色已死亡，无法制造."`，世界存在未结算阻塞遭遇（`world.blocked`）时显示未结算遭遇提示并禁止确认。
+  - 可确认时 `txtCraYield` 显示 `recipe.m_strName`（逆向时追加 `" (reversed)"`），确认按钮显示、清空按钮隐藏；确认后切到清空按钮（`btnCraftClear`）显示并禁用确认，产物区保留非幽灵产物图标（真实产物实例已放地面），再按空格或点清空按钮执行 `ClearCraftYield` 并对剩余 205 材料重新 `CheckRecipe`。
+
+### 3. `ConfirmCraft` 结算、工具保留/消耗、部件与原子性
+- **入口校验**：仅当 `buttons().confirmAlive` 为真（AP > 0、无 188、有当前配方、地面空间预检通过、非死亡、无阻塞遭遇且当前产物为预览态）才执行；执行前再做内部预检。
+- **双阶段事务与回滚**：先捕获 `inv.captureState()` 与引擎 `captureMedicalState()`（条件、生命、消息、未实现列表等）和 `movesLeft`，再运行 `Validate(param2=true, materialize=true)` 物化新产物。随后对工具放电目标做原子预检（`bDegrade=1` 配置、`q<=0` 之外不允许非整数异常、自耗放电、含内容物/部件的电池不可移除均整体拒绝）。`bTransferComponents` 若消耗材料缺少已生成的部件记录（例如裸 `createInstance` 生成的火把），因为原版此时会把已消耗代理塞入 `m_vComponents`（悬空引用缺陷），本移植**安全原子拒绝**并记录 `components-missing`，完整恢复快照，**不消耗材料、不改耐久、不扣 AP，且不残留任何已物化的预览产物**（测试断言回滚后 `inventory.items` 逐字节相等）。执行阶段任何未预期异常同样整体回滚。
+- **工具处理（保留与磨损/放电）**：先对真实工具做 `UseDegrade`（部件递归 `UseDegrade` 后扣自身 `fDegradePerUse`），再 `Discharge(1,0,0)`（非 `bDegrade` 充能配置按 `perUse` 移除递归电池/充能单元，嵌套电池包如 `19.4 ← 33.1 ← 10.3` 正常工作）。**未损坏的工具留在原来的槽位/容器/地面位置**，耐久按数据扣减；若耐久降至 ≤ 0，损坏工具从原位置移除并销毁其原部件子树（不残留孤儿），而 `Validate` 计算的 `GetDegradedItems` 替换物已经包含在返回产物列表中统一放到地面。
+- **消耗物品与内容物去向**：消耗列表按 uid 精确移除对应真实实例（绝不回退删除其他同 ID 副本）；被消耗物品（以及损坏工具）内部的**内容物真实子实例被保留并移到当前地面容器**（与原版把 `vItems` 克隆到地面效果一致，且保留原 uid；地面满时进入受管 `unplaced` 并提示，绝不删除内容物或产生指向已删父级的孤儿）。产物按 `AddItemToSlot(grpGroundSlot)` 规则**放到当前格地面槽 200**（含堆叠成员各自独立实例，`allowSub:false` 避免塞进地面其他容器），不直接塞进玩家背包。`Clone()` 对返回产物的随机序列消耗也已补齐以保持随机流一致。
+- **部件转移（`bTransferComponents` 且 `nReverse != 0` 且非逆向 `m_bReverseTemp`）**：收集消耗物品的原始 `components`（有部件记录时），过滤掉匹配 `m_vDestroyed` 各材料属性的部件，再挂到第一个自身原本有 `m_vComponents` 的真实产物实例上替换其默认部件（典型如火把点燃配方 21/22：保留木枝 `13.0` 部件、烧掉易燃布 `4.0` 部件）。
+- **行动点**：`m_fMovesLeft -= m_fHours`（直接扣 AP，允许扣成负数——原版只要求制造前 `m_fMovesLeft > 0`；**不推进日历小时、不触发 `EndPlayerTurn`**，与 `GUIInventory.ConfirmCraft:3866` 完全一致）。
+
+### 4. 可交互界面（`src/crafting-panel.ts` 与世界地图接入）
+- 世界 HUD 新增可用的 `btnCraft`（原贴图与 `PlayState.as:1105` 提示 `打开/关闭制作界面 (X)`）或按 **`X`** 打开/关闭制作面板；`Q/I`、`C`、`mainMap`、其他背包面板按钮在面板间切换并互斥关闭（不残留叠画面）。面板打开时隐藏天空图标与底部消息按钮、隐藏世界动作按钮并阻止地图点击/寻路，Esc/Tab/X 关闭后恢复 HUD。
+- 界面按 `GUIValues` 坐标使用原资源绘制：`GUIBG.png` 外框、`GUICraftCapBG.png`、三处 `GUIGrid.png` 网格（205/206/210）、`GUIArrowDown/GUIArrowRight`、`把材料放在此处进行融合`、`txtCraYield`、`txtCraftMoves`（`0xffa800`）、确认 `btn_confirm`、清空 `btn_clear`、翻页 `btn_craft_prev/next`、列表切换 `btn_craft_recipes/btn_craft_avail` 按钮（页首/列表无内容时按原版 kill 隐藏）。
+- 交互：单击可用材料（或右键可用材料执行 ContextCraft）加入 205；单击或右键 205 中材料放回；拖放可用材料到 205 指定位置、拖放 205 内材料调整位置或拖到外部放回；产物区支持上/下页按钮（`PrevYield`/`NextYield`）切换不同匹配配方；快速配方列表单击行自动配材；悬停物品显示描述、悬停配方行显示材料清单；**空格键**按 `PlayState` 规则优先触发可确认的 `ConfirmCraft`，否则触发可清空的 `ClearCraftYield`。所有显示/隐藏按钮的矩形都在 `craftUI` 快照中暴露供自动化测试与独立审核复测。
+
+### 5. 原版样本对照（全部逐项精确相等）
+- `reference.json` 的 **27 个 `recipe/*` 样本**与 **`craftedWear`** 共 **28 项 100% 一致**：由 `probes.ts` 的 `runRecipeReferenceSamples` 逐行复刻 `tools/pixi/parity/events.as.inc:486-509`（含 `86.1` 短绳数量 2 vs 3 的正向失败/成功、`13.0/4.0/13.2` 乱序 4 种组合均因价格排序产出 `18.1`、`recipe/63` 非临时预览用 `m_nOutputTemp`、尸体+刀+捕猎技能 `91.11` 产出 16 项列表、`46` 号小刀 `bDegradeOutput` 最低消耗耐久 0.6 等）。另已验证 `Validate` 逆向与失败缓存路径（测试覆盖逆向拆解与 `_loc14_` 分支）。
+- `actions.json` 的 `craft.before` → `craft.after`：配方 46（小刀）`fHours = 0.05`，原版 AP 从 `5` 变为 **`4.95`**、产物 `21.0` 生成在地面（slot 200）且原地面物品保留；本移植通过真实 UI 按钮与材料点击复现，`movesLeft` 增量精确为 `-0.05`、产物 `21.0` 落地面且按两个暂存 uid 精确消耗。
+- 其它附带收益：宝物生成的物品现在真实持有 `m_vComponents`（第 6 阶段 `search-drops` 的实例总数断言口径同步改为排除 `componentOf` 子实例的非部件物品数，仍严格等于独立单元数）。
+
+### 6. 明确限制、未实现与有意差异（安全阻止或如实记录）
+- **营地来源与产物营地栏**：`sprPlayer.GetCamp()` 营地物品池、`ItemCamp` 属性/重量/堆叠增益、`grpCampSlot` 产物放置、`TestItemsFitGroundCamp` 的营地容量部分未实现（营地系统未移植）。材料池不含营地物品并在快照/`unsupported` 中明确标注；产物只落地面与 `unplaced`，不伪造营地栏。
+- **组件转移原版悬空引用分支**：`bTransferComponents` 下若某消耗物品自身没有 `m_vComponents`（如 `18.0` 未经完整生成流程无部件记录，或配方 90 的部分无部件小零件），原版 `ConfirmCraft` 会把已被消耗的代理本身塞进 `m_vComponents`（后续 `Clone`/磨损产生空引用/幽灵引用）。本移植**预检原子拒绝**（`components-missing`），不伪造部件或复制原 bug。非 `m_nReverse != 0` 的 `bTransferComponents` 配方（100/101）按原版本就不执行 `m_vComponents` 赋值分支，走普通生成。
+- **临时/预览与抽取随机流**：`CheckRecipe` 每次材料变化像原版一样抽取预览并缓存失败 `m_vTreasure`，但由于我们的产物落地面不经过原版“生成预览实例 → 再 `Clone()` 一份放地面”的中间 UI 实例形态，已为每个最终落地物树显式消耗等价的 `Clone()` 随机序列；差异仅在于失败原子回滚时全局 `Math.random` 已前进的部分预览抽取不回退（物品/耐久/条件/消息/AP 全部回滚，符合“失败不丢物”）。
+- **其他未实现制作边界**：战斗/商店格禁止分支因对应世界系统未移植暂恒不触发；`m_vComponents` 通过 UI 裸调试接口 `createInstance` 创建的物品部件列表为空（`debugSpawnFullItem` / 宝物生成 / 制作产物均有真实部件）；配方配方在 `9.x` 提示构造缺失配方时的 `"Missing Recipe"` 回退按原版处理；`FlxSave` 存档/读档与刷新后已知配方持久化未实现（仅会话内保留，重开世界后重置）；`package.json` 的 `npm test` 已加 `--test-concurrency=4` 避免 12 核并行同时启动 10 个 Chrome 实例造成主菜单资源加载超时；右键 `ContextCraft` 按钮未放进 PANEL_ITEMS 上下文菜单（制作面板内右键/拖拽/单击均可加料）；堆叠仍是同位置独立实例（不做手动合并/拆分 UI），产物页图标按堆叠首领显示 `xN` 角标、对应全部独立单元落地。
+
+## 自动测试（`npm test`，62 项，约 180 秒）
 - `test/http-security.test.mjs`（3）：白名单/GET/HEAD/POST、原始 socket 穿越与畸形编码、非白名单目录。
 - `test/stage1.test.mjs`（7）：加载页/24 表回退/2326 图、缺失 getmods/gamevars/单图、`templateItems` 状态、菜单对照与交互/偏好/SaveTest。
 - `test/stage2.test.mjs`（7）：技能界面数据/布局、移动/点数/互斥/校验、随机算法（常数 0.4/0.9）、固定 15 步随机序列与 0.5 边界、6 种子重复随机守恒、事件 2 选项/预览/返回/SPACE、组合技能去重与基础条件 412。
@@ -401,3 +450,4 @@ npm test             # 51 项：3 HTTP 安全 + 3 消耗不变量 + 7 第一阶�
 - `test/inventory-invariants.test.mjs`（3）：含内容物容器原子拒绝消耗、无效/不匹配 uid 不回退、批量预校验、地面容器不可消耗、玩家/地面/调用方失败安全与 `checkInvariants` 不变量。
 - `test/stage6.test.mjs`（7）：`search-refresh.json` 13 步与门控/300h 上限、`search-preview.json` 420 组与 `reference.json` 32 组搜寻概率、25 组 `search-drops.json` 与独立实例计数、地面初始宝物不重掷与搜寻点保持、真实点击搜寻全闭环与 AP/条件 99/站点移除、工具 Ingredient 匹配/预览加成/充能放电/磨损与损坏替换、事故 67+68 真实伤口/引怪提示差异/1327 与 90.10 分支/瘫痪与 AP 门控。
 - `test/stage7.test.mjs`（8）：`reference.json` 23 项医疗/使用/条件样本与 `medical.json` 21 行逐回合演化精确对照、止痛药干净条件生命周期精确数值+世界回合联动、抗生素与纳米医疗箱充能/放电/免疫表、伤口清洗与口服分离/独立实例消耗/原子拒绝、健康面板部位选择/拖放包扎与止血/上下文菜单取下与使用/操作按钮、夹板防骨折随机与错误部位拒绝/新伤扯掉包扎、致命条件死亡安全阻断与失败状态不变。
+- `test/stage8.test.mjs`（11）：`reference.json` 27 个 `recipe/*` 与 `craftedWear` 全对照、`actions.json` craft 样本真实 UI 对照（AP 5→4.95、21.0 落地面、按 uid 精确消耗、配方学习）、缺材料与未充电工具拒绝且状态零变化、充电 19.4 工具保留磨损与嵌套电池放电、工具损坏移除与部件安全、消耗容器内容物按 uid 落地与打火机保留、组件转移（`m_vDestroyed` 过滤）与逆向拆解恢复部件及按钮翻页、材料化后预检拒绝完整快照回滚与部件存在时公开 consumeInstance 原子拒绝、地面满空间提示与 AP=0/条件188 原版文案及拒绝后零变化、X/Q/Esc 面板切换与真实拖拽/右键、阳光 25.5 虚拟工具晴天可用不落地与阴天/夜晚禁用及营地来源省略记录、9.x 提示正文与手持自动学习/`nHiddenID` 重定向/名称排序。

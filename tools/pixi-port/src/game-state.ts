@@ -16,7 +16,8 @@ import { WorldSession, type MoveResult } from './world-session';
 import { computePlayerStats, hexDistance, type WorldHost, type WorldMessage } from './world-core';
 import { InventorySystem, type ItemInstance, type InventoryHost } from './inventory';
 import { WoundSystem } from './wounds';
-import { generateTreasureLoot, applyToolWearAndDischarge } from './loot';
+import { generateTreasureLoot, applyToolWearAndDischarge, spawnFullItem } from './loot';
+import { CraftSession, type CraftHost } from './crafting';
 import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, type UseOutcome, type DressOutcome } from './medical';
 
 export type PoolEntry = {
@@ -77,6 +78,8 @@ export class EncounterEngine {
     readonly vitals = { blood: 1, immune: 1, pain: 1, coreTemp: 98.6, foodDebt: 0, waterDebt: 0, sleepDebt: 0 };
     readonly vitalsBase = { blood: 1, immune: 1, pain: 1 }; // m_fBloodLeftBase / m_fImmuneLeftBase / m_fPainLeftBase
     alive = true;
+    knownRecipeIds: number[] = [];
+    craftSession: CraftSession | null = null;
     deathReason = '';
     private readonly unmodeledFieldsNoted = new Set<string>();
     readonly revealedHexes = new Set<string>();
@@ -216,6 +219,7 @@ export class EncounterEngine {
             const created = this.inv.createInstance(id, 1);
             if (created.length > 0) this.inv.moveToSlot(created[0].uid, slot);
         }
+        this.checkCarriedRecipeHints();
     }
 
     // EncounterCheck trigger evaluation at StartGame's start hex/date. The
@@ -323,6 +327,7 @@ export class EncounterEngine {
         }
         if (field === 'Money') { this.money += delta; return true; }
         if (field === 'm_fMorale') { this.morale += delta; return true; }
+        if (field === 'AddRecipe') { const rid = Math.trunc(delta); if (rid > 0) this.learnRecipe(rid); return true; }
         if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
         if (field === 'Crippled') {
             if (!this.unmodeledFieldsNoted.has(field)) {
@@ -413,6 +418,7 @@ export class EncounterEngine {
     }
 
     private onInventoryChanged(): void {
+        this.checkCarriedRecipeHints();
         if (this.world) {
             this.world.onExternalConditionsChanged();
             this.world.updateStatus();
@@ -669,6 +675,64 @@ export class EncounterEngine {
         this.wounds.damageOnSlot(w, blunt, cut, rng ?? Math.random, { param6: true });
         if (this.world) this.world.updateStatus();
         return true;
+    }
+
+    debugSpawnFullItemForTest(defId: string, placeOnGround = true, hexKey?: string): number[] {
+        const uids: number[] = [];
+        for (let i = 0; i < 1; i++) {
+            const r = spawnFullItem(this.data, this.inv, defId, { roll: Math.random });
+            if (r.uid != null) uids.push(r.uid);
+        }
+        if (placeOnGround && uids.length > 0) {
+            const hk = hexKey ?? (this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey());
+            const ground = this.inv.groundContainer(hk, true)!;
+            const res = this.inv.placeManyAuto(ground.uid, uids, { allowSub: false });
+            for (const u of res.unplaced) this.inv.markUnplaced(u);
+        }
+        this.checkCarriedRecipeHints();
+        return uids;
+    }
+
+    debugSetSunlightEnv(bOvercast: boolean, timeOfDay: number): void {
+        if (!this.world) return;
+        if (this.world.weather) this.world.weather.bOvercast = bOvercast;
+        this.world.timeOfDay = timeOfDay;
+        this.world.updateStatus();
+    }
+
+    debugLearnRecipe(id: number): void {
+        this.learnRecipe(id);
+    }
+
+    debugFindUnknownHintForTest(): { itemId: string; recipeId: number; name: string } | null {
+        for (const id of [...this.data.recipeHintIds].sort((a, b) => a - b)) {
+            const r = this.data.recipes.get(id);
+            if (!r || r.hiddenId > 0 || r.consumed.size === 0) continue;
+            if (!this.knownRecipeIds.includes(r.id) && this.data.items.get(`9.${id}`)) {
+                return { itemId: `9.${id}`, recipeId: r.id, name: r.name };
+            }
+        }
+        return null;
+    }
+
+    debugSetItemDurabilityForTest(uid: number, durability: number): boolean {
+        const it = this.inv.items.get(uid);
+        if (!it) return false;
+        it.durability = durability;
+        if (this.world) this.world.updateStatus();
+        return true;
+    }
+
+    debugCraftConfirm() {
+        return this.getCraftSession().confirmCraft();
+    }
+
+    debugCraftAddKey(key: string) {
+        return this.getCraftSession().addToIngredients(key);
+    }
+
+    debugCraftQuick(recipeId: number) {
+        return this.getCraftSession().quickRecipe(recipeId);
     }
 
     debugInventoryInvariants(): string[] {
@@ -1061,6 +1125,75 @@ export class EncounterEngine {
         }));
     }
 
+    // Player.set AddRecipe (Player.as:305-331): hiddenID redirects to hidden recipe,
+    // duplicate ignored, list sorted by m_strName (code-unit order as sortOn default).
+    learnRecipe(id: number, visited: Set<number> = new Set()): void {
+        const r = this.data.recipes.get(id);
+        if (!r || visited.has(id)) return;
+        visited.add(id);
+        if (r.hiddenId > 0) {
+            this.learnRecipe(r.hiddenId, visited);
+            return;
+        }
+        if (!this.knownRecipeIds.includes(r.id)) {
+            this.knownRecipeIds.push(r.id);
+            this.knownRecipeIds.sort((a, b) => {
+                const na = this.data.recipes.get(a)?.name ?? '';
+                const nb = this.data.recipes.get(b)?.name ?? '';
+                return na < nb ? -1 : na > nb ? 1 : 0;
+            });
+        }
+    }
+
+    private checkCarriedRecipeHints(): void {
+        // ItemRecipeHint.UpdatePossessConditions: hint in a player-carried slot (or
+        // inside a container in a carried slot) teaches its m_objRecipe.
+        for (const item of this.inv.playerItemsRecursive()) {
+            if (item.def.group !== 9) continue;
+            if (item.hintRecipeId != null) this.learnRecipe(item.hintRecipeId);
+        }
+    }
+
+    getCraftSession(): CraftSession {
+        if (!this.craftSession) this.craftSession = new CraftSession(this.createCraftHost());
+        return this.craftSession;
+    }
+
+    private createCraftHost(): CraftHost {
+        return {
+            data: this.data,
+            inv: this.inv,
+            isAlive: () => this.alive,
+            hasCondition: (id) => (this.conditions.get(id) ?? 0) > 0,
+            movesLeft: () => (this.world ? this.world.movesLeft : 0),
+            setMovesLeft: (v) => { if (this.world) this.world.movesLeft = v; },
+            hexKey: () => (this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey()),
+            isBattleOnHex: () => false, // Combat m_objBattle not ported; battle crafting separately unimplemented.
+            isBarterHex: () => false,   // Barter hexes not ported; shops unimplemented.
+            environmentBlock: () => {
+                if (this.world && this.world.blocked) {
+                    return `当前有未结算的世界遭遇「${this.world.blocked.name}」，已暂停制造.`;
+                }
+                return null;
+            },
+            skillIds: () => [...this.skills],
+            knownRecipeIds: () => [...this.knownRecipeIds],
+            learnRecipe: (id) => this.learnRecipe(id),
+            sunlightAvailable: () => {
+                if (!this.world) return false;
+                const wx = this.world.weather;
+                const notOvercast = wx ? !wx.bOvercast : false;
+                const tod = this.world.timeOfDay;
+                return notOvercast && tod > 0 && tod < 3;
+            },
+            onStatusChanged: () => { if (this.world) this.world.updateStatus(); },
+            message: (text, color) => this.message(text, color ?? 0xffffff),
+            noteUnsupported: (text) => { if (this.world) this.noteWorldUnsupported(text); this.noteUnsupported(text); },
+            captureState: () => this.captureMedicalState(),
+            restoreState: (snap) => this.restoreMedicalState(snap),
+        };
+    }
+
     summary(): Record<string, unknown> {
         const active = this.conditionsSatisfied(this.currentEncounter() ?? undefined);
         const conditionList = [...this.conditions.entries()]
@@ -1105,6 +1238,8 @@ export class EncounterEngine {
                 return st.m_fHealPerHour + st.m_fHealPerHourMod;
             })(),
             money: this.money,
+            knownRecipes: this.knownRecipeIds.map((id) => ({ id, name: this.data.recipes.get(id)?.name ?? '' })),
+            craft: this.craftSession ? this.craftSession.snapshot() : null,
             morale: this.morale,
             hex: { ...this.hex },
             date: { ...this.date },
@@ -1132,9 +1267,10 @@ export class EncounterEngine {
             currentConditionsSatisfied: active,
             limitations: [
                 '伤口模型与基础医疗：17 部位切割/擦伤/感染/流血/疼痛/阈值、逐回合愈合，以及绷带/脏布/夹板装备到伤口槽、清洗消毒使用、止痛药/抗生素/纳米箱(211槽)、条件时效与后续转换、伤口装备磨损；复杂手术/战斗治疗/死亡EndGame画面未实现',
-                '物品为独立 ItemInstance(uid)：容量/拖放/穿卸/自动拿起及条件性使用已实现；bDegrade=1 充能使用放电、反向充能、手动堆叠合并/旋转、制作/交易未实现（使用路径预检拒绝）',
+                '物品为独立 ItemInstance(uid)：容量/拖放/穿卸/自动拿起、条件性使用与基础制作/逆向制作已实现；bDegrade=1 充能使用放电、反向充能、手动堆叠合并/旋转与交易未实现（使用/制作路径预检拒绝）',
                 '世界地图已实现地形随机化/视野/移动/行动点/回合/天气温度、地块初始地面宝物与搜寻点刷新、搜寻事件与掉落/事故结算；随机剧情/战斗世界遭遇、AI生物与跨日补货仍未实现',
-                '含合成材料(ingredient)的响应规则未实现，会记录到 unsupported',
+                '制作限制：可用材料池不含营地栏（营地系统未移植），地面空间检查仅查地面容器；bTransferComponents 回退到已消耗代理的原版空引用分支与无部件记录物品的组件转移已安全阻止；FlxSave 已知配方持久化未实现。非搜寻遭遇的 ingredient 响应规则仍未实现',
+                '非搜寻遭遇中含合成材料(ingredient)的响应规则未实现，会记录到 unsupported',
                 '冷冻机构链内不变更日期；离开机构后由世界地图 EndPlayerTurn 推进时间',
             ],
         };

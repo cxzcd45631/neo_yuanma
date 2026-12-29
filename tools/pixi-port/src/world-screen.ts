@@ -19,6 +19,7 @@ import {
 } from './world-core';
 import type { WorldSession, BarInfo } from './world-session';
 import { InventoryPanel } from './inventory-panel';
+import { CraftingPanel } from './crafting-panel';
 import { ScavengePanel } from './scavenge-panel';
 
 type CropKey = string;
@@ -170,6 +171,7 @@ export class WorldMapScreen {
     private readonly lastBarStrings: Record<string, string> = {};
     private inventoryPanelObj!: InventoryPanel;
     private scavengePanel!: ScavengePanel;
+    private craftPanel!: CraftingPanel;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -181,11 +183,14 @@ export class WorldMapScreen {
         this.inventoryPanelObj = new InventoryPanel(canvas, dh, engine, this.tooltip, () => {
             // Image onReady callbacks only dirty `sig`; periodic world sync coalesces redraws.
         });
-        this.scavengePanel = new ScavengePanel(this.canvas, this.dh, this.engine, this.world, {
-            onShowItems: () => this.inventoryPanelObj.open('items'),
-            isUpperPanelOpen: () => this.inventoryPanelObj.panelMode !== 'none',
+        this.craftPanel = new CraftingPanel(this.canvas, this.dh, this.engine, this.tooltip, () => {
+            // Coalesced redraw via periodic world sync; actions also call craftPanel.sync().
         });
-        this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.tooltip.root);
+        this.scavengePanel = new ScavengePanel(this.canvas, this.dh, this.engine, this.world, {
+            onShowItems: () => { this.craftPanel.close(); this.inventoryPanelObj.open('items'); },
+            isUpperPanelOpen: () => this.inventoryPanelObj.panelMode !== 'none' || this.craftPanel.isOpen,
+        });
+        this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.craftPanel.root, this.tooltip.root);
         this.worldLayer.addChild(this.tileLayer, this.labelLayer, this.highlightSprite, this.creatureLayer);
         this.hudLayer.addChild(this.barsLayer);
         this.buildWorldSprites();
@@ -347,14 +352,27 @@ export class WorldMapScreen {
         for (const def of SCREEN_BUTTONS) {
             const btn = this.addButton(def.key, buttonTextures(this.dh, def.base, '', true), def.tip, () => {
                 if (def.key === 'items') {
+                    this.craftPanel.close();
                     this.inventoryPanelObj.toggle('items');
                     return;
                 }
                 if (def.key === 'conditions') {
+                    this.craftPanel.close();
                     this.inventoryPanelObj.toggle('health');
                     return;
                 }
+                if (def.key === 'craft') {
+                    if (this.craftPanel.isOpen) {
+                        this.craftPanel.close();
+                    } else {
+                        this.inventoryPanelObj.close();
+                        if (this.scavengePanel.isOpen) this.scavengePanel.close();
+                        this.craftPanel.open();
+                    }
+                    return;
+                }
                 if (def.key === 'mainMap') {
+                    this.craftPanel.close();
                     this.inventoryPanelObj.close();
                     return;
                 }
@@ -568,6 +586,10 @@ export class WorldMapScreen {
                 this.inventoryPanelObj.pointerMove(pt.x, pt.y);
                 return;
             }
+            if (this.craftPanel.isOpen) {
+                this.craftPanel.pointerMove(pt.x, pt.y);
+                return;
+            }
             if (this.scavengePanel.isOpen) return; // ScavengePanel listener handles hover/tooltip
             this.updateHover(pt.x, pt.y);
         }) as EventListener);
@@ -611,6 +633,11 @@ export class WorldMapScreen {
                 this.inventoryPanelObj.pointerDown(pt.x, pt.y, ev.button);
                 return;
             }
+            if (this.craftPanel.isOpen) {
+                this.pressedMapTile = null;
+                this.craftPanel.pointerDown(pt.x, pt.y, ev.button);
+                return;
+            }
             const tile = this.hexAtScreen(pt.x, pt.y);
             this.pressedMapTile = tile;
         }) as EventListener);
@@ -631,6 +658,11 @@ export class WorldMapScreen {
             if (this.inventoryPanelObj.panelMode !== 'none') {
                 this.pressedMapTile = null;
                 this.inventoryPanelObj.pointerUp(pt.x, pt.y, ev.button);
+                return;
+            }
+            if (this.craftPanel.isOpen) {
+                this.pressedMapTile = null;
+                this.craftPanel.pointerUp(pt.x, pt.y, ev.button);
                 return;
             }
             if (this.scavengePanel.isOpen) {
@@ -658,22 +690,55 @@ export class WorldMapScreen {
             this.pressedMapTile = null;
             this.messagePressed = false;
             this.inventoryPanelObj.pointerLeave();
+            this.craftPanel.pointerLeave();
             this.tooltip.hide();
             this.world.setHovered(null);
         }) as EventListener);
         on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
         on(window, 'keydown', ((ev: KeyboardEvent) => {
             const invOpen = this.inventoryPanelObj.panelMode !== 'none';
+            const craftOpen = this.craftPanel.isOpen;
             if (ev.key === 'F1') {
                 ev.preventDefault();
                 this.handlers.onReturnMenu();
                 return;
             }
-            if (this.scavengePanel.isOpen && !invOpen) {
+            if (this.scavengePanel.isOpen && !invOpen && !craftOpen) {
                 // ScavengePanel's window keydown handler manages Space/Esc/Q/I.
                 return;
             }
+            if (craftOpen) {
+                if (ev.key === 'Escape' || ev.code === 'Tab' || ev.code === 'KeyX') {
+                    ev.preventDefault();
+                    this.craftPanel.close();
+                    return;
+                }
+                if (ev.code === 'Space') {
+                    ev.preventDefault();
+                    this.craftPanel.confirmViaSpace();
+                    return;
+                }
+                if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
+                    ev.preventDefault();
+                    this.craftPanel.close();
+                    this.inventoryPanelObj.open('items');
+                    return;
+                }
+                if (ev.code === 'KeyC') {
+                    ev.preventDefault();
+                    this.craftPanel.close();
+                    this.inventoryPanelObj.open('health');
+                    return;
+                }
+                return;
+            }
             if (invOpen) {
+                if (ev.code === 'KeyX') {
+                    ev.preventDefault();
+                    this.inventoryPanelObj.close();
+                    this.craftPanel.open();
+                    return;
+                }
                 if (ev.code === 'Space') {
                     ev.preventDefault();
                     return;
@@ -704,6 +769,9 @@ export class WorldMapScreen {
             } else if (ev.code === 'KeyC') {
                 ev.preventDefault();
                 this.inventoryPanelObj.open('health');
+            } else if (ev.code === 'KeyX') {
+                ev.preventDefault();
+                this.craftPanel.open();
             } else if (ev.code === 'KeyE') {
                 ev.preventDefault();
                 // PlayState justReleased("E"): btnScavenge alive -> PlayerScavenge; else btnEncounter (unimplemented).
@@ -833,6 +901,7 @@ export class WorldMapScreen {
         const w = this.world;
         this.scavengePanel.sync();
         this.inventoryPanelObj.sync();
+        this.craftPanel.sync();
         this.worldLayer.position.set(-w.camera.scrollX, -w.camera.scrollY);
         const sig = this.mapSignature();
         if (sig !== this.mapSig) {
@@ -854,9 +923,10 @@ export class WorldMapScreen {
         this.syncWeather();
         this.syncMessages();
         const scavOpen = this.scavengePanel.isOpen;
-        this.msgFontButton.visible = !scavOpen;
-        this.msgExpandButton.visible = !scavOpen && w.messageCollapsed;
-        this.msgCollapseButton.visible = !scavOpen && !w.messageCollapsed;
+        const upperOpen = scavOpen || this.craftPanel.isOpen;
+        this.msgFontButton.visible = !upperOpen;
+        this.msgExpandButton.visible = !upperOpen && w.messageCollapsed;
+        this.msgCollapseButton.visible = !upperOpen && !w.messageCollapsed;
         const cam = point('PlayState.camMsg');
         const g = this.msgGeometry();
         this.msgExpandButton.place(cam.x + point('PlayState.camMsg.btnExpand').x, g.y + 8);
@@ -957,7 +1027,8 @@ export class WorldMapScreen {
     private syncButtons(): void {
         const w = this.world;
         const invMode = this.inventoryPanelObj.panelMode;
-        const invOpen = invMode !== 'none';
+        const craftOpen = this.craftPanel.isOpen;
+        const invOpen = invMode !== 'none' || craftOpen;
         const scavOpen = this.scavengePanel.isOpen;
         const canAct = !w.blocked && !invOpen && !scavOpen;
         const setVis = (key: string, visible: boolean) => {
@@ -1009,6 +1080,7 @@ export class WorldMapScreen {
         itemsBtn.setOn(invMode === 'items');
         const condBtn = this.buttons.get('conditions')!;
         condBtn.setOn(invMode === 'health');
+        this.buttons.get('craft')?.setOn(craftOpen);
         if (!invOpen) {
             for (const key of ['map', 'skills', 'craft', 'camp', 'vehicle']) this.buttons.get(key)?.setOn(false);
         }
@@ -1020,7 +1092,7 @@ export class WorldMapScreen {
     private syncWeather(): void {
         const wx = this.world.weather;
         if (!wx) return;
-        const hideSky = this.inventoryPanelObj.panelMode !== 'none' || this.scavengePanel.isOpen;
+        const hideSky = this.inventoryPanelObj.panelMode !== 'none' || this.scavengePanel.isOpen || this.craftPanel.isOpen;
         this.skySprites.SkyDay.visible = !hideSky && wx.skyDay;
         this.skySprites.SkyNight.visible = !hideSky && wx.skyNight;
         this.skySprites.SkyCloud.visible = !hideSky && wx.skyCloud;
@@ -1111,7 +1183,16 @@ export class WorldMapScreen {
         this.scavengePanel.session.nowMsOverride = ms;
     }
 
+    craftPanelPublic(): CraftingPanel {
+        return this.craftPanel;
+    }
+
+    debugCraftRefresh(): void {
+        this.craftPanel.refreshNow();
+    }
+
     destroy(): void {
+        this.craftPanel.destroy();
         this.scavengePanel.destroy();
         for (const l of this.listeners) l.target.removeEventListener(l.type, l.fn);
         this.listeners.length = 0;
@@ -1300,6 +1381,7 @@ export class WorldMapScreen {
             },
             tooltip: this.tooltip.snapshot(),
             inventoryUI: this.inventoryPanelObj.snapshot(),
+            craftUI: this.craftPanel.snapshot(),
             scavengeUI: this.scavengePanel.snapshot(),
             canScavenge: w.canScavenge,
             tileScavenge: Object.fromEntries(

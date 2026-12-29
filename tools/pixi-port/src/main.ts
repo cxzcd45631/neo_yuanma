@@ -218,6 +218,43 @@ async function boot(): Promise<void> {
             engine.debugEnterEncounterForTest(id, selectedForRemoval);
             return true;
         },
+        debugSpawnFullItem: (defId: string, placeOnGround = true) => (engine ? engine.debugSpawnFullItemForTest(defId, placeOnGround) : []),
+        debugSetSunlightEnv: (bOvercast: boolean, timeOfDay: number) => { engine?.debugSetSunlightEnv(bOvercast, timeOfDay); return true; },
+        debugCraftOpen: () => { worldScreen?.craftPanelPublic().open(); return true; },
+        debugCraftClose: () => { worldScreen?.craftPanelPublic().close(); return true; },
+        debugCraftRefresh: () => { if (engine) engine.getCraftSession().checkRecipe(); worldScreen?.debugCraftRefresh(); return true; },
+        debugCraftAddKey: (key: string, pos?: { x: number; y: number }) => {
+            if (!engine) return null;
+            const r = engine.getCraftSession().addToIngredients(key, pos);
+            worldScreen?.debugCraftRefresh();
+            return r;
+        },
+        debugCraftRemoveKey: (key: string) => {
+            if (!engine) return null;
+            const r = engine.getCraftSession().removeFromIngredients(key);
+            worldScreen?.debugCraftRefresh();
+            return r;
+        },
+        debugFindUnknownHint: () => (engine ? engine.debugFindUnknownHintForTest() : null),
+        debugSetItemDurabilityForTest: (uid: number, d: number) => (engine ? engine.debugSetItemDurabilityForTest(uid, d) : false),
+        debugCraftConfirm: () => {
+            if (!engine) return null;
+            const r = engine.getCraftSession().confirmCraft();
+            worldScreen?.debugCraftRefresh();
+            return r;
+        },
+        debugCraftQuick: (recipeId: number) => {
+            if (!engine) return null;
+            const r = engine.getCraftSession().quickRecipe(recipeId);
+            worldScreen?.debugCraftRefresh();
+            return r;
+        },
+        debugLearnRecipe: (id: number) => {
+            if (!engine) return false;
+            engine.learnRecipe(id);
+            return true;
+        },
+        debugCraftSessionSnapshot: () => (engine ? engine.getCraftSession().snapshot() : null),
         debugInventoryInvariants: () => {
             if (!engine) return null;
             return engine.debugInventoryInvariants();

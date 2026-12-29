@@ -129,12 +129,10 @@ test('Normal window escape chain: 2 → 12 → 2117 → 2115 → leave facility 
     assert.deepEqual(enc.state.ground, []);
     assert.deepEqual(enc.state.hex, { x: 20, y: 164 });
     assert.deepEqual(enc.state.date, { year: 2064, month: 9, day: 14, hour: 6 });
-    // AddRecipe (Player.set AddRecipe recipe learning) is explicitly logged as unmodeled
-    // because crafting/recipe learning is not ported; bHexBased trigger note is the other entry.
-    const nonAddRecipe = enc.state.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
-    assert.equal(nonAddRecipe.length, 1);
-    assert.match(nonAddRecipe[0], /bHexBased/);
-    assert.equal(enc.state.unsupported.some((u) => u.startsWith('条件字段 AddRecipe')), true);
+    // AddRecipe is now implemented in Stage 8 (Player.set AddRecipe -> learnRecipe); only bHexBased remains.
+    assert.equal(enc.state.unsupported.length, 1);
+    assert.match(enc.state.unsupported[0], /bHexBased/);
+    assert.ok(enc.state.knownRecipes.length > 0, 'AddRecipe condition field learned recipes into m_vKnownRecipes');
 
     await clickBoxItem(page, 'encounter', '90.1');
     current = await confirmEncounter(page, 12);
@@ -187,9 +185,8 @@ test('Normal window escape chain: 2 → 12 → 2117 → 2115 → leave facility 
     assert.deepEqual(st.inventory.map((i) => i.id), ['78.4', '88.0', '89.0']);
     // 地面可能有地形初始宝物（石子等），验证摘要与实例地面容器一致即可
     assert.equal(st.ground.length, (current.world.inventory.ground['20,163']?.items.length ?? 0));
-    const stNonAddRecipe = st.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
-    assert.equal(stNonAddRecipe.length, 1);
-    assert.match(stNonAddRecipe[0], /bHexBased/);
+    assert.equal(st.unsupported.length, 1);
+    assert.match(st.unsupported[0], /bHexBased/);
     assert.deepEqual(current.world.player.hex, { x: 20, y: 163 });
     assert.equal(current.world.current.terrain, '平原');
     assert.deepEqual(current.world.state.visited, [2, 12, 2117, 2115]);
@@ -319,9 +316,8 @@ test('Multiple skill branches: hide/electrician/athletic/botany/hacking/mechanic
     current = await exitViaEvent16Window(page);
     assert.deepEqual(current.world.state.visited, [2, 14, 16, 19, 2116, 2115]);
     assert.deepEqual(pageErrors, []);
-    const nonAddRecipeWorld = current.world.state.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
-    assert.equal(nonAddRecipeWorld.length, 1);
-    assert.match(nonAddRecipeWorld[0], /bHexBased/);
+    assert.equal(current.world.state.unsupported.length, 1);
+    assert.match(current.world.state.unsupported[0], /bHexBased/);
     await context.close();
 });
 

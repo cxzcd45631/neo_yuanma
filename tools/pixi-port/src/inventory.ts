@@ -54,6 +54,10 @@ export type ItemInstance = {
     rotations: number;
     equipped: boolean;
     unplaced: boolean;
+    // ItemInstance.m_vComponents (independent component instance uids).
+    components: number[];
+    componentOf: number | null;
+    hintRecipeId?: number;
 };
 
 export type LocationSnapshot = {
@@ -83,6 +87,9 @@ export type ItemSnapshot = {
     location: LocationSnapshot;
     contents: number[];
     unplaced: boolean;
+    components: number[];
+    componentOf: number | null;
+    hintRecipeId?: number;
 };
 
 export type GroundSnapshot = {
@@ -202,6 +209,8 @@ export class InventorySystem {
                 rotations: 0,
                 equipped: false,
                 unplaced: false,
+                components: [],
+                componentOf: null,
             };
             this.items.set(uid, inst);
             result.push(inst);
@@ -378,7 +387,7 @@ export class InventorySystem {
         nextUid: number;
     } {
         const cloned = new Map<number, ItemInstance>();
-        for (const [uid, it] of this.items) cloned.set(uid, { ...it, contents: [...it.contents] });
+        for (const [uid, it] of this.items) cloned.set(uid, { ...it, contents: [...it.contents], components: [...it.components] });
         return {
             items: cloned,
             slots: [...this.slots.entries()].map(([k, lv]) => [k, lv.map((a) => [...a])] as [number, number[][]]),
@@ -392,7 +401,7 @@ export class InventorySystem {
 
     restoreState(snap: ReturnType<InventorySystem['captureState']>): void {
         this.items.clear();
-        for (const [uid, it] of snap.items) this.items.set(uid, { ...it, contents: [...it.contents] });
+        for (const [uid, it] of snap.items) this.items.set(uid, { ...it, contents: [...it.contents], components: [...it.components] });
         this.slots.clear();
         for (const [k, lv] of snap.slots) this.slots.set(k, lv.map((a) => [...a]));
         this.groundContainers.clear();
@@ -926,6 +935,12 @@ export class InventorySystem {
                 message: `消耗含内容物的物品 ${item.defId}：内容物处理未实现，已拒绝且未修改任何状态。`,
             };
         }
+        if (item.components.length > 0) {
+            return {
+                reason: 'components-present',
+                message: `消耗含部件的物品 ${item.defId}：部件未先转移，已拒绝且未修改任何状态。`,
+            };
+        }
         return null;
     }
 
@@ -945,6 +960,66 @@ export class InventorySystem {
         if (item.slotIndex != null) this.commitEquipChange(uid, item.slotIndex, null);
         this.detach(uid);
         this.items.delete(uid);
+        this.host.onInventoryChanged();
+        return true;
+    }
+
+    // Detach a component child from its owner's components list. Caller must
+    // place or remove the detached child within the same atomic transaction.
+    detachComponent(childUid: number): boolean {
+        const child = this.items.get(childUid);
+        if (!child || child.componentOf == null) return false;
+        const owner = this.items.get(child.componentOf);
+        if (owner) {
+            const idx = owner.components.indexOf(childUid);
+            if (idx >= 0) owner.components.splice(idx, 1);
+        }
+        child.componentOf = null;
+        return true;
+    }
+
+    // Attach an existing loose (not parented/slotted/unplaced/component) instance
+    // as a component of owner.
+    attachComponent(ownerUid: number, childUid: number): boolean {
+        const owner = this.items.get(ownerUid);
+        const child = this.items.get(childUid);
+        if (!owner || !child || ownerUid === childUid) return false;
+        if (child.parentUid != null || child.slotIndex != null || child.componentOf != null || child.unplaced) return false;
+        owner.components.push(childUid);
+        child.componentOf = ownerUid;
+        return true;
+    }
+
+    // Destroy an item whose contents (and all component contents) have already
+    // been emptied, cascading over its m_vComponents subtree. Mirrors original
+    // GC of a consumed ItemInstance and its components without orphans.
+    destroyConsumedTree(rootUid: number): boolean {
+        const root = this.items.get(rootUid);
+        if (!root || root.contents.length > 0) return false;
+        const compHasContents = (uid: number): boolean => {
+            const it = this.items.get(uid);
+            if (!it) return false;
+            if (it.contents.length > 0) return true;
+            return it.components.some(compHasContents);
+        };
+        if (root.components.some(compHasContents)) return false;
+        const toDelete: number[] = [];
+        const stack = [rootUid];
+        while (stack.length > 0) {
+            const uid = stack.pop()!;
+            const it = this.items.get(uid);
+            if (!it) continue;
+            toDelete.push(uid);
+            for (const cu of it.components) stack.push(cu);
+        }
+        for (const uid of toDelete) {
+            const it = this.items.get(uid);
+            if (!it) continue;
+            if (it.slotIndex != null) this.commitEquipChange(uid, it.slotIndex, null);
+            this.detach(uid);
+            if (it.componentOf != null) this.detachComponent(uid);
+            this.items.delete(uid);
+        }
         this.host.onInventoryChanged();
         return true;
     }
@@ -1066,8 +1141,21 @@ export class InventorySystem {
                 const levels = this.slots.get(item.slotIndex);
                 if (!levels || !levels[item.slotDepth]?.includes(uid)) errors.push(`uid ${uid} missing from slot ${item.slotIndex}/${item.slotDepth}`);
             }
-            if (!item.unplaced && item.parentUid == null && item.slotIndex == null && !rootContainerUids.has(uid)) {
+            if (item.componentOf != null) {
+                const owner = this.items.get(item.componentOf);
+                if (!owner) errors.push(`component uid ${uid} has missing owner ${item.componentOf}`);
+                else if (!owner.components.includes(uid)) errors.push(`component uid ${uid} missing from owner ${item.componentOf}.components`);
+                if (item.parentUid != null || item.slotIndex != null || item.unplaced) errors.push(`component uid ${uid} has container/slot/unplaced state`);
+            } else if (!item.unplaced && item.parentUid == null && item.slotIndex == null && !rootContainerUids.has(uid)) {
                 errors.push(`uid ${uid} has no location and is not unplaced`);
+            }
+            const seenComp = new Set<number>();
+            for (const cuid of item.components) {
+                if (seenComp.has(cuid)) errors.push(`uid ${uid} lists component ${cuid} twice`);
+                seenComp.add(cuid);
+                const cu = this.items.get(cuid);
+                if (!cu) errors.push(`uid ${uid} has missing component ${cuid}`);
+                else if (cu.componentOf !== uid) errors.push(`component ${cuid} componentOf ${cu.componentOf} != ${uid}`);
             }
             const seen = new Set<number>();
             for (const childUid of item.contents) {
@@ -1127,6 +1215,9 @@ export class InventorySystem {
                 location: loc,
                 contents: [...item.contents],
                 unplaced: item.unplaced,
+                components: [...item.components],
+                componentOf: item.componentOf,
+                ...(item.hintRecipeId !== undefined ? { hintRecipeId: item.hintRecipeId } : {}),
             });
         }
         items.sort((a, b) => a.uid - b.uid);

@@ -512,10 +512,12 @@ test('Accident conditions (67+68) cause real cut/bruise wounds; creature alert i
     // 4. Gating by crippled arm (condition 186) and zero AP on map.
     await page.evaluate(() => window.__neoPort.debugScavengeClose());
     await page.evaluate(() => window.__neoPort.debugWorldAddCondition(186));
+    await page.waitForTimeout(120);
     w = (await state(page)).world;
     assert.equal(w.canScavenge, false);
     assert.equal(w.buttons.scavenge.visible, false);
     await page.evaluate(() => window.__neoPort.debugWorldRemoveCondition(186));
+    await page.waitForTimeout(120);
     w = (await state(page)).world;
     assert.equal(w.canScavenge, true, 'sites remain and arms restored so canScavenge true before AP=0 test');
     await page.evaluate(() => window.__neoPort.debugWorldSetMovesLeft(0));

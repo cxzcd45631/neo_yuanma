@@ -86,6 +86,28 @@ export type TreasureGroupData = {
     bIdentify: boolean;
 };
 export type IngredientDef = { id: number; name: string; requiredProps: number[]; forbidProps: number[] };
+
+// DataHandler.ParseRecipes / Recipe.as (m_nID 1-based -> m_vRecipes[id - 1]).
+export type RecipeDef = {
+    id: number;
+    name: string; // strType + ' - ' + strName (Recipe.m_strName)
+    secretName: string;
+    tools: Map<number, number>; // ingredientId -> required count (strTools order)
+    consumed: Map<number, number>; // ingredientId -> required count
+    destroyed: number[]; // strDestroyed comma-separated ingredient IDs
+    outputTreasureId: number; // nTreasureID
+    tempTreasureId: number; // nTempTreasureID (3 = none -> m_bOutputTemp=false)
+    hours: number; // fHours
+    reverse: number; // nReverse: 0 REVERSE_FALSE, 1 REVERSE_TRUE, 2 REVERSE_TOOLS
+    hiddenId: number; // nHiddenID (AddRecipe redirects to hidden recipe id)
+    identify: boolean; // bIdentify
+    transferComponents: boolean; // bTransferComponents
+    alsoTry: number[]; // vAlsoTry recipe IDs (used by QuickRecipe only)
+    degradeOutput: boolean; // bDegradeOutput
+    typeName: string; // strType
+    scrap: boolean; // bScrap != '0' -> creates 9.<id> hint item
+    complexity: number; // sum of tool counts + sum of consumed counts
+};
 export type ChargeProfileDef = {
     id: number;
     itemId: string;
@@ -162,6 +184,8 @@ export type GameData = {
     treasures: Map<string, TreasureGroupData>;
     encounters: Map<number, EncounterRow>;
     ingredients: Map<number, IngredientDef>;
+    recipes: Map<number, RecipeDef>;
+    recipesSorted: RecipeDef[];
     chargeProfiles: Map<number, ChargeProfileDef>;
     headlines: string[];
     recipeHintIds: Set<number>;
@@ -625,6 +649,78 @@ export function buildGameData(dh: DataHandler): GameData {
     const maxRecipeId = recipeRows.reduce((m, r) => Math.max(m, Number(r.nID) || 0), 0);
     const nRecipesLoaded = recipeRows.length;
     void maxRecipeId;
+    const parseAmountPairs = (raw: string | undefined, sep: string): Map<number, number> => {
+        const map = new Map<number, number>();
+        if (!raw) return map;
+        for (const part of raw.split(sep)) {
+            if (!part) continue;
+            const bits = part.split('x');
+            const amount = Number(bits[0]);
+            const ingId = Number(bits[1]);
+            if (Number.isFinite(amount) && Number.isFinite(ingId)) map.set(ingId, amount);
+        }
+        return map;
+    };
+    // DataHandler.ParseRecipes: synthesize Item clone for 9.<id> from 9.0 template
+    // when bScrap != '0', with m_bIgnoreSubGroupWhenStacking = true.
+    const hintTemplate = items.get('9.0');
+    if (hintTemplate) {
+        for (const subId of recipeHintIds) {
+            const key = `9.${subId}`;
+            if (!items.has(key)) {
+                items.set(key, {
+                    ...hintTemplate,
+                    id: key,
+                    sub: subId,
+                    ignoreSubGroupWhenStacking: true,
+                });
+            }
+        }
+    }
+    const recipes = new Map<number, RecipeDef>();
+    for (const row of recipeRows) {
+        const id = Number(row.nID);
+        const tools = parseAmountPairs(row.strTools, '+');
+        const consumed = parseAmountPairs(row.strConsumed, '+');
+        const destroyed: number[] = [];
+        for (const part of (row.strDestroyed ?? '').split(',')) {
+            if (part.trim() === '') continue;
+            const v = Number(part.trim());
+            if (Number.isFinite(v)) destroyed.push(v);
+        }
+        const alsoTry: number[] = [];
+        for (const part of (row.vAlsoTry ?? '').split(',')) {
+            if (part.trim() === '') continue;
+            const v = Number(part.trim());
+            if (Number.isFinite(v)) alsoTry.push(v);
+        }
+        let complexity = 0;
+        for (const v of tools.values()) complexity += v;
+        for (const v of consumed.values()) complexity += v;
+        recipes.set(id, {
+            id,
+            name: `${row.strType ?? ''} - ${row.strName ?? ''}`,
+            secretName: row.strSecretName ?? '',
+            tools,
+            consumed,
+            destroyed,
+            outputTreasureId: Number(row.nTreasureID) || 0,
+            tempTreasureId: Number(row.nTempTreasureID) || 0,
+            hours: Number(row.fHours ?? 0) || 0,
+            reverse: Number(row.nReverse ?? 0) || 0,
+            hiddenId: Number(row.nHiddenID ?? 0) || 0,
+            identify: row.bIdentify === '1',
+            transferComponents: row.bTransferComponents === '1',
+            alsoTry,
+            degradeOutput: row.bDegradeOutput === '1',
+            typeName: row.strType ?? '',
+            scrap: (row.bScrap ?? '1') !== '0',
+            complexity,
+        });
+    }
+    const recipesSorted = [...recipes.values()]
+        .sort((a, b) => a.id - b.id)
+        .sort((a, b) => (a.complexity > b.complexity ? -1 : a.complexity < b.complexity ? 1 : 0));
     const treasureIds = (id: number | string): string[] => {
         const data = treasures.get(String(id));
         if (!data) return [];
@@ -692,6 +788,8 @@ export function buildGameData(dh: DataHandler): GameData {
         treasures,
         encounters,
         ingredients,
+        recipes,
+        recipesSorted,
         chargeProfiles,
         headlines,
         recipeHintIds,

@@ -186,7 +186,8 @@ test('World map loads the real MapMiniMichigan terrain, preserves opening state 
     assert.equal(w.state.activeConditionIds.includes(212), true);
     assert.equal(w.state.activeConditionIds.includes(412), true);
     assert.equal(w.state.activeConditionIds.includes(210), true);
-    const nonAddRecipe = w.state.unsupported.filter((u) => !u.startsWith('条件字段 AddRecipe'));
+    const nonAddRecipe = w.state.unsupported.filter((u) => /bHexBased/.test(u));
+    assert.equal(w.state.unsupported.length, 1);
     assert.equal(nonAddRecipe.length, 1);
     assert.match(nonAddRecipe[0], /bHexBased/);
 
