@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer as createLock } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { createServer, listen } from '../server.mjs';
 
@@ -20,21 +22,73 @@ export function chromeExecutable() {
 }
 
 export async function launch() {
+    // On small Linux workers serialize browser suites before their test timers
+    // start. The abstract socket is automatically released on process exit.
+    const lock = createLock();
+    if (process.env.PIXI_SERIAL === '1' && process.platform === 'linux') {
+        for (;;) {
+            try {
+                await new Promise((resolve, reject) => {
+                    lock.once('error', reject);
+                    lock.listen('\0pixi-port-' + process.ppid, resolve);
+                });
+                lock.removeAllListeners('error');
+                lock.unref();
+                break;
+            } catch (error) {
+                lock.removeAllListeners('listening');
+                if (error.code !== 'EADDRINUSE') throw error;
+                await delay(1000);
+            }
+        }
+    }
     const server = createServer();
+    const offsets = {};
+    // Optional cold-start optimization on network-backed CI filesystems.
+    // Serve the same PNG bytes from memory, retaining real HTTP and browser decoding.
+    if (process.env.PIXI_CACHE_PNG === '1') {
+        const root = new URL('../../../img/', import.meta.url);
+        const images = new Map();
+        for (const entry of readdirSync(root, { withFileTypes: true })) {
+            if (entry.isFile() && /^[a-z0-9._-]+\.png$/i.test(entry.name)) {
+                images.set('/img/' + entry.name, readFileSync(new URL(entry.name, root)));
+            }
+        }
+        let start = 0;
+        for (const [path, bytes] of images) {
+            offsets[path] = [start, start + bytes.length];
+            start += bytes.length;
+        }
+        const packed = Buffer.concat([...images.values()]);
+        const [handle] = server.listeners('request');
+        server.off('request', handle);
+        server.on('request', (req, res) => {
+            if (req.method === 'GET' && req.url === '/__test_png') {
+                res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+                return res.end(packed);
+            }
+            const image = req.method === 'GET' && images.get(req.url);
+            if (!image) return handle(req, res);
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+            res.end(image);
+        });
+    }
     const port = await listen(server);
     const browser = await chromium.launch({
         executablePath: chromeExecutable(),
-        headless: true,
-        args: ['--enable-unsafe-swiftshader', '--no-sandbox'],
+        headless: process.env.PIXI_X11 !== '1',
+        args: process.env.PIXI_X11 === '1' ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--no-sandbox'] : ['--enable-unsafe-swiftshader', '--no-sandbox'],
     });
     const baseUrl = `http://127.0.0.1:${port}/tools/pixi-port/game.html`;
     return {
         server,
+        offsets,
         browser,
         baseUrl,
         async close() {
             await browser.close();
             server.close();
+            if (lock.listening) lock.close();
         },
     };
 }
@@ -42,6 +96,7 @@ export async function launch() {
 export async function newPage(env, initScript = '') {
     const context = await env.browser.newContext({ viewport: { width: 1360, height: 768 } });
     const page = await context.newPage();
+    page.setDefaultNavigationTimeout(90000);
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.addInitScript(() => {
@@ -51,11 +106,27 @@ export async function newPage(env, initScript = '') {
             return Promise.resolve();
         };
     });
+    // Loading tests exercise each request and inject individual network errors.
+    // Other suites may transport the same PNGs together, still decoding every entry.
+    if (process.env.PIXI_CACHE_PNG === '1' && !process.argv[1]?.endsWith('stage1.test.mjs')) {
+        await page.addInitScript((offsets) => {
+            const original = window.fetch.bind(window);
+            let packed;
+            window.fetch = async (url, options) => {
+                const path = typeof url === 'string' && url.startsWith(location.origin + '/img/')
+                    ? new URL(url).pathname : '';
+                if (!offsets[path]) return original(url, options);
+                packed ??= original('/__test_png').then(r => r.blob());
+                const [start, end] = offsets[path];
+                return new Response((await packed).slice(start, end, 'image/png'));
+            };
+        }, env.offsets);
+    }
     if (initScript) await page.addInitScript(initScript);
     return { context, page, pageErrors };
 }
 
-export async function waitPhase(page, phase, timeout = 30000) {
+export async function waitPhase(page, phase, timeout = phase === 'menu' ? 300000 : 30000) {
     await page.waitForFunction(
         (p) => document.querySelector('canvas')?.dataset.phase === p,
         phase,
@@ -64,7 +135,11 @@ export async function waitPhase(page, phase, timeout = 30000) {
 }
 
 export async function state(page) {
-    return page.evaluate(() => window.__neoPort.getState());
+    // Read HUD labels and button visibility after Pixi has processed input.
+    return page.evaluate(() => document.querySelector('canvas')?.dataset.phase !== 'world'
+        ? window.__neoPort.getState()
+        : new Promise(resolve => requestAnimationFrame(() =>
+        requestAnimationFrame(() => resolve(window.__neoPort.getState())))));
 }
 
 export async function clickButton(page, key) {

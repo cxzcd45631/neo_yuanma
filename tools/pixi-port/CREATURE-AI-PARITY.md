@@ -31,3 +31,11 @@ npm --prefix tools/pixi-port run build
 node --test tools/pixi-port/test/creature-ai.test.mjs
 npm --prefix tools/pixi-port test
 ```
+
+## 初始化复核
+
+`Creature.as:298,317,331,351` 依次设置模板 AP、基础气味 4、侦测和 leader。`AICreature.as:27,50,898-899` 在构造时保存活动表，当前活动初值为 null，首次 Move 才抽取。`data/creatures.xml:41` 的两个 81 分别抽签。来源 14 双成员测试以 0.95 和 0.950001 验证严格阈值与第二名成员的抽签位置。
+
+`AICreature.as:161-212` 在基础条件和 473 之间还执行 GenerateTreasure / TakeItem。固定序列只核对已移植部分，未包含装备及 CauseWound 内部随机调用。命中初始伤口分支时只读取两个参数抽签并标记 initialWoundUnresolved，整组在任何移动抽签前阻断，不写伤口。
+
+在 Linux 双核环境执行浏览器测试时可选用 `PIXI_SERIAL=1` 串行启动浏览器套件，已有 X11 显示时可用 `PIXI_X11=1`。可选的 `PIXI_CACHE_PNG=1` 在测试服务内存中缓存原图，加载套件仍逐个请求，其余套件将 fetch 用的 PNG 合并传输后逐张解码。安全测试直接使用原服务。三项开关均不进入游戏构建。

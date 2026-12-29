@@ -64,6 +64,7 @@ async function confirmSkillsWithUnspent(page) {
 
 test('Play enters the new-game skill selection with source data, layout and skill/trait rosters', async () => {
     const { context, page, pageErrors } = await openToNewGame();
+    await page.mouse.move(10, 10);
     const current = await state(page);
     const ng = current.newGame;
     assert.equal(ng.screen, 'newgame');

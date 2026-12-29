@@ -15,7 +15,7 @@ export type MapCreature = {
     movesLeft: number;
     conditions: number[];
     factionRep: Map<number, number>;
-    activity: string;
+    activity: string | null;
     activities: string[];
     leader: number;
     asleep: boolean;
@@ -205,7 +205,7 @@ export class CreatureWorld {
             id: this.nextId++, templateId, sourceId, faction: def.faction,
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             conditions, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
-            activity: def.activities[0] ?? '', activities: [...def.activities], leader, asleep: false,
+            activity: null, activities: [...def.activities], leader, asleep: false,
             hoursSlept: 0, detectionLevel: detectionRoll ** 2, waypoints: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
             headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
@@ -344,6 +344,9 @@ export class CreatureWorld {
         const block = (c: MapCreature, at: HexTile, kind: AIBlock['kind'], reason: string, encounterIds: number[] = []): AIPlan => ({
             steps: [], block: { kind, creatureId: c.id, templateId: c.templateId, at: point(at), reason, encounterIds },
         });
+        // No actor may draw movement rolls while a spawn still needs CauseWound.
+        const wounded = this.creatures.find(c => c.initialWoundUnresolved);
+        if (wounded) return block(wounded, positions.get(wounded.id)!, 'unresolved', '生物初始伤口 EndTurn 结算未移植');
         // PlayState sorts by m_fLeader ascending; DM.MoveCreatures processes last first.
         for (const c of [...this.creatures].sort((a, b) => b.leader - a.leader)) {
             const def = this.template(c);

@@ -325,7 +325,7 @@ test('AICreature.Initialize survival debts and initial-wound branch follow XML b
                 rolls.push(0.3 + 0.1 * k, 0.6); // Creature.Initialize detection, leader
                 for (const [, chance] of base) rolls.push(Math.max(0.01, chance - 0.01));
                 rolls.push(0.5, 0.7, 0.9); // sleep/food/water RAND_LOW
-                rolls.push(woundFire ? 0.99 : 0.5);
+                rolls.push(woundFire ? 0.950001 : 0.95);
                 if (woundFire) rolls.push(0.4, 0.6); // CauseWound(RAND_LOW, RAND_LOW, 0, "", "")
             }
             const created = await page.evaluate((a) => window.__neoPort.debugCreatureGroup(14, a.x, a.y, a.rolls), { ...tile, rolls });
@@ -339,11 +339,19 @@ test('AICreature.Initialize survival debts and initial-wound branch follow XML b
                 assert.equal(c.sleepDebt, 0.5 ** 2 * 96 * 2, 'aRestedStates[2][0]=96; condition 492 doubles it');
                 assert.equal(c.foodDebt, 0.7 ** 2 * 56, 'aHungerStates[2][0]=168/3');
                 assert.equal(c.waterDebt, 0.9 ** 2 * 24, 'aThirstStates[2][0]=72/3');
+                assert.equal(c.movesLeft, Number(def.nMovesPerTurn));
+                assert.equal(c.activity, null);
                 assert.equal(c.initialWoundUnresolved, woundFire);
                 assert.equal(c.equipmentUnresolved, true);
             }
         }
         assert.equal(w.creatures.length, 0);
+        const before = (await state(page)).world;
+        const result = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.2, 0.4]));
+        assert.equal(result.blocked.kind, 'unresolved');
+        assert.match(result.blocked.reason, /初始伤口/);
+        assert.equal(result.rngCursor, 0);
+        assert.deepEqual((await state(page)).world.creatures, before.creatures);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
@@ -478,7 +486,7 @@ test('AICreature.Initialize non-combat state, XML scent and CanEnterHex lastFail
         const snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
         const activities = def.vActivities.split(',');
         assert.deepEqual(snap.activities, activities);
-        assert.equal(snap.activity, activities[0]);
+        assert.equal(snap.activity, null, "AICreature.Move first selects an activity at line 898");
         assert.equal(snap.leader, 0.6, 'Creature.Initialize m_fLeader = Math.random()');
         assert.equal(snap.detectionLevel, 0.3 ** 2, 'Creature.Initialize m_fDetectionLevel = RAND_LOW');
         assert.equal(snap.lastFailTimer, 2, 'AICreature constructor m_nLastFailTimer = 2');
