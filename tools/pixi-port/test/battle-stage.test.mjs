@@ -291,3 +291,95 @@ test('Battle sight flags and CheckAttack/CheckTrip read-only preview formulas', 
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
+
+test('Combat transactions commit only verifiable battle models and roll back refusals', async () => {
+    const { page, context, pageErrors } = await newPage(env);
+    try {
+        const w = await openWorld(page);
+        const empty = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.4]));
+        assert.equal(empty.record.status, 'refused');
+        assert.equal(empty.record.applied, false);
+        assert.match(empty.record.reason, /未同格/);
+        assert.equal(empty.record.rngDraws, 0);
+        assert.equal(empty.record.rngCursor, 0);
+        assert.equal(empty.record.stateUnchanged, true);
+        assert.equal(empty.battle, null);
+
+        const { x, y } = w.player.hex;
+        const creature = await page.evaluate(([col, row]) => window.__neoPort.debugCreatureSpawn(1, col, row, []), [x, y]);
+        const before = checkpoint((await state(page)).world);
+        const created = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.4]));
+        assert.equal(created.record.status, 'committed');
+        assert.equal(created.record.applied, true);
+        assert.equal(created.record.rngDraws, 3);
+        assert.equal(created.record.rngCommitted, 3);
+        assert.equal(created.record.rngCursor, 3);
+        assert.equal(created.record.stateUnchanged, true);
+        assert.ok(created.battle);
+        assert.equal(created.battle.pairs.length, 2);
+        assert.equal(created.battle.pairs[0].range, Math.trunc(created.battle.tile.minRange + 0.4 * (created.battle.tile.maxRange - created.battle.tile.minRange)));
+        assert.equal(created.battle.roundsResolved, 0);
+        assert.equal(created.battle.settlement, 'blocked-unresolved-equipment');
+        assert.equal(created.record.detail.battle.range, created.battle.pairs[0].range);
+        assert.deepEqual(checkpoint((await state(page)).world), before, 'model commit leaves core world state untouched');
+
+        const existing = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.9, 0.9, 0.9]));
+        assert.equal(existing.record.status, 'committed');
+        assert.equal(existing.record.rngDraws, 0);
+        assert.equal(existing.record.rngCommitted, 0);
+        assert.equal(existing.record.detail.existing, true);
+        assert.equal(existing.battle.pairs[0].range, created.battle.pairs[0].range);
+        assert.deepEqual(checkpoint((await state(page)).world), before);
+
+        const extra = await page.evaluate(([col, row]) => window.__neoPort.debugCreatureSpawn(1, col, row, []), [x, y]);
+        assert.ok(extra);
+        const beforeExtra = checkpoint((await state(page)).world);
+        const conflict = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.5, 0.5, 0.5]));
+        assert.equal(conflict.record.status, 'rolled-back');
+        assert.equal(conflict.record.applied, false);
+        assert.match(conflict.record.reason, /角色数量/);
+        assert.equal(conflict.record.rngDraws, 0);
+        assert.equal(conflict.record.rngCursor, 0);
+        assert.equal(conflict.record.rngCommitted, 0);
+        assert.equal(conflict.record.stateUnchanged, true);
+        assert.equal(conflict.battle.pairs.length, 2, 'failed validation restores the previous battle');
+        assert.deepEqual(checkpoint((await state(page)).world), beforeExtra);
+
+        for (const moveId of ['90.33', '90.41', '90.44', '90.10']) {
+            const tx = await page.evaluate(([id, mid]) => window.__neoPort.debugCombatTransactionMove(id, mid), [creature.id, moveId]);
+            assert.equal(tx.record.status, 'refused');
+            assert.equal(tx.record.applied, false);
+            assert.equal(tx.record.rngDraws, 0);
+            assert.equal(tx.record.rngCursor, 0);
+            assert.equal(tx.record.stateUnchanged, true);
+            assert.match(tx.record.reason, /EquipBestWeapon/);
+            assert.equal(tx.response.ok, false);
+            assert.equal(tx.battleUnchanged, true);
+            assert.deepEqual(checkpoint((await state(page)).world), beforeExtra, 'battle move refusal is atomic for ' + moveId);
+        }
+
+        const formula = await page.evaluate(() => window.__neoPort.debugCombatTransactionFormula({
+            attack: { defense: 0.2, light: 0.5, type: 0, range: 1, modeRange: 1,
+                precip: false, cover: 0, modifier: 1, targetAsleep: true, targetSleepAwareness: 0.1,
+                usSpotted: true, awarenessRoll: 0.2, hitRoll: 0.999 },
+            trip: { ground: 0.5, multiplier: 1, actorConditions: [52], roll: 0 },
+        }));
+        assert.equal(formula.record.status, 'read-only');
+        assert.equal(formula.record.applied, false);
+        assert.equal(formula.record.rngDraws, 0);
+        assert.equal(formula.record.rngCursor, 0);
+        assert.equal(formula.record.stateUnchanged, true);
+        assert.equal(formula.result.attack.branch, 'sleep-awake');
+        assert.equal(formula.result.attack.hit, true);
+        assert.equal(formula.result.attack.draws, 1);
+        assert.ok(Math.abs(formula.result.trip.chance - 0.5 / 32) < 1e-12);
+        assert.equal(formula.result.trip.trip, true);
+        assert.deepEqual(checkpoint((await state(page)).world), beforeExtra);
+
+        const log = await page.evaluate(() => window.__neoPort.debugCombatTransactions());
+        assert.ok(log.length >= 8);
+        assert.ok(log.every((r, i) => i === 0 || r.sequence > log[i - 1].sequence), 'transaction sequence increases');
+        assert.equal(log[log.length - 1].kind, 'battle-formula');
+        assert.deepEqual(pageErrors, []);
+    } finally { await context.close(); }
+});

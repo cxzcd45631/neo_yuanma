@@ -415,6 +415,25 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionCreate: (rolls: number[]) => {
+            const result = engine?.world?.runCombatTransactionCreate(rolls) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionMove: (id: number, moveId: string) => {
+            const result = engine?.world?.runCombatTransactionMove(id, moveId) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionFormula: (input: {
+            attack?: Parameters<typeof previewAttackCheck>[0];
+            trip?: Parameters<typeof previewTripCheck>[0];
+        }) => {
+            const result = engine?.world?.runCombatTransactionFormula(input) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactions: () => engine?.world?.combatTransactions.map((r) => ({ ...r })) ?? [],
         debugBattleFormula: (kind: 'hit' | 'retreat', input: Parameters<typeof attackHitChance>[0] | Parameters<typeof retreatChance>[0]) =>
             kind === 'hit' ? attackHitChance(input as Parameters<typeof attackHitChance>[0]) : retreatChance(input as Parameters<typeof retreatChance>[0]),
         debugBattleAttackCheck: (input: Parameters<typeof previewAttackCheck>[0]) => previewAttackCheck(input),

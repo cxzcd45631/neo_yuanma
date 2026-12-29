@@ -22,3 +22,11 @@
 - **`CheckAttack` 完整只读分支**：新增 `previewAttackCheck`（调试 API `debugBattleAttackCheck`）覆盖原版 `CombatPair.CheckAttack`：目标睡眠时先消耗一次 `Math.random()`，严格 `>` 睡眠警觉值即自动命中（`sleep-awake`，1 次抽签）；未超过则继续，若 `UsSpotted=false` 直接自动命中（`unspotted`，已消耗的睡眠抽签保留）；否则按原公式计算并消耗命中抽签，命中判定为 `roll <= chance`（含 0.05 下限与乘数）。正常分支不睡眠时 1 次抽签，睡眠且未自动醒时 2 次抽签。仍不应用任何伤口。
 - **`CheckTrip` 完整只读公式**：新增 `previewTripCheck`（调试 API `debugBattleTrip`）按 `ground/16 * multiplier` 计算，条件 52 减半、条件 370 归零，严格 `roll < chance`；直接使用真实 `Battle.fGround` 断言。
 - **仍未结算**：所有战斗动作仍由 `tryBattleMove` 原子拒绝并记录原因；没有命中/伤口/死亡/掉落/时间推进。`CheckAttack`/`CheckTrip` 预览不消费真实世界随机数、不改变任何状态；`BattleMove` 的 `Execute`、AI 选招、移动/掩体效果、睡眠偷袭倍率、武器磨损/弹药消耗仍未接入。
+
+## 阶段七：最小战斗事务框架
+
+- **事务边界（`src/combat-transaction.ts`）**：每次事务记录 `sequence/kind/action/status/applied/reason/rngDraws/rngCommitted/rngCursor/stateUnchanged/invariantChecked/detail`；执行前捕获核心世界状态指纹与随机游标，预检通过后可应用模型操作，再校验不变量与核心状态；预检拒绝、校验失败、异常或核心状态被意外改变时恢复随机游标与模型快照并记录 `refused`/`rolled-back`。事务日志保留最近 64 条，调试 API `debugCombatTransactions` 可读取。
+- **可提交模型操作（`battle-create`）**：仅当玩家与真实同格生物存在、模板已解析、无其他未结算世界事件且未死亡时，提交只读 `Battle/CombatPair` 模型；校验 `roundsResolved=0`、`hoursPerTurn=0.01`、`settlement='blocked-unresolved-equipment'`、角色数与双向 pair 数、有限随机距离。首次创建消耗且仅提交 cover/ground/range 三次抽签（`rngCommitted=3`）；已存在战场时无抽签无副作用。若同格新增生物导致旧战场角色数不匹配，校验失败后恢复旧战场并记录 `rolled-back`，核心世界状态保持不变。
+- **原子拒绝动作（`battle-move`）**：`debugCombatTransactionMove` 对 `90.33/90.41/90.44/90.10` 等动作仍调用既有 `tryBattleMove` 原子拒绝并写 `battleLastAttempt`；事务记录 `refused`、`rngDraws=0`、`rngCursor=0`、`stateUnchanged=true`、`battleUnchanged=true`，不推进日期/AP、不改物品/伤口/条件/睡眠/生物位置，也不产生伤害或死亡。
+- **只读公式事务（`battle-formula`）**：把 `CheckAttack`/`CheckTrip` 纯公式预览包进同一事务边界，状态 `read-only`、`applied=false`、零抽签、核心状态不变；睡眠自动命中/警觉抽签次数、`<=` 命中边界、绊倒条件 52/370 等与阶段五一致。
+- **仍未结算**：没有任何战斗动作被提交为真实世界效果；伤口、死亡、掉落、武器/弹药消耗、AI 行动、`Battle.AdvanceTurns` 与 `PlayState.HOURS_PER_COMBAT_TURN=0.01` 时间推进仍未执行。框架只保证“可验证的只读模型提交 + 不可验证分支原子回滚”，不把模型事务称为战斗结算。`Combat transactions commit only verifiable battle models and roll back refusals` 覆盖提交、无副作用重复创建、校验回滚、动作拒绝与公式只读事务。

@@ -44,9 +44,11 @@ import {
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
-import { CreatureWorld, canDetect, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
+import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
-import { makeBattle, previewBattleMoves, type BattleActor, type BattleState, type MoveFilter } from './battle-runtime';
+import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck,
+    type AttackCheckPreview, type BattleActor, type BattleState, type MoveFilter, type TripCheckPreview } from './battle-runtime';
+import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
 export type MoveResult = {
     result: 'moved' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
@@ -107,6 +109,7 @@ export class WorldSession {
     battle: BattleState | null = null;
     battleEntry: { creatureId: number; templateId: number; at: { x: number; y: number }; reason: string } | null = null;
     battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
+    combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
     pendingEncounters: number[] = [];
@@ -407,6 +410,128 @@ export class WorldSession {
                 at: { x: first.col, y: first.row }, reason: '同格真实生物战斗入口；结算仍安全阻断' };
         }
         return this.battle;
+    }
+
+    private combatCoreFingerprint(): string {
+        const conditions = [...this.host.conditions.entries()].filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0]);
+        return JSON.stringify({
+            date: this.host.date, turns: this.turns, ap: this.movesLeft,
+            asleep: this.asleep, resting: this.resting, hoursSlept: this.hoursSlept,
+            sleepDebt: this.sleepDebt, foodDebt: this.foodDebt, waterDebt: this.waterDebt,
+            coreTemp: this.host.vitals.coreTemp, vitals: this.host.vitals,
+            conditions, inventory: this.host.inv.snapshot(), wounds: this.host.wounds.snapshot(),
+            creatures: this.ai.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row,
+                movesLeft: c.movesLeft, conditions: [...c.conditions], activity: c.activity,
+                sleepDebt: c.sleepDebt, foodDebt: c.foodDebt, waterDebt: c.waterDebt, asleep: c.asleep,
+                headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
+                lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
+                home: c.home, waypoints: c.waypoints })),
+            blocked: this.blocked, currentHex: { x: this.currentHex.col, y: this.currentHex.row },
+            weather: this.weather,
+        });
+    }
+
+    private recordCombatTransaction(record: CombatTransactionRecord): void {
+        this.combatTransactions.push(record);
+        if (this.combatTransactions.length > 64) this.combatTransactions.splice(0, this.combatTransactions.length - 64);
+    }
+
+    // Minimal combat transaction boundary. Only Battle/CombatPair model
+    // initialization can commit; world settlement and battle moves refuse
+    // atomically with the core-state fingerprint and RNG cursor restored.
+    runCombatTransactionCreate(rolls: number[] = []): { record: CombatTransactionRecord; battle: BattleState | null; rngCursor: number } {
+        const rng = makeArrayRng(rolls);
+        const prevBattle = this.battle;
+        const prevEntry = this.battleEntry;
+        const result = runCombatTransaction<{ existing: BattleState | null; occupants: number }>({
+            kind: 'battle-create', action: 'create-battle', rng,
+            capture: () => this.combatCoreFingerprint(),
+            preflight: () => {
+                if (this.host.alive === false) return { ok: false, reason: '角色已死亡，不能创建战斗事务' };
+                const occupants = this.ai.at(this.currentHex);
+                if (!occupants.length) return { ok: false, reason: '玩家与真实生物未同格，不能创建战斗事务' };
+                if (this.blocked && this.blocked.kind !== 'combat')
+                    return { ok: false, reason: '当前存在其他未结算世界事件，不能创建战斗事务' };
+                if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId)))
+                    return { ok: false, reason: '同格生物模板未解析，不能创建战斗事务' };
+                return { ok: true, value: { existing: this.battle, occupants: occupants.length } };
+            },
+            apply: (value, txRng) => {
+                if (value.existing) return;
+                const created = this.createBattleAtCurrentHex(txRng);
+                if (!created) throw Error('Battle 初始化失败：同格地形/角色范围无效');
+            },
+            validate: (value) => {
+                const b = this.battle;
+                if (!b) return '战斗事务未生成 Battle 模型';
+                if (b.roundsResolved !== 0) return '战斗事务不得结算回合';
+                if (b.hoursPerTurn !== 0.01) return '战斗事务时间步长与原版 0.01 不符';
+                if (b.settlement !== 'blocked-unresolved-equipment') return '战斗事务结算状态必须保持阻断';
+                const actors = value.occupants + 1;
+                if (b.combatants.length !== actors) return 'Battle 角色数量与同格真实角色不符';
+                if (b.pairs.length !== actors * (actors - 1)) return 'CombatPair 双向配对数量不符';
+                if (!b.pairs.every((p) => Number.isFinite(p.range))) return 'CombatPair 随机距离无效';
+                return null;
+            },
+            restore: () => { this.battle = prevBattle; this.battleEntry = prevEntry; },
+            detail: (value) => ({
+                battle: this.battle ? {
+                    pairs: this.battle.pairs.length, cover: this.battle.cover, ground: this.battle.ground,
+                    range: this.battle.pairs[0]?.range ?? null, roundsResolved: this.battle.roundsResolved,
+                    hoursPerTurn: this.battle.hoursPerTurn, settlement: this.battle.settlement,
+                    orderVerified: this.battle.orderVerified,
+                } : null,
+                occupants: value?.occupants ?? null, existing: value?.existing != null,
+            }),
+            commitReason: prevBattle ? '战场已存在，事务无副作用' :
+                '创建只读 Battle/CombatPair 模型；未推进时间、AP、物品、伤口或睡眠',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, battle: this.battle, rngCursor: result.rngCursor };
+    }
+
+    runCombatTransactionMove(creatureId: number, moveId: string): {
+        record: CombatTransactionRecord; response: { ok: false; reason: string }; battleUnchanged: boolean;
+    } {
+        const rng = makeArrayRng([]);
+        const battleBefore = JSON.stringify(this.battle);
+        let response: { ok: false; reason: string } = { ok: false, reason: '生物已不存在' };
+        const result = runCombatTransaction<{ creatureId: number; templateId: number; moveId: string }>({
+            kind: 'battle-move', action: `${creatureId}:${moveId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            preflight: () => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return { ok: false, reason: '生物已不存在', detail: { creatureId, moveId } };
+                response = this.tryBattleMove(creatureId, moveId);
+                return { ok: false, reason: response.reason, detail: {
+                    creatureId, templateId: c.templateId, moveId, at: { x: c.col, y: c.row },
+                    response, battleUnchanged: JSON.stringify(this.battle) === battleBefore,
+                } };
+            },
+            detail: () => ({ creatureId, moveId, response, battleUnchanged: JSON.stringify(this.battle) === battleBefore }),
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, response, battleUnchanged: JSON.stringify(this.battle) === battleBefore };
+    }
+
+    runCombatTransactionFormula(input: {
+        attack?: Parameters<typeof previewAttackCheck>[0];
+        trip?: Parameters<typeof previewTripCheck>[0];
+    }): { record: CombatTransactionRecord; result: { attack: AttackCheckPreview | null; trip: TripCheckPreview | null } } {
+        const rng = makeArrayRng([]);
+        const result = runCombatTransaction<{ attack: AttackCheckPreview | null; trip: TripCheckPreview | null }>({
+            kind: 'battle-formula', action: input.attack ? 'check-attack' : input.trip ? 'check-trip' : 'empty',
+            rng, capture: () => this.combatCoreFingerprint(),
+            preflight: () => ({ ok: true, value: {
+                attack: input.attack ? previewAttackCheck(input.attack) : null,
+                trip: input.trip ? previewTripCheck(input.trip) : null,
+            } }),
+            validate: (value) => value.attack || value.trip ? null : '缺少 CheckAttack/CheckTrip 公式输入',
+            detail: (value) => value ? { attack: value.attack, trip: value.trip } : {},
+            readOnlyReason: '只读 CheckAttack/CheckTrip 公式事务：不提交世界状态或随机数',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, result: result.value ?? { attack: null, trip: null } };
     }
 
     battleOptions(creatureId: number): MoveFilter[] {
