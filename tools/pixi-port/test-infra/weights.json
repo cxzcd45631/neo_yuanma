@@ -18,6 +18,7 @@
   "combat-ai-attack.test.mjs": 8700,
   "combat-ai-equipment.test.mjs": 9000,
   "combat-ai-selection.test.mjs": 10000,
+  "combat-exchange-order.test.mjs": 10000,
   "combat-player-attack.test.mjs": 8600,
   "combat-end-dm-turn.test.mjs": 8200,
   "combat-condition-effects.test.mjs": 8000,

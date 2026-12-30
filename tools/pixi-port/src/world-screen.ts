@@ -1716,6 +1716,7 @@ export class WorldMapScreen {
             battleLastOrderAudit: w.battleLastOrderAudit ? JSON.parse(JSON.stringify(w.battleLastOrderAudit)) : null,
             battleLastDeathAudit: w.battleLastDeathAudit ? JSON.parse(JSON.stringify(w.battleLastDeathAudit)) : null,
             battleLastAISelection: w.battleLastAISelection ? JSON.parse(JSON.stringify(w.battleLastAISelection)) : null,
+            battleLastExchangeOrder: w.battleLastExchangeOrder ? JSON.parse(JSON.stringify(w.battleLastExchangeOrder)) : null,
             battleDebug: this.combatDebugSummary(),
             playerFactionRep: Object.fromEntries(w.playerFactionRep),
             pendingEncounters: [...w.pendingEncounters],

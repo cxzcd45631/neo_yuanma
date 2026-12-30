@@ -7,8 +7,8 @@
   the existing read-only debug API. It is **not** a replacement for the full
   regression.
 - `npm run test:full:fast` — the equivalent full regression gate. It discovers
-  every `test/*.test.mjs` file (currently 38 files / 179 tests), shards them
-  across 6 workers, and requires all 179 tests to pass with 0 skipped, 0
+  every `test/*.test.mjs` file (currently 39 files / 185 tests), shards them
+  across 6 workers, and requires all 185 tests to pass with 0 skipped, 0
   failed, no duplicate or missing files, and no fixture errors. A mismatch or
   any failure returns a non-zero exit code.
 
@@ -63,6 +63,9 @@ ever entering `waiting`. After adding the stage-19 AI equipment suite, the same
 gate passed 175/175 tests across 37 files in 109.4s. After adding the
 stage-20 AI selection suite, the same gate passed 179/179 tests across 38 files
 in 116.7s (and `npm run test:combat` passed 53/53 tests across 21 files in 55.2s).
+After adding the stage-21 exchange suite, the same gate passed 185/185 tests across
+39 files in 119.7s (and `npm run test:combat` passed 59/59 tests across 22 files in
+56.1s).
 
 ## Test-only fast modes
 
@@ -109,7 +112,7 @@ its original behavior. Worker stdout/stderr is saved to a temporary log director
 
 The full fast runner reports files, workers, tests, passed, failed, skipped,
 total duration, per-worker timings, and per-file timings. It defaults to
-expecting 179 tests; override with `--expected-tests=N` only when intentionally
+expecting 185 tests; override with `--expected-tests=N` only when intentionally
 changing the suite.
 
 ## Categories

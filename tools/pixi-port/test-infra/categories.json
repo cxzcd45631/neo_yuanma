@@ -20,6 +20,7 @@
     "test/combat-debug-panel.test.mjs",
     "test/combat-end-dm-turn.test.mjs",
     "test/combat-equipment.test.mjs",
+    "test/combat-exchange-order.test.mjs",
     "test/combat-hit-transaction.test.mjs",
     "test/combat-move-availability.test.mjs",
     "test/combat-movement.test.mjs",

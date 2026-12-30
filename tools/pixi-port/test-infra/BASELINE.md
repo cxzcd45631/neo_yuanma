@@ -92,11 +92,11 @@
 
 ## 阶段二至阶段七：重构实现摘要
 
-- 分片运行器：`test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 的 LPT 均衡分配到 worker；校验每个文件恰好执行一次，输出文件列表、worker 耗时、文件耗时、测试/通过/失败/跳过/总耗时，任何失败或数量不一致返回非零；默认完整期望 **179** 项（`--expected-tests=N` 可覆盖）。
+- 分片运行器：`test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 的 LPT 均衡分配到 worker；校验每个文件恰好执行一次，输出文件列表、worker 耗时、文件耗时、测试/通过/失败/跳过/总耗时，任何失败或数量不一致返回非零；默认完整期望 **185** 项（`--expected-tests=N` 可覆盖）。
 - 共享 fixture：`test-infra/worker-fixture.mjs` 为每个 worker 启动 1 个独立端口 HTTP server 和 1 个 `chromium.launchServer`；`test/helpers.mjs` 在共享模式下通过 CDP 连接，测试文件仍在独立 `node --test` 子进程运行；`env.close()` 只断开连接，不杀共享浏览器。
 - 页面隔离：每个测试仍调用 `newPage` 创建独立 `BrowserContext`/page，保留 `pageerror` 收集和 PNG 缓存注入；未复用 page（无可靠游戏 reset API）。`newPage` 增加按测试文件名+页面序号生成的确定性 PRNG 种子，修复 stage9 既有随机地面布局偶发失败；不改生产代码或任何断言。
 - 分类：`test-infra/categories.json` 覆盖全部 36 个测试文件；`test:unit` 只运行纯 Node 文件（不启动 browser），其余分类按浏览器测试分组；`npm run test:infra` 运行 fixture 自检。
-- 纯 Node 测试：`test-fast/unit/` 提供 XML 行夹具、esbuild 构建脚本与产物加载器；`test-infra/build-unit.mjs` 直接打包真实 `src/battle-runtime.ts`、`src/combat-check.ts`、`src/combat-transaction.ts`、`src/creature-equipment.ts`、`src/game-data.ts` 到 `test-fast/unit/.build/`，5 个 `test/unit-*.test.mjs` 共 24 项测试直接导入构建产物（不复制生产逻辑），已纳入 `npm test`、`test:full:fast` 与 `test:unit`。原有 31 文件 / 147 项测试完整保留，阶段十九新增 1 个浏览器测试文件 / 4 项（`test/combat-ai-equipment.test.mjs`），阶段二十新增 1 个浏览器测试文件 / 4 项（`test/combat-ai-selection.test.mjs`），因此当前完整总数为 **38 文件 / 179 项**。
+- 纯 Node 测试：`test-fast/unit/` 提供 XML 行夹具、esbuild 构建脚本与产物加载器；`test-infra/build-unit.mjs` 直接打包真实 `src/battle-runtime.ts`、`src/combat-check.ts`、`src/combat-transaction.ts`、`src/creature-equipment.ts`、`src/game-data.ts` 到 `test-fast/unit/.build/`，5 个 `test/unit-*.test.mjs` 共 24 项测试直接导入构建产物（不复制生产逻辑），已纳入 `npm test`、`test:full:fast` 与 `test:unit`。原有 31 文件 / 147 项测试完整保留，阶段十九新增 1 个浏览器测试文件 / 4 项（`test/combat-ai-equipment.test.mjs`），阶段二十新增 1 个浏览器测试文件 / 4 项（`test/combat-ai-selection.test.mjs`），阶段二十一新增 1 个浏览器测试文件 / 6 项（`test/combat-exchange-order.test.mjs`），因此当前完整总数为 **39 文件 / 185 项**。
 
 ## 阶段八：优化后性能基准
 

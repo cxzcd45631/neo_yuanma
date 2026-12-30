@@ -520,6 +520,30 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugBattleSetLeader: (playerLeader: number, aiLeader?: number) => {
+            const battle = engine?.world?.battle;
+            if (!battle || !Number.isFinite(playerLeader)) return false;
+            const player = battle.combatants.find((a) => a.id === 'player');
+            const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
+            if (!player || !ai) return false;
+            player.leader = playerLeader;
+            if (aiLeader != null) {
+                if (!Number.isFinite(aiLeader)) return false;
+                ai.leader = aiLeader;
+            }
+            battle.orderVerified = battle.combatants.every((a) => a.leader != null);
+            if (battle.orderVerified) battle.combatants.sort((a, b) => (b.leader ?? 0) - (a.leader ?? 0));
+            worldScreen?.sync();
+            return battle.orderVerified;
+        },
+        debugCombatTransactionExchange: (playerMoveId: string, rolls: number[] = [], options: {
+            fault?: 'apply-throw' | 'validate-fail';
+            overrides?: { movePriorities?: Record<string, number>; removeMoves?: string[]; disableAllMoves?: boolean };
+        } = {}) => {
+            const result = engine?.world?.runCombatTransactionExchange(playerMoveId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
         debugCombatTransactionMovement: (actor: 'player' | number, moveId: string, rolls: number[] = [],
             options: { opponentMoveId?: string; fault?: 'apply-throw' | 'validate-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionMovement(actor, moveId, rolls, options) ?? null;
