@@ -1,19 +1,61 @@
-# 战斗阶段：已验证模型与未结算边界
+# 战斗阶段：稳定移植最终审计（阶段一至十八）
 
-**结论：尚未实现玩家与 AI 的真实攻击闭环。** 本阶段新增 XML 驱动的 Battle/CombatPair 状态模型、同格只读入口、战斗格距离与行动筛选、独立命中/撤退公式；现有地图接触仍整回合阻断。攻击、AI 攻击、伤口、弹药、耐久、死亡和掉落**没有实际结算**，不能作为完整战斗移植验收。只有真实 `CreatureWorld` 生物与玩家同格时才可创建模型；邻格接触不会把玩家暗中移动到生物格。
+**结论：已在 `tools/pixi-port` 内完成 18 个战斗阶段的稳定移植与审计。** 当前实现的是原版战斗的**严格可验证子集**：真实同格单一 AI 的 `Battle/CombatPair` 模型、标准玩家/AI 攻击与伤口、战斗回合 `EndDMTurn` 子集、接近/后退/撤退移动、非致死停战/交谈退出、非致死条件与阵营声望、只读行动顺序/死亡预审计、调试面板和确定性压力测试。**死亡结算、尸体/战利品掉落、AI 真实装备实例化、多人战斗、AI 选招/真实行动交换、完整 UI 战斗操作与存档持久化仍未实现**；所有未支持路径保持原子拒绝/回滚，不伪造结果。本文件下方阶段五至十七保留各阶段历史记录，若与本节最终结论冲突，以本节为准。
 
-| 类别 | 已验证范围 | 原版依据与局限 |
-|---|---|---|
-| 公式已验证 | `Battle` 的掩体、地面和同格随机距离；双向 pair 同值；`EffectiveRange`（远程无 87 翻倍）；`CheckAttack` 普通觉醒目标的命中率表达式；双人 `CheckRetreat` 概率表达式；固定滚动下命中/未命中仅作为独立公式样本。 | `src/Battle.as:23-45,154-198`；`src/CombatPair.as:79-92,105-214`。没有把命中判据连接伤口；睡眠/未发现的自动命中分支尚未结算。 |
-| 运行时行为已验证 | 运行时解析 63 个 BattleMove 的名称、条件/视野/距离/充能/概率门槛、分类与优先级；自动测试抽取 90.33/90.41/90.44/90.43/90.10 的 XML 字段对照，未逐项核对全部 63 个解析值；同格模型创建、实生物 id/模板/位置、按钮只读入口（E 键已接入但未单独做浏览器交互断言）；邻格接触与未实现动作无 AP/日期/物品/伤口/条件/睡眠变化，`battleLastAttempt` 记录目标、动作和原因。 | `src/DataHandler.as:2452-2523,2597-2632`；`src/Battle.as:344-487`；`src/BattleMove.as:297-378`；`data/battlemoves.xml`。随机可用性 `fChance < 1` 在界面阶段只报未知，不提交随机数；AI 缺装的模式、充能、对手攻击范围及 AI 对 AI 视野报未知。当前只读筛选不是原版运行时对整个字典的随机调用轨迹。 |
-| 尚未验证 | 玩家 `m_fLeader` 未保存，真实排序不宣称与原版相同；AI `GetBattleMove2`（士气、选目标、随机加权）、`BattleMove.Execute` 的成功/失败条件及先后手、格挡/闪避/冲锋/撤退后的 `ChangeRange`、`ExitBattle`；战斗时间 `0.01` 仅作为模型常量，没有推进。 | `src/AICreature.as:506-874`；`src/Battle.as:230-333`；`src/BattleMove.as:139-295`；`src/CombatPair.as:476-493`；`src/PlayState.as:20,1409-1499`。 |
-| 尚未验证 | 阶段六已加入 `creature-equipment.ts` 的只读宝物/攻击模式/充能配置映射与 `EquipBestWeapon` 规则预览（见 `CREATURE-AI-PARITY.md`），但仍未实例化真实物品或执行装备搬移；敌人 `nTreasureID` 生成后 `TakeItem/EquipBestWeapon` 与其真实背包、护甲、17 槽伤口/条件引擎未打通；`AttackMode.ApplyConditions/Discharge`、`ItemInstance.UseDegrade/ReplaceDegradedItem` 及转移弹体、死亡 `KillCreature`、`nCorpseID`/`LootHex`/`DepositLoot`。 | `src/AICreature.as:74-213,253-466,1262-1408,1498-1516`；`src/Creature.as:761-903`；`src/CombatPair.as:278-437`；`src/ItemInstance.as:644-850,915-1147`；`data/creatures.xml`、`itemtypes.xml`、`attackmodes.xml`、`conditions.xml`。不能生成猜测装备/尸体掉落。 |
+## 新阶段十八：最终 parity 审计（当前结论）
 
-注意：`WoundSystem` 已实现切割、钝击、护甲、流血、疼痛、感染等非战斗医疗数据结构，**本阶段未将战斗命中连接到它**；骨折、失血与死亡分支也未验收。`COMBAT-PREFLIGHT-PARITY.md` 是先前阶段的只读预检说明。`tools/pixi/parity/reference.json` / `actions.json` 中未发现战斗动作样本；`medical.json` 提供非战斗医疗样本，不能冒充战斗运行时实测。
+### 已提交/可结算的严格子集
 
-安全限制：没有 AI 实例装备或能够可靠创建真实伤口/掉落时，`tryBattleMove` 在任何副作用前返回 `ok:false`，记录 creature id、模板 id、XML 动作、格坐标和阻断原因；当前地图 `blocked` 继续阻止推进。战场模型本身只是内存中的只读入口，不代表实际发生战斗。真实世界状态未变，但建立同格战场模型会消耗 cover/ground/range 的随机数，故仅明确进入战场时建立；邻格接触不抽样。按钮布局是新加的保守只读面板，并非 SWF 战斗界面像素复刻。
+- **战斗模型创建**：`WorldSession.runCombatTransactionCreate`（`battle-create`）仅在玩家与单一真实同格 AI、模板已解析、无其他世界阻塞时创建 `Battle` 与双向 `CombatPair`，消耗 cover/ground/range 三次抽签；多人同格、模板缺失、其他阻塞与条件 500 退出期均零抽签拒绝。
+- **玩家攻击**：`runCombatTransactionPlayerAttack`（`battle-attack`）支持标准 `90.33/90.41`（模板 1 空宝物表 AI、已装备/已装填且模式校验通过、武器耐久/弹药/充能配置可验证、目标初始伤口已解析且无未实例化护甲/装备）。按 `BattleMove.Execute` 顺序提交命中/未命中、AI 版本化伤口与条件、武器耐久/弹药消耗、疲劳、`battleLastCheck`/`battleLastExchange`、`BattleActor` 同步，以及阶段十五加入的 `us/them` 非致死条件、命中时 `AttackMode.ApplyConditions`（模式 2 的 211 + Threat 士气）和配对 `140/156/423/491 ChangeFactionRep`（目标 AI/同格同阵营声望）。未命中不触发 140/ApplyConditions，仍执行 156/423/491；致命伤口/死亡/掉落会回滚。
+- **AI 攻击**：`runCombatTransactionAIAttack`（`battle-ai-attack`）仅支持模板 1 空宝物表、已解析唯一基础模式 7（爪子）的 `90.33` 对玩家攻击。提交 ForceAwake、命中/未命中、玩家 `WoundSystem` 伤口与条件、AI 疲劳、玩家/AI 条件效果（命中 `155→98,737`；失败 `147,155→98,737`）、配对 `140/156/491` 与 `491` 的玩家声望及可见攻击者条件 504；AI 装备/充能/远程/多模式与死亡/掉落仍拒绝。
+- **战斗回合**：`runCombatTransactionEndDMTurn`（`battle-turn`）按 `0.01h` 提交日期/天气/时段/可见性、玩家战斗内 `Creature.EndTurn` 子集、AI 战斗 EndTurn 子集（定时条件、伤口/流血/愈合、食水/睡眠债、检测重置）、`roundsResolved+1`、可见格地面/营地 `TimeDegrade`、气味衰减与跨日 807；阶段十七修正 `updateDate(rng)` 使战斗天气抽签进入事务 RNG/抽签记录并随快照回滚。`EncounterCheck`/`NextEncounter`、AI 天气暴露、AI 装备耐久与死亡/掉落不结算。
+- **移动**：`runCombatTransactionMovement`（`battle-movement`）严格支持 `90.107`（接近，`138`）、`90.108`（后退，`209`）、`90.88`（后退，`209,209,139 CheckRetreat`）；阶段十五先应用自身/对方条件（如 `155→98`、`-137`、`147/339/737`）并同步 Actor，再按 `ChangeRange` 更新双向距离、范围归零且跨阵营移除双方 137、提交疲劳与 `moveLast/targetLast`。`159 Trip/KnockDown`、移动中的 `491/497` 声望、`142 ExitBattle`、混合分组与其他移动仍拒绝。
+- **非致死退出**：`runCombatTransactionBattleExit`（`battle-exit`）严格支持被动交谈/停战 `90.104/90.7`；要求双方获得条件 500 后按 `ExitBattle=0` 清理：添加 376、移除全部 `bRemovePostCombat` 条件、移除 AI 506、清空战斗者/配对/战场/战斗阻塞/入口，应用配对 `496 ChangeFactionRep=+1`（目标 AI 声望）与 `155→98`、`-137`、`499/500`；不传送（`ExitBattle` 距离 0 无操作）、不死亡/掉落。条件 500 阻止重新创建战场。
+- **非致死条件与声望**：统一条件应用器支持 `CHANCE_ALWAYS(0)`、`CHANCE_FLAT(6)`（`roll <= param`）、`155 JustMoved → 98`、正负添加/移除、玩家真实条件存储与 AI `MapCreature` 条件/计时；`Threat` 按 `delta * CurrentAttackMode.morale` 调整士气；`ChangeFactionRep` 配对更新目标及同格同阵营 AI，目标为玩家时更新 `playerFactionRep` 并在玩家可见攻击者时给 AI 添加 504；`playerFactionRep` 已纳入快照/恢复/状态输出。
+- **调试面板与压力验证**：`world.battleDebug` 与战斗面板展示事务摘要、最近移动/退出/攻击/顺序/死亡审计及按来源归类的条件应用；`test/combat-stress.test.mjs` 覆盖同种子双页确定性多回合重放（5 回合、每步前 18 次故障回滚、最终世界一致）与 48 次拒绝/回滚/只读审计不变量压力（事务日志 49 条含创建）。
 
-核验：`npm --prefix tools/pixi-port run build`；`node --test tools/pixi-port/test/battle-stage.test.mjs`；`npm --prefix tools/pixi-port test`。不要把公式测试或动作阻断测试称为真实攻防成功测试。
+### 只读审计（不提交世界结算）
+
+- `runCombatTransactionMoveAudit`（`battle-move-audit`）、`runCombatTransactionFormula`（`battle-formula`）、`runCombatTransactionAttackCheck`（`battle-check`，仅命中判定/疲劳/簿记模型事务）以及 `battleMoveCheck`/`previewAttackCheck`/`previewTripCheck`/`validatePlayerAttackMode`/`creature-equipment` 映射与 `EquipBestWeapon` 预览：零真实随机消耗、不改核心世界状态。
+- `runCombatTransactionOrderAudit`（`battle-order`）：按 `BattleMove.fOrder` 升序报告先手，平手/leader 未验证/AI 选招未解析时 `exchangeAllowed=false`；只读且记录最近审计供面板展示。
+- `runCombatTransactionDeathAudit`（`battle-death-audit`）：报告玩家/AI 致命条件、生命值非正、伤口槽、alive 标志、触发原因与全部未实现结算步骤/阻断；明确 `settlementBlocked=true`、`deathSettlementEnabled=false`，不死亡、不掉落、不关战场。
+- 战斗面板/世界状态中的 `battleDebug`、最近审计与事务摘要为调试只读输出；`combatTransactions` 为最近 64 条环形日志。
+
+### 阻断、拒绝与未实现边界
+
+- **死亡/尸体/掉落**：`Player.KillCreature`/`Creature.KillCreature`、`AICreature.KillCreature`、`GetTreasure(nCorpseID).GenerateTreasure`、`DropItem/LootHex/DepositLoot`、`PlayState.CheckPlayerDeath/EndGame/GameOverState/LogPlayerStats/DeleteSave`、`Battle.ProcessRemoveQueue/CloseBattle` 战后移除队列均未实现；致命条件/生命值非正的攻击、移动、回合、退出预检原子拒绝或回滚，死亡审计只报告不结算。
+- **装备与多人**：模板 2 等非空宝物表 AI 的初始装备/护甲/容器/物品顺序未实例化，玩家攻击/受伤对 AI 护甲减伤未启用；玩家 leader 未保存（`orderVerified=false`），多人同格拒绝创建战场；AI `GetBattleMove2` 选招/真实双人行动交换未实现。
+- **未支持的战斗行动/条件**：非标准攻击、`90.22` 等含 `159 Trip/KnockDown` 的移动、`90.42` 混合分组、其他移动/撤退/交谈/停战行动（如 `90.23/90.103/90.110/90.111/90.127`）、`142 ExitBattle` 撤退传送、`497` 移动声望、`506` 谈判后续、`bTransfer=1` 弹体转移、武器耐久耗尽替换/损坏、未解析充能/未知弹药/多模式 AI、条件向量的 `CHANCE_ATTACK_*`/`TRIP_*`/`MORALE` 等未支持判定类型、未支持配对效果均原子拒绝。`tryBattleMove` 与地图真实点击仍保持安全阻断，不触发上述事务。
+- **世界/UI/持久化**：`EncounterCheck`/`NextEncounter`/`RestockShops` 真实结算、AI 天气暴露、AI 装备耐久、AI 搜索/存放战利品/阵营情报交换仍阻断或未实现；战斗操作目前只通过调试 API 驱动，`WorldScreen` 战斗面板是只读调试摘要而非原版 SWF 战斗界面的可点击攻击/移动/退出按钮；`FlxSave` 存档/读档、刷新后战斗与事务日志持久化未实现。
+
+### 与原版的已知差异
+
+- 严格子集采用保守预检：任何未实现分支在副作用前拒绝/回滚，可能比原版更严格；不生成猜测装备、掉落、尸体或随机结果。
+- AI 伤口使用现有 `WoundSystem` 语义经 `AIWoundContext` 结算，未接入完整 AI 背包/护甲/装备顺序；AI 基础模式固定为模板 1 的空装备模式 7。
+- 行动顺序审计保留平手/leader/AI 选招阻断，不模拟 `sortOn` 平手不稳定次序；真实交换未启用。
+- 非致死退出仅覆盖 `90.104/90.7` 且无传送；`ExitBattle` 范围 0 按原版无操作处理。
+- 战斗回合天气抽签现已纳入事务 RNG；普通世界回合/测试探针保持原有 `Math.random` 默认路径。
+- `battleLastOrderAudit`/`battleLastDeathAudit` 随战斗快照恢复；`combatTransactions` 环形日志是调试元数据，不随世界快照回滚。
+
+### 未来风险与优先项
+
+1. **AI 真实装备/宝物/容器/护甲与 `EquipBestWeapon` 实例化**是扩展到模板 2+、多武器/弹药/护甲战斗、AI 选招与准确 AI 耐久的前置；未完成前大量真实遭遇会按设计阻断。
+2. **死亡/掉落/EndGame 结算**涉及不可逆状态与存档，需要独立事务与完整快照审计后再启用；当前致命路径回滚会阻止战斗以死亡收尾。
+3. **多人战斗、leader、AI 选招与行动顺序交换**需要补齐 `m_fLeader` 持久化、`AICreature.GetBattleMove2` 与 `Battle.HandleCombatResponse` 交换循环，才能实现真实双人回合。
+4. **玩家可交互战斗 UI** 尚未接入上述事务；当前仅调试 API/只读面板，需按原版按钮/流程接入并补充真实点击回归。
+5. **其余 BattleMove/条件类型/`142` 传送/`159` 绊倒/`497` 声望/`506` 后续**仍需逐项按 XML 与 AS3 审计；未支持分支应继续原子拒绝并保持文档同步。
+6. **存档/读档与长局持久化**未覆盖战斗模型/条件计时/事务日志；刷新浏览器会重置会话。
+
+### 验证
+
+- 构建：`cd tools/pixi-port && npm run build`（生成脚本、`tsc --noEmit`、`dist/game.js`）。
+- 完整测试：`cd tools/pixi-port && PIXI_CACHE_PNG=1 npm test`；最终审计时完整套件 **147 项全部通过**（含战斗状态/事务/攻击/伤口/移动/退出/条件/审计/面板/压力及既有阶段 1–9 与生物 AI/预检/安全测试）。
+- 新增战斗测试文件：`combat-snapshot`、`combat-actor`、`combat-equipment`、`combat-player-validation`、`combat-move-availability`、`combat-hit-transaction`、`combat-ai-wound`、`combat-player-attack`、`combat-end-dm-turn`、`combat-ai-attack`、`combat-order-audit`、`combat-movement`、`combat-battle-exit`、`combat-death-audit`、`combat-condition-effects`、`combat-debug-panel`、`combat-stress`。
+
+---
+
+以下为阶段五至十七的历史记录（保留当时阶段性延后/限制描述；最终边界以本节为准）：
 
 ## 阶段五：Battle/CombatPair 只读模型加深
 

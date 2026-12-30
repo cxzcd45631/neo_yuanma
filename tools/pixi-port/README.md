@@ -1,4 +1,4 @@
-# NEO Scavenger PixiJS 稳定移植（战斗状态模型与安全阻断阶段）
+# NEO Scavenger PixiJS 稳定移植（战斗严格子集与最终审计阶段）
 
 独立于旧 `tools/pixi/` 的新移植工程，只修改本目录；不修改旧 `tools/pixi/`，也不复制或改动
 `img/`、`data/`、`assets/` 等原始资源，运行时直接读取仓库根目录原始资源。
@@ -14,8 +14,8 @@
 7. **第七阶段**：在真实 `ItemInstance`、伤口与世界状态上实现**角色/健康面板医疗交互与基础物品使用**：完整 `PlayerCondition` 层数/一次性永久条件（`bPermanent` 不进 `aCurrentStates`）/计时器重置/堆叠与到期 `vIDNext` 转换/阈值与 `aEffects`（`SetImmunity`/`ChainCondition`/`ArmorWound`）与 `m_vImmunities` 免疫表；伤口槽（100–116）穿卸包扎/脏布/夹板与双侧装备条件、伤口清洗/消毒使用与槽 211 口服/全身使用严格分离；右键原版上下文菜单（Use 按 `ListUsableItems` 判定显示，Take 走拿取/放下）；部位选择、伤口状态与可用医疗操作按钮、消耗/放电/磨损/损坏替换与失败原子回滚；死亡安全阻断。
 8. **第八阶段**：制作/配方基础闭环（`GUIInventory` `PANEL_CRAFT`、`Recipe`、`Ingredient`、`Player.AddRecipe`/`ItemRecipeHint`）：材料/工具区 205、产物区 206、可用材料区 210 与快速配方列表、按属性/充能工具匹配、原版 `PreSortItems` 价格排序、`m_vRecipesSorted` 复杂度降序匹配、`vAlsoTry` 备选、`m_nTempTreasureID` 临时预览产物、`bDegradeOutput` 最低消耗材料耐久传递、`m_vComponents` 真实部件生成/部件转移/`m_vDestroyed` 过滤与逆向拆解还原、`UseDegrade`/`Discharge` 工具磨损与放电及损坏替换、内容物与溢出安全落地、产物落地面、`m_fHours` 行动点扣除、配方学习与 `nHiddenID` 重定向、失败原子回滚与安全阻止未支持分支。
 9. **第九阶段**：营地、睡眠/休息与时间推进闭环——`camptypes.xml`/`ItemCamp` 营地实例与随机化增益、地块 `m_vCampItems`/记忆索引 `m_dictCamps`/`IsCampTile` 标志与 `IcoCamp` 地图图标、槽位 208 当前营地与 209 `93.5` 可用营地的切换、营地/地面 `aPossessConditions` 条件（睡袋、油布、营火、警报陷阱等）、营地物品参与制作与产物地面→营地溢出、搜寻/遭遇发现营地与 `m_vRemoveTreasure` 移除营地、`PlayerSleep`/`PlayerRest` 与 `DMRUNNING` 逐时循环、`Asleep` 概率清醒与 `Resting`/条件 185、逐时 `TimeDegrade`/`EquipDegrade` 与损坏替换，以及多项原版 parity 样本精确对照。
-10. **战斗预检阶段**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检；所有接触仍阻断。详见 `COMBAT-PREFLIGHT-PARITY.md`。
-11. **战斗状态模型（当前）**：解析 63 个原版 BattleMove，建立仅限真实同格生物的 Battle/双向 CombatPair 距离模型、行动门槛分类及普通命中/撤退概率纯公式；地图接触显示可追踪的只读入口，攻击/AI/伤口/弹药/耐久/死亡/掉落仍**未结算且原子阻断**，不能称作真实战斗闭环。证据与限制见 `COMBAT-STAGE-PARITY.md`。
+10. **战斗预检阶段**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检。预检逻辑保留为 UI/装备/充能/可用性只读审计；地图真实点击与 `tryBattleMove` 仍安全阻断，战斗动作当前通过事务调试 API 验证。详见 `COMBAT-PREFLIGHT-PARITY.md`。
+11. **战斗稳定移植与最终审计（阶段一至十八，当前）**：在严格可验证子集内实现真实同格单一 AI 的 `Battle/CombatPair` 创建、玩家 `90.33/90.41` 与 AI 基础模式 7 `90.33` 攻击（伤口/条件/武器耐久与弹药/疲劳/`BattleActor` 同步）、接近/后退/撤退移动 `90.107/90.108/90.88`、非致死停战/交谈退出 `90.104/90.7`、`0.01h` 战斗回合 `EndDMTurn`、非致死条件与 `491/496` 阵营声望/211 Threat/504，以及只读行动顺序/死亡预审计、战斗调试面板和确定性多回合/回滚压力测试。**死亡/尸体/战利品掉落、AI 真实装备实例化、多人战斗、leader/AI 选招/真实行动交换、原版可点击战斗 UI 与存档持久化仍未实现**；未支持路径全部原子拒绝/回滚，不伪造装备、掉落或死亡结果。最终审计、差异与风险见 `COMBAT-STAGE-PARITY.md` 的“新阶段十八”。
 - 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
@@ -53,10 +53,11 @@ npm test             # 包含既有阶段、生物 AI、战斗预检及状态模
 | `src/game-state.ts` | 通用遭遇引擎：初始遭遇触发器、`ApplyEncounter` 效果（含传送轨迹 `teleportTrail`、`aMinimapHexes` 揭露/标签）、`HandleResponse`、`UpdateEncounterItems` 候选/克隆、按地块保存地面物品 `groundByHex`、离开设施判定、持久状态与 `WorldSession` 宿主接口、状态摘要 |
 | `src/encounter.ts` | 通用遭遇面板（任意事件动态渲染/选择/确认）；原 `OutsideScreen` 占位页已在第四阶段替换为真实世界地图 |
 | `src/world-core.ts` | 世界地图纯规则：`maps.xml` 解析与 `RandomizeTerrain`、`loadHexMap` 坐标/尺寸、`GetHexDistance`、`GetHexRing`、`GetVisibleHexes`、`GetHexUnderPoint`、`GetTimeOfDay`、`WeatherNode` 温度/降水/云量公式、条件字段修饰白名单；参考样本验证辅助 |
-| `src/world-session.ts` | 世界地图运行状态：起点/传送轨迹与 `RevealHex`、视野/迷雾、移动拒绝与费用、AP/预备行动点/奔跑/隐匿/侦查、`EndPlayerTurn(1)`+`EndDMTurn`、日期/天气/时间带换图、饥饿/口渴/睡眠/体温/状态阈值、`RandomizeEncounters`、真实地形/条件/日期的触发检查与未实现遭遇阻塞、状态快照数据 |
-| `src/combat-preflight.ts` / `COMBAT-PREFLIGHT-PARITY.md` | 真正装备的 XML 模式/充能只读判定、CombatPair 战斗格内部距离与侦测/AP 预检、独立伤害公式；任何实际战斗/撤退仍保持 `settled:false`，详见 parity 文档 |
-| `src/battle-runtime.ts` / `COMBAT-STAGE-PARITY.md` | XML `BattleMove` 条件与分组、真实同格 `Battle` / 双向 `CombatPair` 只读状态、命中/撤退概率公式；装备未实例化时禁止真实攻防、死亡/掉落、回合时间等任何结算 |
-| `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel` |
+| `src/world-session.ts` | 世界地图运行状态与战斗事务宿主：起点/传送轨迹与 `RevealHex`、视野/迷雾、移动/AP/奔跑/隐匿/侦查、`EndPlayerTurn(1)`+`EndDMTurn`、日期/天气/时间带换图、生存债务/体温/状态阈值、触发器与未实现遭遇阻塞；新增完整战斗快照、`battle-create`/`battle-attack`/`battle-ai-attack`/`battle-turn`/`battle-movement`/`battle-exit`/只读审计/压力所需条件与声望/玩家/AI 同步及 `battleDebug` 数据 |
+| `src/combat-preflight.ts` / `COMBAT-PREFLIGHT-PARITY.md` | 真正装备的 XML 模式/充能只读判定、`validatePlayerAttackMode`、战斗格内部距离与侦测/AP 预检、独立伤害公式；后续战斗阶段在严格子集内结算，预检仍用于只读审计与未支持路径拒绝，详见 parity 文档 |
+| `src/battle-runtime.ts` / `src/combat-check.ts` / `src/combat-attack.ts` / `src/combat-transaction.ts` / `COMBAT-STAGE-PARITY.md` | XML `BattleMove` 条件与分组、真实同格 `Battle`/双向 `CombatPair`、命中/撤退/条件判定纯函数与配对机制分类（Attack/Discharge/ScatterMissile/ChangeFactionRep/ChangeRange）、事务边界与完整快照/RNG 回滚；阶段一至十八的严格结算子集、只读审计、阻断边界与最终风险见 parity 文档 |
+| `src/ai-wounds.ts` / `src/creature-equipment.ts` | AI 版本化伤口适配（复用 `WoundSystem` 语义但不触碰玩家伤口）；AI 宝物/攻击模式/充能/耐久与 `EquipBestWeapon` 只读映射预览（不创建物品/不搬移装备） |
+| `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/E/R/X/O/L/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel`/`CraftingPanel`/`Camp` 面板与只读战斗调试面板（事务/攻击/移动/退出/审计/条件摘要） |
 | `src/inventory.ts` | 独立 `ItemInstance` 模型：uid/def/耐久/内容物/父容器/偏移/槽位深度；按地块地面容器 `93.4`、装备槽允许深度与携带标记、`AcceptsItem` 格式/容量/同 ID/嵌套、`TestItemInCapBox`/`FindSpaceInCapBox`（20px 网格）、`TestItemInSocket`、穿卸/交换/自动装备/右键放下/整理/销毁；重量与负重动态计算；容量失败/未放置保留实例并报告 |
 | `src/medical.ts` | `CreatureConditionEngine`（`PlayerCondition.ApplyConditionEffects`/`RemoveConditionEffects`/`Update` 的 `m_nStacked` 层数、`bPermanent` 一次性效果、`bResetTimer`/`m_objDate` 计时、`bRemoveAll`/`bStackable`、`vIDNext`/`vChanceNext` 转换游标规则、`aThresholds` 及 `aEffects`）与 `ItemUseSystem`（`ListUsableItems`、`UseItemNew` 预检 + 快照原子回滚、`UseDegrade`/`Discharge`/`ReplaceDegradedItem`、伤口槽装备/卸下/损坏替换与穿戴磨损）；`isCreatureConditionFullySupported` 预检支持集合 |
 | `src/wounds.ts` | `GUIInventoryWound`/`Creature.CauseWound` 模型：17 个伤口槽定义（由 `GUIInventory.as` 生成的 `generated/wound-slots.json`）、`GetWoundLocation`、`Damage`、逐回合 `EndTurn`、阈值条件 `ApplyConditionThresholds`、流血/感染/疼痛/失血/免疫/耐痛、图像与描述索引、快照；第七阶段补充伤口自身条件包 `aCurrentStates`（`Bandaged`/`Splinted`/`Infected`/`Disinfected`/`m_fPain`/`ApplyCutDamage`/`ApplyBluntDamage`）、单部位 `Damage`/`EndTurn`、`CleanAndDress` 与衣物 `ArmorWound` 减伤/`overlap` 装备磨损 |
@@ -511,3 +512,11 @@ npm test             # 包含既有阶段、生物 AI、战斗预检及状态模
 - `test/stage9.test.mjs`（10）：`camps.json` 7 组营地表与 5 项装备堆叠增益 parity 及加减对称、`decay`/`survival`/`dynamic`/`longrun` 原版时间样本 0 误差对照与探针状态恢复、营地 R/btnCamp 开关与 GUIValues 布局/属性条显隐/面板互斥、营地发现与 `nCampItems` 上限、点击 209 切营地与 `IsCampTile`、睡袋/油布地面与营地 possess 条件差异、ContextTake/Empty/Craft 与实例身份保留、营地材料入池制作、产物地面→营地溢出与双满 `TestItemsFitGroundCamp` 原子阻止、`m_vRemoveTreasure` 营地移除与默认表补充及内容物保留、两段式睡眠与 `Asleep` 概率清醒/疲劳公式/半代谢/AP 变化与唤醒恢复、条件 185 休息与指针阈值停止休息及死亡安全阻断、营火 `EndDMTurn` 逐时 `TimeDegrade` 燃尽与取暖条件移除、跨格营地状态连续性与营地标志切换持久。
 - `test/creature-ai.test.mjs`：生物生成/来源、阵营、移动/侦测/气味、接触/惊醒边界阻断；完整原版对照见 `CREATURE-AI-PARITY.md`。
 - `test/combat-preflight.test.mjs`：原版 XML 模式/充能与按钮 O/L 切换、战斗格内部随机距离样本与侦测/AP/非法距离/缺弹/缺工具、真实点击或 AI 接触阻断、撤退及独立伤害数值公式；**不应用任何战斗伤口、装备损耗或掉落**，完整依据见 `COMBAT-PREFLIGHT-PARITY.md`。
+
+## 战斗阶段十八最终审计摘要（当前有效边界）
+
+- **已提交严格子集**：同格单一真实 AI 的 `Battle/CombatPair` 创建（3 次抽签）；玩家标准攻击 `90.33/90.41` 与 AI 模板 1 基础模式 7 `90.33` 的命中/未命中、版本化伤口、条件效果、武器耐久/弹药/疲劳/Actor 同步；`90.107/90.108/90.88` 移动与 `138/139/209`、`155→98/-137` 等条件；`90.104/90.7` 非致死退出与 500/499/376/战后清理/496 声望；`0.01h` 战斗回合 `EndDMTurn`（含事务化天气抽签）；`491` 声望与 504、`211 Threat` 士气等阶段十五效果。每次提交前故障注入可完整恢复世界快照与 RNG 游标。
+- **只读审计**：行动顺序审计（`fOrder` 升序、平手/leader 未验证/AI 选招阻断）、死亡预审计（明确不结算死亡/掉落）、可用性与公式预检、装备/充能映射预览、战斗面板 `battleDebug` 摘要与最近 64 条事务日志。
+- **仍阻断/未实现**：死亡/尸体/战利品掉落/`KillCreature`/`EndGame`/`GameOverState`/战后移除队列；模板 2+ AI 真实装备/护甲/容器/耐久与 `EquipBestWeapon` 实际搬移；多人同格战斗、玩家 leader 保存、AI `GetBattleMove2` 选招与真实行动交换；`90.22` 等 `159 Trip/KnockDown`、`142 ExitBattle` 传送、`497` 移动声望、`506` 后续、其他移动/退出行动、`bTransfer=1` 弹体、武器损坏替换及未支持条件判定类型；`EncounterCheck`/`NextEncounter`/真实补货、AI 天气暴露/装备耐久/搜刮存放；原版可点击战斗 UI（当前战斗动作仅通过调试 API 驱动，面板只读）与 `FlxSave` 存档/读档、战斗/事务日志持久化。
+- **差异与风险**：严格子集对所有未验证分支保守原子拒绝/回滚，可能比原版更严格；AI 伤口复用 `WoundSystem` 语义但不含完整 AI 装备/护甲；玩家 leader 为 `null`、`orderVerified=false`；非致死退出无传送；死亡路径回滚使战斗无法以死亡收尾。未来优先项为 AI 真实装备/容器/护甲实例化、死亡/掉落/EndGame 事务、多人/leader/AI 选招/行动交换、玩家可交互战斗 UI 与存档持久化。完整证据见 `COMBAT-STAGE-PARITY.md`、`COMBAT-PREFLIGHT-PARITY.md`、`CREATURE-AI-PARITY.md`。
+- **自动测试**：完整套件 `PIXI_CACHE_PNG=1 npm test` 最终 **147 项全部通过**；战斗新增测试包括 `combat-snapshot`、`combat-actor`、`combat-equipment`、`combat-player-validation`、`combat-move-availability`、`combat-hit-transaction`、`combat-ai-wound`、`combat-player-attack`、`combat-end-dm-turn`、`combat-ai-attack`、`combat-order-audit`、`combat-movement`、`combat-battle-exit`、`combat-death-audit`、`combat-condition-effects`、`combat-debug-panel`、`combat-stress`。

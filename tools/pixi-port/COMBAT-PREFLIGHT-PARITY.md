@@ -1,5 +1,7 @@
 # 战斗预检阶段：原版对照、只读判据与安全边界
 
+> **阶段十八最终说明**：本文档记录早期战斗预检阶段的只读判据与安全阻断；后续阶段已在严格子集内实现真实攻击、AI 攻击、伤口、移动、非致死退出、战斗回合与条件效果，最终有效边界见 `COMBAT-STAGE-PARITY.md` 的“新阶段十八”和本文末尾补充。预检逻辑仍用于 UI/装备/充能/可用性只读审计与未支持路径的原子拒绝。
+
 本阶段的闭环是**真实 XML 武器模式/充能读取 → 切换 → 对地图真实生物做只读预检 → 遇不可结算战斗整回合阻断**。没有以预览冒充攻击命中或战斗结果；`settled` 恒为 `false`。原版 `src/`、`data/` 等只读，没有修改。
 
 | 原版依据 | 本阶段可验证的判据 | 测试 |
@@ -20,3 +22,12 @@
 - 已知局限：初始武器列表在装备创建后通过实时物品槽同步，添加多个新武器同一次同步时的自动优选顺序依赖槽遍历而非用户装备的逐次时间顺序；若出现不能确认的复杂电池配置仅显示 `x?`。
 
 核验（仓库根目录）：`npm --prefix tools/pixi-port run build`；`node --test tools/pixi-port/test/combat-preflight.test.mjs`；`npm --prefix tools/pixi-port test`。本阶段具体通过数以执行日志为准。
+
+## 阶段十八最终审计补充（当前有效边界）
+
+- **预检/只读判据仍有效**：`validatePlayerAttackMode`、`previewAttackCheck`/`previewTripCheck`、`battleMoveCheck`、`runCombatTransactionMoveAudit`/`Formula` 与 `creature-equipment` 只读映射不消耗真实随机数、不改变世界状态；战斗面板显示其摘要。
+- **已实现严格结算子集**：真实同格单一 AI 的 `Battle/CombatPair` 创建；玩家 `90.33/90.41` 与 AI 基础模式 7 `90.33` 攻击（模板 1 空宝物表、已装备/装填且可验证的玩家模式）；AI/玩家版本化伤口与 `BattleActor` 同步；移动 `90.107/90.108/90.88`（`138/139/209` 与 `155→98/-137` 等条件）；非致死退出 `90.104/90.7`（500/499/376/战后条件清理与 496 声望）；`0.01h` 战斗回合 `EndDMTurn` 子集；`491/496` 阵营声望与 211 Threat/504 等非致死条件。
+- **只读审计**：行动顺序审计（`fOrder` 升序、平手/leader/AI 选招阻断）、死亡预审计（致命条件/生命值非正/未实现结算步骤，明确不结算死亡）、可用性/公式审计与调试面板摘要。
+- **仍阻断/未实现**：死亡/尸体/战利品掉落/`KillCreature`/`EndGame`/`GameOverState`/战后移除队列；模板 2+ AI 真实装备/护甲/容器/耐久与 `EquipBestWeapon` 实际搬移；多人同格战斗、玩家 leader 保存、AI `GetBattleMove2` 选招与真实行动交换；`90.22` 等 `159 Trip/KnockDown`、`142 ExitBattle` 传送、`497` 移动声望、`506` 谈判后续、其他移动/退出行动、`bTransfer=1` 弹体、武器损坏替换及未支持条件判定类型；`EncounterCheck`/`NextEncounter`/真实补货、AI 天气暴露/装备耐久/搜刮存放、可点击原版战斗 UI 与 `FlxSave` 存档读档。
+- **差异与风险**：预检阶段原文“没有实际命中/伤口”仅适用于当时；现在严格子集内已有真实命中、伤口、弹药/耐久消耗、条件与声望提交，但所有未验证分支仍保守原子拒绝/回滚。未来优先补齐 AI 装备实例化、死亡/掉落事务、多人/选招/行动交换与玩家可交互战斗 UI；详细证据、测试与风险见 `COMBAT-STAGE-PARITY.md`。
+- **核验**：`cd tools/pixi-port && npm run build`；`PIXI_CACHE_PNG=1 npm test`；最终完整套件 147 项通过。

@@ -72,3 +72,11 @@ npm --prefix tools/pixi-port test
 ```
 
 在 Linux 双核环境执行浏览器测试时可选用 `PIXI_SERIAL=1` 串行启动浏览器套件，已有 X11 显示时可用 `PIXI_X11=1`。可选的 `PIXI_CACHE_PNG=1` 在测试服务内存中缓存原图，加载套件仍逐个请求，其余套件将 fetch 用的 PNG 合并传输后逐张解码。安全测试直接使用原服务。三项开关均不进入游戏构建。
+
+## 阶段十八最终审计补充（当前有效边界）
+
+- **装备映射仍为只读**：`creature-equipment.ts` 对模板 `nTreasureID`、攻击模式、充能配置、耐久与 `EquipBestWeapon` 的映射/预览不创建真实物品、不消耗随机数、不搬移装备；`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 仍保留。模板 1 空宝物表 AI 是当前战斗结算唯一允许的 AI 装备形态，模板 2+ 的初始装备/护甲/容器/物品顺序仍阻断。
+- **生物 AI 与战斗的衔接**：地图生物移动/侦测/气味/睡眠边界与阻断规则保持原有受测子集；同格接触可建立真实 `Battle/CombatPair`（单一真实 AI），随后通过战斗事务严格子集执行玩家/AI 基础攻击、伤口、移动、非致死退出与 `0.01h` 战斗回合（详见 `COMBAT-STAGE-PARITY.md` 新阶段十八）。地图 UI 的真实点击/`tryBattleMove` 仍安全阻断，不自动推进战斗或伪造回合。
+- **仍阻断/未实现**：`AICreature.KillCreature` 尸体 `nCorpseID` 宝物生成、`DropItem/LootHex/DepositLoot`、`Battle.ProcessRemoveQueue` 战后移除；AI 真实起始装备与 `EquipBestWeapon` 实际搬移、AI 护甲减伤、AI 装备耐久/充能消耗、AI `GetBattleMove2` 士气/目标/优先级选招、AI 天气暴露、`ExchangeFactionInfo`、`HandleEncounter` 与商店买卖；多人同格战斗、玩家 leader 持久化与行动顺序交换；`EncounterCheck`/`NextEncounter` 真实世界遭遇结算、真实补货与 AI 搜刮存放；`FlxSave` 存档读档与战斗/事务日志持久化。
+- **已实现严格子集**：AI 模板 1 基础模式 7 `90.33` 对玩家攻击（玩家伤口/条件、AI 疲劳、条件 155→98/737/147、配对 491 玩家声望与 504、失败/故障完整回滚）；AI 移动 `90.108/90.88` 与玩家移动子集；AI 在 `EndDMTurn` 子集的定时条件/伤口/流血/愈合/食水睡眠债/检测重置；AI 在 `90.104/90.7` 非致死退出的 500/376/506 清理与 496 声望；死亡只读预审计。
+- **差异与风险**：原版 AI 选招/装备/尸体掉落仍未移植，因此真实遭遇可能在装备未解析、多人、死亡、掉落或未支持行动处按设计拒绝/阻断；严格子集不生成猜测装备、战利品、尸体或死亡结果。未来优先完成 AI 真实装备/容器/护甲实例化、死亡/掉落事务、AI 选招与行动交换，再接入可交互战斗 UI 与存档持久化。完整证据与 147 项测试结果见 `COMBAT-STAGE-PARITY.md` 与 `README.md`。
