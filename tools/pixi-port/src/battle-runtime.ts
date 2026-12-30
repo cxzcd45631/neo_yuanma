@@ -8,6 +8,8 @@ export type BattleActor = {
     faction: number; leader: number | null; conditions: number[]; asleep: boolean;
     modeId: number | null; modeType: number | null; modeRange: number | null;
     chargesLeft: number | null; equipped: boolean; modeItemUid: number | null;
+    // Optional resolved attack-mode metadata (stage 19 equipment / stage 20 selection).
+    modeMorale?: number; modeChargeProfiles?: number | null; moraleHidden?: number;
     // Creature combat fields mirrored from Creature.as for CombatPair/BattleMove:
     visibility: number; light: number; minLight: number; detection: number;
     defense: number; sleepAwareness: number; morale: number;
@@ -190,8 +192,10 @@ function evaluateBattleMove(battle: BattleState, pair: BattlePair, move: BattleM
         detail: !move.inAttackRange ? 'not-required' :
             `effective=${effective},modeRange=${us.modeRange ?? 'unknown'}` });
     if (rangeFail) return done('unavailable', 'out-of-range');
-    const chargeFail = move.minCharges > 0 && us.chargesLeft != null && us.chargesLeft < move.minCharges;
-    const chargeUnknown = move.minCharges > 0 && us.modeId != null && us.chargesLeft == null && !us.equipped;
+    const hasChargeProfiles = us.modeChargeProfiles == null ? true : us.modeChargeProfiles > 0;
+    const chargeFail = move.minCharges > 0 && hasChargeProfiles && us.chargesLeft != null && us.chargesLeft < move.minCharges;
+    const chargeUnknown = move.minCharges > 0 && hasChargeProfiles && us.modeId != null &&
+        us.chargesLeft == null && (us.modeChargeProfiles != null || !us.equipped);
     checks.push({ check: 'min-charges', status: move.minCharges <= 0 ? 'pass' :
         chargeFail ? 'fail' : chargeUnknown ? 'unknown' : 'pass',
         detail: move.minCharges <= 0 ? 'not-required' :

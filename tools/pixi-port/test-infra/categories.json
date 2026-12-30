@@ -12,6 +12,7 @@
     "test/combat-actor.test.mjs",
     "test/combat-ai-attack.test.mjs",
     "test/combat-ai-equipment.test.mjs",
+    "test/combat-ai-selection.test.mjs",
     "test/combat-ai-wound.test.mjs",
     "test/combat-battle-exit.test.mjs",
     "test/combat-condition-effects.test.mjs",

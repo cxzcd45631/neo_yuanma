@@ -352,7 +352,8 @@ async function boot(): Promise<void> {
         },
         debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; foodDebt?: number; waterDebt?: number;
             hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; headHomeLoot?: boolean; lastFailTimer?: number;
-            lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number;
+            lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number; faction?: number;
+            factionRep?: Record<string, number>;
             waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number };
             vitals?: { blood?: number; immune?: number; pain?: number; coreTemp?: number };
             wounds?: Record<string, unknown> | null; initialWoundUnresolved?: boolean }) => {
@@ -382,6 +383,12 @@ async function boot(): Promise<void> {
                 c.conditionStartMs = nextTimers;
             }
             if (patch.leader != null) c.leader = patch.leader;
+            if (patch.faction != null) c.faction = patch.faction;
+            if (patch.factionRep) {
+                for (const [faction, value] of Object.entries(patch.factionRep)) {
+                    if (Number.isFinite(Number(faction)) && Number.isFinite(value)) c.factionRep.set(Number(faction), value);
+                }
+            }
             if (patch.waypoints) c.waypoints = patch.waypoints.map((p) => ({ ...p }));
             if (patch.home) c.home = { ...patch.home };
             if (patch.vitals) Object.assign(c.vitals, patch.vitals);
@@ -502,6 +509,14 @@ async function boot(): Promise<void> {
         },
         debugCombatTransactionOrderAudit: (playerMoveId: string, aiMoveId: string) => {
             const result = engine?.world?.runCombatTransactionOrderAudit(playerMoveId, aiMoveId) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionAISelection: (creatureId: number, rolls: number[] = [], options: {
+            fault?: 'apply-throw' | 'validate-fail';
+            overrides?: { movePriorities?: Record<string, number>; removeMoves?: string[]; disableAllMoves?: boolean };
+        } = {}) => {
+            const result = engine?.world?.runCombatTransactionAISelection(creatureId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },

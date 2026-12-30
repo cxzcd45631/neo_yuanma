@@ -15,7 +15,7 @@
 8. **第八阶段**：制作/配方基础闭环（`GUIInventory` `PANEL_CRAFT`、`Recipe`、`Ingredient`、`Player.AddRecipe`/`ItemRecipeHint`）：材料/工具区 205、产物区 206、可用材料区 210 与快速配方列表、按属性/充能工具匹配、原版 `PreSortItems` 价格排序、`m_vRecipesSorted` 复杂度降序匹配、`vAlsoTry` 备选、`m_nTempTreasureID` 临时预览产物、`bDegradeOutput` 最低消耗材料耐久传递、`m_vComponents` 真实部件生成/部件转移/`m_vDestroyed` 过滤与逆向拆解还原、`UseDegrade`/`Discharge` 工具磨损与放电及损坏替换、内容物与溢出安全落地、产物落地面、`m_fHours` 行动点扣除、配方学习与 `nHiddenID` 重定向、失败原子回滚与安全阻止未支持分支。
 9. **第九阶段**：营地、睡眠/休息与时间推进闭环——`camptypes.xml`/`ItemCamp` 营地实例与随机化增益、地块 `m_vCampItems`/记忆索引 `m_dictCamps`/`IsCampTile` 标志与 `IcoCamp` 地图图标、槽位 208 当前营地与 209 `93.5` 可用营地的切换、营地/地面 `aPossessConditions` 条件（睡袋、油布、营火、警报陷阱等）、营地物品参与制作与产物地面→营地溢出、搜寻/遭遇发现营地与 `m_vRemoveTreasure` 移除营地、`PlayerSleep`/`PlayerRest` 与 `DMRUNNING` 逐时循环、`Asleep` 概率清醒与 `Resting`/条件 185、逐时 `TimeDegrade`/`EquipDegrade` 与损坏替换，以及多项原版 parity 样本精确对照。
 10. **战斗预检阶段**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检。预检逻辑保留为 UI/装备/充能/可用性只读审计；地图真实点击与 `tryBattleMove` 仍安全阻断，战斗动作当前通过事务调试 API 验证。详见 `COMBAT-PREFLIGHT-PARITY.md`。
-11. **战斗稳定移植与最终审计（阶段一至十九，当前）**：在严格可验证子集内实现真实同格单一 AI 的 `Battle/CombatPair` 创建、玩家 `90.33/90.41` 与 AI 基础模式 7 `90.33` 攻击（伤口/条件/武器耐久与弹药/疲劳/`BattleActor` 同步）、接近/后退/撤退移动 `90.107/90.108/90.88`、非致死停战/交谈退出 `90.104/90.7`、`0.01h` 战斗回合 `EndDMTurn`、非致死条件与 `491/496` 阵营声望/211 Threat/504、只读行动顺序/死亡预审计、战斗调试面板、确定性多回合/回滚压力测试，以及阶段十九的 AI 私有库存最小装备实例化事务（模板 1/2，真实 `ItemInstance`/容器/装备槽/充能物品/耐久与 `EquipBestWeapon`）。**死亡/尸体/战利品掉落、AI 装备条件效果/复杂护甲/叠加结算、多人战斗、leader/AI 选招/真实行动交换、原版可点击战斗 UI 与存档持久化仍未实现**；未支持路径全部原子拒绝/回滚，不伪造装备、掉落或死亡结果。最终审计、差异与风险见 `COMBAT-STAGE-PARITY.md` 的“新阶段十九”。
+11. **战斗稳定移植与最终审计（阶段一至二十，当前）**：在严格可验证子集内实现真实同格单一 AI 的 `Battle/CombatPair` 创建、玩家 `90.33/90.41` 与 AI 基础模式 7 `90.33` 攻击（伤口/条件/武器耐久与弹药/疲劳/`BattleActor` 同步）、接近/后退/撤退移动 `90.107/90.108/90.88`、非致死停战/交谈退出 `90.104/90.7`、`0.01h` 战斗回合 `EndDMTurn`、非致死条件与 `491/496` 阵营声望/211 Threat/504、只读行动顺序/死亡预审计、战斗调试面板、确定性多回合/回滚压力测试，阶段十九的 AI 私有库存最小装备实例化事务（模板 1/2，真实 `ItemInstance`/容器/装备槽/充能物品/耐久与 `EquipBestWeapon`），以及阶段二十的单一 AI/单一玩家 `GetBattleMove2` 真实选招（已知近战装备/模式、士气与阵营关系、目标评分、优先级加权随机、事务抽签记录）。**死亡/尸体/战利品掉落、AI 装备条件效果/复杂护甲/叠加结算、多人战斗、leader/真实行动交换、远程弹药与特殊武器、原版可点击战斗 UI 与存档持久化仍未实现**；未支持路径全部原子拒绝/回滚，不伪造装备、掉落或死亡结果。最终审计、差异与风险见 `COMBAT-STAGE-PARITY.md` 的“新阶段二十”。
 - 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
@@ -25,8 +25,8 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 传统完整门禁（原始命令不变）：31 个既有测试文件 + 1 个阶段十九浏览器测试 + 5 个纯 Node 测试文件 = 37 文件 / 175 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 37 文件 / 175 项，开启 PNG 缓存传输与测试专用加速
+npm test             # 传统完整门禁（原始命令不变）：31 个既有测试文件 + 2 个阶段十九/二十浏览器测试 + 5 个纯 Node 测试文件 = 38 文件 / 179 项
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 38 文件 / 179 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -41,7 +41,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 
 ### 测试架构与数量
 
-- 原有 31 个测试文件 / 147 项测试全部保留，未删减、未降低断言、未跳过；阶段五新增 5 个纯 Node 测试文件 / 24 项（直接导入 esbuild 打包的真实 TypeScript 模块），阶段十九新增 1 个浏览器测试文件 / 4 项（AI 私有装备实例化事务、容器/充能归属、缺失配置阻断与故障回滚），完整测试总数为 **37 文件 / 175 项**。
+- 原有 31 个测试文件 / 147 项测试全部保留，未删减、未降低断言、未跳过；阶段五新增 5 个纯 Node 测试文件 / 24 项（直接导入 esbuild 打包的真实 TypeScript 模块），阶段十九新增 1 个浏览器测试文件 / 4 项（AI 私有装备实例化事务、容器/充能归属、缺失配置阻断与故障回滚），阶段二十新增 1 个浏览器测试文件 / 4 项（固定随机流选招、士气/阵营声望变化、不可用动作剔除、零权重/全不可用阻断与故障回滚），完整测试总数为 **38 文件 / 179 项**。
 - `npm test` 保持传统完整门禁，逐文件独立启动 server/browser，未设置 `PIXI_CACHE_PNG`，作为不可变对照基准。
 - `npm run test:full:fast` 由 `test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 历史耗时均衡分片到 6 个 worker；每个 worker 只启动 1 个独立端口的 HTTP server 和 1 个 `chromium.launchServer` 浏览器，每个测试文件仍在独立 `node --test` 子进程执行并通过 CDP 连接共享浏览器。`newPage` 还会安装测试专用加速开关（`__PIXI_TEST_FAST_LOAD__` 快速加载/跳过非菜单图片校验/同步状态读取，`__PIXI_TEST_NO_RENDER__` 只跑 ticker 逻辑不绘制 WebGL）；`stage1.test.mjs` 保留原始加载节奏，`stage1`–`stage4` 保留渲染以维持像素断言，`PIXI_TEST_LEGACY=1` 可关闭全部加速做对照。完整回归从约 214s（4 workers）降到约 105s（6 workers）。
 - 状态隔离：每个测试仍通过 `newPage` 创建独立 `BrowserContext`/页面，保留 `pageerror` 收集；没有可靠游戏 reset API，因此不复用 page。`newPage` 按测试文件名和页面序号设置确定性 PRNG 种子，避免随机世界地面布局导致的既有偶发失败（不改断言/生产代码）。
@@ -78,6 +78,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 | `src/battle-runtime.ts` / `src/combat-check.ts` / `src/combat-attack.ts` / `src/combat-transaction.ts` / `COMBAT-STAGE-PARITY.md` | XML `BattleMove` 条件与分组、真实同格 `Battle`/双向 `CombatPair`、命中/撤退/条件判定纯函数与配对机制分类（Attack/Discharge/ScatterMissile/ChangeFactionRep/ChangeRange）、事务边界与完整快照/RNG 回滚；阶段一至十八的严格结算子集、只读审计、阻断边界与最终风险见 parity 文档 |
 | `src/ai-wounds.ts` / `src/creature-equipment.ts` | AI 版本化伤口适配（复用 `WoundSystem` 语义但不触碰玩家伤口）；AI 宝物/攻击模式/充能/耐久与 `EquipBestWeapon` 只读映射预览（不创建物品/不搬移装备） |
 | `src/ai-equipment.ts` | 阶段十九 AI 私有装备最小事务：按 `AICreature.Initialize`/`TakeItem`/`EquipBestWeapon` 顺序为模板 1/2 生成真实 `ItemInstance`、容器关系、装备槽/伤口槽、充能物品与耐久，私有 UID 命名空间与静默宿主隔离玩家库存，校验缺失配置/循环/转移弹体/未放置/孤立物品并输出可快照回滚的纯 JSON 装备状态 |
+| `src/ai-battle.ts` | 阶段二十 AI `GetBattleMove2` 严格子集：单一 AI/单一玩家、已知近战装备与模式、士气/隐藏士气/阵营关系/目标评分、`fChance`/`fPriority`/`fOrder`/range/视野、`GetBattleMovesAvail` 抽签与优先级加权随机、零权重/相同优先级/未支持分支原子阻断及完整抽签记录 |
 | `src/world-screen.ts` | 世界地图 Pixi 界面：原版 `HexSheet*/HexBlank*/HexHilight*` 地图渲染、人物与病服外观、原版左/右/底部 HUD、7 条 `GUITintBar`、消息窗（字体/展开收起/遮罩）、攻击面板、天气图标、悬停提示 `txtHexInfo`、指针与键盘（SPACE/F1/Q/I/C/E/R/X/O/L/Esc）交互、按钮状态与布局快照；接入 `InventoryPanel`/`CraftingPanel`/`Camp` 面板与只读战斗调试面板（事务/攻击/移动/退出/审计/条件摘要） |
 | `src/inventory.ts` | 独立 `ItemInstance` 模型：uid/def/耐久/内容物/父容器/偏移/槽位深度；按地块地面容器 `93.4`、装备槽允许深度与携带标记、`AcceptsItem` 格式/容量/同 ID/嵌套、`TestItemInCapBox`/`FindSpaceInCapBox`（20px 网格）、`TestItemInSocket`、穿卸/交换/自动装备/右键放下/整理/销毁；重量与负重动态计算；容量失败/未放置保留实例并报告 |
 | `src/medical.ts` | `CreatureConditionEngine`（`PlayerCondition.ApplyConditionEffects`/`RemoveConditionEffects`/`Update` 的 `m_nStacked` 层数、`bPermanent` 一次性效果、`bResetTimer`/`m_objDate` 计时、`bRemoveAll`/`bStackable`、`vIDNext`/`vChanceNext` 转换游标规则、`aThresholds` 及 `aEffects`）与 `ItemUseSystem`（`ListUsableItems`、`UseItemNew` 预检 + 快照原子回滚、`UseDegrade`/`Discharge`/`ReplaceDegradedItem`、伤口槽装备/卸下/损坏替换与穿戴磨损）；`isCreatureConditionFullySupported` 预检支持集合 |
@@ -97,6 +98,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 | `test/stage5.test.mjs` | 5 项物品/伤口测试（开场伤口对照 `actions.json` 逐回合变化、条件 75 擦伤、独立实例与拖放/穿卸/右键上下文菜单/双击/非法槽位、容器容量/叠穿/负重/交换、地面容量与未放置实例保留） |
 | `test/stage7.test.mjs` | 8 项医疗/条件/健康面板交互测试（见第七阶段第 5 节） |
 | `test/combat-ai-equipment.test.mjs` | 4 项阶段十九 AI 装备实例化事务测试：模板 2 固定随机序列生成真实 AI 私有 `ItemInstance`/容器/装备槽/充能/耐久与 `EquipBestWeapon` 顺序、医疗工具与弹药归属、缺失配置/转移弹体阻断、故障完整回滚、玩家库存隔离、条件 151 与 `pairRange=0` 行为 |
+| `test/combat-ai-selection.test.mjs` | 4 项阶段二十 AI 选招测试：固定随机流重复选招一致与逐抽签记录、不可用/`fChance` 失败动作剔除、士气与 factionRep 改变动作、零权重/相同优先级/全部不可用阻断、apply/validate 故障完整回滚、未实例化装备/同阵营/条件 367/远程模式/条件 151 重算零抽签拒绝 |
 
 ## 本轮审核修复
 

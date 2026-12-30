@@ -739,7 +739,7 @@ export class InventorySystem {
                     defId: it.defId,
                     contents: [...it.contents],
                     components: [...it.components],
-                    camp: InventorySystem.cloneCamp(it.camp),
+                    ...(it.camp ? { camp: InventorySystem.cloneCamp(it.camp) } : {}),
                 };
             }),
             slots: [...this.slots.entries()].map(([k, lv]) => [k, lv.map((a) => [...a])] as [number, number[][]]),

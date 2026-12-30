@@ -54,6 +54,7 @@ import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
 import { mapCreatureEquipmentReadOnly } from './creature-equipment';
 import { instantiateAIEquipment, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
+import { selectAIMove, validateAISelectionContext, type AISelectionDraw, type AISelectionOverrides, type AISelectionResult } from './ai-battle';
 import type { AttackModeDef } from './creature-data';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
@@ -103,6 +104,7 @@ export type CombatWorldSnapshot = {
     battleLastExit: WorldSession['battleLastExit'];
     battleLastOrderAudit: WorldSession['battleLastOrderAudit'];
     battleLastDeathAudit: WorldSession['battleLastDeathAudit'];
+    battleLastAISelection: WorldSession['battleLastAISelection'];
     playerFactionRep: [number, number][];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
@@ -367,6 +369,7 @@ export class WorldSession {
     battleLastExit: BattleLastExit | null = null;
     battleLastOrderAudit: BattleOrderAudit | null = null;
     battleLastDeathAudit: CombatDeathAudit | null = null;
+    battleLastAISelection: AISelectionResult | null = null;
     playerFactionRep = new Map<number, number>();
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
@@ -646,6 +649,8 @@ export class WorldSession {
             asleep: this.asleep, modeId: playerMode?.id ?? null, modeType: playerMode?.type ?? null,
             modeRange: playerMode?.range ?? null, chargesLeft: playerMode?.chargesLeft ?? null,
             equipped: playerMode?.itemUid != null || !!playerMode, modeItemUid: playerMode?.itemUid ?? null,
+            modeMorale: playerMode?.morale ?? 0, modeChargeProfiles: playerMode?.chargeProfileIds.length ?? 0,
+            moraleHidden: 0,
             visibility: ps.m_fVisibility, light: ps.m_fLightLevel, minLight: ps.fMinLightLevel,
             detection: ps.m_fBaseDetectionLevel + this.detectionLevel, defense: ps.m_fDefense,
             sleepAwareness: ps.m_fSleepAwareness, morale: this.host.morale ?? 0,
@@ -657,9 +662,15 @@ export class WorldSession {
             const stats = computePlayerStats(this.host.data,
                 new Map(c.conditions.map((id) => [id, 1]))).stats;
             const template = this.host.data.creatures.templates.get(c.templateId);
+            const aiEquipment = c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved ? c.equipment : null;
+            const aiMode = aiEquipment?.equippedAttackMode ?? null;
             actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
                 faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
-                modeId: null, modeType: null, modeRange: null, chargesLeft: null, equipped: false, modeItemUid: null,
+                modeId: aiMode?.modeId ?? null, modeType: aiMode?.type ?? null, modeRange: aiMode?.range ?? null,
+                chargesLeft: null, equipped: aiMode != null, modeItemUid: aiMode?.itemUid ?? null,
+                modeMorale: aiMode?.morale ?? 0,
+                modeChargeProfiles: aiMode ? aiMode.chargeProfileIds.length : null,
+                moraleHidden: this.conditionFieldTotal(c.conditions, 'm_fMoraleHidden'),
                 visibility: stats.m_fVisibility, light: stats.m_fLightLevel, minLight: stats.fMinLightLevel,
                 detection: stats.m_fBaseDetectionLevel + c.detectionLevel, defense: stats.m_fDefense,
                 sleepAwareness: stats.m_fSleepAwareness,
@@ -743,6 +754,7 @@ export class WorldSession {
             battleLastExit: clone(this.battleLastExit),
             battleLastOrderAudit: clone(this.battleLastOrderAudit),
             battleLastDeathAudit: clone(this.battleLastDeathAudit),
+            battleLastAISelection: clone(this.battleLastAISelection),
             playerFactionRep: [...this.playerFactionRep.entries()],
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
@@ -798,6 +810,7 @@ export class WorldSession {
         this.battleLastExit = clone(snap.battleLastExit);
         this.battleLastOrderAudit = clone(snap.battleLastOrderAudit);
         this.battleLastDeathAudit = clone(snap.battleLastDeathAudit);
+        this.battleLastAISelection = clone(snap.battleLastAISelection);
         this.playerFactionRep.clear();
         for (const [faction, value] of snap.playerFactionRep) this.playerFactionRep.set(faction, value);
         this.blocked = clone(snap.blocked);
@@ -1014,6 +1027,163 @@ export class WorldSession {
         this.recordCombatTransaction(result.record);
         const c = this.ai.creatures.find((v) => v.id === creatureId);
         return { record: result.record, equipment: c?.equipment ?? null, rngCursor: result.rngCursor };
+    }
+
+    // Stage 20 AI GetBattleMove2 selection transaction: single AI / single player,
+    // resolved stage-19 melee equipment and known opponent mode only. Commits the
+    // selected move/order/activity/lastFail state and every RNG draw; it never
+    // executes the move, advances time/AP, applies wounds or settles combat.
+    runCombatTransactionAISelection(creatureId: number, rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides } = {}): {
+            record: CombatTransactionRecord; selection: AISelectionResult | null; rngCursor: number;
+        } {
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const dateBefore = JSON.stringify(this.host.date);
+        const playerInvBefore = JSON.stringify(this.host.inv.snapshot());
+        const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const playerConditionsBefore = JSON.stringify([...this.host.conditions.entries()]
+            .filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0]));
+        const turnsBefore = this.turns;
+        const movesLeftBefore = this.movesLeft;
+        const battleRoundsBefore = this.battle?.roundsResolved ?? null;
+        let attemptDraws: AISelectionDraw[] = [];
+        let attemptedSelection: AISelectionResult | null = null;
+        let beforeCreature: {
+            conditions: number[]; movesLeft: number; equipment: string | null;
+            activity: string; lastFail: { x: number; y: number } | null; lastFailTimer: number;
+        } | null = null;
+        let beforeActor: { conditions: number[]; asleep: boolean; alive: boolean; modeId: number | null;
+            modeType: number | null; modeRange: number | null; modeItemUid: number | null; equipped: boolean } | null = null;
+        const buildContext = (c: MapCreature, rngFn: () => number) => {
+            const battle = this.battle!;
+            const actorId = `ai:${c.id}`;
+            return {
+                data: this.host.data, battle, actorId, creature: c, equipment: c.equipment!,
+                factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
+                tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
+                moves: this.host.data.battleMoves, overrides: options.overrides, rng: rngFn,
+            };
+        };
+        const result = runCombatTransaction<{ selection: AISelectionResult | null; draws: AISelectionDraw[] }>({
+            kind: 'battle-ai-selection', action: `ai-selection:${creatureId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return { ok: false, reason: '目标 AI 不存在' };
+                if (!this.battle) return { ok: false, reason: '战场尚未创建，不能执行 AI 选招' };
+                if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，AI 选招与战斗结算尚未支持' };
+                if (c.equipment == null || c.equipmentUnresolved || c.startingTreasureUnresolved) {
+                    return { ok: false, reason: 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化' };
+                }
+                const context = buildContext(c, () => 0.5);
+                const pre = validateAISelectionContext(context);
+                if (!pre.ok) return { ok: false, reason: pre.reason };
+                const actorId = `ai:${c.id}`;
+                const actor = this.battle.combatants.find((a) => a.id === actorId)!;
+                beforeCreature = {
+                    conditions: [...c.conditions], movesLeft: c.movesLeft,
+                    equipment: JSON.stringify(c.equipment), activity: c.activity,
+                    lastFail: c.lastFail ? { ...c.lastFail } : null, lastFailTimer: c.lastFailTimer,
+                };
+                beforeActor = {
+                    conditions: [...actor.conditions], asleep: actor.asleep, alive: actor.alive,
+                    modeId: actor.modeId, modeType: actor.modeType, modeRange: actor.modeRange,
+                    modeItemUid: actor.modeItemUid, equipped: actor.equipped,
+                };
+                return { ok: true, value: { selection: null, draws: [] } };
+            },
+            apply: (value, txRng) => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId)!;
+                const outcome = selectAIMove(buildContext(c, txRng));
+                attemptDraws = outcome.ok ? outcome.selection.draws : outcome.draws;
+                value.draws = attemptDraws;
+                if (!outcome.ok) throw Error(outcome.reason);
+                const selection = outcome.selection;
+                attemptedSelection = selection;
+                value.selection = selection;
+                this.battleLastAISelection = selection;
+                const actor = this.battle!.combatants.find((a) => a.id === selection.actorId)!;
+                actor.moveId = selection.moveId;
+                actor.targetId = selection.targetId;
+                actor.order = selection.moveOrder;
+                c.activity = selection.activity;
+                if (selection.lastFailUpdated) {
+                    c.lastFail = { x: this.currentHex.col, y: this.currentHex.row };
+                    c.lastFailTimer = 2;
+                }
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                const selection = value.selection;
+                if (!selection) return 'AI 选招事务未生成选择结果';
+                if (!this.battle) return 'AI 选招后战场丢失';
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return 'AI 选招后目标 AI 不存在';
+                const actor = this.battle.combatants.find((a) => a.id === selection.actorId);
+                if (!actor) return 'AI 选招后 BattleActor 不存在';
+                if (actor.moveId !== selection.moveId || actor.targetId !== selection.targetId ||
+                    actor.order !== selection.moveOrder) return 'AI BattleActor 选招字段未同步';
+                if (JSON.stringify(this.battleLastAISelection) !== JSON.stringify(selection))
+                    return 'battleLastAISelection 未写入';
+                if (c.activity !== '?') return 'AI activity 未记录为 ?';
+                if (selection.lastFailUpdated) {
+                    if (!c.lastFail || c.lastFail.x !== this.currentHex.col || c.lastFail.y !== this.currentHex.row ||
+                        c.lastFailTimer !== 2) return 'AI lastFail/lastFailTimer 未同步';
+                } else if (beforeCreature && (JSON.stringify(c.lastFail) !== JSON.stringify(beforeCreature.lastFail) ||
+                    c.lastFailTimer !== beforeCreature.lastFailTimer)) {
+                    return 'AI 未进入 forward 分支却修改了 lastFail';
+                }
+                if (beforeCreature) {
+                    if (JSON.stringify(c.conditions) !== JSON.stringify(beforeCreature.conditions))
+                        return 'AI 选招修改了条件';
+                    if (c.movesLeft !== beforeCreature.movesLeft) return 'AI 选招修改了移动力';
+                    if (JSON.stringify(c.equipment) !== beforeCreature.equipment)
+                        return 'AI 选招修改了装备状态';
+                }
+                if (beforeActor) {
+                    if (JSON.stringify(actor.conditions) !== JSON.stringify(beforeActor.conditions) ||
+                        actor.asleep !== beforeActor.asleep || actor.alive !== beforeActor.alive ||
+                        actor.modeId !== beforeActor.modeId || actor.modeType !== beforeActor.modeType ||
+                        actor.modeRange !== beforeActor.modeRange || actor.modeItemUid !== beforeActor.modeItemUid ||
+                        actor.equipped !== beforeActor.equipped) return 'AI 选招修改了 BattleActor 非选招字段';
+                }
+                if (JSON.stringify(this.host.date) !== dateBefore) return 'AI 选招修改了日期';
+                if (JSON.stringify(this.host.inv.snapshot()) !== playerInvBefore) return 'AI 选招修改了玩家库存';
+                if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore) return 'AI 选招修改了玩家伤口';
+                if (JSON.stringify([...this.host.conditions.entries()]
+                    .filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0])) !== playerConditionsBefore)
+                    return 'AI 选招修改了玩家条件';
+                if (this.turns !== turnsBefore || this.movesLeft !== movesLeftBefore)
+                    return 'AI 选招推进了时间或 AP';
+                if ((this.battle.roundsResolved ?? null) !== battleRoundsBefore)
+                    return 'AI 选招推进了战斗回合';
+                if (selection.draws.length !== value.draws.length)
+                    return 'AI 选招抽签记录数量不一致';
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: () => ({
+                selection: attemptedSelection,
+                draws: attemptDraws,
+                rngCursor: rng.snapshot?.() ?? null,
+                coreUnchanged: false,
+                committedSelection: attemptedSelection ? {
+                    moveId: attemptedSelection.moveId, group: attemptedSelection.group,
+                    order: attemptedSelection.moveOrder, pairRange: attemptedSelection.pairRange,
+                    moraleSituHidden: attemptedSelection.moraleSituHidden,
+                } : null,
+            }),
+            commitReason: '提交 AI GetBattleMove2 最小选招：单一 AI/单一玩家、已知近战装备与模式、fChance/fPriority/fOrder/range/视野/士气/阵营关系与抽签记录；不执行攻击、不推进时间/AP/伤口/掉落',
+        });
+        this.recordCombatTransaction(result.record);
+        return {
+            record: result.record,
+            selection: result.record.status === 'committed' ? result.value?.selection ?? null : null,
+            rngCursor: result.rngCursor,
+        };
     }
 
     runCombatTransactionMove(creatureId: number, moveId: string): {
@@ -3362,6 +3532,7 @@ export class WorldSession {
         actor.defense = ps.m_fDefense;
         actor.sleepAwareness = ps.m_fSleepAwareness;
         actor.morale = this.host.morale ?? 0;
+        actor.moraleHidden = 0;
         actor.attDmgMult = ps.AttDmgMult;
         actor.defDmgMult = ps.DefDmgMult;
         actor.fatigueModifier = ps.m_fFatigueModifier;
@@ -3382,6 +3553,19 @@ export class WorldSession {
         actor.defense = stats.m_fDefense;
         actor.sleepAwareness = stats.m_fSleepAwareness;
         actor.morale = this.conditionFieldTotal(c.conditions, 'm_fMorale');
+        actor.moraleHidden = this.conditionFieldTotal(c.conditions, 'm_fMoraleHidden');
+        const aiEquipment = c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved ? c.equipment : null;
+        const aiMode = aiEquipment?.equippedAttackMode ?? null;
+        if (aiMode) {
+            actor.modeId = aiMode.modeId;
+            actor.modeType = aiMode.type;
+            actor.modeRange = aiMode.range;
+            actor.modeItemUid = aiMode.itemUid;
+            actor.equipped = true;
+            actor.chargesLeft = null;
+            actor.modeMorale = aiMode.morale;
+            actor.modeChargeProfiles = aiMode.chargeProfileIds.length;
+        }
         actor.attDmgMult = stats.AttDmgMult;
         actor.defDmgMult = stats.DefDmgMult;
         actor.fatigueModifier = stats.m_fFatigueModifier;
