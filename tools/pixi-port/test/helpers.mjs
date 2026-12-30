@@ -21,32 +21,11 @@ export function chromeExecutable() {
     return found;
 }
 
-export async function launch() {
-    // On small Linux workers serialize browser suites before their test timers
-    // start. The abstract socket is automatically released on process exit.
-    const lock = createLock();
-    if (process.env.PIXI_SERIAL === '1' && process.platform === 'linux') {
-        for (;;) {
-            try {
-                await new Promise((resolve, reject) => {
-                    lock.once('error', reject);
-                    lock.listen('\0pixi-port-' + process.ppid, resolve);
-                });
-                lock.removeAllListeners('error');
-                lock.unref();
-                break;
-            } catch (error) {
-                lock.removeAllListeners('listening');
-                if (error.code !== 'EADDRINUSE') throw error;
-                await delay(1000);
-            }
-        }
-    }
+export async function startTestServer(options = {}) {
+    const cachePng = options.cachePng ?? process.env.PIXI_CACHE_PNG === '1';
     const server = createServer();
     const offsets = {};
-    // Optional cold-start optimization on network-backed CI filesystems.
-    // Serve the same PNG bytes from memory, retaining real HTTP and browser decoding.
-    if (process.env.PIXI_CACHE_PNG === '1') {
+    if (cachePng) {
         const root = new URL('../../../img/', import.meta.url);
         const images = new Map();
         for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -67,6 +46,10 @@ export async function launch() {
                 res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
                 return res.end(packed);
             }
+            if (req.method === 'GET' && req.url === '/__test_png_offsets') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify(offsets));
+            }
             const image = req.method === 'GET' && images.get(req.url);
             if (!image) return handle(req, res);
             res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
@@ -74,23 +57,92 @@ export async function launch() {
         });
     }
     const port = await listen(server);
+    const origin = `http://127.0.0.1:${port}`;
+    return {
+        server,
+        offsets,
+        port,
+        origin,
+        baseUrl: `${origin}/tools/pixi-port/game.html`,
+    };
+}
+
+export async function launch() {
+    const sharedWs = process.env.PIXI_SHARED_BROWSER_WS;
+    const sharedBaseUrl = process.env.PIXI_SHARED_BASE_URL;
+    if (sharedWs && sharedBaseUrl) {
+        const browser = await chromium.connect(sharedWs);
+        let offsets = {};
+        const offsetsUrl = process.env.PIXI_SHARED_OFFSETS_URL;
+        if (offsetsUrl) {
+            try {
+                const response = await fetch(offsetsUrl);
+                if (response.ok) offsets = await response.json();
+            } catch {
+                offsets = {};
+            }
+        }
+        return {
+            server: null,
+            offsets,
+            browser,
+            baseUrl: sharedBaseUrl,
+            shared: true,
+            async close() {
+                await browser.close();
+            },
+        };
+    }
+    // On small Linux workers serialize browser suites before their test timers
+    // start. The abstract socket is automatically released on process exit.
+    const lock = createLock();
+    if (process.env.PIXI_SERIAL === '1' && process.platform === 'linux') {
+        for (;;) {
+            try {
+                await new Promise((resolve, reject) => {
+                    lock.once('error', reject);
+                    lock.listen('\0pixi-port-' + process.ppid, resolve);
+                });
+                lock.removeAllListeners('error');
+                lock.unref();
+                break;
+            } catch (error) {
+                lock.removeAllListeners('listening');
+                if (error.code !== 'EADDRINUSE') throw error;
+                await delay(1000);
+            }
+        }
+    }
+    const serverInfo = await startTestServer({ cachePng: process.env.PIXI_CACHE_PNG === '1' });
     const browser = await chromium.launch({
         executablePath: chromeExecutable(),
         headless: process.env.PIXI_X11 !== '1',
         args: process.env.PIXI_X11 === '1' ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--no-sandbox'] : ['--enable-unsafe-swiftshader', '--no-sandbox'],
     });
-    const baseUrl = `http://127.0.0.1:${port}/tools/pixi-port/game.html`;
     return {
-        server,
-        offsets,
+        server: serverInfo.server,
+        offsets: serverInfo.offsets,
         browser,
-        baseUrl,
+        baseUrl: serverInfo.baseUrl,
+        shared: false,
         async close() {
             await browser.close();
-            server.close();
+            serverInfo.server.close();
             if (lock.listening) lock.close();
         },
     };
+}
+
+
+let pageSeedCounter = 0;
+function deterministicPageSeed() {
+    const label = (process.argv[1] ?? 'pixi-port').split(/[\\/]/).pop();
+    let hash = 2166136261;
+    for (let i = 0; i < label.length; i++) {
+        hash ^= label.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash + Math.imul(++pageSeedCounter, 0x9e3779b9) + 0x51ed270b) >>> 0;
 }
 
 export async function newPage(env, initScript = '') {
@@ -99,6 +151,16 @@ export async function newPage(env, initScript = '') {
     page.setDefaultNavigationTimeout(90000);
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.addInitScript((initialSeed) => {
+        let state = initialSeed >>> 0;
+        Math.random = () => {
+            state = (state + 0x6D2B79F5) >>> 0;
+            let t = state;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }, deterministicPageSeed());
     await page.addInitScript(() => {
         window.__playedMedia = [];
         HTMLMediaElement.prototype.play = function () {

@@ -1,0 +1,143 @@
+# 测试基础设施重构基线（2026-12-30）
+
+- 仓库：`tools/pixi-port`
+- 分支/HEAD：`master` / `122dfab`
+- 运行环境：Windows x86_64，Node v26.3.0，12 CPU 逻辑核，约 17 GB 内存
+- 完整测试命令：`npm test`（即 `node --test --test-concurrency=4 test/*.test.mjs`，未设置 `PIXI_CACHE_PNG`）
+- 发现测试文件：31 个；测试总数：147
+
+## 阶段一：原完整回归基准
+
+连续执行 `npm test` 三次（每次均完整通过，无 skipped）：
+
+| 运行 | 退出码 | 墙钟耗时 | tests | pass | fail | Node 自报 duration_ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 417,338 ms | 147 | 147 | 0 | 416,470.3 |
+| 2 | 0 | 401,383 ms | 147 | 147 | 0 | 400,608.0 |
+| 3 | 0 | 394,597 ms | 147 | 147 | 0 | 393,829.1 |
+
+- 最快：**394.6 s**
+- 最慢：**417.3 s**
+- 中位数：**401.4 s**
+- 测试总数：**147**；失败：**0**；跳过：**0**
+- 原始日志保存在本次工作目录的 `~/.capy/work/test-refactor/baseline-{1,2,3}.log`（不提交）。
+
+### 每个测试文件的中位耗时（按测试用例时间累加，毫秒）
+
+| 文件 | 中位耗时 |
+|---|---:|
+| creature-ai.test.mjs | 262,483 |
+| stage8.test.mjs | 105,923 |
+| stage9.test.mjs | 97,160 |
+| stage7.test.mjs | 84,470 |
+| stage4.test.mjs | 72,366 |
+| battle-stage.test.mjs | 70,258 |
+| stage6.test.mjs | 65,742 |
+| stage2.test.mjs | 61,636 |
+| stage5.test.mjs | 59,269 |
+| stage1.test.mjs | 56,768 |
+| combat-movement.test.mjs | 55,997 |
+| stage3.test.mjs | 53,063 |
+| combat-battle-exit.test.mjs | 52,453 |
+| combat-preflight.test.mjs | 48,377 |
+| combat-death-audit.test.mjs | 48,218 |
+| combat-ai-attack.test.mjs | 34,485 |
+| combat-condition-effects.test.mjs | 34,101 |
+| inventory-invariants.test.mjs | 31,375 |
+| combat-player-attack.test.mjs | 30,908 |
+| combat-stress.test.mjs | 29,187 |
+| combat-end-dm-turn.test.mjs | 29,067 |
+| combat-debug-panel.test.mjs | 28,762 |
+| combat-hit-transaction.test.mjs | 27,500 |
+| combat-actor.test.mjs | 22,250 |
+| combat-order-audit.test.mjs | 20,279 |
+| combat-ai-wound.test.mjs | 13,045 |
+| combat-move-availability.test.mjs | 11,214 |
+| combat-equipment.test.mjs | 11,067 |
+| combat-snapshot.test.mjs | 10,103 |
+| combat-player-validation.test.mjs | 9,428 |
+| http-security.test.mjs | 357 |
+
+注：以上为 Node 报告的测试用例时间累加，不是文件进程墙钟时间；`creature-ai.test.mjs` 是最长单文件，决定分片关键路径。
+
+### 重复启动与重复开场统计（静态扫描）
+
+- 30 个浏览器测试文件各自在 `before` 中调用一次 `launch()`：原完整回归每轮启动 **30 个 HTTP server + 30 个 Chromium browser**；`http-security.test.mjs` 为纯 Node 测试。
+- 测试文件中 `newPage(` 调用点共 **150** 处（stage1–9 共 60 处；战斗/AI/库存等 90 处），每次创建独立 `BrowserContext`；`pageerror` 监听在 `newPage` 中保留。
+- `openWorld(` 调用点共 **69** 处（另有 28 个函数定义）：每个浏览器测试文件都重复执行主菜单→新游戏→开场遭遇链→世界地图初始化；许多测试文件内部多个子测试再次执行 `openWorld`。
+- 资源加载实测（首次进入主菜单→世界地图，单页面）：
+  - 浏览器/服务器启动到主菜单可交互：约 **4.7 s**
+  - 主菜单→新游戏→开场链→世界地图：约 **0.58 s**
+  - 首次世界初始化网络请求：**2,330 个 PNG**、24 个 XML、1 个 JS、2 个 PHP、5 个其他请求；平均单请求约 12 ms，最大约 140 ms。
+  - 现有可选 `PIXI_CACHE_PNG=1`（服务端内存缓存 + 单次 `/__test_png` 打包传输、页面逐张解码）在之前阶段完整回归中观察到约 **217–220 s**（4 并发），但不改变测试断言/请求语义；`stage1` 的逐请求错误注入测试由 helper 排除打包 fetch 覆盖。
+
+### 并发数对耗时的影响
+
+在同一批 5 个战斗测试文件（12 项测试，开启现有 `PIXI_CACHE_PNG=1` 以缩短实验时间）上实测：
+
+| `--test-concurrency` | 墙钟耗时 |
+|---:|---:|
+| 1 | 80.0 s |
+| 2 | 43.9 s |
+| 4 | 31.0 s |
+| 8 | 30.0 s |
+
+在该工作负载上 4 并发已接近收益平台；继续增加并发对单文件关键路径（尤其 `creature-ai.test.mjs`）没有明显收益。分片需要按历史耗时均衡，而不是单纯增加 worker 数。
+
+## 当前基线结论
+
+- 原完整回归 147/147 通过，但每轮约 6.7 分钟，主要成本来自：30 次 browser/server 启动、150 次 context 创建、69 处重复 `openWorld` 开场流程、未开启 PNG 传输缓存、以及 `creature-ai.test.mjs` 单文件长尾。
+- `test-fast/run.mjs` 仅有 5 项烟囱检查（其 README 中的“114-test”已过时），不能作为完整回归替代。
+- 后续重构只改测试基础设施/helper/脚本/文档，不修改 `src` 生产代码或原测试断言；基线运行期间未修改任何测试行为。
+
+## 阶段二至阶段七：重构实现摘要
+
+- 分片运行器：`test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 的 LPT 均衡分配到 worker；校验每个文件恰好执行一次，输出文件列表、worker 耗时、文件耗时、测试/通过/失败/跳过/总耗时，任何失败或数量不一致返回非零；默认完整期望 **171** 项（`--expected-tests=N` 可覆盖）。
+- 共享 fixture：`test-infra/worker-fixture.mjs` 为每个 worker 启动 1 个独立端口 HTTP server 和 1 个 `chromium.launchServer`；`test/helpers.mjs` 在共享模式下通过 CDP 连接，测试文件仍在独立 `node --test` 子进程运行；`env.close()` 只断开连接，不杀共享浏览器。
+- 页面隔离：每个测试仍调用 `newPage` 创建独立 `BrowserContext`/page，保留 `pageerror` 收集和 PNG 缓存注入；未复用 page（无可靠游戏 reset API）。`newPage` 增加按测试文件名+页面序号生成的确定性 PRNG 种子，修复 stage9 既有随机地面布局偶发失败；不改生产代码或任何断言。
+- 分类：`test-infra/categories.json` 覆盖全部 36 个测试文件；`test:unit` 只运行纯 Node 文件（不启动 browser），其余分类按浏览器测试分组；`npm run test:infra` 运行 fixture 自检。
+- 纯 Node 测试：`test-fast/unit/` 提供 XML 行夹具、esbuild 构建脚本与产物加载器；`test-infra/build-unit.mjs` 直接打包真实 `src/battle-runtime.ts`、`src/combat-check.ts`、`src/combat-transaction.ts`、`src/creature-equipment.ts`、`src/game-data.ts` 到 `test-fast/unit/.build/`，5 个 `test/unit-*.test.mjs` 共 24 项测试直接导入构建产物（不复制生产逻辑），已纳入 `npm test`、`test:full:fast` 与 `test:unit`。原有 31 文件 / 147 项测试完整保留，因此当前完整总数为 **36 文件 / 171 项**。
+
+## 阶段八：优化后性能基准
+
+### `npm test`（传统完整门禁，未设置 `PIXI_CACHE_PNG`）
+
+连续 3 次，全部通过，无 skipped：
+
+| 运行 | 退出码 | 墙钟耗时 | tests | pass | fail | skipped | Node duration_ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 410 s | 171 | 171 | 0 | 0 | 409,196.8 |
+| 2 | 0 | 401 s | 171 | 171 | 0 | 0 | 400,214.6 |
+| 3 | 0 | 401 s | 171 | 171 | 0 | 0 | 400,099.6 |
+
+- 最快 401 s、最慢 410 s、中位数 **401 s**；测试总数 **171**、失败 **0**、跳过 **0**。
+- 与基线（147 项，中位数 401.4 s）基本一致（差约 0.1%，属噪声）；新增 24 项纯 Node 测试仅增加约 1 s，传统命令与浏览器测试语义未变。
+
+### `npm run test:full:fast`（4 workers，PNG 缓存，等价 36 文件 / 171 项）
+
+连续 3 次，全部通过，无 skipped：
+
+| 运行 | 退出码 | 墙钟耗时 | 汇总 Duration | tests | pass | fail | skipped | worker 耗时（w1/w2/w3/w4） |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | 0 | 212 s | 211.3 s | 171 | 171 | 0 | 0 | 196.2 / 211.3 / 210.4 / 201.1 s |
+| 2 | 0 | 207 s | 206.4 s | 171 | 171 | 0 | 0 | 192.7 / 203.9 / 206.4 / 196.9 s |
+| 3 | 0 | 208 s | 207.5 s | 171 | 171 | 0 | 0 | 193.3 / 206.1 / 207.5 / 198.3 s |
+
+- 最快 207 s、最慢 212 s、中位数 **207.5 s**（汇总 Duration 中位数）；测试总数 **171**、通过 **171**、失败 **0**、跳过 **0**。
+- 相对原完整基线中位数 **401.4 s** 降低 **193.9 s（约 48.3%）**，达到至少降低 25% 的验收目标；相对原最快 394.6 s 降低约 47.4%。
+- 3 次运行 worker 均正常退出，无超时、无 page error、无 skipped、无状态泄漏；未观察到 CPU/内存异常或偶发失败。
+- 长尾仍为 `creature-ai.test.mjs`（约 133 s），但通过 LPT 与其他文件搭配后 4 个 worker 耗时差控制在约 15 s 内；继续增加 worker 对单文件长尾收益有限。
+- 原始日志保存在 `~/.capy/work/test-refactor/post-seed-test-{1,2,3}.log` 与 `fast-seed-{1,2,3}.log`（不提交）。
+
+### 失败与修复记录（非确定性）
+
+- 重构后首次 `npm test` 运行在 `test/stage9.test.mjs` 的 “Camp nCampItems cap…” 失败：`100.4` 被放入地面容器而非活动营地容器（17/30 !== 26/41）。
+- 用未修改的 stage9 用例单独并行复现 12 次出现 1 次，确认是原测试依赖未固定种子的 `Math.random` 生成初始地面物品布局，导致填充地面后剩余空隙在个别布局下足以容纳 `100.4`；不是跨测试状态泄漏，也不是生产代码改动引起。
+- 修复仅在测试 helper：`newPage` 在任何页面脚本前安装按测试文件名+页面序号确定的 PRNG 种子（显式覆盖 `Math.random` 的测试仍可覆盖）；未改生产代码、未改原测试文件/断言、未跳过测试。修复后该用例重复并行 4/4 通过，随后 3 次 `npm test` 与 3 次 `test:full:fast` 均 171/171 通过。
+
+## 已知限制
+
+- 未实现 `test-infra/world-fixture.mjs` 的 page 复用：游戏没有可靠 reset API，按安全优先只复用 worker 级 browser/server，测试之间保留独立 `BrowserContext` 和完整真实开场流程。
+- `npm run test:fast` 仍是 5 项烟囱检查，不能替代完整回归；完整回归使用 `npm test` 或 `npm run test:full:fast`。
+- `stage1.test.mjs` 在快速门禁中继续排除打包 PNG fetch 覆盖，以保留逐请求加载/错误注入测试语义。
+- 测试总数由 147 增至 171 是保留原有全部测试并新增 24 项纯 Node 测试的结果，非删减/替换；两个完整入口均为 171 项。

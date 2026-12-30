@@ -25,8 +25,26 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 包含既有阶段、生物 AI、战斗预检及状态模型；以当次测试输出为准
+npm test             # 传统完整门禁（原始命令不变）：31 个既有测试文件 + 5 个纯 Node 测试文件 = 36 文件 / 171 项
+npm run test:full:fast  # 等价分片快速门禁：4 workers，同样 36 文件 / 171 项，开启 PNG 缓存传输
+npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
+npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
+npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
+npm run test:combat  # battle-stage + combat-* 战斗浏览器套件
+npm run test:ai      # creature-ai 浏览器套件
+npm run test:world   # stage2–stage9 + inventory-invariants + http-security
+npm run test:ui      # stage1–stage9 真实 UI 流程
+npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/pageerror/失败隔离
 ```
+
+### 测试架构与数量
+
+- 原有 31 个测试文件 / 147 项测试全部保留，未删减、未降低断言、未跳过；阶段五新增 5 个纯 Node 测试文件 / 24 项（直接导入 esbuild 打包的真实 TypeScript 模块），完整测试总数为 **36 文件 / 171 项**。
+- `npm test` 保持传统完整门禁，逐文件独立启动 server/browser，未设置 `PIXI_CACHE_PNG`，作为不可变对照基准。
+- `npm run test:full:fast` 由 `test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 历史耗时均衡分片到 4 个 worker；每个 worker 只启动 1 个独立端口的 HTTP server 和 1 个 `chromium.launchServer` 浏览器，每个测试文件仍在独立 `node --test` 子进程执行并通过 CDP 连接共享浏览器。
+- 状态隔离：每个测试仍通过 `newPage` 创建独立 `BrowserContext`/页面，保留 `pageerror` 收集；没有可靠游戏 reset API，因此不复用 page。`newPage` 按测试文件名和页面序号设置确定性 PRNG 种子，避免随机世界地面布局导致的既有偶发失败（不改断言/生产代码）。
+- 资源缓存：`test:full:fast` 默认启用已有 PNG 内存缓存 + 单次打包传输优化（`--no-cache-png` 可关闭），`stage1` 继续排除打包 fetch 覆盖以保留逐请求错误注入语义；缓存与直连图片字节由 `npm run test:infra` 验证一致。
+- 性能基准、worker/文件耗时与已知限制见 [test-infra/BASELINE.md](test-infra/BASELINE.md)；快速门禁说明见 [test-fast/README.md](test-fast/README.md)。
 
 - `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
 - 浏览器控制台会有一条 `neogame.xml` 404：这是原版“整体 XML 不存在 → 回退 24 张分散 XML”路径（`DataHandler.as:440-452`）。
@@ -67,6 +85,8 @@ npm test             # 包含既有阶段、生物 AI、战斗预检及状态模
 | `src/main.ts` | 状态机 `loading → menu → newgame → encounter → world → menu/newgame`；测试接口 `window.__neoPort`（含 `clickWorldButton`、调试条件、`worldCore` 参考数据验证） |
 | `server.mjs` / `start.mjs` | 路径规范化/白名单/realpath 校验的只读静态服务 |
 | `test/http-security.test.mjs` | 3 项服务器安全测试 |
+| `test/unit-*.test.mjs` | 5 个纯 Node 测试文件（24 项）：XML/GameData 解析、BattleMove/命中/撤退/CheckAttack/CheckTrip、事务状态机/RNG 回滚、AI 装备映射/EquipBestWeapon 只读预览 |
+| `test-infra/` | 完整分片运行器、worker 共享 server/browser fixture、分类/权重配置、纯 Node 测试构建脚本、fixture 自检与基准文档 |
 | `test/stage1.test.mjs` | 7 项加载/主菜单测试 |
 | `test/stage2.test.mjs` | 7 项技能选择/遭遇 2 入口/随机测试 |
 | `test/stage3.test.mjs` | 4 项冷冻机构事件链/分支/副作用/进入世界地图测试 |

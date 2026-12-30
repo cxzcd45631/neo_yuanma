@@ -10,7 +10,16 @@
     "start": "node start.mjs",
     "test": "node --test --test-concurrency=4 test/*.test.mjs",
     "test:fast": "node test-fast/run.mjs",
-    "test:fast:build": "npm run build && npm run test:fast"
+    "test:fast:build": "npm run build && npm run test:fast",
+    "test:full": "node --test --test-concurrency=4 test/*.test.mjs",
+    "test:full:shard": "node test-infra/run-shards.mjs",
+    "test:full:fast": "node test-infra/run-shards.mjs --workers=4",
+    "test:unit": "node test-infra/run-shards.mjs --category=unit",
+    "test:combat": "node test-infra/run-shards.mjs --category=combat",
+    "test:ai": "node test-infra/run-shards.mjs --category=ai",
+    "test:world": "node test-infra/run-shards.mjs --category=world",
+    "test:ui": "node test-infra/run-shards.mjs --category=ui",
+    "test:infra": "node test-infra/fixture-selftest.mjs"
   },
   "dependencies": {
     "pixi.js": "8.10.2"
