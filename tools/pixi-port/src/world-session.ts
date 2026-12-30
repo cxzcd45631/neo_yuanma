@@ -198,6 +198,16 @@ export type BattleLastAIAttack = {
     messages: { text: string; color?: number }[];
 };
 
+export type BattleOrderAudit = {
+    playerMoveId: string; aiMoveId: string; playerOrder: number; aiOrder: number;
+    playerLeader: number | null; aiLeader: number | null;
+    orderVerified: boolean; leaderVerified: boolean; aiSelectionAssumed: true;
+    sorted: { actorId: string; moveId: string; order: number; tie: boolean }[];
+    tie: boolean; tieActors: string[]; nextActor: string | null;
+    exchangeAllowed: boolean; blockers: string[]; originalCombatantOrder: string[];
+    readOnly: true;
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -975,6 +985,85 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, filter: result.value?.filter ?? null };
+    }
+
+    runCombatTransactionOrderAudit(playerMoveId: string, aiMoveId: string): {
+        record: CombatTransactionRecord; audit: BattleOrderAudit | null;
+    } {
+        const rng = makeArrayRng([]);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const battleBefore = JSON.stringify(this.battle);
+        const coreBefore = this.combatCoreFingerprint();
+        const result = runCombatTransaction<{ audit: BattleOrderAudit }>({
+            kind: 'battle-order', action: `order:${playerMoveId}:${aiMoveId}`,
+            rng, capture: () => this.combatCoreFingerprint(),
+            preflight: () => {
+                const battle = this.battle;
+                if (!battle) return { ok: false, reason: '战场尚未创建，不能审计行动顺序' };
+                const data = this.host.data;
+                const playerMove = data.battleMoves.find((m) => m.id === playerMoveId);
+                if (!playerMove) return { ok: false, reason: `玩家行动 ${playerMoveId} 未在 XML 中定义` };
+                const aiMove = data.battleMoves.find((m) => m.id === aiMoveId);
+                if (!aiMove) return { ok: false, reason: `AI 行动 ${aiMoveId} 未在 XML 中定义` };
+                if (!Number.isFinite(playerMove.order) || !Number.isFinite(aiMove.order))
+                    return { ok: false, reason: 'BattleMove fOrder 不是有限数值' };
+                const playerPair = battle.pairs.find((p) => p.us === 'player');
+                if (!playerPair) return { ok: false, reason: '玩家战场配对不存在' };
+                const aiId = playerPair.them;
+                const aiPair = battle.pairs.find((p) => p.us === aiId && p.them === 'player');
+                const player = battle.combatants.find((a) => a.id === 'player');
+                const ai = battle.combatants.find((a) => a.id === aiId);
+                if (!aiPair || !player || !ai)
+                    return { ok: false, reason: '玩家与 AI 的双向战斗配对不存在' };
+                const playerOrder = playerMove.order;
+                const aiOrder = aiMove.order;
+                const tie = Math.abs(playerOrder - aiOrder) <= 1e-9;
+                const entries = [
+                    { actorId: 'player', moveId: playerMoveId, order: playerOrder },
+                    { actorId: aiId, moveId: aiMoveId, order: aiOrder },
+                ].sort((a, b) => a.order - b.order);
+                const sorted = entries.map((entry) => ({ ...entry, tie }));
+                const tieActors = tie ? sorted.map((entry) => entry.actorId) : [];
+                const leaderVerified = battle.orderVerified &&
+                    player.leader != null && ai.leader != null;
+                const blockers: string[] = [];
+                if (tie) blockers.push('order-tie-unresolved');
+                if (!leaderVerified) blockers.push('leader-unverified');
+                blockers.push('ai-move-selection-unresolved');
+                const audit: BattleOrderAudit = {
+                    playerMoveId, aiMoveId, playerOrder, aiOrder,
+                    playerLeader: player.leader, aiLeader: ai.leader,
+                    orderVerified: battle.orderVerified, leaderVerified,
+                    aiSelectionAssumed: true, sorted, tie, tieActors,
+                    nextActor: tie ? null : sorted[0].actorId,
+                    exchangeAllowed: blockers.length === 0, blockers,
+                    originalCombatantOrder: battle.combatants.map((a) => a.id),
+                    readOnly: true,
+                };
+                return { ok: true, value: { audit } };
+            },
+            validate: (value) => {
+                if (value.audit.sorted.length !== 2) return '行动顺序审计缺少双人条目';
+                if (value.audit.tie && value.audit.nextActor !== null)
+                    return '平手顺序不得推断先手';
+                if (!value.audit.tie && value.audit.nextActor !== value.audit.sorted[0].actorId)
+                    return '非平手先手与排序不一致';
+                if (value.audit.exchangeAllowed && value.audit.blockers.length > 0)
+                    return '仍有阻断时不得允许交换';
+                if (JSON.stringify(this.battle) !== battleBefore)
+                    return '只读行动顺序审计改变了战场';
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: (value) => ({
+                audit: value?.audit ?? null,
+                battleUnchanged: JSON.stringify(this.battle) === battleBefore,
+                stateUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            readOnlyReason: '只读行动顺序审计：按 BattleMove fOrder 升序报告先手；平手、leader 未验证与 AI GetBattleMove2 未解析均阻止真实交换',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, audit: result.value?.audit ?? null };
     }
 
     runCombatTransactionAttackCheck(actor: 'player' | number, moveId: string, rolls: number[] = [],
