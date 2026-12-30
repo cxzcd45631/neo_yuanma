@@ -262,6 +262,38 @@ export type BattleLastExit = {
     unsupported: string[];
 };
 
+export type CombatDeathSubjectAudit = {
+    subject: 'player' | 'ai';
+    id: string; creatureId: number | null; templateId: number | null;
+    aliveFlag: boolean | null;
+    conditions: number[];
+    fatalConditions: number[];
+    fatalConditionNames: string[];
+    blood: number;
+    bloodNonPositive: boolean;
+    woundSlots: number;
+    wouldDie: boolean;
+    triggers: string[];
+    settlementBlocked: true;
+    unresolvedSteps: string[];
+};
+
+export type CombatDeathAudit = {
+    battlePresent: true;
+    pairActorId: string; targetId: string;
+    player: CombatDeathSubjectAudit;
+    ai: CombatDeathSubjectAudit;
+    settlementBlocked: true;
+    deathSettlementEnabled: false;
+    blockers: string[];
+    existingGuards: {
+        playerFatalTransactionsRefuse: true;
+        aiFatalTransactionsRefuse: true;
+        bloodNonPositiveTransactionsRefuse: true;
+    };
+    readOnly: true;
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -1842,6 +1874,125 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, exit: result.value?.exit ?? null };
+    }
+
+    runCombatTransactionDeathAudit(): {
+        record: CombatTransactionRecord; audit: CombatDeathAudit | null;
+    } {
+        const rng = makeArrayRng([]);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const battleBefore = JSON.stringify(this.battle);
+        const coreBefore = this.combatCoreFingerprint();
+        const result = runCombatTransaction<{ audit: CombatDeathAudit }>({
+            kind: 'battle-death-audit', action: 'death-audit', rng,
+            capture: () => this.combatCoreFingerprint(),
+            preflight: () => {
+                const battle = this.battle;
+                if (!battle) return { ok: false, reason: '战场尚未创建，不能审计战斗死亡' };
+                const data = this.host.data;
+                const pair = battle.pairs.find((p) => p.us === 'player');
+                const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
+                if (!pair || !them) return { ok: false, reason: '玩家战场配对或目标不存在' };
+                const c = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them);
+                if (!c) return { ok: false, reason: '目标不是真实同格 AI 生物' };
+                const playerConditions = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).sort((a, b) => a - b);
+                const playerFatal = playerConditions.filter((id) => data.conditions.get(id)?.fatal);
+                const playerAlive = this.host.alive !== false;
+                const playerBlood = this.host.vitals.blood;
+                const playerBloodBad = !(playerBlood > 0);
+                const playerTriggers: string[] = [];
+                if (!playerAlive) playerTriggers.push('alive-flag-false');
+                for (const id of playerFatal) playerTriggers.push(`fatal-condition:${id}`);
+                if (playerBloodBad) playerTriggers.push('blood-nonpositive');
+                const playerWounds = this.host.wounds.snapshot().filter((w) => !w.healed).length;
+                const aiConditions = [...c.conditions];
+                const aiFatal = aiConditions.filter((id) => data.conditions.get(id)?.fatal);
+                const aiBlood = c.vitals.blood;
+                const aiBloodBad = !(aiBlood > 0);
+                const aiTriggers: string[] = [];
+                for (const id of aiFatal) aiTriggers.push(`fatal-condition:${id}`);
+                if (aiBloodBad) aiTriggers.push('blood-nonpositive');
+                const aiWounds = isAIWoundState(c.wounds)
+                    ? c.wounds.slots.filter((s) => s.cut > 0 || s.blunt > 0 || s.bleed > 0 ||
+                        s.infection > 0 || s.pain > 0).length
+                    : 0;
+                const playerSteps = [
+                    'Player.KillCreature -> Creature.KillCreature (m_bAlive=false, RemoveCreature from battle/hex)',
+                    'Creature.KillCreature drops own ground/camp socketed items to remaining occupant',
+                    'PlayState.UpdatePlayer -> CheckPlayerDeath -> EndGame -> GameOverState',
+                    'LogPlayerStats / DeleteSave / fatal condition descriptions / post-death condition cleanup',
+                ];
+                const aiSteps = [
+                    'AICreature.KillCreature -> Creature.KillCreature (m_bAlive=false, RemoveCreature from battle/hex)',
+                    'AICreature.GetTreasure(m_nCorpseID).GenerateTreasure corpse loot generation',
+                    'DropItem / LootHex / DepositLoot / remaining occupant transfer / ground overflow',
+                    'Battle.ProcessRemoveQueue -> CloseBattle and post-death condition cleanup',
+                ];
+                const audit: CombatDeathAudit = {
+                    battlePresent: true, pairActorId: 'player', targetId: pair.them,
+                    player: {
+                        subject: 'player', id: 'player', creatureId: null, templateId: null,
+                        aliveFlag: playerAlive, conditions: playerConditions,
+                        fatalConditions: playerFatal,
+                        fatalConditionNames: playerFatal.map((id) => data.conditions.get(id)?.name ?? `#${id}`),
+                        blood: playerBlood, bloodNonPositive: playerBloodBad,
+                        woundSlots: playerWounds, wouldDie: playerTriggers.length > 0,
+                        triggers: playerTriggers, settlementBlocked: true,
+                        unresolvedSteps: playerSteps,
+                    },
+                    ai: {
+                        subject: 'ai', id: pair.them, creatureId: c.id, templateId: c.templateId,
+                        aliveFlag: null, conditions: aiConditions,
+                        fatalConditions: aiFatal,
+                        fatalConditionNames: aiFatal.map((id) => data.conditions.get(id)?.name ?? `#${id}`),
+                        blood: aiBlood, bloodNonPositive: aiBloodBad,
+                        woundSlots: aiWounds, wouldDie: aiTriggers.length > 0,
+                        triggers: aiTriggers, settlementBlocked: true,
+                        unresolvedSteps: aiSteps,
+                    },
+                    settlementBlocked: true, deathSettlementEnabled: false,
+                    blockers: [
+                        'death-settlement-disabled',
+                        'player-killcreature-endgame-unresolved',
+                        'ai-killcreature-corpse-loot-unresolved',
+                        'corpse-treasure-drop-unresolved',
+                        'post-death-condition-cleanup-unresolved',
+                        'battle-remove-queue-close-unresolved',
+                    ],
+                    existingGuards: {
+                        playerFatalTransactionsRefuse: true,
+                        aiFatalTransactionsRefuse: true,
+                        bloodNonPositiveTransactionsRefuse: true,
+                    },
+                    readOnly: true,
+                };
+                return { ok: true, value: { audit } };
+            },
+            validate: (value) => {
+                const audit = value.audit;
+                if (audit.player.wouldDie !== (audit.player.triggers.length > 0))
+                    return '玩家死亡触发记录不一致';
+                if (audit.ai.wouldDie !== (audit.ai.triggers.length > 0))
+                    return 'AI 死亡触发记录不一致';
+                if (!audit.settlementBlocked || audit.deathSettlementEnabled)
+                    return '死亡审计不得启用死亡结算';
+                if (!audit.blockers.includes('death-settlement-disabled'))
+                    return '缺少死亡结算禁用阻断';
+                if (JSON.stringify(this.battle) !== battleBefore)
+                    return '只读死亡审计改变了战场';
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: (value) => ({
+                audit: value?.audit ?? null,
+                battleUnchanged: JSON.stringify(this.battle) === battleBefore,
+                stateUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            readOnlyReason: '只读战斗死亡预审计：只报告致命条件/生命体征/死亡触发与未实现结算步骤，不执行死亡、掉落、尸体、战利品或游戏结束',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, audit: result.value?.audit ?? null };
     }
 
     runCombatTransactionAttackCheck(actor: 'player' | number, moveId: string, rolls: number[] = [],

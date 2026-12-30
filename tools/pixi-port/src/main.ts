@@ -507,6 +507,11 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionDeathAudit: () => {
+            const result = engine?.world?.runCombatTransactionDeathAudit() ?? null;
+            worldScreen?.sync();
+            return result;
+        },
         debugBattleSetRange: (creatureId: number, range: number) => {
             const battle = engine?.world?.battle;
             if (!battle || !Number.isInteger(range) || range < 0) return false;
