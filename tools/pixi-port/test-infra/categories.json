@@ -29,6 +29,7 @@
     "test/combat-player-validation.test.mjs",
     "test/combat-preflight.test.mjs",
     "test/combat-response.test.mjs",
+    "test/combat-round-loop.test.mjs",
     "test/combat-snapshot.test.mjs",
     "test/combat-special-conditions.test.mjs",
     "test/combat-stress.test.mjs"

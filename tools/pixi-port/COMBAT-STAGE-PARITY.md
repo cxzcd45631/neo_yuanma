@@ -1501,3 +1501,11 @@
 - **失败恢复**：不可用动作确认由预检零抽签 `refused` 并保留战斗面板/战场/世界快照；`apply-throw`/`validate-fail` 恢复完整快照（含 `battleLastResponse`、`battleRoundLog`、遭遇队列、消息、RNG 游标）。退出响应 90.104 关闭战场后仍执行无战场 `EndDMTurn` 推进 0.01h/1 回合，空遭遇不追加。
 - **继续阻断**：非战斗遭遇链、战斗响应物品、多 AI/多回合完整 UI（阶段二十四/二十八/二十九继续扩展）、死亡/掉落与 ExitBattle 传送链仍未实现；未支持路径保持原子拒绝/回滚。
 - **调试 API 与测试**：新增 `debugCombatTransactionResponse(playerMoveId, rolls, options?)`、`debugSetCombatUiRolls(rolls)`；世界状态输出新增 `battleLastResponse`、`battleRoundLog`、`combatEncounterQueue`、`battlePanel.selectedMoveId/buttons`。新增 `test/combat-response.test.mjs`（3 项）覆盖真实面板点击选择/确认与预览不消费 RNG/不改状态、不可用动作确认与故障完整回滚、90.104 退出后空遭遇与无战场 EndDMTurn。完整测试总数更新为 **41 文件 / 191 项**。
+
+## 新阶段二十四：AI 与玩家非致死多回合闭环
+
+- **多回合扩展**：在阶段二十三 `battle-response` 事务上继续扩展 AI 选招执行子集：AI `90.33` 攻击（battle-ai-attack）与 AI `90.28`/`90.30` 接近移动（battle-movement，使用同一事务 RNG 流与 `opponentMoveId` 假设玩家行动）。玩家支持 `90.41` 远程攻击、`90.88` 撤退移动与既有 `90.33/90.107/90.108/90.104/90.7`；行动顺序仍按 `fOrder` 升序且同 order 平手原子回滚，AI 选招 `90.29/90.47` 等未支持动作继续明确回滚。
+- **真实多回合状态**：每回合事务原子提交 `Battle.HandleCombatResponse` 交换、Encounter 236 追加/应用与 `EndDMTurn(0.01,true,true)`，覆盖玩家攻击命中/未命中、AI 伤口（`AIWoundState`）、AI 攻击未命中与失败条件、玩家/ AI 疲劳睡眠债、步枪弹药消耗与耐久下降、条件 145/147/155/737/340/858 等非致死条件、BattleActor 与 MapCreature 同步、CombatPair 距离变化以及 `battleRoundLog` 回合日志（回合号、双方行动者、AI 选招、抽签分解、日期/回合/战斗回合前后、玩家/AI 伤口数、遭遇与战场关闭状态）。
+- **修复玩家攻击模式同步**：`syncBattlePlayerActor` 现在从 `currentAttackMode` 刷新 `modeId/modeType/modeRange/chargesLeft/equipped/modeItemUid/modeMorale/modeChargeProfiles`，使 EndDMTurn/回合间重新装填弹药后 `BattleActor.chargesLeft` 与真实库存一致；解决重新装填后响应可用性仍读旧 `chargesLeft=0` 的问题。
+- **阻断与回滚**：交换预检新增玩家/AI 未定义条件（如 9999）零抽签拒绝；弹药不足（`charges`）与未知条件均保持世界/战场/回合日志快照不变。每一步 `apply-throw`/`validate-fail` 均恢复完整战斗世界快照、消息、回合日志与 RNG 游标；内层行动不产生重复事务记录。
+- **测试与确定性**：新增 `test/combat-round-loop.test.mjs`（3 项）：10 个固定种子完成三回合脚本（每回合重新装填前验证资源不足阻断），双页使用相同初始 PRNG 种子运行同一脚本最终状态逐字段一致（含物品 UID），逐步故障回滚与未知条件阻断。既有 `test/combat-exchange-order.test.mjs` 的未支持 AI 动作夹具由已支持的 90.28 更新为 90.29，保持原子回滚断言不变。完整测试总数更新为 **42 文件 / 194 项**。

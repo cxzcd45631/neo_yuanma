@@ -1277,6 +1277,13 @@ export class WorldSession {
         if (!c) return { ok: false, reason: 'AI 生物不存在' };
         if (c.equipment == null || c.equipmentUnresolved || c.startingTreasureUnresolved)
             return { ok: false, reason: 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化' };
+        const unknownPlayer = [...this.host.conditions].filter(([, n]) => n > 0)
+            .map(([id]) => id).find((id) => !this.host.data.conditions.has(id));
+        if (unknownPlayer != null)
+            return { ok: false, reason: `玩家存在未定义条件 ${unknownPlayer}，战斗交换尚未支持` };
+        const unknownAi = c.conditions.find((id) => !this.host.data.conditions.has(id));
+        if (unknownAi != null)
+            return { ok: false, reason: `AI 存在未定义条件 ${unknownAi}，战斗交换尚未支持` };
         const move = this.host.data.battleMoves.find((m) => m.id === playerMoveId);
         if (!move) return { ok: false, reason: '玩家行动 XML 未定义' };
         const supportedPlayerMoves = new Set(['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7']);
@@ -1363,8 +1370,9 @@ export class WorldSession {
                 if (!selectionOutcome.ok) throw Error(selectionOutcome.reason);
                 const selection = selectionOutcome.selection;
                 selectionForDetail = selection;
-                if (selection.moveId !== '90.33')
-                    throw Error(`AI 选招 ${selection.moveId} 在阶段二十一交换中尚未结算`);
+                const supportedAIMoves = new Set(['90.33', '90.28', '90.30']);
+                if (!supportedAIMoves.has(selection.moveId))
+                    throw Error(`AI 选招 ${selection.moveId} 在阶段二十四交换中尚未结算`);
                 const playerOrder = playerMove.order;
                 const aiOrder = selection.moveOrder;
                 if (Math.abs(playerOrder - aiOrder) <= 1e-9)
@@ -1383,7 +1391,8 @@ export class WorldSession {
                 player.order = playerOrder;
                 const entries = [
                     { actorId: 'player', moveId: playerMoveId, order: playerOrder, kind: playerKindFor(playerMoveId) },
-                    { actorId: ai.id, moveId: selection.moveId, order: aiOrder, kind: 'battle-ai-attack' as const },
+                    { actorId: ai.id, moveId: selection.moveId, order: aiOrder,
+                        kind: selection.moveId === '90.33' ? 'battle-ai-attack' as const : 'battle-movement' as const },
                 ].sort((a, b) => a.order - b.order);
                 const actions: BattleExchangeAction[] = [];
                 const execute = (entry: typeof entries[number], index: number): BattleExchangeAction => {
@@ -1411,6 +1420,11 @@ export class WorldSession {
                             record = r.record;
                             exchange = r.exchange;
                         }
+                    } else if (entry.kind === 'battle-movement') {
+                        const r = this.runCombatTransactionMovement(c.id, entry.moveId, innerRolls,
+                            { suppressRecord: true, opponentMoveId: playerMoveId, skipAvailabilityCheck: true });
+                        record = r.record;
+                        movement = r.movement;
                     } else {
                         const r = this.runCombatTransactionAIAttack(c.id, entry.moveId, innerRolls,
                             { suppressRecord: true, skipAvailabilityCheck: true });
@@ -1507,6 +1521,8 @@ export class WorldSession {
                         if (action.exchange) expectedPlayerSleep += action.exchange.fatigue.applied;
                     } else if (action.aiAttack) {
                         expectedAiSleep += action.aiAttack.fatigue.applied;
+                    } else if (action.movement) {
+                        expectedAiSleep += action.movement.fatigue.applied;
                     }
                 }
                 if (this.sleepDebt !== expectedPlayerSleep) return '玩家疲劳睡眠债未按一次行动提交';
@@ -4206,6 +4222,15 @@ export class WorldSession {
         actor.defDmgMult = ps.DefDmgMult;
         actor.fatigueModifier = ps.m_fFatigueModifier;
         actor.movesPerTurn = this.totalMovesPerTurn;
+        const mode = this.currentAttackMode;
+        actor.modeId = mode?.id ?? null;
+        actor.modeType = mode?.type ?? null;
+        actor.modeRange = mode?.range ?? null;
+        actor.chargesLeft = mode?.chargesLeft ?? null;
+        actor.equipped = mode?.itemUid != null || !!mode;
+        actor.modeItemUid = mode?.itemUid ?? null;
+        actor.modeMorale = mode?.morale ?? 0;
+        actor.modeChargeProfiles = mode?.chargeProfileIds.length ?? 0;
     }
 
     private syncBattleActorFromCreature(actor: BattleActor, c: MapCreature): void {

@@ -459,14 +459,14 @@ test('unresolved or unsupported AI selection rolls back before any action or res
         const allMoves = await page.evaluate((id) => window.__neoPort.debugBattleOptions(id).map((o) => o.move.id), creature.id);
         assert.equal(allMoves.length, 63);
         const unsupported = await runExchange(page, '90.107', highRolls(), {
-            overrides: { removeMoves: allMoves.filter((id) => id !== '90.28') },
+            overrides: { removeMoves: allMoves.filter((id) => id !== '90.29') },
         });
         assert.equal(unsupported.record.status, 'rolled-back', unsupported.record.reason);
         assert.equal(unsupported.record.applied, false);
         assert.equal(unsupported.record.rngCommitted, 0);
         assert.equal(unsupported.record.rngCursor, 0);
         assert.equal(unsupported.result, null);
-        assert.match(unsupported.record.reason, /AI 选招 90\.28 在阶段二十一交换中尚未结算/);
+        assert.match(unsupported.record.reason, /AI 选招 90\.29 在阶段二十四交换中尚未结算/);
         assert.deepEqual(coreCheckpoint((await state(page)).world), coreCheckpoint(before),
             'unsupported AI action rolls back both actions and all RNG draws');
         const txAfter = await page.evaluate(() => window.__neoPort.debugCombatTransactions());

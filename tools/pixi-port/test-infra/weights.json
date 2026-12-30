@@ -21,6 +21,7 @@
   "combat-exchange-order.test.mjs": 10000,
   "combat-special-conditions.test.mjs": 10000,
   "combat-response.test.mjs": 9000,
+  "combat-round-loop.test.mjs": 22000,
   "combat-player-attack.test.mjs": 8600,
   "combat-end-dm-turn.test.mjs": 8200,
   "combat-condition-effects.test.mjs": 8000,
