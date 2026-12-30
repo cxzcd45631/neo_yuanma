@@ -80,3 +80,12 @@ npm --prefix tools/pixi-port test
 - **仍阻断/未实现**：`AICreature.KillCreature` 尸体 `nCorpseID` 宝物生成、`DropItem/LootHex/DepositLoot`、`Battle.ProcessRemoveQueue` 战后移除；AI 真实起始装备与 `EquipBestWeapon` 实际搬移、AI 护甲减伤、AI 装备耐久/充能消耗、AI `GetBattleMove2` 士气/目标/优先级选招、AI 天气暴露、`ExchangeFactionInfo`、`HandleEncounter` 与商店买卖；多人同格战斗、玩家 leader 持久化与行动顺序交换；`EncounterCheck`/`NextEncounter` 真实世界遭遇结算、真实补货与 AI 搜刮存放；`FlxSave` 存档读档与战斗/事务日志持久化。
 - **已实现严格子集**：AI 模板 1 基础模式 7 `90.33` 对玩家攻击（玩家伤口/条件、AI 疲劳、条件 155→98/737/147、配对 491 玩家声望与 504、失败/故障完整回滚）；AI 移动 `90.108/90.88` 与玩家移动子集；AI 在 `EndDMTurn` 子集的定时条件/伤口/流血/愈合/食水睡眠债/检测重置；AI 在 `90.104/90.7` 非致死退出的 500/376/506 清理与 496 声望；死亡只读预审计。
 - **差异与风险**：原版 AI 选招/装备/尸体掉落仍未移植，因此真实遭遇可能在装备未解析、多人、死亡、掉落或未支持行动处按设计拒绝/阻断；严格子集不生成猜测装备、战利品、尸体或死亡结果。未来优先完成 AI 真实装备/容器/护甲实例化、死亡/掉落事务、AI 选招与行动交换，再接入可交互战斗 UI 与存档持久化。完整证据与 147 项测试结果见 `COMBAT-STAGE-PARITY.md` 与 `README.md`。
+
+## 阶段三十最终审计补充（当前有效边界）
+
+- **已真实结算**：阶段十九至三十补齐 AI 私有装备/容器/充能与 `EquipBestWeapon` 实例化、单/多 AI 目标选择与同阵营 `ExchangeFactionInfo`、AI 非致死攻击/移动/退出、AI 死亡七步顺序与尸体/携带物掉落、AI 与玩家在战斗面板中的真实交互，以及非战斗端口存档/读档事务；地图 AI 移动/侦测/气味/睡眠边界仍保持原受测子集。
+- **只读审计**：AI 装备只读映射/`previewEquipBestWeaponReadOnly`、死亡预审计、`debugCreatureDetect`、战斗面板 AI 模式/伤口/条件/选招展示与 `battleHitPreview` 不消费随机数、不改变 AI/世界状态。
+- **原子阻断**：AI 睡眠/条件 367/464/401、远程 AI 弹药/充能、复杂装备/护甲/容器、超过两个 AI、多 AI 全角色响应交换、未实现遭遇、活动战斗存档/读档、损坏/版本不符存档、AI 初始伤口/复杂搜刮存放等均原子拒绝/回滚，不伪造装备、掉落或死亡。
+- **尚未实现**：`AICreature.LootHex`/`DepositLoot`/商店买卖、AI 天气暴露与装备耐久全量、复杂护甲/装备条件效果/叠加、AI 复杂远程弹药/充能、`HandleEncounter` 真实遭遇、原版 `FlxSave` 字段兼容与菜单存档/读档 UI、原 SWF 像素级战斗 UI/角色造型。
+- **与 AS3 差异与未来风险**：端口多 AI 死亡/退出保持剩余战场（原版按统一 `ExitBattle` 清理）、同阵营声望交换只更新外层阵营键 1..14、`causeOfDeath` 合并致命描述、GameOver 角色造型未渲染、掉落溢出按原子回滚而非原版残留；端口存档为版本化 JSON 并阻断战斗内存档，跨版本迁移与 localStorage 容量未压测。完整分类矩阵见 `COMBAT-STAGE-PARITY.md`“新阶段三十”。
+- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 48 文件 / 221 项（见最终执行日志）。

@@ -18,6 +18,7 @@
   "combat-player-death.test.mjs": 15000,
   "combat-multi-ai.test.mjs": 15000,
   "combat-ui.test.mjs": 15000,
+  "combat-save.test.mjs": 15000,
   "combat-battle-exit.test.mjs": 13200,
   "inventory-invariants.test.mjs": 8700,
   "combat-ai-attack.test.mjs": 8700,
