@@ -1400,3 +1400,11 @@
 - **世界状态摘要**：世界快照新增 `battleLastOrderAudit`、`battleLastDeathAudit`（并纳入战斗快照捕获/恢复），只读顺序/死亡审计成功后保留最近结果，失败或拒绝不覆盖上次结果。世界状态输出新增 `battleDebug`，包含事务总数、最近事务（`sequence/kind/action/status/applied/reason/rngDraws/rngCommitted/rngCursor/stateUnchanged`）、最近 8 条事务摘要、最近移动/退出/顺序审计/死亡审计摘要，以及按来源（`player-attack`/`ai-attack`/`movement`/`battle-exit`）归类的条件应用记录（自身/对方/攻击者/配对）。
 - **战斗面板（`WorldScreen.syncBattlePanel`）**：面板扩大为 700×420、字号 18，保留原战斗入口只读说明，并追加最近事务状态、最近玩家攻击/AI 攻击的命中与自身/对方/攻击者/配对条件 ID、最近移动的距离变化与条件应用、最近退出的退出原因与条件应用及战场关闭状态、最近顺序审计的先手/交换许可/阻断、最近死亡审计的触发/结算阻断摘要；非致死退出清空战场与入口后，面板保持打开以显示最近退出记录，按 E 或地图按钮关闭。
 - **测试**：新增 `test/combat-debug-panel.test.mjs`，覆盖战斗创建后打开面板、顺序审计与死亡审计摘要、玩家攻击 90.41 的 211/491 条件应用、移动 90.107 的 98/340 与 138、AI 攻击 90.33 的 155/737 与 491/504、非致死退出 90.104 后面板保持打开并显示 137/155/500/496 与战场关闭状态。
+
+
+## 新阶段十七：确定性多回合与回滚不变量压力测试
+
+- **确定性多回合重放（`test/combat-stress.test.mjs`）**：两个独立页面以相同种子生成初始世界（避免地图/地面容器/物品 uid 的初始随机差异），在相同战斗条件下执行同一脚本：接近 `90.107`（距离 2→1）、玩家 `90.41` 命中、第二发弹药创建并装入后玩家 `90.41` 未命中（使用命中判定 chance+0.01）、两次 `EndDMTurn` 使条件 145 到期、AI `90.33` 命中、两次 `EndDMTurn`、最后一次 `EndDMTurn`（共 5 个战斗回合），随后执行顺序审计与死亡审计。每次状态提交事务前都先执行 `apply-throw` 与 `validate-fail` 故障注入，验证 `rolled-back`、`applied=false`、`stateUnchanged=true`、`rngCommitted=0`、`rngCursor=0` 且完整世界快照（含消息/条件/伤口/背包/战场/最近记录）逐字节恢复；18 次故障注入全部通过，所有真实提交状态/抽签数/游标一致，两页最终世界状态（含 `battleDebug`、最后检查/交换/AI 攻击/移动/审计记录、事务日志摘要）完全一致。
+- **不变量压力（`test/combat-stress.test.mjs`）**：同一页面重复 6 轮共 48 次操作：18 次零抽签拒绝（未支持攻击 `90.43`、未支持移动 `90.22`、不可用退出 `90.104`）、18 次带抽签或校验故障回滚（玩家攻击、AI 攻击、EndDMTurn）、12 次只读顺序/死亡审计；每次操作后验证核心世界快照不变、RNG 提交/游标为 0、只读审计不改核心状态、事务日志累计 49 条（含创建战斗）且不超上限、战场配对双向距离有限非负、玩家与 AI `BattleActor` 条件/睡眠同步、玩家与 AI 均存活且生命值非正状态未出现。
+- **确定性修复（`WorldSession.updateDate`）**：压力测试发现战斗回合 `EndDMTurn` 调用 `updateDate()` 时天气重算默认使用全局 `Math.random()`，未纳入事务 RNG/抽签记录，导致相同脚本在不同页面可能得到不同天气与派生温度阈值。现将 `updateDate(rng = Math.random)` 的 RNG 透传给 `WeatherSim.updateWeather`，战斗回合显式传入事务 `draw`，使天气抽签计入 `summary.rolls`/`rngDraws`/`rngCommitted` 并随完整快照与 RNG 游标一起回滚；普通世界回合与测试探针保持默认 `Math.random` 行为不变。
+- **测试范围**：`test/combat-stress.test.mjs` 已纳入完整 `npm test`；压力测试覆盖多回合重放、每步故障回滚、拒绝/只读/回滚不变量以及天气事务确定性。

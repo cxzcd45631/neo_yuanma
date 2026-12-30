@@ -3472,7 +3472,7 @@ export class WorldSession {
                 const playerSleepDebtBefore = this.sleepDebt;
                 const oldDay = this.host.date.day;
                 this.advanceDate(hours);
-                this.updateDate();
+                this.updateDate(draw);
                 this.centerCameraOnHex(this.currentHex);
                 this.playerEndTurn(hours, this.weather, draw, { inBattle: true });
                 const playerActor = battle.combatants.find((a) => a.id === 'player');
@@ -4515,8 +4515,8 @@ export class WorldSession {
     }
 
     // PlayState.UpdateDate + WeatherNode.UpdateWeather + FlxHexmap.SwapImage
-    updateDate(): void {
-        this.weather = this.weatherSim.updateWeather(this.host.date);
+    updateDate(rng: () => number = Math.random): void {
+        this.weather = this.weatherSim.updateWeather(this.host.date, rng);
         const tod = getTimeOfDayHour(this.host.date.hour);
         if (tod !== this.prevTimeOfDay) {
             this.prevTimeOfDay = tod;
