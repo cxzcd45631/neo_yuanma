@@ -8,7 +8,9 @@
     "gen": "node scripts/gen.mjs",
     "build": "node scripts/gen.mjs && tsc --noEmit && node build.mjs",
     "start": "node start.mjs",
-    "test": "node --test --test-concurrency=4 test/*.test.mjs"
+    "test": "node --test --test-concurrency=4 test/*.test.mjs",
+    "test:fast": "node test-fast/run.mjs",
+    "test:fast:build": "npm run build && npm run test:fast"
   },
   "dependencies": {
     "pixi.js": "8.10.2"
