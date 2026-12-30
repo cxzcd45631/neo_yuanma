@@ -13,7 +13,7 @@
     "test:fast:build": "npm run build && npm run test:fast",
     "test:full": "node --test --test-concurrency=4 test/*.test.mjs",
     "test:full:shard": "node test-infra/run-shards.mjs",
-    "test:full:fast": "node test-infra/run-shards.mjs --workers=4",
+    "test:full:fast": "node test-infra/run-shards.mjs --workers=6",
     "test:unit": "node test-infra/run-shards.mjs --category=unit",
     "test:combat": "node test-infra/run-shards.mjs --category=combat",
     "test:ai": "node test-infra/run-shards.mjs --category=ai",

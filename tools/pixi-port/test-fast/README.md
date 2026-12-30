@@ -8,7 +8,7 @@
   regression.
 - `npm run test:full:fast` — the equivalent full regression gate. It discovers
   every `test/*.test.mjs` file (currently 36 files / 171 tests), shards them
-  across 4 workers, and requires all 171 tests to pass with 0 skipped, 0
+  across 6 workers, and requires all 171 tests to pass with 0 skipped, 0
   failed, no duplicate or missing files, and no fixture errors. A mismatch or
   any failure returns a non-zero exit code.
 
@@ -17,13 +17,76 @@ Run from `tools/pixi-port`:
 ```powershell
 npm run test:fast          # 5-check smoke gate against the existing dist/game.js
 npm run test:fast:build    # rebuild, then run the smoke gate
-npm run test:full:fast     # equivalent full regression, 4 workers, PNG cache enabled
+npm run test:full:fast     # equivalent full regression, 6 workers, PNG cache enabled
 npm run test:full:shard    # equivalent full regression, configurable workers
 npm test                   # legacy full gate: node --test --test-concurrency=4 test/*.test.mjs
 ```
 
 After source changes, use `npm run test:fast:build` or `npm run build` first.
 A plain `test:fast` intentionally tests the already-built `dist/game.js`.
+
+## Mandatory run protocol for agent/AI sessions (Capy device threads)
+
+On Capy device threads, a thread that parks in `waiting` (for example after
+`wait` on a background command) does not receive the operation-completed wake
+event on this setup; only a person's message wakes it. Therefore **every
+`npm test` / `npm run test:*` run (full, fast, sharded, category, or infra)
+MUST use background execution plus in-turn polling** instead of `wait`:
+
+1. Start the command in the background, redirect output to a log file and append
+   the exit code:
+
+   ```sh
+   rm -f ~/.capy/work/npm-test.log
+   cd tools/pixi-port && { npm run test:full:fast > ~/.capy/work/npm-test.log 2>&1; echo "EXIT=$?" >> ~/.capy/work/npm-test.log; }
+   ```
+
+2. In the **same turn**, poll the log with short commands (each must finish in
+   under 60 seconds so it does not auto-yield into a background operation):
+
+   ```sh
+   sleep 40; grep -q '^EXIT=' ~/.capy/work/npm-test.log && echo DONE || echo RUNNING
+   ```
+
+   Repeat until `DONE`, then read the log summary and report the result and exit
+   code to the user.
+
+3. Do not call `wait` on the background operation and do not rely on the user
+   sending a message to wake the thread. If one `execute` program's time limit
+   is reached, split the polling across consecutive `execute` calls while the
+   background job keeps writing to the same log.
+
+Verified 2026-12-30: `npm run test:full:fast` run this way finished in 105.3s
+(6 workers, test-only fast modes) and 214.2s before those optimizations, with
+171/171 tests passed, 36 files, 0 failures, 0 skipped, exit code 0, without
+ever entering `waiting`.
+
+## Test-only fast modes
+
+`newPage` installs two opt-in flags before page scripts run; production/plain
+page loads never see them:
+
+- `window.__PIXI_TEST_FAST_LOAD__ = true` (all suites except `stage1.test.mjs`):
+  - `DataHandler.tick(true)` drains consecutive synchronous loader steps in one
+    call, and a `setTimeout(0)` pump in `main.ts` drives the loader while
+    `phase === 'loading'`, removing the one-step-per-animation-frame wait.
+  - Non-menu images skip `fetch`/`createImageBitmap` verification; menu images
+    still load normally. `stage1.test.mjs` is the only suite that asserts image
+    loading counts/failures, and it keeps the original path.
+  - `window.__neoPort.getState()` syncs `WorldScreen` before snapshotting, so
+    `state(page)` returns immediately instead of waiting two animation frames.
+  - Boot helpers in the test files no longer sleep a fixed 50 ms after clicks.
+- `window.__PIXI_TEST_NO_RENDER__ = true` (all suites except `stage1`–`stage4`):
+  removes `app.render` from the Pixi ticker so the ticker still runs all game
+  logic and state sync without WebGL draws. `stage1`–`stage4` keep rendering
+  because they assert painted canvas pixels through `toDataURL()`.
+- Set `PIXI_TEST_LEGACY=1` to disable both flags and compare against the legacy
+  paced loader/rendering.
+
+Measured on the same machine: 4 workers went from 214.2s to 133.1s after the
+flags, and with the refreshed `weights.json` 6 workers run the full suite in
+105.3s (all 171 tests passing). `stage1.test.mjs` intentionally remains on the
+legacy loader and renderer (about 37s of the 6-worker run).
 
 ## Full fast regression
 
@@ -37,8 +100,9 @@ runs in its own `node --test <file>` subprocess and connects over CDP via
 `newPage`, and `pageerror` collection is unchanged. No page is reused between
 tests. The existing PNG memory cache/packed transport is enabled by default for
 the fast gate (`--no-cache-png` disables it); the legacy `npm test` path keeps
-its original behavior. Worker stdout/stderr is streamed with `[wN]` prefixes and
-saved to a temporary log directory together with `summary.json`.
+its original behavior. Worker stdout/stderr is saved to a temporary log directory together with
+`summary.json`; by default only the compact summary is printed, and
+`--verbose` streams the full `[wN]`-prefixed worker output.
 
 The full fast runner reports files, workers, tests, passed, failed, skipped,
 total duration, per-worker timings, and per-file timings. It defaults to

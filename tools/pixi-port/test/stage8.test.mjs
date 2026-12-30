@@ -20,7 +20,6 @@ after(async () => {
 
 async function clickAt(page, x, y, button = 'left') {
     await page.mouse.click(x, y, { button });
-    await page.waitForTimeout(80);
 }
 
 async function clickBoxItem(page, scope, id) {
@@ -64,7 +63,6 @@ async function openWorldNormal(page, opts = {}) {
     await confirmEncounter(page, 2117);
     await confirmEncounter(page, 2115);
     await confirmEncounter(page, 'world');
-    await page.waitForTimeout(150);
     return (await state(page)).world;
 }
 

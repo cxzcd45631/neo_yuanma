@@ -141,3 +141,28 @@
 - `npm run test:fast` 仍是 5 项烟囱检查，不能替代完整回归；完整回归使用 `npm test` 或 `npm run test:full:fast`。
 - `stage1.test.mjs` 在快速门禁中继续排除打包 PNG fetch 覆盖，以保留逐请求加载/错误注入测试语义。
 - 测试总数由 147 增至 171 是保留原有全部测试并新增 24 项纯 Node 测试的结果，非删减/替换；两个完整入口均为 171 项。
+
+## 阶段九：测试专用加速（2026-12-30）
+
+基线仍是 36 文件 / 171 项，所有断言与文件集合未变，加速开关只由 `test/helpers.mjs` 的 `newPage` 注入测试页面，正常启动不生效。
+
+### 实测结果
+
+| 运行方式 | workers | Duration | 结果 |
+|---|---:|---:|---|
+| 优化前 `test:full:fast` | 4 | 214.2s | 171/171 通过 |
+| 优化后 `test:full:fast`（旧 weights） | 4 | 133.1s | 171/171 通过 |
+| 优化后 `test:full:fast`（新 weights） | 6 | 105.3s | 171/171 通过 |
+| 优化后 `--workers=8` | 8 | 111.3s | 171/171 通过（受 `creature-ai.test.mjs` 单文件 108.6s 限制） |
+
+- 单页启动实测（单浏览器）：`goto → 主菜单` 从约 2.5s 降到约 1.2s；`state()` 从约 50ms 降到约 20ms；单个测试平均耗时从 4.85s 降到约 2.9s。
+- `weights.json` 已按优化后 4-worker 实测文件耗时刷新；`test:full:fast` 默认 worker 数从 4 调整为 6。
+
+### 改动内容
+
+- `DataHandler.tick(drain)` 支持在同一调用内排空连续同步加载步骤；`main.ts` 在 `__PIXI_TEST_FAST_LOAD__` 下用 `setTimeout(0)` 泵驱动加载并跳过非菜单图片的 `fetch`/`createImageBitmap` 校验。
+- `__PIXI_TEST_NO_RENDER__` 从 Pixi ticker 移除 `app.render`，保留全部逻辑与状态同步；`stage1`–`stage4` 因 `toDataURL()` 像素断言不启用。
+- `stage1.test.mjs` 始终使用原始逐帧加载与渲染，保留加载进度、错误注入与缺失图片断言。
+- `__neoPort.getState()` 在 world 阶段先调用 `WorldScreen.sync()`，测试 `state(page)` 不再等待两次 `requestAnimationFrame`。
+- 测试启动辅助函数移除点击后固定的 45–80ms 等待和进入世界后的 120–200ms 等待；交互类测试中的固定等待按原样保留。
+- 设置 `PIXI_TEST_LEGACY=1` 可关闭全部测试加速开关，用于对照验证。

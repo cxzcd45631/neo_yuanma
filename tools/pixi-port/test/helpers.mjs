@@ -152,6 +152,16 @@ export async function newPage(env, initScript = '') {
     page.setDefaultNavigationTimeout(90000);
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
+    const testFile = (process.argv[1] ?? '').split(/[\\/]/).pop() ?? '';
+    const legacyTest = process.env.PIXI_TEST_LEGACY === '1';
+    const pixelCheck = ['stage1.test.mjs', 'stage2.test.mjs', 'stage3.test.mjs', 'stage4.test.mjs'].includes(testFile);
+    await page.addInitScript(({ fastLoad, noRender }) => {
+        window.__PIXI_TEST_FAST_LOAD__ = fastLoad;
+        window.__PIXI_TEST_NO_RENDER__ = noRender;
+    }, {
+        fastLoad: !legacyTest && testFile !== 'stage1.test.mjs',
+        noRender: !legacyTest && !pixelCheck,
+    });
     await page.addInitScript((initialSeed) => {
         let state = initialSeed >>> 0;
         Math.random = () => {
@@ -198,11 +208,9 @@ export async function waitPhase(page, phase, timeout = phase === 'menu' ? 300000
 }
 
 export async function state(page) {
-    // Read HUD labels and button visibility after Pixi has processed input.
-    return page.evaluate(() => document.querySelector('canvas')?.dataset.phase !== 'world'
-        ? window.__neoPort.getState()
-        : new Promise(resolve => requestAnimationFrame(() =>
-        requestAnimationFrame(() => resolve(window.__neoPort.getState())))));
+    // getState syncs the world screen before snapshotting, so input-driven UI
+    // changes are visible without waiting for animation frames.
+    return page.evaluate(() => window.__neoPort.getState());
 }
 
 export async function clickButton(page, key) {
@@ -210,5 +218,4 @@ export async function clickButton(page, key) {
     const button = current.menu.buttons.find((b) => b.key === key && b.visible);
     if (!button) throw Error('Visible button not found: ' + key);
     await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
-    await page.waitForTimeout(40);
 }

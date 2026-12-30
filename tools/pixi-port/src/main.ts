@@ -23,6 +23,12 @@ type Phase = 'loading' | 'menu' | 'newgame' | 'encounter' | 'world' | 'error';
 
 async function boot(): Promise<void> {
     const canvas = document.getElementById('game') as HTMLCanvasElement;
+    const testFlags = window as unknown as {
+        __PIXI_TEST_FAST_LOAD__?: boolean;
+        __PIXI_TEST_NO_RENDER__?: boolean;
+    };
+    const fastLoad = testFlags.__PIXI_TEST_FAST_LOAD__ === true;
+    const noRender = testFlags.__PIXI_TEST_NO_RENDER__ === true;
     const app = new Application();
     await app.init({
         canvas,
@@ -35,10 +41,11 @@ async function boot(): Promise<void> {
         preserveDrawingBuffer: true,
         background: 0x000000,
     });
+    if (noRender) app.ticker.remove(app.render, app);
 
     await preloadFonts();
     const missing = await loadHtmlImage(ROOT + 'assets/images/165_DataHandler_MissingImg.png');
-    const dh = new DataHandler(missing);
+    const dh = new DataHandler(missing, fastLoad);
     const preloader = await Preloader.create(__CONSTANTS__.version);
     app.stage.addChild(preloader.root);
 
@@ -162,7 +169,10 @@ async function boot(): Promise<void> {
     const probes = createScavengeProbes(() => (engine ? engine.data : (probeGameData ??= buildGameData(dh))), () => dh, () => engine);
 
     (window as unknown as { __neoPort: unknown }).__neoPort = {
-        getState: snapshot,
+        getState: () => {
+            if (phase === 'world' && worldScreen) worldScreen.sync();
+            return snapshot();
+        },
         scavengeProbes: probes,
         clickButton: (key: string) => {
             // Test helper: click by logical center using the same pointer path.
@@ -728,12 +738,28 @@ async function boot(): Promise<void> {
 
     dh.initialize();
 
+    if (fastLoad) {
+        const pump = (): void => {
+            if (phase !== 'loading') return;
+            try {
+                dh.tick(true);
+            } catch (err) {
+                setPhase('error');
+                errorText = err instanceof Error ? err.stack || err.message : String(err);
+                console.error(err);
+                return;
+            }
+            setTimeout(pump, 0);
+        };
+        setTimeout(pump, 0);
+    }
+
     app.ticker.add(() => {
         const now = performance.now();
         const dt = Math.min(100, now - last);
         last = now;
         try {
-            dh.tick();
+            dh.tick(fastLoad);
             if (phase === 'loading') {
                 preloader.update(dh.percent, dh.debugTail, dh.debugCounter);
                 lastScreen = { ...preloader.describe(), percent: dh.percent };

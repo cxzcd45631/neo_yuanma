@@ -10,7 +10,7 @@ const projectDir = resolve(here, '..');
 const testDir = resolve(projectDir, 'test');
 
 function parseArgs(argv) {
-    const out = { workers: 4, cachePng: true, category: null, expectedTests: null };
+    const out = { workers: 4, cachePng: true, category: null, expectedTests: null, verbose: false };
     for (const arg of argv) {
         if (arg === '--no-cache-png') out.cachePng = false;
         else if (arg === '--cache-png') out.cachePng = true;
@@ -64,7 +64,7 @@ function needsBrowser(file) {
     return /from ['"][^'"]*helpers\.mjs['"]/.test(source);
 }
 
-function prefixLines(stream, prefix, logStream, onText) {
+function prefixLines(stream, prefix, logStream, echo, onText) {
     let buffer = '';
     stream.on('data', (chunk) => {
         const text = chunk.toString();
@@ -73,7 +73,7 @@ function prefixLines(stream, prefix, logStream, onText) {
         buffer = lines.pop() ?? '';
         for (const line of lines) {
             const out = `${prefix}${line}\n`;
-            process.stdout.write(out);
+            if (echo) process.stdout.write(out);
             logStream.write(out);
             onText?.(line);
         }
@@ -81,7 +81,7 @@ function prefixLines(stream, prefix, logStream, onText) {
     stream.on('end', () => {
         if (buffer) {
             const out = `${prefix}${buffer}\n`;
-            process.stdout.write(out);
+            if (echo) process.stdout.write(out);
             logStream.write(out);
             onText?.(buffer);
         }
@@ -102,7 +102,7 @@ if (assigned.length !== files.length || new Set(assigned).size !== files.length 
 
 const logDir = mkdtempSync(join(tmpdir(), 'pixi-port-test-'));
 const started = performance.now();
-process.stdout.write(`Test shards: workers=${workerCount} files=${files.length} cachePng=${options.cachePng} category=${options.category ?? 'full'}\n`);
+process.stdout.write(`Test shards: workers=${workerCount} files=${files.length} cachePng=${options.cachePng} category=${options.category ?? 'full'} verbose=${options.verbose}\n`);
 process.stdout.write(`Logs: ${logDir}\n`);
 process.stdout.write('Shard assignment:\n');
 for (let i = 0; i < workerCount; i++) {
@@ -129,8 +129,8 @@ const workers = shards.map((shardFiles, index) => {
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     const startedAt = performance.now();
-    prefixLines(child.stdout, `[w${workerId}] `, logStream);
-    prefixLines(child.stderr, `[w${workerId}:err] `, logStream);
+    prefixLines(child.stdout, `[w${workerId}] `, logStream, options.verbose);
+    prefixLines(child.stderr, `[w${workerId}:err] `, logStream, options.verbose);
     const done = new Promise((resolveDone) => {
         child.on('error', (error) => {
             resolveDone({ workerId, exitCode: 1, elapsedMs: Math.round(performance.now() - startedAt),

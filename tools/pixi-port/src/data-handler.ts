@@ -116,7 +116,7 @@ export class DataHandler {
     };
     readonly loadLog: { step: string; url?: string; outcome: string }[] = [];
 
-    constructor(private readonly missingImage: HTMLImageElement) {
+    constructor(private readonly missingImage: HTMLImageElement, private readonly fastTestMode = false) {
         this.currentModPath = this.base;
     }
 
@@ -164,27 +164,30 @@ export class DataHandler {
         return new URL(relative, this.base).href;
     }
 
-    tick(): void {
-        if (!this.m_bNextStep) return;
-        this.m_bNextStep = false;
-        if (this.aLoadList.length <= 0) {
-            this.bLoadingComplete = true;
-            this.percent = 1;
-            this.menuMsg('数据加载完毕。');
-            this.loadLog.push({ step: 'complete', outcome: '数据加载完毕。' });
-            return;
-        }
-        const current = this.aLoadList[0];
-        current.run();
-        // Mirrors DataHandler.NextStep: computed after invoking the step, before
-        // the current entry is removed from aLoadList.
-        const denom = this.stepsLoaded + this.aLoadList.length;
-        this.percent = this.stepsLoaded / denom;
-        if (this.nDictIMGLength !== 0) {
-            this.percent += (1 / denom) * (this.nDictIMGLoaded / this.nDictIMGLength);
-        }
-        this.aLoadList.shift();
-        this.stepsLoaded++;
+    tick(drain = false): void {
+        let guard = 0;
+        do {
+            if (!this.m_bNextStep) return;
+            this.m_bNextStep = false;
+            if (this.aLoadList.length <= 0) {
+                this.bLoadingComplete = true;
+                this.percent = 1;
+                this.menuMsg('数据加载完毕。');
+                this.loadLog.push({ step: 'complete', outcome: '数据加载完毕。' });
+                return;
+            }
+            const current = this.aLoadList[0];
+            current.run();
+            // Mirrors DataHandler.NextStep: computed after invoking the step, before
+            // the current entry is removed from aLoadList.
+            const denom = this.stepsLoaded + this.aLoadList.length;
+            this.percent = this.stepsLoaded / denom;
+            if (this.nDictIMGLength !== 0) {
+                this.percent += (1 / denom) * (this.nDictIMGLoaded / this.nDictIMGLength);
+            }
+            this.aLoadList.shift();
+            this.stepsLoaded++;
+        } while (drain && guard++ < 256);
     }
 
     private next(): void {
@@ -425,6 +428,7 @@ export class DataHandler {
     }
 
     private async fetchAndDecode(name: string, url: string): Promise<HTMLImageElement> {
+        if (this.fastTestMode && !isMenuImage(name)) return true as unknown as HTMLImageElement;
         if (isMenuImage(name)) {
             const img = new Image();
             await new Promise<void>((resolve, reject) => {

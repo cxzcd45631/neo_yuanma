@@ -12,7 +12,6 @@ after(async () => {
 
 async function clickAt(page, x, y) {
     await page.mouse.click(x, y);
-    await page.waitForTimeout(45);
 }
 
 async function clickBoxItem(page, scope, id) {

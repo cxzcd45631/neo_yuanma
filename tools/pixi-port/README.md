@@ -26,7 +26,7 @@ npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
 npm test             # 传统完整门禁（原始命令不变）：31 个既有测试文件 + 5 个纯 Node 测试文件 = 36 文件 / 171 项
-npm run test:full:fast  # 等价分片快速门禁：4 workers，同样 36 文件 / 171 项，开启 PNG 缓存传输
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 36 文件 / 171 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -37,11 +37,13 @@ npm run test:ui      # stage1–stage9 真实 UI 流程
 npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/pageerror/失败隔离
 ```
 
+> **AI/自动化会话强制约定**：任何 `npm test` / `npm run test:*`（完整、快速、分片、分类或 infra）都必须在后台启动并把输出重定向到日志，然后在同一回合内每 40 秒用 `<60s` 的短命令检查日志中的 `EXIT=` 标记，禁止调用 `wait` 等待 operation（本设备线程进入 waiting 后平台不会自动派发操作完成唤醒，只有用户消息能唤醒）。完整步骤与实测结果见 [test-fast/README.md](test-fast/README.md) 的 “Mandatory run protocol for agent/AI sessions”。
+
 ### 测试架构与数量
 
 - 原有 31 个测试文件 / 147 项测试全部保留，未删减、未降低断言、未跳过；阶段五新增 5 个纯 Node 测试文件 / 24 项（直接导入 esbuild 打包的真实 TypeScript 模块），完整测试总数为 **36 文件 / 171 项**。
 - `npm test` 保持传统完整门禁，逐文件独立启动 server/browser，未设置 `PIXI_CACHE_PNG`，作为不可变对照基准。
-- `npm run test:full:fast` 由 `test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 历史耗时均衡分片到 4 个 worker；每个 worker 只启动 1 个独立端口的 HTTP server 和 1 个 `chromium.launchServer` 浏览器，每个测试文件仍在独立 `node --test` 子进程执行并通过 CDP 连接共享浏览器。
+- `npm run test:full:fast` 由 `test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 历史耗时均衡分片到 6 个 worker；每个 worker 只启动 1 个独立端口的 HTTP server 和 1 个 `chromium.launchServer` 浏览器，每个测试文件仍在独立 `node --test` 子进程执行并通过 CDP 连接共享浏览器。`newPage` 还会安装测试专用加速开关（`__PIXI_TEST_FAST_LOAD__` 快速加载/跳过非菜单图片校验/同步状态读取，`__PIXI_TEST_NO_RENDER__` 只跑 ticker 逻辑不绘制 WebGL）；`stage1.test.mjs` 保留原始加载节奏，`stage1`–`stage4` 保留渲染以维持像素断言，`PIXI_TEST_LEGACY=1` 可关闭全部加速做对照。完整回归从约 214s（4 workers）降到约 105s（6 workers）。
 - 状态隔离：每个测试仍通过 `newPage` 创建独立 `BrowserContext`/页面，保留 `pageerror` 收集；没有可靠游戏 reset API，因此不复用 page。`newPage` 按测试文件名和页面序号设置确定性 PRNG 种子，避免随机世界地面布局导致的既有偶发失败（不改断言/生产代码）。
 - 资源缓存：`test:full:fast` 默认启用已有 PNG 内存缓存 + 单次打包传输优化（`--no-cache-png` 可关闭），`stage1` 继续排除打包 fetch 覆盖以保留逐请求错误注入语义；缓存与直连图片字节由 `npm run test:infra` 验证一致。
 - 性能基准、worker/文件耗时与已知限制见 [test-infra/BASELINE.md](test-infra/BASELINE.md)；快速门禁说明见 [test-fast/README.md](test-fast/README.md)。

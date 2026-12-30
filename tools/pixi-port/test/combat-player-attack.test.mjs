@@ -11,7 +11,7 @@ async function openWorld(page) {
     await waitPhase(page, 'menu');
     await page.evaluate(() => window.__neoPort.clickButton('play'));
     await waitPhase(page, 'newgame');
-    const click = async (x, y) => { await page.mouse.click(x, y); await page.waitForTimeout(50); };
+    const click = async (x, y) => { await page.mouse.click(x, y); };
     let s = await state(page), b = s.newGame.buttons.confirm;
     await click(b.x + b.width / 2, b.y + b.height / 2);
     s = await state(page);

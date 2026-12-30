@@ -19,7 +19,6 @@ after(async () => {
 
 async function clickAt(page, x, y, opts = {}) {
     await page.mouse.click(x, y, opts);
-    await page.waitForTimeout(50);
 }
 
 async function seedRandom(page, seed) {
@@ -85,7 +84,6 @@ async function openWorldNormal(page, opts = {}) {
     await confirmEncounter(page, 2115);
     if (opts.seed != null) await seedRandom(page, opts.seed);
     await confirmEncounter(page, 'world');
-    await page.waitForTimeout(180);
     return (await state(page)).world;
 }
 
