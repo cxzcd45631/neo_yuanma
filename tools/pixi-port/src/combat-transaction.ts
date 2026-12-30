@@ -1,4 +1,4 @@
-export type CombatTransactionKind = 'battle-create' | 'battle-move' | 'battle-move-audit' | 'battle-check' | 'battle-formula' | 'snapshot-audit';
+export type CombatTransactionKind = 'battle-create' | 'battle-move' | 'battle-move-audit' | 'battle-check' | 'battle-attack' | 'battle-formula' | 'snapshot-audit';
 export type CombatTransactionStatus = 'committed' | 'refused' | 'rolled-back' | 'read-only';
 
 export type CombatTransactionRng = (() => number) & {

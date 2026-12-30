@@ -462,6 +462,12 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionPlayerAttack: (actor: 'player' | number, moveId: string, rolls: number[],
+            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionPlayerAttack(actor, moveId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
         debugCombatSnapshotAudit: (mode: 'commit' | 'preflight-fail' | 'apply-throw' | 'validate-fail', rolls: number[]) => {
             const result = engine?.world?.runCombatTransactionSnapshotAudit(mode, rolls) ?? null;
             worldScreen?.sync();

@@ -71,6 +71,7 @@ export function restoreAIWoundState(wounds: WoundSystem, state: AIWoundState): v
 export class AIWoundContext {
     readonly wounds: WoundSystem;
     private readonly stats: () => ReturnType<typeof computePlayerStats>['stats'];
+    private currentRng: () => number = Math.random;
 
     constructor(private readonly data: GameData, private readonly creature: MapCreature,
         private readonly opts: {
@@ -134,12 +135,49 @@ export class AIWoundContext {
             equipDegradeInSlot: () => {},
             onWoundConditionCross: () => {},
             onPlayerWounded: () => {
-                // Creature.CauseWound: ForceAwake preserves sleepDebt but clears Asleep.
-                if (this.creature.asleep) this.creature.asleep = false;
+                // Creature.CauseWound: alive && Asleep -> ForceAwake (draws and
+                // removes condition 18 through the Asleep setter).
+                if (this.creature.asleep) this.forceAwake(this.currentRng);
             },
         };
         this.wounds = new WoundSystem(host);
         if (isAIWoundState(this.creature.wounds)) restoreAIWoundState(this.wounds, this.creature.wounds);
+    }
+
+    // Creature.ForceAwake / set Asleep(false): always draws Math.random even
+    // when already awake; fSleepDebt is temporarily zeroed and restored.
+    forceAwake(rng: () => number = Math.random): {
+        chance: number; roll: number; wasAsleep: boolean; clearedAsleep: boolean;
+        removedCondition18: boolean; movesLeftBefore: number; movesLeftAfter: number;
+        sleepDebtBefore: number; sleepDebtAfter: number;
+    } {
+        const sleepDebtBefore = this.creature.sleepDebt;
+        const wasAsleep = this.creature.asleep;
+        const movesLeftBefore = this.creature.movesLeft;
+        this.creature.sleepDebt = 0;
+        const sq = this.stats().fSleepQuality;
+        const chance = 1 - sq + Math.max(0, (7 + 8 - this.creature.sleepDebt) / 7);
+        const roll = rng();
+        let clearedAsleep = false;
+        let removedCondition18 = false;
+        if (roll < chance) {
+            const had18 = this.creature.conditions.includes(18);
+            if (this.creature.asleep) {
+                this.creature.asleep = false;
+                clearedAsleep = true;
+            }
+            if (had18) {
+                this.creature.conditions = this.creature.conditions.filter((id) => id !== 18);
+                const template = this.data.creatures.templates.get(this.creature.templateId);
+                this.creature.movesLeft = (template?.movesPerTurn ?? this.creature.movesLeft) +
+                    this.stats().fMovesPerTurnModifier;
+                removedCondition18 = true;
+            }
+        }
+        this.creature.sleepDebt = sleepDebtBefore;
+        return { chance, roll, wasAsleep, clearedAsleep, removedCondition18,
+            movesLeftBefore, movesLeftAfter: this.creature.movesLeft,
+            sleepDebtBefore, sleepDebtAfter: this.creature.sleepDebt };
     }
 
     causeWound(input: {
@@ -148,9 +186,16 @@ export class AIWoundContext {
     }): { slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
         infection: number; pain: number; healed: boolean; conditions: number[] } | null {
         const rng = input.rng ?? Math.random;
-        const w = this.wounds.causeWound(input.blunt, input.cut, {
-            rng, pen: input.pen ?? 0, param4: input.source ?? '', param5: input.weapon ?? '',
-        });
+        const prevRng = this.currentRng;
+        this.currentRng = rng;
+        let w;
+        try {
+            w = this.wounds.causeWound(input.blunt, input.cut, {
+                rng, pen: input.pen ?? 0, param4: input.source ?? '', param5: input.weapon ?? '',
+            });
+        } finally {
+            this.currentRng = prevRng;
+        }
         if (!w) return null;
         this.sync();
         return {

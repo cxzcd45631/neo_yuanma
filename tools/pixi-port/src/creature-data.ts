@@ -14,6 +14,7 @@ export type AttackModeDef = {
     chargeProfileIds: number[];
     penetration: number;
     attackerConditions: [number, number][]; // vAttackerConditions: applied on hit, NOT ammo prerequisites
+    transfer: boolean; // bTransfer
 };
 
 export type CreatureTemplateDef = {
@@ -94,6 +95,7 @@ export function buildCreatureData(tableRows: Record<string, Record<string, strin
                 const [idRaw, chanceRaw] = pair.split('x');
                 return [num(idRaw, NaN), num(chanceRaw, NaN)] as [number, number];
             }).filter(([id, chance]) => Number.isFinite(id) && Number.isFinite(chance)),
+            transfer: r.bTransfer === '1',
         });
     }
 
