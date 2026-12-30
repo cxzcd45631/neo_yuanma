@@ -17,6 +17,7 @@
     "test/combat-battle-exit.test.mjs",
     "test/combat-condition-effects.test.mjs",
     "test/combat-death-audit.test.mjs",
+    "test/combat-death-audit-detail.test.mjs",
     "test/combat-debug-panel.test.mjs",
     "test/combat-end-dm-turn.test.mjs",
     "test/combat-equipment.test.mjs",

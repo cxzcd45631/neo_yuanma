@@ -569,8 +569,8 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
-        debugCombatTransactionDeathAudit: () => {
-            const result = engine?.world?.runCombatTransactionDeathAudit() ?? null;
+        debugCombatTransactionDeathAudit: (options: { fault?: 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionDeathAudit(options.fault) ?? null;
             worldScreen?.sync();
             return result;
         },

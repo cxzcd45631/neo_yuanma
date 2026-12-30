@@ -13,6 +13,7 @@
   "combat-movement.test.mjs": 17900,
   "combat-preflight.test.mjs": 15200,
   "combat-death-audit.test.mjs": 13800,
+  "combat-death-audit-detail.test.mjs": 8500,
   "combat-battle-exit.test.mjs": 13200,
   "inventory-invariants.test.mjs": 8700,
   "combat-ai-attack.test.mjs": 8700,

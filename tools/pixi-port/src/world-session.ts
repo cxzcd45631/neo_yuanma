@@ -359,6 +359,81 @@ export type CombatDeathSubjectAudit = {
     unresolvedSteps: string[];
 };
 
+export type CombatDeathStepAudit = {
+    id: string;
+    as3: string;
+    method: string;
+    requiredForMinimalDeath: boolean;
+    implemented: false;
+    status: 'unresolved';
+    blocker: string;
+    rollback: 'full-world-snapshot';
+    detail: string;
+    state: Record<string, unknown>;
+};
+
+export type CombatDeathBlockerSnapshot = {
+    id: string;
+    active: boolean;
+    status: 'disabled' | 'unresolved' | 'resolved';
+    detail: string;
+    snapshot: Record<string, unknown>;
+};
+
+export type CombatDeathStateSnapshot = {
+    battle: {
+        present: boolean;
+        tile: { x: number; y: number; code: number };
+        combatantIds: string[];
+        pairCount: number;
+        roundsResolved: number;
+    };
+    player: {
+        aliveFlag: boolean;
+        blood: number;
+        conditions: number[];
+        fatalConditions: number[];
+        woundSlots: number;
+        inventoryItemCount: number;
+        wouldDie: boolean;
+        triggers: string[];
+    };
+    ai: {
+        id: string;
+        creatureId: number;
+        templateId: number;
+        faction: number;
+        blood: number;
+        conditions: number[];
+        fatalConditions: number[];
+        woundSlots: number;
+        asleep: boolean;
+        corpseId: number | null;
+        corpseTreasureTableExists: boolean;
+        corpseTreasureGroups: number;
+        corpseTreasureEntries: number;
+        wouldDie: boolean;
+        triggers: string[];
+    };
+    groundAndCamps: {
+        tileIndex: number;
+        groundItemCount: number;
+        groundItemIds: string[];
+        groundUids: number[];
+        campCount: number;
+        campItemsMax: number;
+        campItemCount: number;
+        campContentsCount: number;
+        camps: { uid: number; defId: string; contents: number }[];
+    };
+    guards: {
+        deathSettlementEnabled: false;
+        playerFatalTransactionsRefuse: true;
+        aiFatalTransactionsRefuse: true;
+        bloodNonPositiveTransactionsRefuse: true;
+    };
+};
+
 export type CombatDeathAudit = {
     battlePresent: true;
     pairActorId: string; targetId: string;
@@ -372,6 +447,15 @@ export type CombatDeathAudit = {
         aiFatalTransactionsRefuse: true;
         bloodNonPositiveTransactionsRefuse: true;
     };
+    auditVersion: 2;
+    steps: {
+        player: CombatDeathStepAudit[];
+        ai: CombatDeathStepAudit[];
+        corpseLoot: CombatDeathStepAudit[];
+        battleClose: CombatDeathStepAudit[];
+    };
+    stateSnapshot: CombatDeathStateSnapshot;
+    blockerSnapshots: CombatDeathBlockerSnapshot[];
     readOnly: true;
 };
 
@@ -3004,7 +3088,7 @@ export class WorldSession {
         return { record: result.record, exit: result.value?.exit ?? null };
     }
 
-    runCombatTransactionDeathAudit(): {
+    runCombatTransactionDeathAudit(fault?: 'validate-fail'): {
         record: CombatTransactionRecord; audit: CombatDeathAudit | null;
     } {
         const rng = makeArrayRng([]);
@@ -3045,6 +3129,61 @@ export class WorldSession {
                     ? c.wounds.slots.filter((s) => s.cut > 0 || s.blunt > 0 || s.bleed > 0 ||
                         s.infection > 0 || s.pain > 0).length
                     : 0;
+                const template = data.creatures.templates.get(c.templateId) ?? null;
+                const corpseId = template?.corpseId ?? null;
+                const corpseTreasure = corpseId == null ? undefined : data.treasures.get(String(corpseId));
+                const corpseTreasureEntries = corpseTreasure
+                    ? corpseTreasure.groups.reduce((n, group) => n + group.length, 0) : 0;
+                const corpseTreasureIds = corpseTreasure
+                    ? [...new Set(corpseTreasure.groups.flatMap((group) => group.map((entry) => entry.id)))].sort()
+                    : [];
+                const battleTile = battle.tile;
+                const groundItems = this.host.groundFor(battleTile.x, battleTile.y);
+                const groundItemIds = groundItems.map((item) => item.defId);
+                const groundUids = groundItems.map((item) => item.uid);
+                const campUids = [...(this.host.inv.tileCamps.get(this.currentHex.index) ?? [])];
+                const camps = campUids.map((uid) => {
+                    const camp = this.host.inv.items.get(uid);
+                    return { uid, defId: camp?.defId ?? '', contents: camp?.contents.length ?? 0 };
+                });
+                const campContentsCount = camps.reduce((n, camp) => n + camp.contents, 0);
+                const campItemsMax = this.currentHex.type.campItems ?? 0;
+                const stateSnapshot: CombatDeathStateSnapshot = {
+                    battle: {
+                        present: true,
+                        tile: { x: battleTile.x, y: battleTile.y, code: battleTile.code },
+                        combatantIds: battle.combatants.map((actor) => actor.id),
+                        pairCount: battle.pairs.length,
+                        roundsResolved: battle.roundsResolved,
+                    },
+                    player: {
+                        aliveFlag: playerAlive, blood: playerBlood, conditions: playerConditions,
+                        fatalConditions: playerFatal, woundSlots: playerWounds,
+                        inventoryItemCount: this.host.inv.items.size,
+                        wouldDie: playerTriggers.length > 0, triggers: playerTriggers,
+                    },
+                    ai: {
+                        id: pair.them, creatureId: c.id, templateId: c.templateId, faction: c.faction,
+                        blood: aiBlood, conditions: aiConditions, fatalConditions: aiFatal,
+                        woundSlots: aiWounds, asleep: c.asleep, corpseId,
+                        corpseTreasureTableExists: !!corpseTreasure,
+                        corpseTreasureGroups: corpseTreasure?.groups.length ?? 0,
+                        corpseTreasureEntries,
+                        wouldDie: aiTriggers.length > 0, triggers: aiTriggers,
+                    },
+                    groundAndCamps: {
+                        tileIndex: this.currentHex.index,
+                        groundItemCount: groundItems.length, groundItemIds, groundUids,
+                        campCount: campUids.length, campItemsMax, campItemCount: camps.length,
+                        campContentsCount, camps,
+                    },
+                    guards: {
+                        deathSettlementEnabled: false,
+                        playerFatalTransactionsRefuse: true,
+                        aiFatalTransactionsRefuse: true,
+                        bloodNonPositiveTransactionsRefuse: true,
+                    },
+                };
                 const playerSteps = [
                     'Player.KillCreature -> Creature.KillCreature (m_bAlive=false, RemoveCreature from battle/hex)',
                     'Creature.KillCreature drops own ground/camp socketed items to remaining occupant',
@@ -3056,6 +3195,311 @@ export class WorldSession {
                     'AICreature.GetTreasure(m_nCorpseID).GenerateTreasure corpse loot generation',
                     'DropItem / LootHex / DepositLoot / remaining occupant transfer / ground overflow',
                     'Battle.ProcessRemoveQueue -> CloseBattle and post-death condition cleanup',
+                ];
+                const playerDetailedSteps: CombatDeathStepAudit[] = [
+                    {
+                        id: 'player-alive-setter', as3: 'src/Creature.as:2279', method: 'Creature.Alive setter',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'Alive=false：战场存在时立即调用 KillCreature("","","")，否则置 m_bKillQueue=true；端口尚无 Alive setter/KillQueue 模型。',
+                        state: { aliveFlag: playerAlive, battlePresent: true },
+                    },
+                    {
+                        id: 'player-killcreature', as3: 'src/Player.as:147', method: 'Player.KillCreature',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: '置 m_bCondQueue=true，调用 Creature.KillCreature，再调用 PlayState.UpdatePlayer；端口无 m_bCondQueue 与 UpdatePlayer 死亡链。',
+                        state: { aliveFlag: playerAlive, fatalConditions: playerFatal },
+                    },
+                    {
+                        id: 'player-creature-killcreature', as3: 'src/Creature.as:761', method: 'Creature.KillCreature',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'm_bAlive=false、m_bKillQueue=false、visible=false；从 Battle 与 hex 移除，并把自身 ground/camp socketed 物品转给剩余 occupant[0]。',
+                        state: { aliveFlag: playerAlive, woundSlots: playerWounds, conditions: playerConditions },
+                    },
+                    {
+                        id: 'player-check-death', as3: 'src/PlayState.as:1373', method: 'CheckPlayerDeath',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: '!Alive && !bFading 时置 bFading=true 并 FlxG.fade(..., EndGame)；端口无 bFading/淡出回调。',
+                        state: { aliveFlag: playerAlive, wouldDie: playerTriggers.length > 0, triggers: playerTriggers },
+                    },
+                    {
+                        id: 'player-end-game', as3: 'src/PlayState.as:1302', method: 'PlayState.EndGame',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'm_objGameStats 非空即返回；创建 GameStats、调用 LogPlayerStats、写 FlxG.scores；!Alive 时收集 fatal 条件描述、DeleteSave 并 switchState(GameOverState)。',
+                        state: { aliveFlag: playerAlive, fatalConditions: playerFatal },
+                    },
+                    {
+                        id: 'player-log-stats', as3: 'src/PlayState.as:1340', method: 'PlayState.LogPlayerStats',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: '记录存活小时、道德值、角色图、displayGameOver 条件文本、死因与消息尾部；端口无 GameStats 模型。',
+                        state: { conditionCount: playerConditions.length, fatalConditions: playerFatal },
+                    },
+                    {
+                        id: 'player-delete-save', as3: 'src/PlayState.as:1329; src/DataHandler.as:3265', method: 'DataHandler.DeleteSave',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: '死亡 GameOver 前删除存档；端口无存档删除接口，且存档写入需在后续阶段一起做事务保护。',
+                        state: { aliveFlag: playerAlive, fatalConditions: playerFatal },
+                    },
+                    {
+                        id: 'player-game-over-state', as3: 'src/GameOverState.as:35', method: 'GameOverState.create',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: '读取 FlxG.scores[0] 渲染生存时间、死因、日志、条件与重开按钮；端口无 GameOverState 与 FlxG.scores。',
+                        state: { fatalConditions: playerFatal, wouldDie: playerTriggers.length > 0 },
+                    },
+                    {
+                        id: 'player-post-death-conditions', as3: 'src/Creature.as:1259', method: 'Creature.ProcessConditionQueue / EndTurn post-death condition cleanup',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'post-death-condition-cleanup-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'ProcessConditionQueue 在 Alive==false 时直接返回；Player.KillCreature 设置的 m_bCondQueue 与 EndTurn 的 m_bKillQueue/m_bDespawnQueue 端口均未建模。',
+                        state: { conditions: playerConditions, fatalConditions: playerFatal, conditionQueueModeled: false, killQueueModeled: false },
+                    },
+                ];
+                const aiDetailedSteps: CombatDeathStepAudit[] = [
+                    {
+                        id: 'ai-alive-setter', as3: 'src/Creature.as:2279', method: 'Creature.Alive setter',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'ai-killcreature-corpse-loot-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'Alive=false：战场存在时立即调用 KillCreature("","","")，否则置 m_bKillQueue=true；端口尚无 AI Alive setter/KillQueue 模型。',
+                        state: { aiId: pair.them, battlePresent: true },
+                    },
+                    {
+                        id: 'ai-killcreature', as3: 'src/AICreature.as:1498', method: 'AICreature.KillCreature',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'ai-killcreature-corpse-loot-unresolved', rollback: 'full-world-snapshot',
+                        detail: '调用 Creature.KillCreature，随后 GetItems(true,true,false,true)，并拼接 GetTreasure(m_nCorpseID).GenerateTreasure()；逐个 DropItem，返回残留时 CalculateValue。',
+                        state: { aiId: pair.them, blood: aiBlood, fatalConditions: aiFatal, triggers: aiTriggers },
+                    },
+                    {
+                        id: 'ai-creature-killcreature', as3: 'src/Creature.as:761', method: 'Creature.KillCreature',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'ai-killcreature-corpse-loot-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'm_bAlive=false、m_bKillQueue=false、visible=false；Battle.RemoveCreature 与 hex.RemoveCreature，再转交自身 ground/camp socketed 物品。',
+                        state: { aiId: pair.them, woundSlots: aiWounds, conditions: aiConditions },
+                    },
+                    {
+                        id: 'ai-corpse-treasure', as3: 'src/AICreature.as:1503; src/DataHandler.as:2767; src/TreasureGroup.as:28', method: 'GetTreasure(nCorpseID).GenerateTreasure',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: '按 m_nCorpseID 生成尸体战利品并拼接 AI 携带物；GenerateTreasure 每个 group 消耗随机数选择条目与数量，端口未接入死亡事务 RNG。',
+                        state: { corpseId, corpseTreasureTableExists: !!corpseTreasure, corpseTreasureGroups: corpseTreasure?.groups.length ?? 0, corpseTreasureEntries, corpseTreasureIds },
+                    },
+                    {
+                        id: 'ai-drop-item', as3: 'src/Creature.as:1937; src/GUIInventory.as:2031', method: 'Creature.DropItem -> GUIInventory.AddItemToCapBox',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: '先 UnSocketItem/RemoveItem，再依次尝试放入地面 GroundObject 与每个 m_vCampItems；全部放不下时返回剩余物品。',
+                        state: { groundItemCount: groundItems.length, campCount: campUids.length, campItemsMax, campContentsCount },
+                    },
+                    {
+                        id: 'ai-ground-camp-socketed-transfer', as3: 'src/Creature.as:784', method: 'Creature.KillCreature ground/camp socketed transfer',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'ai-killcreature-corpse-loot-unresolved', rollback: 'full-world-snapshot',
+                        detail: '当死亡者 GroundObject 与玩家当前 GroundObject 不同，转交 grpGroundSlot；grpCampSlot 也转交剩余 occupant[0]，剩余物品留在原地。',
+                        state: { groundItemIds, camps, campContentsCount },
+                    },
+                    {
+                        id: 'ai-process-remove-queue', as3: 'src/Battle.as:77,200', method: 'Battle.RemoveCreature / ProcessRemoveQueue',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'battle-remove-queue-close-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'RemoveCreature 进入 vRemoveCreatures；ProcessRemoveQueue 双向删除 CombatPair、splice 战斗者、扣减 faction 计数并清空队列。',
+                        state: { combatantIds: battle.combatants.map((actor) => actor.id), pairCount: battle.pairs.length },
+                    },
+                    {
+                        id: 'ai-close-battle', as3: 'src/Battle.as:322', method: 'Battle.CloseBattle',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'battle-remove-queue-close-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'ProcessRemoveQueue 后若 vCombatants.length <= 1，剩余战斗者 ExitBattle=0，并将 tilHex.m_objBattle=null。',
+                        state: { combatantIds: battle.combatants.map((actor) => actor.id), pairCount: battle.pairs.length, roundsResolved: battle.roundsResolved },
+                    },
+                    {
+                        id: 'ai-post-death-conditions', as3: 'src/Creature.as:1259,1142,1223', method: 'Creature.ProcessConditionQueue / EndTurn post-death cleanup',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'post-death-condition-cleanup-unresolved', rollback: 'full-world-snapshot',
+                        detail: '死亡后条件队列不再应用；EndTurn 处理 m_bKillQueue/m_bDespawnQueue；端口无 AI 条件队列、死亡队列与战后条件清理模型。',
+                        state: { conditions: aiConditions, fatalConditions: aiFatal, conditionQueueModeled: false, killQueueModeled: false },
+                    },
+                ];
+                const corpseLootDetailedSteps: CombatDeathStepAudit[] = [
+                    {
+                        id: 'corpse-id', as3: 'src/AICreature.as:15,47,1503; src/DataHandler.as:1631', method: 'AICreature.m_nCorpseID',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: '从 creatures.xml 的 nCorpseID 取得尸体 treasure 表 ID；端口已解析 template.corpseId，但尚未将其接入死亡掉落事务。',
+                        state: { templateId: c.templateId, corpseId, corpseTreasureTableExists: !!corpseTreasure, corpseTreasureIds },
+                    },
+                    {
+                        id: 'corpse-treasure-generate', as3: 'src/AICreature.as:1503; src/DataHandler.as:2767; src/TreasureGroup.as:28', method: 'DataHandler.GetTreasure(nCorpseID).GenerateTreasure',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'GenerateTreasure 对每个逗号 group 逐次 Math.random 选择条目并按随机数取数量，可递归嵌套 treasure；当前只读审计只读表结构，不消耗随机数。',
+                        state: { corpseId, corpseTreasureGroups: corpseTreasure?.groups.length ?? 0, corpseTreasureEntries, corpseTreasureIds },
+                    },
+                    {
+                        id: 'corpse-ai-items', as3: 'src/AICreature.as:1502', method: 'Creature.GetItems(true,true,false,true)',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: '收集 AI 身上非容器递归的物品（含伤口槽位），与尸体战利品合并；端口 AI 装备模型尚未接入死亡物品收集。',
+                        state: { aiId: pair.them, inventoryItemCount: this.host.inv.items.size },
+                    },
+                    {
+                        id: 'corpse-drop-item', as3: 'src/Creature.as:1937; src/GUIInventory.as:2031', method: 'Creature.DropItem',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: '物品先脱离原槽位/容器，再调用 AddItemToCapBox 依次尝试 ground 与 camp；任何失败都需整体回滚，不能留下半组掉落。',
+                        state: { groundItemCount: groundItems.length, campCount: campUids.length, campItemsMax, campItemCount: camps.length, campContentsCount },
+                    },
+                    {
+                        id: 'corpse-ground-camp-socketed-transfer', as3: 'src/Creature.as:784', method: 'Creature.KillCreature ground/camp socketed transfer',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: '死亡者自己的 ground/camp 已 socket 物品转交给剩余 occupant[0]，随后才进行 corpse treasure 与随身物品 DropItem；端口无该转交事务。',
+                        state: { groundUids, camps, campContentsCount },
+                    },
+                    {
+                        id: 'corpse-loot-hex', as3: 'src/AICreature.as:1285', method: 'AICreature.LootHex',
+                        requiredForMinimalDeath: false, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'LootHex 按 monetaryValue、可见度/光照与负重从 ground/camp 捡拾；不是 KillCreature 直接调用，但与掉落共享 ground/camp/容量规则，必须先审计。',
+                        state: { groundItemCount: groundItems.length, campCount: campUids.length, campItemsMax, campContentsCount },
+                    },
+                    {
+                        id: 'corpse-deposit-loot', as3: 'src/AICreature.as:1262', method: 'AICreature.DepositLoot',
+                        requiredForMinimalDeath: false, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'DepositLoot 把 20/21/22 槽位中非 CurrentAttackMode 的物品 DropItem 到 ground/camp；与尸体掉落共享容量与回滚边界。',
+                        state: { groundItemCount: groundItems.length, campCount: campUids.length, campItemsMax, campContentsCount },
+                    },
+                    {
+                        id: 'corpse-capacity-overflow', as3: 'src/GUIInventory.as:2031; src/AICreature.as:1505', method: 'AddItemToCapBox ground/camp overflow',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'corpse-treasure-drop-unresolved', rollback: 'full-world-snapshot',
+                        detail: 'ground 满后依次尝试每个 camp；全部容量耗尽时 DropItem 返回剩余物，KillCreature 只调用 CalculateValue 而不回滚，因此阶段二十六必须显式定义失败回滚。',
+                        state: { groundItemCount: groundItems.length, groundItemIds, campCount: campUids.length, campItemsMax, campContentsCount },
+                    },
+                ];
+                const battleCloseDetailedSteps: CombatDeathStepAudit[] = [
+                    {
+                        id: 'battle-remove-creature', as3: 'src/Battle.as:77', method: 'Battle.RemoveCreature',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'battle-remove-queue-close-unresolved', rollback: 'full-world-snapshot',
+                        detail: '仅当目标是当前 combatant 且未在移除队列时加入 vRemoveCreatures；端口 BattleState 尚无 vRemoveCreatures 队列。',
+                        state: { combatantIds: battle.combatants.map((actor) => actor.id), pairCount: battle.pairs.length, removeQueueModeled: false },
+                    },
+                    {
+                        id: 'battle-process-remove-queue', as3: 'src/Battle.as:200', method: 'Battle.ProcessRemoveQueue',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'battle-remove-queue-close-unresolved', rollback: 'full-world-snapshot',
+                        detail: '遍历 vRemoveCreatures：删除双方 m_dictCombatPairs、splice vCombatants、扣减 m_dictFactions 并删除归零阵营，最后清空移除队列。',
+                        state: { combatantIds: battle.combatants.map((actor) => actor.id), pairCount: battle.pairs.length, removeQueueModeled: false },
+                    },
+                    {
+                        id: 'battle-close-battle', as3: 'src/Battle.as:322', method: 'Battle.CloseBattle',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'battle-remove-queue-close-unresolved', rollback: 'full-world-snapshot',
+                        detail: '当 vCombatants.length <= 1 时，对剩余战斗者设置 ExitBattle=0，并将 tilHex.m_objBattle=null；端口只有非致死 ExitBattle 路径，无死亡关闭路径。',
+                        state: { combatantIds: battle.combatants.map((actor) => actor.id), pairCount: battle.pairs.length, closeBattleModeled: false },
+                    },
+                    {
+                        id: 'battle-pair-cleanup', as3: 'src/CombatPair.as:482; src/Battle.as:200', method: 'CombatPair removal / condition 137 cleanup',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'battle-remove-queue-close-unresolved', rollback: 'full-world-snapshot',
+                        detail: '移除配对时删除双向 m_dictCombatPairs；跨阵营距离归零的 137 条件清理属于配对清理语义，死亡关闭时不能留下悬空配对。',
+                        state: { pairCount: battle.pairs.length, combatantCount: battle.combatants.length },
+                    },
+                    {
+                        id: 'battle-post-death-conditions', as3: 'src/Creature.as:1259; src/Creature.as:1142', method: 'Post-death condition cleanup',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'post-death-condition-cleanup-unresolved', rollback: 'full-world-snapshot',
+                        detail: '死亡后条件队列/条件移除必须与战斗关闭原子提交；ProcessConditionQueue 对 Alive==false 直接返回，端口尚未建模条件队列。',
+                        state: { playerConditions, aiConditions, conditionQueueModeled: false, killQueueModeled: false },
+                    },
+                    {
+                        id: 'battle-world-update', as3: 'src/PlayState.as:1366,1373', method: 'PlayState.UpdatePlayer -> CheckPlayerDeath',
+                        requiredForMinimalDeath: true, implemented: false, status: 'unresolved',
+                        blocker: 'player-killcreature-endgame-unresolved', rollback: 'full-world-snapshot',
+                        detail: '战斗关闭后 PlayState.UpdatePlayer 调用 EndTurn(0)、UpdatePlayerUI 与 CheckPlayerDeath；世界地图/战斗阻断/玩家死亡状态需在同一事务中更新。',
+                        state: { battlePresent: true, playerAlive, playerWouldDie: playerTriggers.length > 0, aiWouldDie: aiTriggers.length > 0 },
+                    },
+                ];
+                const unresolvedFor = (steps: CombatDeathStepAudit[], blocker: string) =>
+                    steps.filter((step) => step.blocker === blocker &&
+                        step.requiredForMinimalDeath && !step.implemented).length;
+                const playerUnresolved = unresolvedFor(playerDetailedSteps, 'player-killcreature-endgame-unresolved');
+                const aiUnresolved = unresolvedFor(aiDetailedSteps, 'ai-killcreature-corpse-loot-unresolved');
+                const corpseLootUnresolved = unresolvedFor(corpseLootDetailedSteps, 'corpse-treasure-drop-unresolved');
+                const battleCloseUnresolved = unresolvedFor(battleCloseDetailedSteps, 'battle-remove-queue-close-unresolved');
+                const postDeathUnresolved = unresolvedFor(
+                    [...playerDetailedSteps, ...aiDetailedSteps, ...battleCloseDetailedSteps],
+                    'post-death-condition-cleanup-unresolved');
+                const blockerSnapshots: CombatDeathBlockerSnapshot[] = [
+                    {
+                        id: 'death-settlement-disabled', active: true, status: 'disabled',
+                        detail: 'death audit 事务硬禁用死亡结算，只读返回审计结果。',
+                        snapshot: { deathSettlementEnabled: false, settlementBlocked: true, readOnly: true },
+                    },
+                    {
+                        id: 'player-killcreature-endgame-unresolved', active: playerUnresolved > 0,
+                        status: playerUnresolved > 0 ? 'unresolved' : 'resolved',
+                        detail: '玩家死亡链 Player.KillCreature/CheckPlayerDeath/EndGame/GameOverState 尚未实现。',
+                        snapshot: {
+                            playerWouldDie: playerTriggers.length > 0, aliveFlag: playerAlive,
+                            fatalConditions: playerFatal, triggers: playerTriggers,
+                            unresolvedStepCount: playerUnresolved,
+                        },
+                    },
+                    {
+                        id: 'ai-killcreature-corpse-loot-unresolved', active: aiUnresolved > 0,
+                        status: aiUnresolved > 0 ? 'unresolved' : 'resolved',
+                        detail: 'AI 死亡链 AICreature.KillCreature/GetItems/RemoveCreature 尚未实现。',
+                        snapshot: {
+                            aiId: pair.them, aiWouldDie: aiTriggers.length > 0,
+                            fatalConditions: aiFatal, triggers: aiTriggers,
+                            corpseId, corpseTreasureTableExists: !!corpseTreasure,
+                            unresolvedStepCount: aiUnresolved,
+                        },
+                    },
+                    {
+                        id: 'corpse-treasure-drop-unresolved', active: corpseLootUnresolved > 0,
+                        status: corpseLootUnresolved > 0 ? 'unresolved' : 'resolved',
+                        detail: 'nCorpseID treasure 生成与 DropItem/LootHex/DepositLoot ground-camp 容量尚未实现。',
+                        snapshot: {
+                            corpseId, corpseTreasureTableExists: !!corpseTreasure,
+                            corpseTreasureGroups: corpseTreasure?.groups.length ?? 0,
+                            corpseTreasureEntries, corpseTreasureIds,
+                            groundItemCount: groundItems.length, groundItemIds,
+                            campCount: campUids.length, campItemsMax,
+                            campItemCount: camps.length, campContentsCount,
+                            unresolvedStepCount: corpseLootUnresolved,
+                        },
+                    },
+                    {
+                        id: 'post-death-condition-cleanup-unresolved', active: postDeathUnresolved > 0,
+                        status: postDeathUnresolved > 0 ? 'unresolved' : 'resolved',
+                        detail: '死亡后的条件队列、kill/despawn 队列与条件清理尚未实现。',
+                        snapshot: {
+                            playerConditions, aiConditions,
+                            conditionQueueModeled: false, killQueueModeled: false,
+                            despawnQueueModeled: false, unresolvedStepCount: postDeathUnresolved,
+                        },
+                    },
+                    {
+                        id: 'battle-remove-queue-close-unresolved', active: battleCloseUnresolved > 0,
+                        status: battleCloseUnresolved > 0 ? 'unresolved' : 'resolved',
+                        detail: 'Battle.ProcessRemoveQueue/CloseBattle 死亡关闭路径尚未实现。',
+                        snapshot: {
+                            battlePresent: true, combatantIds: battle.combatants.map((actor) => actor.id),
+                            pairCount: battle.pairs.length, roundsResolved: battle.roundsResolved,
+                            removeQueueModeled: false, closeBattleModeled: false,
+                            unresolvedStepCount: battleCloseUnresolved,
+                        },
+                    },
                 ];
                 const audit: CombatDeathAudit = {
                     battlePresent: true, pairActorId: 'player', targetId: pair.them,
@@ -3093,11 +3537,21 @@ export class WorldSession {
                         aiFatalTransactionsRefuse: true,
                         bloodNonPositiveTransactionsRefuse: true,
                     },
+                    auditVersion: 2,
+                    steps: {
+                        player: playerDetailedSteps,
+                        ai: aiDetailedSteps,
+                        corpseLoot: corpseLootDetailedSteps,
+                        battleClose: battleCloseDetailedSteps,
+                    },
+                    stateSnapshot,
+                    blockerSnapshots,
                     readOnly: true,
                 };
                 return { ok: true, value: { audit } };
             },
             validate: (value) => {
+                if (fault === 'validate-fail') return '死亡审计校验失败（故障注入）';
                 const audit = value.audit;
                 if (audit.player.wouldDie !== (audit.player.triggers.length > 0))
                     return '玩家死亡触发记录不一致';
@@ -3107,6 +3561,21 @@ export class WorldSession {
                     return '死亡审计不得启用死亡结算';
                 if (!audit.blockers.includes('death-settlement-disabled'))
                     return '缺少死亡结算禁用阻断';
+                if (audit.auditVersion !== 2)
+                    return '死亡审计版本不正确';
+                const groups = [audit.steps.player, audit.steps.ai, audit.steps.corpseLoot, audit.steps.battleClose];
+                if (groups.some((steps) => steps.length === 0 ||
+                    steps.some((step) => step.implemented || step.status !== 'unresolved')))
+                    return '死亡审计步骤必须全部保持未实现/未解决';
+                if (audit.blockerSnapshots.length !== audit.blockers.length ||
+                    audit.blockers.some((id) => !audit.blockerSnapshots.some((snap) => snap.id === id && snap.active)))
+                    return '死亡阻断快照与 blockers 不一致';
+                if (audit.stateSnapshot.player.wouldDie !== audit.player.wouldDie ||
+                    audit.stateSnapshot.ai.wouldDie !== audit.ai.wouldDie)
+                    return '死亡状态快照与主体审计不一致';
+                if (JSON.stringify(audit.stateSnapshot.player.conditions) !== JSON.stringify(audit.player.conditions) ||
+                    JSON.stringify(audit.stateSnapshot.ai.conditions) !== JSON.stringify(audit.ai.conditions))
+                    return '死亡状态快照条件与主体审计不一致';
                 if (JSON.stringify(this.battle) !== battleBefore)
                     return '只读死亡审计改变了战场';
                 return null;
@@ -3117,7 +3586,7 @@ export class WorldSession {
                 battleUnchanged: JSON.stringify(this.battle) === battleBefore,
                 stateUnchanged: this.combatCoreFingerprint() === coreBefore,
             }),
-            readOnlyReason: '只读战斗死亡预审计：只报告致命条件/生命体征/死亡触发与未实现结算步骤，不执行死亡、掉落、尸体、战利品或游戏结束',
+            readOnlyReason: '只读战斗死亡预审计：逐字段输出玩家/AI 死亡步骤、尸体掉落步骤、Battle 关闭步骤、状态快照与 blocker 状态，不执行死亡、掉落、尸体、战利品或游戏结束',
         });
         this.recordCombatTransaction(result.record);
         if (result.value?.audit) this.battleLastDeathAudit = result.value.audit;
