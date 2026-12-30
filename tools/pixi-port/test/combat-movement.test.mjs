@@ -94,8 +94,12 @@ test('approach/fallback movement applies ChangeRange pair conditions, fatigue an
             effect: 'approach', rangeBefore: 2, rangeAfter: 1,
             allRangesBefore: [2, 2], allRangesAfter: [1, 1],
         }]);
-        assert.deepEqual(m.usConditionsDeferred, [[98, 0, 0], [340, 0, 0]]);
+        assert.deepEqual(m.usConditionsDeferred, []);
         assert.deepEqual(m.themConditionsDeferred, []);
+        assert.deepEqual(m.usConditionsApplied.map((c) => [c.id, c.applied, c.effect, c.added]), [
+            [98, true, 'add', [98]], [340, true, 'add', [340]],
+        ]);
+        assert.deepEqual(m.themConditionsApplied, []);
         assert.equal(m.fatigue.base, 1);
         assert.equal(m.fatigue.applied, 1);
         assert.equal(m.fatigue.sleepDebtBefore, sleepBefore);
@@ -109,7 +113,9 @@ test('approach/fallback movement applies ChangeRange pair conditions, fatigue an
         w = (await state(page)).world;
         assert.deepEqual(w.battleLastMovement, m);
         assert.equal(w.player.sleepDebt, sleepBefore + 1);
-        assert.deepEqual(w.state.conditions, before.conditions, 'deferred us conditions not applied');
+        const beforeCondIds = before.conditions.map((c) => c.id);
+        const addedCondIds = w.state.conditions.map((c) => c.id).filter((id) => !beforeCondIds.includes(id));
+        assert.deepEqual(addedCondIds.sort((a, b) => a - b), [98, 340], 'us conditions applied');
         assert.deepEqual(w.creatures.find((c) => c.id === creature.id).conditions, aiBefore.conditions);
         assert.equal(w.battle.pairs.find((p) => p.us === 'player').range, 1);
         assert.equal(w.battle.pairs.find((p) => p.us === aiId).range, 1);
@@ -127,7 +133,10 @@ test('approach/fallback movement applies ChangeRange pair conditions, fatigue an
         assert.deepEqual(fallback.movement.pairConditions.map((p) => [p.id, p.effect, p.rangeBefore, p.rangeAfter]), [
             [209, 'change-range-all', 1, 2],
         ]);
-        assert.deepEqual(fallback.movement.usConditionsDeferred, [[98, 0, 0], [339, 0, 0]]);
+        assert.deepEqual(fallback.movement.usConditionsDeferred, []);
+        assert.deepEqual(fallback.movement.usConditionsApplied.map((c) => [c.id, c.effect, c.added]), [
+            [98, 'add', [98]], [339, 'add', [339]],
+        ]);
         assert.equal(fallback.movement.fatigue.applied, 1);
         w = (await state(page)).world;
         assert.equal(w.player.sleepDebt, sleepBefore + 2);
@@ -203,7 +212,14 @@ test('fallback 90.88 CheckRetreat pair condition draws once and applies range on
             assert.equal(m.pairConditions[2].roll, 0.99);
             assert.equal(m.rangeAfter, 4);
             assert.deepEqual(m.pairRangesAfter, [4, 4]);
-            assert.deepEqual(m.usConditionsDeferred, [[-137, 0, 0], [147, 0, 0], [155, 0, 0], [339, 0, 0], [737, 0, 0]]);
+            assert.deepEqual(m.usConditionsDeferred, []);
+            assert.deepEqual(m.usConditionsApplied.map((c) => [c.id, c.effect, c.added, c.removed]), [
+                [137, 'remove-noop', [], []],
+                [147, 'add', [147], []],
+                [155, 'just-moved', [98], []],
+                [339, 'add', [339], []],
+                [737, 'add', [737], []],
+            ]);
             assert.equal(m.fatigue.applied, 3);
             w = (await state(page)).world;
             assert.equal(w.player.sleepDebt, playerSleepBefore + 3);
@@ -233,14 +249,17 @@ test('fallback 90.88 CheckRetreat pair condition draws once and applies range on
             assert.deepEqual(moved.movement.pairConditions.map((p) => [p.id, p.effect, p.rangeBefore, p.rangeAfter]), [
                 [209, 'change-range-all', 2, 3],
             ]);
-            assert.deepEqual(moved.movement.usConditionsDeferred, [[98, 0, 0], [339, 0, 0]]);
+            assert.deepEqual(moved.movement.usConditionsDeferred, []);
+            assert.deepEqual(moved.movement.usConditionsApplied.map((c) => [c.id, c.effect, c.added]), [
+                [98, 'add', [98]], [339, 'add', [339]],
+            ]);
             assert.equal(moved.movement.fatigue.sleepDebtBefore, aiBefore.sleepDebt);
             assert.equal(moved.movement.fatigue.sleepDebtAfter, aiBefore.sleepDebt + 1);
             w = (await state(page)).world;
             assert.equal(w.player.sleepDebt, playerSleep);
             const ai = w.creatures.find((c) => c.id === creature.id);
             assert.equal(ai.sleepDebt, aiBefore.sleepDebt + 1);
-            assert.deepEqual(ai.conditions, aiBefore.conditions);
+            assert.deepEqual(ai.conditions, [...aiBefore.conditions, 98, 339]);
             assert.equal(w.battle.pairs.find((p) => p.us === 'player').range, 3);
             assert.equal(w.battle.pairs.find((p) => p.us === aiId).range, 3);
             const aa = w.battle.combatants.find((a) => a.id === aiId);

@@ -100,6 +100,7 @@ export type CombatWorldSnapshot = {
     battleLastAIAttack: WorldSession['battleLastAIAttack'];
     battleLastMovement: WorldSession['battleLastMovement'];
     battleLastExit: WorldSession['battleLastExit'];
+    playerFactionRep: [number, number][];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
@@ -121,6 +122,16 @@ export type BattleLastCheck = {
     actorModeId: number | null; actorModeItemUid: number | null;
 };
 
+export type CombatConditionApplication = {
+    id: number; rawId: number; chanceType: number; chance: number | null; roll: number | null;
+    success: boolean; applied: boolean; effect: string; added: number[]; removed: number[];
+};
+
+export type CombatAttackerConditionApplication = {
+    id: number; rawId: number; chance: number; roll: number; success: boolean; applied: boolean;
+    effect: string; added: number[]; removed: number[];
+};
+
 export type BattleLastExchange = {
     actorId: string; targetId: string; moveId: string;
     modeId: number; modeType: number; modeItemUid: number | null;
@@ -137,6 +148,9 @@ export type BattleLastExchange = {
     usConditionsDeferred: [number, number, number][];
     themConditionsDeferred: [number, number, number][];
     attackerConditionsDeferred: [number, number][];
+    usConditionsApplied: CombatConditionApplication[];
+    themConditionsApplied: CombatConditionApplication[];
+    attackerConditionsApplied: CombatAttackerConditionApplication[];
     pairConditions: { id: number; effect: string; applied: boolean; detail?: unknown }[];
     attack: {
         oldUsSpotted: boolean; spottedRoll: number | null; newUsSpotted: boolean;
@@ -180,6 +194,9 @@ export type BattleLastAIAttack = {
     usConditionsDeferred: [number, number, number][];
     themConditionsDeferred: [number, number, number][];
     attackerConditionsDeferred: [number, number][];
+    usConditionsApplied: CombatConditionApplication[];
+    themConditionsApplied: CombatConditionApplication[];
+    attackerConditionsApplied: CombatAttackerConditionApplication[];
     pairConditions: { id: number; effect: string; applied: boolean; detail?: unknown }[];
     attack: {
         oldUsSpotted: boolean; spottedRoll: number | null; newUsSpotted: boolean;
@@ -227,6 +244,8 @@ export type BattleLastMovement = {
     pairConditions: BattleMovementPairCondition[];
     usConditionsDeferred: [number, number, number][];
     themConditionsDeferred: [number, number, number][];
+    usConditionsApplied: CombatConditionApplication[];
+    themConditionsApplied: CombatConditionApplication[];
     usFailConditionsDeferred: [number, number, number][];
     themFailConditionsDeferred: [number, number, number][];
     fatigue: { base: number; modifier: number; applied: number; sleepDebtBefore: number; sleepDebtAfter: number };
@@ -253,6 +272,7 @@ export type BattleLastExit = {
     usConditionsApplied: BattleExitConditionEffect[];
     themConditionsApplied: BattleExitConditionEffect[];
     pairConditionsDeferred: [number, number, number][];
+    pairConditionsApplied: { id: number; effect: string; applied: boolean; detail?: unknown }[];
     exitTriggered: boolean; exitReason: string;
     combatantsBefore: string[]; combatantsAfter: string[];
     exitActions: BattleExitAction[];
@@ -342,6 +362,7 @@ export class WorldSession {
     battleLastAIAttack: BattleLastAIAttack | null = null;
     battleLastMovement: BattleLastMovement | null = null;
     battleLastExit: BattleLastExit | null = null;
+    playerFactionRep = new Map<number, number>();
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
@@ -715,6 +736,7 @@ export class WorldSession {
             battleLastAIAttack: clone(this.battleLastAIAttack),
             battleLastMovement: clone(this.battleLastMovement),
             battleLastExit: clone(this.battleLastExit),
+            playerFactionRep: [...this.playerFactionRep.entries()],
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
             consumedTriggers: [...this.host.consumedTriggers],
@@ -767,6 +789,8 @@ export class WorldSession {
         this.battleLastAIAttack = clone(snap.battleLastAIAttack);
         this.battleLastMovement = clone(snap.battleLastMovement);
         this.battleLastExit = clone(snap.battleLastExit);
+        this.playerFactionRep.clear();
+        for (const [faction, value] of snap.playerFactionRep) this.playerFactionRep.set(faction, value);
         this.blocked = clone(snap.blocked);
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
@@ -1165,6 +1189,153 @@ export class WorldSession {
         return { record: result.record, audit: result.value?.audit ?? null };
     }
 
+    private applyCombatConditionToPlayer(rawId: number): { effect: string; added: number[]; removed: number[] } {
+        const id = Math.abs(rawId);
+        if (rawId > 0) {
+            if (id === 155) {
+                if (this.host.worldAddCondition) this.host.worldAddCondition(98);
+                else this.rawAdd(98);
+                this.recomputeStats();
+                return { effect: 'just-moved', added: [98], removed: [] };
+            }
+            if (this.host.worldAddCondition) this.host.worldAddCondition(id);
+            else this.rawAdd(id);
+            this.recomputeStats();
+            return { effect: 'add', added: [id], removed: [] };
+        }
+        const present = this.hasCondition(id);
+        if (present) {
+            if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id);
+            else this.rawRemove(id);
+            this.recomputeStats();
+        }
+        return { effect: present ? 'remove' : 'remove-noop', added: [], removed: present ? [id] : [] };
+    }
+
+    private applyCombatConditionToAi(c: MapCreature, rawId: number, nowMs: number): { effect: string; added: number[]; removed: number[] } {
+        const id = Math.abs(rawId);
+        const data = this.host.data;
+        const addOne = (cid: number): void => {
+            if (!c.conditions.includes(cid)) {
+                c.conditions.push(cid);
+                const def = data.conditions.get(cid);
+                if (def && def.duration > 0) c.conditionStartMs[cid] = nowMs;
+            }
+        };
+        if (rawId > 0) {
+            if (id === 155) {
+                addOne(98);
+                return { effect: 'just-moved', added: [98], removed: [] };
+            }
+            addOne(id);
+            return { effect: 'add', added: [id], removed: [] };
+        }
+        const removed: number[] = [];
+        while (c.conditions.includes(id)) {
+            c.conditions.splice(c.conditions.indexOf(id), 1);
+            delete c.conditionStartMs[id];
+            removed.push(id);
+        }
+        return { effect: removed.length ? 'remove' : 'remove-noop', added: [], removed };
+    }
+
+    private applyCombatConditionRaw(actorId: string, rawId: number, nowMs: number): { effect: string; added: number[]; removed: number[] } {
+        if (actorId === 'player') return this.applyCombatConditionToPlayer(rawId);
+        const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
+        if (!c) throw Error(`条件效果目标 AI ${actorId} 不存在`);
+        return this.applyCombatConditionToAi(c, rawId, nowMs);
+    }
+
+    private applyCombatConditionVector(actorId: string, vec: [number, number, number],
+        draw: () => number, nowMs: number): CombatConditionApplication {
+        const rawId = vec[0];
+        const chanceType = vec[1];
+        const chanceParam = vec[2];
+        let success = true;
+        let roll: number | null = null;
+        let chance: number | null = null;
+        if (chanceType === 0) {
+            // CHANCE_ALWAYS: no draw, third value ignored by BattleMove.Succeeds.
+        } else if (chanceType === 6) {
+            roll = draw();
+            chance = chanceParam;
+            success = roll <= chance;
+        } else {
+            throw Error(`非致死条件 ${rawId} 的 Succeeds 类型 ${chanceType} 尚未结算`);
+        }
+        const base = { id: Math.abs(rawId), rawId, chanceType, chance, roll, success };
+        if (!success) return { ...base, applied: false, effect: 'chance-failed', added: [], removed: [] };
+        const res = this.applyCombatConditionRaw(actorId, rawId, nowMs);
+        return { ...base, applied: true, ...res };
+    }
+
+    private applyCombatAttackerConditions(actorId: string, conditions: [number, number][],
+        draw: () => number, nowMs: number): CombatAttackerConditionApplication[] {
+        return conditions.map(([rawId, chance]) => {
+            const roll = draw();
+            const success = roll < chance;
+            const base = { id: Math.abs(rawId), rawId, chance, roll, success };
+            if (!success) return { ...base, applied: false, effect: 'chance-failed', added: [], removed: [] };
+            const res = this.applyCombatConditionRaw(actorId, rawId, nowMs);
+            return { ...base, applied: true, ...res };
+        });
+    }
+
+    private applyCombatFactionRepCondition(pair: BattleState['pairs'][number], id: number,
+        battle: BattleState, nowMs: number): {
+        targetId: string; targetFaction: number; actorFaction: number; delta: number;
+        before: number; after: number; affected: string[]; condition504Added: boolean;
+    } {
+        const data = this.host.data;
+        const def = data.conditions.get(id);
+        const effect = def?.effects.find((e) => e.method === 'ChangeFactionRep');
+        if (!effect) throw Error(`配对条件 ${id} 缺少 ChangeFactionRep 效果`);
+        const delta = Number(effect.params[0]);
+        if (!Number.isFinite(delta) || delta === 0) throw Error(`配对条件 ${id} 的 ChangeFactionRep 参数无效`);
+        const actor = battle.combatants.find((a) => a.id === pair.us);
+        const target = battle.combatants.find((a) => a.id === pair.them);
+        if (!actor || !target) throw Error('ChangeFactionRep 配对角色不存在');
+        const actorFaction = actor.faction;
+        const targetFaction = target.faction;
+        const affected: string[] = [];
+        let before: number;
+        let after: number;
+        const repOf = (conditions: number[], map: Map<number, number>): number =>
+            map.get(actorFaction) ?? (conditions.includes(151) ? 0 : -100);
+        if (pair.them === 'player') {
+            before = this.playerFactionRep.get(actorFaction) ?? (this.hasCondition(151) ? 0 : -100);
+            after = before + delta;
+            this.playerFactionRep.set(actorFaction, after);
+            affected.push('player');
+            for (const c of this.ai.creatures) {
+                if (c.col !== this.currentHex.col || c.row !== this.currentHex.row || c.faction !== targetFaction) continue;
+                const b = repOf(c.conditions, c.factionRep);
+                c.factionRep.set(actorFaction, b + delta);
+                affected.push(`ai:${c.id}`);
+            }
+        } else {
+            const targetCreature = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them);
+            if (!targetCreature) throw Error('ChangeFactionRep 目标 AI 不存在');
+            before = repOf(targetCreature.conditions, targetCreature.factionRep);
+            after = before + delta;
+            for (const c of this.ai.creatures) {
+                if (c.col !== targetCreature.col || c.row !== targetCreature.row || c.faction !== targetCreature.faction) continue;
+                const b = repOf(c.conditions, c.factionRep);
+                c.factionRep.set(actorFaction, b + delta);
+                affected.push(`ai:${c.id}`);
+            }
+        }
+        let condition504Added = false;
+        if (pair.them === 'player' && pair.usSpotted === true && pair.us !== 'player') {
+            const actorCreature = this.ai.creatures.find((v) => `ai:${v.id}` === pair.us);
+            if (actorCreature && !actorCreature.conditions.includes(504)) {
+                const res = this.applyCombatConditionToAi(actorCreature, 504, nowMs);
+                condition504Added = res.added.includes(504);
+            }
+        }
+        return { targetId: pair.them, targetFaction, actorFaction, delta, before, after, affected, condition504Added };
+    }
+
     runCombatTransactionMovement(actor: 'player' | number, moveId: string, rolls: number[] = [],
         options: { opponentMoveId?: string; fault?: 'apply-throw' | 'validate-fail' } = {}): {
         record: CombatTransactionRecord; movement: BattleLastMovement | null;
@@ -1313,6 +1484,7 @@ export class WorldSession {
                 const data = this.host.data;
                 const allRolls: number[] = [];
                 const draw = () => { const v = txRng(); allRolls.push(v); return v; };
+                const nowMs = this.host.gameNowMs?.() ?? 0;
                 const actorCreature = value.actorId === 'player' ? null :
                     this.ai.creatures.find((v) => `ai:${v.id}` === value.actorId)!;
                 const syncActor = (id: string): void => {
@@ -1387,6 +1559,10 @@ export class WorldSession {
                 const usVecs = outcome.success ? move.consequences.vUsConditions : move.consequences.vUsFailConditions;
                 const themVecs = outcome.success ? move.consequences.vThemConditions : move.consequences.vThemFailConditions;
                 const pairVecs = outcome.success ? move.consequences.vPairConditions : move.consequences.vPairFailConditions;
+                const usApplied = usVecs.map((v) => this.applyCombatConditionVector(value.actorId, v, draw, nowMs));
+                const themApplied = themVecs.map((v) => this.applyCombatConditionVector(value.targetId, v, draw, nowMs));
+                syncActor(value.actorId);
+                syncActor(value.targetId);
                 const pairConditions: BattleMovementPairCondition[] = [];
                 for (const vec of pairVecs) {
                     const id = vec[0];
@@ -1437,12 +1613,12 @@ export class WorldSession {
                     draws: allRolls.length, opponentMoveId: value.opponentMoveId,
                     opponentMoveAssumed: value.opponentMoveAssumed, opponentEngages: value.opponentEngages,
                     pairConditions,
-                    usConditionsDeferred: usVecs.map((v) => [...v] as [number, number, number]),
-                    themConditionsDeferred: themVecs.map((v) => [...v] as [number, number, number]),
-                    usFailConditionsDeferred: (outcome.success ? [] : move.consequences.vUsFailConditions)
-                        .map((v) => [...v] as [number, number, number]),
-                    themFailConditionsDeferred: (outcome.success ? [] : move.consequences.vThemFailConditions)
-                        .map((v) => [...v] as [number, number, number]),
+                    usConditionsDeferred: [],
+                    themConditionsDeferred: [],
+                    usConditionsApplied: usApplied,
+                    themConditionsApplied: themApplied,
+                    usFailConditionsDeferred: [],
+                    themFailConditionsDeferred: [],
                     fatigue: { base: move.fatigue, modifier: us.fatigueModifier, applied: fatigueApplied,
                         sleepDebtBefore, sleepDebtAfter: value.actorId === 'player' ? this.sleepDebt : actorCreature!.sleepDebt },
                     rangeBefore, rangeAfter: pair.range,
@@ -1506,7 +1682,7 @@ export class WorldSession {
                 coreUnchanged: this.combatCoreFingerprint() === coreBefore,
                 unsupported: value?.unsupported ?? [],
             }),
-            commitReason: '提交移动行动：按 ChangeRange 配对条件 138/139/209 更新双向距离并同步 Actor、疲劳与 moveLast/targetLast；自身/对方非致命条件延后',
+            commitReason: '提交移动行动：应用自身/对方非致死条件，按 ChangeRange 配对条件 138/139/209 更新双向距离并同步 Actor、疲劳与 moveLast/targetLast',
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, movement: result.value?.movement ?? null };
@@ -1740,6 +1916,12 @@ export class WorldSession {
                     throw Error('条件 500 未覆盖所有活跃战斗者，非致死退出未触发');
                 const postCombatIds = [...data.conditions.values()]
                     .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
+                const pairApplied: { id: number; effect: string; applied: boolean; detail?: unknown }[] = [];
+                for (const vec of move.consequences.vPairConditions) {
+                    const id = vec[0];
+                    const detail = this.applyCombatFactionRepCondition(value.pair, id, battle, nowMs);
+                    pairApplied.push({ id, effect: 'faction-rep', applied: true, detail });
+                }
                 const exitActions: BattleExitAction[] = [];
                 for (const id of combatantsBefore) {
                     const removedPostCombat: number[] = [];
@@ -1799,7 +1981,8 @@ export class WorldSession {
                     chance: outcome.chance, checkRolls: [...outcome.rolls], rolls: allRolls,
                     draws: allRolls.length,
                     usConditionsApplied: usApplied, themConditionsApplied: themApplied,
-                    pairConditionsDeferred: move.consequences.vPairConditions.map((v) => [...v] as [number, number, number]),
+                    pairConditionsDeferred: [],
+                    pairConditionsApplied: pairApplied,
                     exitTriggered: true, exitReason: 'all-condition-500',
                     combatantsBefore, combatantsAfter: [], exitActions, battleClosed: true,
                     conditionsAfter: {
@@ -1870,7 +2053,7 @@ export class WorldSession {
                 coreUnchanged: this.combatCoreFingerprint() === coreBefore,
                 unsupported: value?.unsupported ?? [],
             }),
-            commitReason: '提交非致死停战/交谈退出：应用双方条件 500/499/155→98/-137、ExitBattle=0 清理、条件 376 与战后条件移除、关闭战场并清除战斗阻断；496 声望延后，无死亡/掉落/传送',
+            commitReason: '提交非致死停战/交谈退出：应用双方条件 500/499/155→98/-137、配对 496 声望、ExitBattle=0 清理、条件 376 与战后条件移除、关闭战场并清除战斗阻断；无死亡/掉落/传送',
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, exit: result.value?.exit ?? null };
@@ -2340,6 +2523,11 @@ export class WorldSession {
                     message: (text, color) => value.messages.push({ text, color }),
                     onUnsupported: (text) => value.unsupported.push(text),
                 });
+                const nowMs = this.host.gameNowMs?.() ?? 0;
+                const syncPlayerActor = () => {
+                    us.conditions = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                    us.asleep = this.asleep;
+                };
                 const exchange: BattleLastExchange = {
                     actorId: value.actorId, targetId: value.targetId, moveId: value.moveId,
                     modeId: mode.id, modeType: mode.type, modeItemUid: mode.itemUid,
@@ -2348,6 +2536,7 @@ export class WorldSession {
                     forceAwake: null, targetAsleepBefore: them.asleep, targetAsleepAfter: them.asleep,
                     pairUsSpottedBefore: pair.usSpotted, pairUsSpottedAfter: pair.usSpotted,
                     usConditionsDeferred: [], themConditionsDeferred: [], attackerConditionsDeferred: [],
+                    usConditionsApplied: [], themConditionsApplied: [], attackerConditionsApplied: [],
                     pairConditions: [], attack: null, discharge: null,
                     fatigue: { base: value.move.fatigue, modifier: us.fatigueModifier, applied: 0,
                         sleepDebtBefore: this.sleepDebt, sleepDebtAfter: this.sleepDebt },
@@ -2400,8 +2589,14 @@ export class WorldSession {
                         pair: value.move.consequences.vPairConditions }
                     : { us: value.move.consequences.vUsFailConditions, them: value.move.consequences.vThemFailConditions,
                         pair: value.move.consequences.vPairFailConditions };
-                exchange.usConditionsDeferred = consequence.us.map((v) => [...v] as [number, number, number]);
-                exchange.themConditionsDeferred = consequence.them.map((v) => [...v] as [number, number, number]);
+                exchange.usConditionsApplied = consequence.us.map((v) =>
+                    this.applyCombatConditionVector(value.actorId, v, draw, nowMs));
+                exchange.themConditionsApplied = consequence.them.map((v) =>
+                    this.applyCombatConditionVector(value.targetId, v, draw, nowMs));
+                exchange.usConditionsDeferred = [];
+                exchange.themConditionsDeferred = [];
+                syncPlayerActor();
+                syncTargetActor();
                 const playerHas = (id: number) => (this.host.conditions.get(id) ?? 0) > 0;
                 const dischargeSetter = (): NonNullable<BattleLastExchange['discharge']> => {
                     const rec: NonNullable<BattleLastExchange['discharge']> = {
@@ -2480,8 +2675,10 @@ export class WorldSession {
                         });
                         if (!hit) throw Error('AI 伤口结算失败');
                         wound = hit;
-                        exchange.attackerConditionsDeferred = mode.attackerConditions
-                            .map(([id, chance]) => [id, chance] as [number, number]);
+                        exchange.attackerConditionsApplied = this.applyCombatAttackerConditions(
+                            value.actorId, mode.attackerConditions, draw, nowMs);
+                        exchange.attackerConditionsDeferred = [];
+                        syncPlayerActor();
                         syncTargetActor();
                     }
                     exchange.attack = {
@@ -2505,6 +2702,9 @@ export class WorldSession {
                     } else if (mech === 'scatter-missile') {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
+                    } else if (mech === 'faction-rep') {
+                        const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
+                        exchange.pairConditions.push({ id, effect: 'faction-rep', applied: true, detail });
                     } else if (mech === 'deferred') {
                         exchange.pairConditions.push({ id, effect: 'deferred', applied: false });
                     } else {
@@ -2581,9 +2781,9 @@ export class WorldSession {
                     them.asleep !== c.asleep) return '目标 BattleActor 未同步';
                 if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore)
                     return '玩家伤口系统被意外修改';
-                if (JSON.stringify([...this.host.conditions.entries()].filter(([, n]) => n > 0)
-                    .sort((a, b) => a[0] - b[0])) !== playerConditionsBefore)
-                    return '玩家条件被意外修改（阶段八非致命条件延后）';
+                const expectedPlayerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                if (!us || JSON.stringify(us.conditions) !== JSON.stringify(expectedPlayerConds) ||
+                    us.asleep !== this.asleep) return '玩家 BattleActor 未同步';
                 if (JSON.stringify({ blood: this.host.vitals.blood, immune: this.host.vitals.immune,
                     pain: this.host.vitals.pain, coreTemp: this.host.vitals.coreTemp }) !== playerVitalsBefore)
                     return '玩家生命体征被意外修改';
@@ -2608,7 +2808,7 @@ export class WorldSession {
                 coreUnchanged: this.combatCoreFingerprint() === coreBefore,
                 unsupported: value?.unsupported ?? [],
             }),
-            commitReason: '提交玩家攻击：目标伤口/生命体征、武器耐久/弹药消耗与疲劳；死亡、掉落和非致命条件效果延后',
+            commitReason: '提交玩家攻击：目标伤口/生命体征、武器耐久/弹药消耗、疲劳、非致死条件效果、ChangeFactionRep 与 attackerConditions；死亡与掉落仍延后',
         });
         this.recordCombatTransaction(result.record);
         if (result.record.status === 'committed' && result.value) {
@@ -2758,6 +2958,7 @@ export class WorldSession {
                     const aa = battle.combatants.find((a) => a.id === value.actorId);
                     if (aa) this.syncBattleActorFromCreature(aa, c);
                 };
+                const nowMs = this.host.gameNowMs?.() ?? 0;
                 const exchange: BattleLastAIAttack = {
                     actorId: value.actorId, targetId: 'player', moveId: value.moveId,
                     creatureId: value.creatureId, modeId: modeDef.id, modeType: modeDef.type,
@@ -2767,6 +2968,7 @@ export class WorldSession {
                     forceAwake: null, targetAsleepBefore: them.asleep, targetAsleepAfter: them.asleep,
                     pairUsSpottedBefore: pair.usSpotted, pairUsSpottedAfter: pair.usSpotted,
                     usConditionsDeferred: [], themConditionsDeferred: [], attackerConditionsDeferred: [],
+                    usConditionsApplied: [], themConditionsApplied: [], attackerConditionsApplied: [],
                     pairConditions: [], attack: null, discharge: null,
                     fatigue: { base: value.move.fatigue, modifier: us.fatigueModifier, applied: 0,
                         sleepDebtBefore: c.sleepDebt, sleepDebtAfter: c.sleepDebt },
@@ -2840,8 +3042,14 @@ export class WorldSession {
                         pair: value.move.consequences.vPairConditions }
                     : { us: value.move.consequences.vUsFailConditions, them: value.move.consequences.vThemFailConditions,
                         pair: value.move.consequences.vPairFailConditions };
-                exchange.usConditionsDeferred = consequence.us.map((v) => [...v] as [number, number, number]);
-                exchange.themConditionsDeferred = consequence.them.map((v) => [...v] as [number, number, number]);
+                exchange.usConditionsApplied = consequence.us.map((v) =>
+                    this.applyCombatConditionVector(value.actorId, v, draw, nowMs));
+                exchange.themConditionsApplied = consequence.them.map((v) =>
+                    this.applyCombatConditionVector(value.targetId, v, draw, nowMs));
+                exchange.usConditionsDeferred = [];
+                exchange.themConditionsDeferred = [];
+                syncAiActor();
+                syncPlayerActor();
                 const noopDischarge = (): NonNullable<BattleLastAIAttack['discharge']> => ({
                     weaponItemUid: null, weaponDurabilityBefore: null, weaponDurabilityAfter: null,
                     degradeCalls: 0, degradeRecords: [], extraDegrade: false,
@@ -2897,8 +3105,10 @@ export class WorldSession {
                         const conditions = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
                         wound = { slotId: w.def.id, slotName: w.def.name, cut: w.cut, blunt: w.blunt,
                             bleed: w.bleed, infection: w.infection, pain: w.pain, healed: w.healed, conditions };
-                        exchange.attackerConditionsDeferred = modeDef.attackerConditions
-                            .map(([id, chance]) => [id, chance] as [number, number]);
+                        exchange.attackerConditionsApplied = this.applyCombatAttackerConditions(
+                            value.actorId, modeDef.attackerConditions, draw, nowMs);
+                        exchange.attackerConditionsDeferred = [];
+                        syncAiActor();
                         syncPlayerActor();
                     }
                     exchange.attack = {
@@ -2921,6 +3131,9 @@ export class WorldSession {
                     } else if (mech === 'scatter-missile') {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
+                    } else if (mech === 'faction-rep') {
+                        const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
+                        exchange.pairConditions.push({ id, effect: 'faction-rep', applied: true, detail });
                     } else if (mech === 'deferred') {
                         exchange.pairConditions.push({ id, effect: 'deferred', applied: false });
                     } else {
@@ -2973,8 +3186,6 @@ export class WorldSession {
                 const c = this.ai.creatures.find((v) => v.id === value.creatureId);
                 if (!c) return 'AI 攻击者不存在';
                 if (this.battleLastAIAttack !== value.exchange) return 'battleLastAIAttack 未写入';
-                if (JSON.stringify(c.conditions) !== value.aiConditionsBefore)
-                    return 'AI 条件被意外修改';
                 if (JSON.stringify(c.wounds) !== value.aiWoundsBefore)
                     return 'AI 伤口被意外修改';
                 const fx = value.exchange.fatigue;

@@ -130,9 +130,19 @@ test('AI base-mode melee attack wounds the player, applies AI fatigue and rolls 
             assert.equal(ex.attack.wound.cut > 0, true);
             assert.equal(ex.attack.wound.blunt > 0, true);
             assert.deepEqual(ex.attackerConditionsDeferred, []);
-            assert.deepEqual(ex.pairConditions.map((p) => [p.id, p.effect, p.applied]), [
-                [140, 'attack', true], [491, 'deferred', false], [491, 'deferred', false],
+            assert.deepEqual(ex.attackerConditionsApplied, []);
+            assert.deepEqual(ex.usConditionsApplied.map((c) => [c.id, c.effect, c.added]), [
+                [155, 'just-moved', [98]], [737, 'add', [737]],
             ]);
+            assert.deepEqual(ex.pairConditions.map((p) => [p.id, p.effect, p.applied]), [
+                [140, 'attack', true], [491, 'faction-rep', true], [491, 'faction-rep', true],
+            ]);
+            const repHits = ex.pairConditions.filter((p) => p.effect === 'faction-rep');
+            assert.equal(repHits[0].detail.delta, -5);
+            assert.equal(repHits[0].detail.after, repHits[0].detail.before - 5);
+            assert.equal(repHits[1].detail.before, repHits[0].detail.after);
+            assert.equal(repHits[1].detail.after, repHits[1].detail.before - 5);
+            assert.equal(repHits[1].detail.condition504Added, false);
             assert.equal(ex.discharge.weaponItemUid, null);
             assert.equal(ex.discharge.degradeCalls, 0);
             assert.equal(ex.discharge.chargesRemoved.length, 0);
@@ -149,7 +159,9 @@ test('AI base-mode melee attack wounds the player, applies AI fatigue and rolls 
             assert.equal(w.player.sleepDebt, playerSleepBefore, 'player fatigue unchanged');
             const ai = w.creatures.find((c) => c.id === creature.id);
             assert.equal(ai.sleepDebt, aiBefore.sleepDebt + 3, 'AI attacker fatigue applied');
-            assert.deepEqual(ai.conditions, aiBefore.conditions, 'AI conditions untouched');
+            assert.deepEqual(ai.conditions, [...aiBefore.conditions, 98, 737, 504], 'AI us conditions and 504 applied');
+            const finalRep = repHits[repHits.length - 1].detail;
+            assert.equal(w.playerFactionRep[String(finalRep.actorFaction)], finalRep.after, 'pair 491 changed player faction rep');
             assert.deepEqual(ai.wounds, aiBefore.wounds, 'AI wounds untouched');
             const playerWound = w.wounds.find((x) => x.id === ex.attack.wound.slotId);
             assert.ok(playerWound);
@@ -158,6 +170,7 @@ test('AI base-mode melee attack wounds the player, applies AI fatigue and rolls 
             assert.notDeepEqual(w.wounds, playerWoundsBefore, 'player wound system changed');
             assert.deepEqual({ blood: w.vitals.blood, immune: w.vitals.immune, pain: w.vitals.pain, coreTemp: w.vitals.coreTemp }, { ...playerVitalsBefore, pain: w.vitals.pain });
             const aiActor = w.battle.combatants.find((a) => a.id === `ai:${creature.id}`);
+            assert.deepEqual(aiActor.conditions, ai.conditions);
             assert.equal(aiActor.modeId, 7);
             assert.equal(aiActor.modeType, 0);
             assert.equal(aiActor.modeRange, 1);
@@ -176,14 +189,20 @@ test('AI base-mode melee attack wounds the player, applies AI fatigue and rolls 
             assert.equal(miss.exchange.success, false);
             assert.equal(miss.exchange.attack, null);
             assert.equal(miss.exchange.discharge.weaponItemUid, null);
+            assert.deepEqual(miss.exchange.usConditionsApplied.map((c) => [c.id, c.effect, c.added]), [
+                [147, 'add', [147]], [155, 'just-moved', [98]], [737, 'add', [737]],
+            ]);
             assert.deepEqual(miss.exchange.pairConditions.map((p) => [p.id, p.effect, p.applied]), [
-                [156, 'discharge', true], [491, 'deferred', false], [491, 'deferred', false],
+                [156, 'discharge', true], [491, 'faction-rep', true], [491, 'faction-rep', true],
             ]);
             assert.equal(miss.exchange.fatigue.sleepDebtAfter, aiBeforeMiss.sleepDebt + 3);
             w = (await state(page)).world;
             assert.deepEqual(w.wounds, beforeMiss.wounds, 'miss does not wound player');
-            assert.deepEqual(w.creatures.find((c) => c.id === creature.id).conditions, aiBeforeMiss.conditions);
-            assert.equal(w.creatures.find((c) => c.id === creature.id).sleepDebt, aiBeforeMiss.sleepDebt + 3);
+            const aiAfterMiss = w.creatures.find((c) => c.id === creature.id);
+            assert.deepEqual(aiAfterMiss.conditions, [...aiBeforeMiss.conditions, 147], 'AI fail us conditions applied');
+            assert.equal(aiAfterMiss.sleepDebt, aiBeforeMiss.sleepDebt + 3);
+            const missRep = miss.exchange.pairConditions.filter((p) => p.effect === 'faction-rep');
+            assert.equal(w.playerFactionRep[String(missRep[1].detail.actorFaction)], missRep[1].detail.after);
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }

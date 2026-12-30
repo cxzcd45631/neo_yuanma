@@ -356,6 +356,7 @@ export class EncounterEngine {
         }
         if (field === 'Money') { this.money += delta; return true; }
         if (field === 'm_fMorale') { this.morale += delta; return true; }
+        if (field === 'Threat') { this.morale += delta * (this.world?.currentAttackMode?.morale ?? 0); return true; }
         if (field === 'AddRecipe') { const rid = Math.trunc(delta); if (rid > 0) this.learnRecipe(rid); return true; }
         if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
         if (field === 'Crippled') {

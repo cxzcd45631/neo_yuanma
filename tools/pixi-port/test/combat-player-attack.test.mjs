@@ -137,12 +137,21 @@ test('player attack commits wound, discharge, weapon degrade and fatigue; refuse
             assert.equal(ex.attack.multiplierReason, 'normal');
             assert.ok(ex.attack.wound);
             assert.equal(ex.attack.wound.slotId >= 100 && ex.attack.wound.slotId <= 116, true);
-            assert.deepEqual(ex.attackerConditionsDeferred, [[211, 1]]);
+            assert.deepEqual(ex.attackerConditionsDeferred, []);
+            assert.deepEqual(ex.attackerConditionsApplied.map((c) => [c.id, c.chance, c.roll, c.success, c.applied, c.effect, c.added]), [
+                [211, 1, 0.5, true, true, 'add', [211]],
+            ]);
             assert.deepEqual(ex.usConditionsDeferred, []);
             assert.deepEqual(ex.themConditionsDeferred, []);
             assert.deepEqual(ex.pairConditions.map((p) => [p.id, p.effect, p.applied]), [
-                [140, 'attack', true], [491, 'deferred', false], [491, 'deferred', false],
+                [140, 'attack', true], [491, 'faction-rep', true], [491, 'faction-rep', true],
             ]);
+            const repHits = ex.pairConditions.filter((p) => p.effect === 'faction-rep');
+            assert.equal(repHits[0].detail.delta, -5);
+            assert.equal(repHits[0].detail.after, repHits[0].detail.before - 5);
+            assert.equal(repHits[1].detail.before, repHits[0].detail.after);
+            assert.equal(repHits[1].detail.after, repHits[1].detail.before - 5);
+            assert.equal(repHits[1].detail.targetId, `ai:${creature.id}`);
             assert.ok(ex.discharge);
             assert.equal(ex.discharge.weaponItemUid, rifleUid);
             assert.equal(ex.discharge.weaponDurabilityBefore, 1);
@@ -166,7 +175,9 @@ test('player attack commits wound, discharge, weapon degrade and fatigue; refuse
             assert.equal(w.player.sleepDebt, sleepBefore + 1);
             assert.deepEqual(w.wounds, playerWoundsBefore, 'player wound system untouched');
             assert.deepEqual({ blood: w.vitals.blood, immune: w.vitals.immune, pain: w.vitals.pain, coreTemp: w.vitals.coreTemp }, playerVitalsBefore, 'player vitals untouched');
-            assert.deepEqual(w.state.conditions, playerConditionsBefore, 'non-lethal player condition effects deferred');
+            const beforeCondIds = playerConditionsBefore.map((c) => c.id);
+            const addedCondIds = w.state.conditions.map((c) => c.id).filter((id) => !beforeCondIds.includes(id));
+            assert.deepEqual(addedCondIds, [211], 'attackerConditions applied condition 211 to player');
             const rifle = w.inventory.items.find((i) => i.uid === rifleUid);
             assert.equal(rifle.durability, 0.98);
             assert.equal(w.inventory.items.some((i) => i.uid === ammoUid), false, 'ammo consumed');
@@ -177,10 +188,13 @@ test('player attack commits wound, discharge, weapon degrade and fatigue; refuse
             assert.equal(ai.conditions.includes(145), true);
             assert.equal(ai.asleep, false);
             assert.equal(ai.sleepDebt, aiBefore.sleepDebt, 'AI fatigue not changed by player attack');
+            const finalRep = repHits[repHits.length - 1].detail;
+            assert.equal(ai.factionRep[String(finalRep.actorFaction)], finalRep.after, 'pair 491 changed target AI faction rep');
             const aiActor = w.battle.combatants.find((a) => a.id === `ai:${creature.id}`);
             assert.deepEqual(aiActor.conditions, ai.conditions);
             assert.equal(aiActor.asleep, ai.asleep);
             const playerActor = w.battle.combatants.find((a) => a.id === 'player');
+            assert.ok(playerActor.conditions.includes(211));
             assert.equal(playerActor.moveLastId, '90.41');
             assert.equal(playerActor.targetLastId, `ai:${creature.id}`);
             assert.equal(playerActor.chargesLeft, 0);
@@ -201,15 +215,20 @@ test('player attack commits wound, discharge, weapon degrade and fatigue; refuse
             assert.equal(miss.exchange.attack, null);
             assert.equal(miss.exchange.discharge.degradeCalls, 2);
             assert.equal(miss.exchange.discharge.chargesRemoved[0].uid, ammo2);
+            assert.deepEqual(miss.exchange.attackerConditionsApplied, [], 'miss skips AttackMode.ApplyConditions');
             assert.deepEqual(miss.exchange.pairConditions.map((p) => [p.id, p.effect, p.applied]), [
                 [156, 'discharge', true], [423, 'scatter-missile', true],
-                [491, 'deferred', false], [491, 'deferred', false],
+                [491, 'faction-rep', true], [491, 'faction-rep', true],
             ]);
             assert.equal(miss.exchange.fatigue.sleepDebtAfter, sleepBeforeMiss + 1);
             w = (await state(page)).world;
             assert.equal(w.inventory.items.find((i) => i.uid === rifleUid).durability, 0.96);
             assert.equal(w.inventory.items.some((i) => i.uid === ammo2), false);
-            assert.deepEqual(w.creatures.find((c) => c.id === creature.id), aiBeforeMiss, 'miss does not wound target');
+            const missRep = miss.exchange.pairConditions.filter((p) => p.effect === 'faction-rep');
+            const stripRep = ({ factionRep, ...rest }) => rest;
+            const aiAfterMiss = w.creatures.find((c) => c.id === creature.id);
+            assert.deepEqual(stripRep(aiAfterMiss), stripRep(aiBeforeMiss), 'miss does not wound target');
+            assert.equal(aiAfterMiss.factionRep[String(missRep[1].detail.actorFaction)], missRep[1].detail.after);
             assert.deepEqual(w.wounds, playerWoundsBefore);
             const ammo3 = (await page.evaluate(() => window.__neoPort.debugCreateItemForTest('10.0')))[0];
             assert.ok((await page.evaluate(([a, b]) => window.__neoPort.debugMoveItemToContainer(a, b, { auto: true }), [ammo3, rifleUid])).ok);

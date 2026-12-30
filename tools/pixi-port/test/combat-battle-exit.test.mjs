@@ -98,7 +98,14 @@ test('90.104 ceasefire applies conditions, ExitBattle cleanup, closes battle non
         assert.deepEqual(ex.themConditionsApplied, [
             { id: 500, applied: true, effect: 'add', added: [500], removed: [] },
         ]);
-        assert.deepEqual(ex.pairConditionsDeferred, [[496, 0, 0]]);
+        assert.deepEqual(ex.pairConditionsDeferred, []);
+        assert.equal(ex.pairConditionsApplied.length, 1);
+        assert.equal(ex.pairConditionsApplied[0].id, 496);
+        assert.equal(ex.pairConditionsApplied[0].effect, 'faction-rep');
+        assert.equal(ex.pairConditionsApplied[0].applied, true);
+        assert.equal(ex.pairConditionsApplied[0].detail.targetId, aiId);
+        assert.equal(ex.pairConditionsApplied[0].detail.delta, 1);
+        assert.equal(ex.pairConditionsApplied[0].detail.after, ex.pairConditionsApplied[0].detail.before + 1);
         assert.equal(ex.exitTriggered, true);
         assert.equal(ex.exitReason, 'all-condition-500');
         assert.deepEqual(ex.combatantsBefore, ['player', aiId]);
@@ -135,6 +142,8 @@ test('90.104 ceasefire applies conditions, ExitBattle cleanup, closes battle non
         assert.equal(ai.row, aiBefore.row);
         assert.deepEqual(ai.wounds, aiBefore.wounds);
         assert.deepEqual(ai.vitals, aiBefore.vitals);
+        const rep496 = ex.pairConditionsApplied[0].detail;
+        assert.equal(ai.factionRep[String(rep496.actorFaction)], rep496.after, 'pair 496 increased AI faction rep');
         assert.deepEqual(w.inventory, playerInv);
         assert.deepEqual(w.wounds, playerWounds);
         assert.equal(w.state.alive, true);
@@ -168,7 +177,10 @@ test('90.7 talk exit applies 499/500 both sides and removes AI 506', async () =>
             { id: 499, applied: true, effect: 'add', added: [499], removed: [] },
             { id: 500, applied: true, effect: 'add', added: [500], removed: [] },
         ]);
-        assert.deepEqual(ex.pairConditionsDeferred, [[496, 0, 0]]);
+        assert.deepEqual(ex.pairConditionsDeferred, []);
+        assert.equal(ex.pairConditionsApplied.length, 1);
+        assert.equal(ex.pairConditionsApplied[0].id, 496);
+        assert.equal(ex.pairConditionsApplied[0].detail.delta, 1);
         const aAct = ex.exitActions.find((a) => a.actorId === aiId);
         assert.equal(aAct.removed506, true);
         const w = (await state(page)).world;
@@ -179,6 +191,8 @@ test('90.7 talk exit applies 499/500 both sides and removes AI 506', async () =>
         const ai = w.creatures.find((c) => c.id === creature.id);
         for (const id of [376, 499, 500]) assert.ok(ai.conditions.includes(id));
         for (const id of [137, 143, 147, 506]) assert.ok(!ai.conditions.includes(id));
+        const rep496 = ex.pairConditionsApplied[0].detail;
+        assert.equal(ai.factionRep[String(rep496.actorFaction)], rep496.after);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
