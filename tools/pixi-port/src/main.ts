@@ -6,6 +6,7 @@ import { Preloader } from './preloader';
 import { preloadFonts } from './text';
 import { OpeningEncounterScreen, type EncounterAdvance } from './encounter';
 import { WorldMapScreen } from './world-screen';
+import { GameOverScreen } from './game-over';
 import { getTimeOfDayHour, hexDistance, visibleFromReferenceSample } from './world-core';
 import { SkillSelectionScreen, type SkillSelection } from './new-game';
 import { EncounterEngine } from './game-state';
@@ -19,7 +20,7 @@ import { mapCreatureEquipmentReadOnly, previewEquipBestWeaponReadOnly } from './
 const WIDTH = 1360;
 const HEIGHT = 768;
 
-type Phase = 'loading' | 'menu' | 'newgame' | 'encounter' | 'world' | 'error';
+type Phase = 'loading' | 'menu' | 'newgame' | 'encounter' | 'world' | 'gameover' | 'error';
 
 async function boot(): Promise<void> {
     const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -54,6 +55,7 @@ async function boot(): Promise<void> {
     let newGame: SkillSelectionScreen | null = null;
     let encounter: OpeningEncounterScreen | null = null;
     let worldScreen: WorldMapScreen | null = null;
+    let gameOverScreen: GameOverScreen | null = null;
     let engine: EncounterEngine | null = null;
     let selection: SkillSelection | null = null;
     let last = performance.now();
@@ -72,6 +74,8 @@ async function boot(): Promise<void> {
     };
 
     const returnToMenu = () => {
+        destroyScreen(gameOverScreen);
+        gameOverScreen = null;
         destroyScreen(worldScreen);
         worldScreen = null;
         destroyScreen(encounter);
@@ -83,6 +87,15 @@ async function boot(): Promise<void> {
         menu = new Menu(canvas, dh, { onPlay: startNewGame });
         app.stage.addChild(menu.root);
         setPhase('menu');
+    };
+
+    const openGameOver = () => {
+        if (!engine?.gameOver || gameOverScreen) return;
+        destroyScreen(worldScreen);
+        worldScreen = null;
+        gameOverScreen = new GameOverScreen(canvas, dh, engine.gameOver, { onReturnMenu: returnToMenu });
+        app.stage.addChild(gameOverScreen.root);
+        setPhase('gameover');
     };
 
     const onEncounterAdvance = (advance: EncounterAdvance) => {
@@ -162,6 +175,8 @@ async function boot(): Promise<void> {
         newGame: newGame ? newGame.snapshot() : null,
         encounter: encounter ? encounter.snapshot() : null,
         world: worldScreen ? worldScreen.snapshot() : null,
+        gameOver: gameOverScreen ? gameOverScreen.snapshot() : null,
+        gameOverPending: engine?.gameOver ? JSON.parse(JSON.stringify(engine.gameOver)) : null,
         history: engine ? { visited: [...engine.visited], transitions: [...engine.transitions] } : null,
     });
 
@@ -580,6 +595,39 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionPlayerDeath: (rolls: number[] = [],
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionPlayerDeath(rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugGameOverState: () => gameOverScreen?.snapshot() ?? (engine?.gameOver ? JSON.parse(JSON.stringify(engine.gameOver)) : null),
+        debugGameOverAftermath: () => {
+            if (!engine) return null;
+            const w = engine.world;
+            return {
+                alive: engine.alive,
+                deathReason: engine.deathReason,
+                gameStats: engine.gameStats ? JSON.parse(JSON.stringify(engine.gameStats)) : null,
+                gameOver: engine.gameOver ? JSON.parse(JSON.stringify(engine.gameOver)) : null,
+                battlePresent: w ? w.battle !== null : null,
+                battleEntry: w?.battleEntry ? JSON.parse(JSON.stringify(w.battleEntry)) : null,
+                blocked: w?.blocked ? JSON.parse(JSON.stringify(w.blocked)) : null,
+                creatures: w ? w.ai.creatures.map((c) => ({
+                    id: c.id, col: c.col, row: c.row, conditions: [...c.conditions],
+                    blood: c.vitals.blood, wounds: c.wounds,
+                })) : [],
+                conditions: [...engine.conditions.entries()].filter(([, n]) => n > 0)
+                    .map(([id]) => id).sort((a, b) => a - b),
+                date: { ...engine.date },
+                turns: w?.turns ?? null,
+                movesLeft: w?.movesLeft ?? null,
+                inventory: engine.inv.snapshot(),
+                wounds: engine.wounds.snapshot(),
+                battleLastPlayerDeath: w?.battleLastPlayerDeath
+                    ? JSON.parse(JSON.stringify(w.battleLastPlayerDeath)) : null,
+            };
+        },
         debugBattleSetRange: (creatureId: number, range: number) => {
             const battle = engine?.world?.battle;
             if (!battle || !Number.isInteger(range) || range < 0) return false;
@@ -891,6 +939,10 @@ async function boot(): Promise<void> {
                 canvas.dataset.event = String(info.encounterId ?? '');
                 canvas.dataset.target = String((info.resolved as { targetId?: number })?.targetId ?? '');
             } else if (phase === 'world' && worldScreen) {
+                if (engine?.gameOver?.active) {
+                    openGameOver();
+                    return;
+                }
                 worldScreen.sync();
                 const info = worldScreen.snapshot() as {
                     player?: { hex?: { x: number; y: number }; ap?: { left: number; total: number } };

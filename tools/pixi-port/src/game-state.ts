@@ -13,7 +13,7 @@ import {
 } from './game-data';
 import type { SkillSelection } from './new-game';
 import { WorldSession, type MoveResult } from './world-session';
-import { computePlayerStats, hexDistance, type WorldHost, type WorldMessage } from './world-core';
+import { computePlayerStats, hexDistance, type PlayerGameOverState, type PlayerGameStats, type SaveDeleteResult, type WorldHost, type WorldMessage } from './world-core';
 import { GUIFIT_CAN_SOCKET, GUIFIT_CAN_SOCKET_SWAP, INV_SLOT_ORDER, InventorySystem, type ItemInstance, type InventoryHost } from './inventory';
 import { WOUND_SLOT_IDS, WoundSystem } from './wounds';
 import { generateTreasureLoot, applyToolWearAndDischarge, chargeSupplyForInstance, dischargeInstance, isChargedProfiles, spawnFullItem } from './loot';
@@ -21,6 +21,8 @@ import { CampService, type CampHost, type CampHexRef } from './camps';
 import type { HexTile } from './world-core';
 import { CraftSession, type CraftHost } from './crafting';
 import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, type UseOutcome, type DressOutcome } from './medical';
+
+export const SAVE_GAME_KEY = 'nsSGv1';
 
 export type PoolEntry = {
     key: string;
@@ -84,6 +86,9 @@ export class EncounterEngine {
     knownRecipeIds: number[] = [];
     craftSession: CraftSession | null = null;
     deathReason = '';
+    startDate = { year: 2064, month: 9, day: 14, hour: 6 };
+    gameStats: PlayerGameStats | null = null;
+    gameOver: PlayerGameOverState | null = null;
     private readonly unmodeledFieldsNoted = new Set<string>();
     readonly revealedHexes = new Set<string>();
     readonly mapLabels = new Map<string, string>();
@@ -235,6 +240,7 @@ export class EncounterEngine {
             day: num('nStartDateDay', 14),
             hour: num('nStartDateHour', 6),
         };
+        this.startDate = { ...this.date };
         // Creature 23 base conditions + selected skill/flaw aPossessConditions.
         const { added, removed } = initialConditionIds(this.data, this.skills, this.traits);
         for (const id of added) this.addCondition(id);
@@ -386,10 +392,51 @@ export class EncounterEngine {
         if (!this.alive) return;
         this.alive = false;
         this.deathReason = reason;
-        this.message(`你 死亡（${reason}）。原版 KillCreature/CheckPlayerDeath 触发；EndGame 结算画面未移植，后续操作已安全停止。`, 0xff5d37);
-        const msg = `玩家死亡已发生(${reason})：EndGame 死亡结算未移植，已安全阻断世界移动/回合/搜寻/医疗`;
+        this.message(`你 死亡（${reason}）。原版 KillCreature/CheckPlayerDeath 触发；需通过显式玩家死亡事务完成 EndGame/GameOver 结算，结算前已安全阻断世界移动/回合/搜寻/医疗。`, 0xff5d37);
+        const msg = `玩家死亡已发生(${reason})：EndGame/GameOver 需通过显式玩家死亡事务结算；结算前已安全阻断世界移动/回合/搜寻/医疗`;
         this.noteUnsupported(msg);
         if (this.world) this.noteWorldUnsupported(msg);
+    }
+
+    // DataHandler.DeleteSave (m_strSaveGameBind = "nsSGv1"): erase only when
+    // the bound save data contains objSG; storage errors propagate so the death
+    // transaction can roll back instead of silently losing the save.
+    readSaveGameRaw(): string | null {
+        try {
+            return localStorage.getItem(SAVE_GAME_KEY);
+        } catch (error) {
+            throw Error('读取存档失败: ' + (error instanceof Error ? error.message : String(error)));
+        }
+    }
+
+    restoreSaveGameRaw(raw: string | null): void {
+        try {
+            if (raw == null) localStorage.removeItem(SAVE_GAME_KEY);
+            else localStorage.setItem(SAVE_GAME_KEY, raw);
+        } catch {
+            // Rollback is best-effort only if storage itself is unavailable.
+        }
+    }
+
+    deleteSaveGame(): SaveDeleteResult {
+        const raw = this.readSaveGameRaw();
+        if (raw == null) return { key: SAVE_GAME_KEY, existed: false, deleted: false };
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            return { key: SAVE_GAME_KEY, existed: true, deleted: false };
+        }
+        const objSG = parsed && typeof parsed === 'object'
+            ? (parsed as { objSG?: unknown }).objSG
+            : undefined;
+        if (objSG == null) return { key: SAVE_GAME_KEY, existed: true, deleted: false };
+        try {
+            localStorage.removeItem(SAVE_GAME_KEY);
+        } catch (error) {
+            throw Error('删除存档失败: ' + (error instanceof Error ? error.message : String(error)));
+        }
+        return { key: SAVE_GAME_KEY, existed: true, deleted: true };
     }
 
     private applyWoundItemEquipConditions(slotIndex: number, item: ItemInstance, add: boolean): void {
@@ -843,6 +890,9 @@ export class EncounterEngine {
             morale: this.morale,
             alive: this.alive,
             deathReason: this.deathReason,
+            startDate: { ...this.startDate },
+            gameStats: this.gameStats ? JSON.parse(JSON.stringify(this.gameStats)) : null,
+            gameOver: this.gameOver ? JSON.parse(JSON.stringify(this.gameOver)) : null,
             messages: [...this.messages],
             unsupported: [...this.unsupported],
             unsupportedWorld: [...this.unsupportedWorld],
@@ -865,6 +915,9 @@ export class EncounterEngine {
         this.morale = s.morale;
         this.alive = s.alive;
         this.deathReason = s.deathReason;
+        if (s.startDate) Object.assign(this.startDate, s.startDate);
+        this.gameStats = s.gameStats ? JSON.parse(JSON.stringify(s.gameStats)) : null;
+        this.gameOver = s.gameOver ? JSON.parse(JSON.stringify(s.gameOver)) : null;
         this.messages.splice(0, this.messages.length, ...s.messages);
         this.unsupported.splice(0, this.unsupported.length, ...s.unsupported);
         this.unsupportedWorld.splice(0, this.unsupportedWorld.length, ...s.unsupportedWorld);
@@ -1574,6 +1627,9 @@ export class EncounterEngine {
             vitalsBase: { ...this.vitalsBase },
             alive: this.alive,
             deathReason: this.deathReason,
+            startDate: { ...this.startDate },
+            gameStats: this.gameStats ? JSON.parse(JSON.stringify(this.gameStats)) : null,
+            gameOver: this.gameOver ? JSON.parse(JSON.stringify(this.gameOver)) : null,
             immunities: [...this.immunities].sort((a, b) => a - b),
             conditionTimers: [...this.conditionStartMs.entries()].map(([id, start]) => {
                 const d = this.data.conditions.get(id);

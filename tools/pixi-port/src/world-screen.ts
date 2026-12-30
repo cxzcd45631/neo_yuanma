@@ -815,6 +815,12 @@ export class WorldMapScreen {
                 templateId: w.battleLastAIDeath.templateId, corpseId: w.battleLastAIDeath.corpseId,
                 dropCount: w.battleLastAIDeath.drops.length, battleClosed: w.battleLastAIDeath.battleAfter.closed,
                 condition376Added: w.battleLastAIDeath.postCombat.condition376Added } : null,
+            lastPlayerDeath: w.battleLastPlayerDeath ? { playerName: w.battleLastPlayerDeath.playerName,
+                fatalConditions: w.battleLastPlayerDeath.deathState.fatalConditions,
+                deathReason: w.battleLastPlayerDeath.deathState.deathReason,
+                battleClosed: w.battleLastPlayerDeath.battleAfter.closed,
+                gameOverActive: w.battleLastPlayerDeath.gameOver.active,
+                saveDeleted: w.battleLastPlayerDeath.save.deleted } : null,
             conditionApplications,
         }));
     }
@@ -1854,6 +1860,7 @@ export class WorldMapScreen {
             battleLastOrderAudit: w.battleLastOrderAudit ? JSON.parse(JSON.stringify(w.battleLastOrderAudit)) : null,
             battleLastDeathAudit: w.battleLastDeathAudit ? JSON.parse(JSON.stringify(w.battleLastDeathAudit)) : null,
             battleLastAIDeath: w.battleLastAIDeath ? JSON.parse(JSON.stringify(w.battleLastAIDeath)) : null,
+            battleLastPlayerDeath: w.battleLastPlayerDeath ? JSON.parse(JSON.stringify(w.battleLastPlayerDeath)) : null,
             battleLastAISelection: w.battleLastAISelection ? JSON.parse(JSON.stringify(w.battleLastAISelection)) : null,
             battleLastExchangeOrder: w.battleLastExchangeOrder ? JSON.parse(JSON.stringify(w.battleLastExchangeOrder)) : null,
             battleLastResponse: w.battleLastResponse ? JSON.parse(JSON.stringify(w.battleLastResponse)) : null,

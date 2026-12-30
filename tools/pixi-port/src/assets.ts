@@ -53,6 +53,8 @@ const MENU_BASENAMES = [
     'sprHelpCur.png', 'sprHelpL2Click.png', 'sprHelpLClick.png', 'sprHelpPlayer.png',
     'sprHelpRClick.png', 'sprHelpSLClick.png', 'sprHelpSpace.png', 'sprHelpWASD.png',
     'btn_play_dn.png', 'btn_play_off.png', 'btn_play_on.png',
+    // Stage 27: GameOverState uses the x2_ GameOver art and clipboard button.
+    'GameOver.png', 'btn_clipboard_dn.png', 'btn_clipboard_off.png', 'btn_clipboard_on.png',
     'btn_load_dn.png', 'btn_load_off.png', 'btn_load_on.png',
     'btn_esc_exit_dn.png', 'btn_esc_exit.png', 'btn_esc_exit_on.png',
     'btn_credits_dn.png', 'btn_credits_off.png', 'btn_credits_on.png',

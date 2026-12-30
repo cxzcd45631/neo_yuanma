@@ -91,7 +91,7 @@ function prefixLines(stream, prefix, logStream, echo, onText) {
 const options = parseArgs(process.argv.slice(2));
 const weights = JSON.parse(readFileSync(resolve(here, 'weights.json'), 'utf8'));
 const files = discoverFiles(options);
-const expectedTests = options.expectedTests ?? (options.category ? null : 202);
+const expectedTests = options.expectedTests ?? (options.category ? null : 207);
 const workerCount = Math.min(options.workers, files.length);
 const { shards, load } = assignBalanced(files, weights, workerCount);
 const assigned = shards.flat();

@@ -7,8 +7,8 @@
   the existing read-only debug API. It is **not** a replacement for the full
   regression.
 - `npm run test:full:fast` — the equivalent full regression gate. It discovers
-  every `test/*.test.mjs` file (currently 44 files / 202 tests), shards them
-  across 6 workers, and requires all 202 tests to pass with 0 skipped, 0
+  every `test/*.test.mjs` file (currently 45 files / 207 tests), shards them
+  across 6 workers, and requires all 207 tests to pass with 0 skipped, 0
   failed, no duplicate or missing files, and no fixture errors. A mismatch or
   any failure returns a non-zero exit code.
 
@@ -78,6 +78,9 @@ across 26 files in 87.8s).
 After adding the stage-26 AI-death suite, the same gate passed 202/202 tests
 across 44 files in 153.6s (and `npm run test:combat` passed 76/76 tests across
 27 files in 97.6s).
+After adding the stage-27 player-death/GameOver suite, the same gate passed
+207/207 tests across 45 files in 146.2s (and `npm run test:combat` passed 81/81
+tests across 28 files in 85.7s).
 
 ## Test-only fast modes
 
@@ -124,7 +127,7 @@ its original behavior. Worker stdout/stderr is saved to a temporary log director
 
 The full fast runner reports files, workers, tests, passed, failed, skipped,
 total duration, per-worker timings, and per-file timings. It defaults to
-expecting 202 tests; override with `--expected-tests=N` only when intentionally
+expecting 207 tests; override with `--expected-tests=N` only when intentionally
 changing the suite.
 
 ## Categories
@@ -135,7 +138,7 @@ Category commands use the same worker fixture and sharding runner with
 | Command | Coverage |
 |---|---|
 | `npm run test:unit` | `http-security` + 5 pure Node suites (XML/GameData parsing, BattleMove/runtime formulas, CheckAttack/CheckTrip/retreat, combat transaction state machine/RNG rollback, creature equipment mapping/EquipBestWeapon read-only) — 6 files / 27 tests, no browser |
-| `npm run test:combat` | `battle-stage` and all `combat-*` browser suites — 27 files / 76 tests |
+| `npm run test:combat` | `battle-stage` and all `combat-*` browser suites — 28 files / 81 tests |
 | `npm run test:ai` | `creature-ai` — 1 file |
 | `npm run test:world` | `stage2`–`stage9`, `inventory-invariants`, `http-security` |
 | `npm run test:ui` | `stage1`–`stage9` real UI flows |

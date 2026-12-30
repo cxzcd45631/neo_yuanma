@@ -665,6 +665,38 @@ export function textHeight(text: string, width: number, spec?: { font?: string; 
 
 export type WorldMessage = { text: string; color: number; alpha: number };
 
+export type PlayerGameStats = {
+    hoursSurvived: number;
+    morality: number;
+    causeOfDeath: string;
+    log: string;
+    conditions: string;
+    encounterId: number;
+    playerName: string;
+    fatalConditions: number[];
+    fatalDescriptions: string[];
+    fatalDescriptionText: string;
+    displayGameOverConditions: number[];
+    playerImage: 'unresolved';
+};
+
+export type PlayerGameOverState = {
+    active: true;
+    stats: PlayerGameStats;
+    statsText: string;
+    logText: string;
+    conditionsText: string;
+    clipboardText: string;
+    floatyText: string;
+    saveKey: string;
+    saveExisted: boolean;
+    saveDeleted: boolean;
+    battleClosed: boolean;
+    playerAlive: false;
+};
+
+export type SaveDeleteResult = { key: string; existed: boolean; deleted: boolean };
+
 export type WorldHost = {
     data: GameData;
     conditions: Map<number, number>;
@@ -676,6 +708,13 @@ export type WorldHost = {
     vitals: { blood: number; immune: number; pain: number; coreTemp: number; foodDebt: number; waterDebt: number; sleepDebt: number };
     vitalsBase?: { blood: number; immune: number; pain: number };
     alive?: boolean;
+    deathReason?: string;
+    startDate?: DateParts;
+    gameStats?: PlayerGameStats | null;
+    gameOver?: PlayerGameOverState | null;
+    deleteSaveGame?(): SaveDeleteResult;
+    readSaveGameRaw?(): string | null;
+    restoreSaveGameRaw?(raw: string | null): void;
     morale?: number;
     gameNowMs?(): number;
     onCreatureEndTurnConditions?(hours: number, rng: () => number): void;

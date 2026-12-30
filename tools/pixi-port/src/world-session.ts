@@ -32,7 +32,10 @@ import {
     timeOfDayString,
     type DateParts,
     type HexTile,
+    type PlayerGameOverState,
+    type PlayerGameStats,
     type PlayerStats,
+    type SaveDeleteResult,
     type WeatherState,
     type WorldHost,
     type WorldMessage,
@@ -91,7 +94,9 @@ export type CombatWorldSnapshot = {
     weather: WeatherState | null; timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
     conditions: [number, number][]; conditionStartMs: [number, number][]; vitals: WorldHost['vitals'];
     vitalsBase: { blood: number; immune: number; pain: number } | undefined;
-    alive: boolean; morale: number; money: number; revealedHexes: string[]; mapLabels: [string, string][];
+    alive: boolean; deathReason: string; startDate: DateParts;
+    gameStats: PlayerGameStats | null; gameOver: PlayerGameOverState | null;
+    morale: number; money: number; revealedHexes: string[]; mapLabels: [string, string][];
     teleportTrail: { x: number; y: number }[];
     inv: ReturnType<WorldHost['inv']['captureState']>;
     wounds: ReturnType<WorldHost['wounds']['captureState']>;
@@ -107,6 +112,7 @@ export type CombatWorldSnapshot = {
     battleLastOrderAudit: WorldSession['battleLastOrderAudit'];
     battleLastDeathAudit: WorldSession['battleLastDeathAudit'];
     battleLastAIDeath: WorldSession['battleLastAIDeath'];
+    battleLastPlayerDeath: WorldSession['battleLastPlayerDeath'];
     battleLastAISelection: WorldSession['battleLastAISelection'];
     battleLastExchangeOrder: WorldSession['battleLastExchangeOrder'];
     battleLastResponse: WorldSession['battleLastResponse'];
@@ -531,6 +537,85 @@ export type BattleAIDeathSettlement = {
     rngCursor: number;
 };
 
+export type BattlePlayerDeathStep = {
+    step: 'alive-setter' | 'player-killcreature' | 'creature-killcreature' | 'remove-battle' |
+        'post-death-conditions' | 'update-player' | 'check-player-death' | 'end-game' |
+        'log-stats' | 'delete-save' | 'game-over' | 'update-world';
+    as3: string;
+    ok: true;
+    detail: string;
+    state: Record<string, unknown>;
+};
+
+export type BattlePlayerDeathSettlement = {
+    playerName: string;
+    deathState: {
+        aliveBefore: boolean;
+        alive: false;
+        deathReason: string;
+        fatalConditions: number[];
+        fatalDescriptions: string[];
+        fatalDescriptionText: string;
+        blood: number;
+        bloodNonPositive: boolean;
+        conditionsBefore: number[];
+        conditionsAfter: number[];
+        removedFromBattle: boolean;
+        removedFromHex: true;
+        socketedTransferred: number;
+    };
+    steps: BattlePlayerDeathStep[];
+    battleBefore: {
+        present: boolean;
+        combatants: string[];
+        pairCount: number;
+        roundsResolved: number;
+        aiId: string | null;
+        aiConditionsBefore: number[];
+    };
+    battleAfter: { closed: true; combatants: string[]; pairCount: number };
+    aiCleanup: {
+        aiId: string;
+        condition376Added: boolean;
+        removedPostCombat: number[];
+        removed506: boolean;
+        conditionsAfter: number[];
+    } | null;
+    postCombat: {
+        conditionQueueModeled: false;
+        killQueueModeled: false;
+        fatalConditionsPreserved: number[];
+        removedConditions: number[];
+    };
+    gameStats: PlayerGameStats;
+    gameOver: PlayerGameOverState;
+    save: {
+        key: string;
+        rawBeforePresent: boolean;
+        existedBefore: boolean;
+        deleted: boolean;
+    };
+    messages: { text: string; color?: number }[];
+    rolls: number[];
+    rollsSupplied: number[];
+    draws: number;
+    rngCursor: number;
+};
+
+type PlayerDeathPreflightData = {
+    playerName: string;
+    fatalConditions: number[];
+    fatalDescriptions: string[];
+    fatalDescriptionText: string;
+    blood: number;
+    bloodNonPositive: boolean;
+    conditionsBefore: number[];
+    battleBefore: BattlePlayerDeathSettlement['battleBefore'];
+    aiCreatureId: number | null;
+    saveRawBefore: string | null;
+    saveExistedBefore: boolean;
+};
+
 type AIDeathPreflightData = {
     creatureId: number;
     templateId: number;
@@ -598,6 +683,7 @@ export class WorldSession {
     battleLastOrderAudit: BattleOrderAudit | null = null;
     battleLastDeathAudit: CombatDeathAudit | null = null;
     battleLastAIDeath: BattleAIDeathSettlement | null = null;
+    battleLastPlayerDeath: BattlePlayerDeathSettlement | null = null;
     battleLastAISelection: AISelectionResult | null = null;
     battleLastExchangeOrder: BattleExchangeResult | null = null;
     battleLastResponse: BattleLastResponse | null = null;
@@ -971,7 +1057,11 @@ export class WorldSession {
             conditionStartMs: this.host.conditionStartMs ? [...this.host.conditionStartMs.entries()] : [],
             vitals: { ...this.host.vitals },
             vitalsBase: this.host.vitalsBase ? { ...this.host.vitalsBase } : undefined,
-            alive: this.host.alive !== false, morale: this.host.morale ?? 0, money: this.host.money,
+            alive: this.host.alive !== false, deathReason: this.host.deathReason ?? '',
+            startDate: { ...(this.host.startDate ?? this.host.date) },
+            gameStats: clone(this.host.gameStats ?? null),
+            gameOver: clone(this.host.gameOver ?? null),
+            morale: this.host.morale ?? 0, money: this.host.money,
             revealedHexes: [...this.host.revealedHexes],
             mapLabels: [...this.host.mapLabels.entries()],
             teleportTrail: this.host.teleportTrail.map((p) => ({ ...p })),
@@ -988,6 +1078,7 @@ export class WorldSession {
             battleLastOrderAudit: clone(this.battleLastOrderAudit),
             battleLastDeathAudit: clone(this.battleLastDeathAudit),
             battleLastAIDeath: clone(this.battleLastAIDeath),
+            battleLastPlayerDeath: clone(this.battleLastPlayerDeath),
             battleLastAISelection: clone(this.battleLastAISelection),
             battleLastExchangeOrder: clone(this.battleLastExchangeOrder),
             battleLastResponse: clone(this.battleLastResponse),
@@ -1021,6 +1112,10 @@ export class WorldSession {
         Object.assign(this.host.vitals, snap.vitals);
         if (this.host.vitalsBase && snap.vitalsBase) Object.assign(this.host.vitalsBase, snap.vitalsBase);
         this.host.alive = snap.alive;
+        this.host.deathReason = snap.deathReason;
+        if (this.host.startDate) Object.assign(this.host.startDate, snap.startDate);
+        this.host.gameStats = clone(snap.gameStats);
+        this.host.gameOver = clone(snap.gameOver);
         if (this.host.morale !== undefined) this.host.morale = snap.morale;
         this.host.money = snap.money;
         this.host.revealedHexes.clear();
@@ -1049,6 +1144,7 @@ export class WorldSession {
         this.battleLastOrderAudit = clone(snap.battleLastOrderAudit);
         this.battleLastDeathAudit = clone(snap.battleLastDeathAudit);
         this.battleLastAIDeath = clone(snap.battleLastAIDeath);
+        this.battleLastPlayerDeath = clone(snap.battleLastPlayerDeath);
         this.battleLastAISelection = clone(snap.battleLastAISelection);
         this.battleLastExchangeOrder = clone(snap.battleLastExchangeOrder);
         this.battleLastResponse = clone(snap.battleLastResponse);
@@ -3568,6 +3664,534 @@ export class WorldSession {
                 coreUnchanged: this.combatCoreFingerprint() === coreBefore,
             }),
             commitReason: '提交阶段二十六单一 AI 死亡最小闭环：按 AS3 顺序设置死亡状态→从 Battle/CreatureWorld 移除→生成 nCorpseID 尸体 treasure→DropItem 放置地面/营地→容量检查→清理玩家 376/战后条件并关闭战场→更新世界；任一步失败完整回滚',
+        });
+        if (!options.suppressRecord) this.recordCombatTransaction(result.record);
+        if (result.record.status === 'committed' && result.value?.settlement) {
+            for (const msg of result.value.settlement.messages)
+                this.emit(msg.text, msg.color ?? COLORS.default);
+        }
+        return {
+            record: result.record,
+            settlement: result.record.status === 'committed' ? result.value?.settlement ?? null : null,
+            rngCursor: result.rngCursor,
+        };
+    }
+
+    private saveHasObjSg(raw: string | null): boolean {
+        if (raw == null) return false;
+        try {
+            const parsed = JSON.parse(raw) as { objSG?: unknown } | null;
+            return !!(parsed && typeof parsed === 'object' && parsed.objSG != null);
+        } catch {
+            return false;
+        }
+    }
+
+    private playerDeathPreflight(): { ok: true; value: PlayerDeathPreflightData } |
+        { ok: false; reason: string; detail?: Record<string, unknown> } {
+        const host = this.host;
+        const data = host.data;
+        if (host.gameStats || host.gameOver) {
+            return { ok: false, reason: 'GameOver 已结算，不能重复进入玩家死亡结算' };
+        }
+        const active = [...host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+        const unknown = active.find((id) => !data.conditions.has(id));
+        if (unknown != null) {
+            return { ok: false, reason: `玩家存在未定义条件 ${unknown}，不能进入 GameOver` };
+        }
+        const conditionsBefore = [...active].sort((a, b) => a - b);
+        const fatalConditions = conditionsBefore.filter((id) => data.conditions.get(id)?.fatal);
+        const fatalDescriptions = fatalConditions
+            .map((id) => (data.conditions.get(id)?.desc ?? '').replace(/<us>/gi, this.playerName));
+        const fatalDescriptionText = fatalDescriptions.join('\n');
+        const blood = host.vitals.blood;
+        const bloodNonPositive = !(blood > 0);
+        if (fatalConditions.length === 0 && !bloodNonPositive) {
+            return { ok: false, reason: '玩家未处于致命条件或生命体征归零状态，不能进入 GameOver' };
+        }
+        const battle = this.battle;
+        let battleBefore: BattlePlayerDeathSettlement['battleBefore'];
+        let aiCreatureId: number | null = null;
+        if (battle) {
+            if (battle.combatants.length !== 2 || battle.pairs.length !== 2) {
+                return { ok: false, reason: '阶段二十七仅支持单玩家单 AI 的玩家死亡结算' };
+            }
+            const playerActor = battle.combatants.find((a) => a.id === 'player');
+            const aiActor = battle.combatants.find((a) => a.id.startsWith('ai:'));
+            if (!playerActor || !aiActor || aiActor.creatureId == null) {
+                return { ok: false, reason: '玩家死亡结算的战斗者配对未解析' };
+            }
+            if (this.currentHex.col !== battle.tile.x || this.currentHex.row !== battle.tile.y) {
+                return { ok: false, reason: '战场地块与当前地块不一致' };
+            }
+            const c = this.ai.creatures.find((v) => `ai:${v.id}` === aiActor.id);
+            if (!c || c.id !== aiActor.creatureId) {
+                return { ok: false, reason: '目标不是真实同格 AI 生物' };
+            }
+            const unknownAi = c.conditions.find((id) => !data.conditions.has(id));
+            if (unknownAi != null) {
+                return { ok: false, reason: `AI 存在未定义条件 ${unknownAi}，不能结算玩家死亡` };
+            }
+            const aiFatal = c.conditions.filter((id) => data.conditions.get(id)?.fatal);
+            if (aiFatal.length > 0 || !(c.vitals.blood > 0)) {
+                return { ok: false, reason: 'AI 同时处于死亡状态，多死亡顺序尚未实现' };
+            }
+            battleBefore = {
+                present: true,
+                combatants: battle.combatants.map((a) => a.id),
+                pairCount: battle.pairs.length,
+                roundsResolved: battle.roundsResolved,
+                aiId: aiActor.id,
+                aiConditionsBefore: [...c.conditions],
+            };
+            aiCreatureId = c.id;
+        } else {
+            battleBefore = { present: false, combatants: [], pairCount: 0, roundsResolved: 0, aiId: null, aiConditionsBefore: [] };
+        }
+        const pendingBad = this.pendingEncounters.find((id) => id !== 236);
+        if (pendingBad != null) {
+            return { ok: false, reason: `存在未实现遭遇 ${pendingBad}，阶段二十七不能结算玩家死亡` };
+        }
+        const queueBad = this.combatEncounterQueue.find((id) => id !== 236);
+        if (queueBad != null) {
+            return { ok: false, reason: `战斗遭遇队列包含未实现遭遇 ${queueBad}，阶段二十七不能结算玩家死亡` };
+        }
+        let saveRawBefore: string | null = null;
+        if (host.readSaveGameRaw) {
+            try {
+                saveRawBefore = host.readSaveGameRaw();
+            } catch (error) {
+                return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+            }
+        }
+        const saveExistedBefore = this.saveHasObjSg(saveRawBefore);
+        const deathReason = (host.alive === false && host.deathReason)
+            ? host.deathReason
+            : (fatalDescriptionText || '生命体征归零');
+        void deathReason;
+        return { ok: true, value: {
+            playerName: this.playerName,
+            fatalConditions,
+            fatalDescriptions,
+            fatalDescriptionText,
+            blood,
+            bloodNonPositive,
+            conditionsBefore,
+            battleBefore,
+            aiCreatureId,
+            saveRawBefore,
+            saveExistedBefore,
+        } };
+    }
+
+    private applyPlayerDeathSettlement(value: PlayerDeathPreflightData,
+        rollsSupplied: number[], saveDeleteFault: boolean): BattlePlayerDeathSettlement {
+        const host = this.host;
+        const data = host.data;
+        const steps: BattlePlayerDeathStep[] = [];
+        const aliveBefore = host.alive !== false;
+        const deathReason = (host.alive === false && host.deathReason)
+            ? host.deathReason
+            : (value.fatalDescriptionText || '生命体征归零');
+        host.alive = false;
+        host.deathReason = deathReason;
+        steps.push({
+            step: 'alive-setter', as3: 'src/Creature.as:2279', ok: true,
+            detail: 'Creature.Alive setter：致命条件/血归零触发 Alive=false；有战场时立即 KillCreature，否则标记 killQueue。',
+            state: { aliveBefore, alive: false, deathReason, fatalConditions: value.fatalConditions, blood: value.blood },
+        });
+        steps.push({
+            step: 'player-killcreature', as3: 'src/Player.as:147', ok: true,
+            detail: 'Player.KillCreature：置 m_bCondQueue=true，调用 Creature.KillCreature 后再调用 PlayState.UpdatePlayer；端口显式记录条件队列语义。',
+            state: { conditionQueueModeled: false, fatalConditions: value.fatalConditions },
+        });
+        steps.push({
+            step: 'creature-killcreature', as3: 'src/Creature.as:761', ok: true,
+            detail: 'Creature.KillCreature：m_bAlive=false/m_bKillQueue=false/visible=false，从 Battle 与 hex 移除；玩家当前 hex GroundObject 与原版当前 hex 相同，ground/camp 槽位不转交。',
+            state: { alive: false, removedFromHex: true, socketedTransferred: 0,
+                conditions: [...value.conditionsBefore], wounds: host.wounds.snapshot().length },
+        });
+        const battleBefore = value.battleBefore;
+        let aiCleanup: BattlePlayerDeathSettlement['aiCleanup'] = null;
+        const battle = this.battle;
+        if (battle) {
+            const playerIndex = battle.combatants.findIndex((a) => a.id === 'player');
+            if (playerIndex < 0) throw Error('玩家不在 Battle 战斗者列表');
+            battle.combatants.splice(playerIndex, 1);
+            const keptPairs = battle.pairs.filter((p) => p.us !== 'player' && p.them !== 'player');
+            battle.pairs.splice(0, battle.pairs.length, ...keptPairs);
+            if (value.battleBefore.aiId) {
+                const c = this.ai.creatures.find((v) => `ai:${v.id}` === value.battleBefore.aiId);
+                if (!c) throw Error('战场 AI 不在 CreatureWorld 列表');
+                const aiActor = battle.combatants.find((a) => a.id === value.battleBefore.aiId);
+                if (aiActor) {
+                    aiActor.exitBattle = 0;
+                    aiActor.moveId = null;
+                    aiActor.targetId = null;
+                    aiActor.moveLastId = null;
+                    aiActor.targetLastId = null;
+                }
+                let condition376Added = false;
+                if (!c.conditions.includes(376)) {
+                    c.conditions.push(376);
+                    condition376Added = true;
+                }
+                const postCombatIds = [...data.conditions.values()]
+                    .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
+                const removedPostCombat: number[] = [];
+                for (const cid of postCombatIds) {
+                    let guard = 0;
+                    while (c.conditions.includes(cid) && guard++ < 16) {
+                        c.conditions.splice(c.conditions.indexOf(cid), 1);
+                        removedPostCombat.push(cid);
+                        if (c.conditionStartMs) delete (c.conditionStartMs as Record<number, number>)[cid];
+                    }
+                }
+                let removed506 = false;
+                let guard506 = 0;
+                while (c.conditions.includes(506) && guard506++ < 16) {
+                    c.conditions.splice(c.conditions.indexOf(506), 1);
+                    removed506 = true;
+                    if (c.conditionStartMs) delete (c.conditionStartMs as Record<number, number>)[506];
+                }
+                aiCleanup = {
+                    aiId: `ai:${c.id}`,
+                    condition376Added,
+                    removedPostCombat,
+                    removed506,
+                    conditionsAfter: [...c.conditions],
+                };
+            }
+            battle.combatants.splice(0);
+            battle.pairs.splice(0);
+            this.battle = null;
+            if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
+            this.battleEntry = null;
+        }
+        steps.push({
+            step: 'remove-battle', as3: 'src/Battle.as:77,200,322; src/Creature.as:1628', ok: true,
+            detail: battle
+                ? 'Battle.RemoveCreature/ProcessRemoveQueue/CloseBattle：移除玩家战斗者与配对，剩余 AI 执行 ExitBattle=0（376、移除 bRemovePostCombat/506、清空动作），清空战场与战斗阻断。'
+                : '无战场：跳过 Battle.RemoveCreature/CloseBattle，仅保留世界状态清理。',
+            state: { battleBefore, aiCleanup, battleAfter: { closed: true, combatants: [], pairCount: 0 } },
+        });
+        const conditionsBeforeEndTurn = [...host.conditions].filter(([, n]) => n > 0).map(([id]) => id).sort((a, b) => a - b);
+        this.playerEndTurn(0, this.weather, () => 0);
+        const conditionsAfter = [...host.conditions].filter(([, n]) => n > 0).map(([id]) => id).sort((a, b) => a - b);
+        const removedConditions = conditionsBeforeEndTurn.filter((id) => !conditionsAfter.includes(id));
+        const fatalPreserved = value.fatalConditions.filter((id) => conditionsAfter.includes(id));
+        if (fatalPreserved.length !== value.fatalConditions.length) {
+            throw Error('玩家死亡清理移除了致命条件');
+        }
+        steps.push({
+            step: 'post-death-conditions', as3: 'src/Creature.as:1259,1142; src/Creature.as:1062', ok: true,
+            detail: 'ProcessConditionQueue 在 Alive==false 时直接返回；EndTurn(0) 执行 UpdateStatus 与无战场 143 清理，致命条件保留。',
+            state: { conditionQueueModeled: false, killQueueModeled: false,
+                conditionsBefore: conditionsBeforeEndTurn, conditionsAfter,
+                removedConditions, fatalConditionsPreserved: fatalPreserved },
+        });
+        steps.push({
+            step: 'update-player', as3: 'src/PlayState.as:1366', ok: true,
+            detail: 'PlayState.UpdatePlayer：EndTurn(0, weather) → UpdatePlayerUI → CheckPlayerDeath；不推进日期/回合/AP。',
+            state: { alive: host.alive, deathReason: host.deathReason, conditionsAfter,
+                date: { ...host.date }, turns: this.turns, movesLeft: this.movesLeft },
+        });
+        steps.push({
+            step: 'check-player-death', as3: 'src/PlayState.as:1373', ok: true,
+            detail: 'CheckPlayerDeath：!Alive && !bFading 时置 bFading=true 并 FlxG.fade(..., EndGame)；端口立即进入 EndGame 结算。',
+            state: { alive: host.alive, bFading: true, fadeCallback: 'EndGame' },
+        });
+        const nowMs = host.gameNowMs ? host.gameNowMs() : (() => {
+            const d = host.date;
+            return Date.UTC(d.year, d.month - 1, d.day, Math.floor(d.hour)) + (d.hour - Math.floor(d.hour)) * 3600000;
+        })();
+        const start = host.startDate ?? host.date;
+        const startMs = Date.UTC(start.year, start.month - 1, start.day, Math.floor(start.hour))
+            + (start.hour - Math.floor(start.hour)) * 3600000;
+        const hoursSurvived = (nowMs - startMs) / 3600000;
+        const displayGameOverConditions: number[] = [];
+        let conditionsText = '';
+        for (const [id, count] of host.conditions) {
+            if (count <= 0) continue;
+            const def = data.conditions.get(id);
+            if (!def || !def.displayGameOver) continue;
+            displayGameOverConditions.push(id);
+            conditionsText += def.desc.replace(/<us>/gi, this.playerName) + '\n';
+        }
+        const logText = host.messages.map((m) => m.text + '\n').join('');
+        const causeOfDeath = value.fatalDescriptionText + '\n\n最后行动:';
+        const gameStats: PlayerGameStats = {
+            hoursSurvived,
+            morality: host.morale ?? 0,
+            causeOfDeath,
+            log: logText,
+            conditions: conditionsText,
+            encounterId: 0,
+            playerName: this.playerName,
+            fatalConditions: [...value.fatalConditions],
+            fatalDescriptions: [...value.fatalDescriptions],
+            fatalDescriptionText: value.fatalDescriptionText,
+            displayGameOverConditions,
+            playerImage: 'unresolved',
+        };
+        steps.push({
+            step: 'end-game', as3: 'src/PlayState.as:1302', ok: true,
+            detail: 'PlayState.EndGame：m_objGameStats 为空时创建 GameStats、调用 LogPlayerStats、清空并写入 FlxG.scores；!Alive 时收集致命条件描述、DeleteSave、MessageFloaty 并 switchState(GameOverState)。',
+            state: { gameStatsCreated: true, scores: 1, fatalDescriptionText: value.fatalDescriptionText,
+                fatalConditions: value.fatalConditions },
+        });
+        host.gameStats = gameStats;
+        steps.push({
+            step: 'log-stats', as3: 'src/PlayState.as:1340', ok: true,
+            detail: 'PlayState.LogPlayerStats：记录存活小时、道德、displayGameOver 条件文本、死因与消息尾部；角色图像 GetCreatureImage 未渲染，记录 unresolved。',
+            state: { hoursSurvived, morality: gameStats.morality, causeOfDeath,
+                conditionsTextLength: conditionsText.length, logTextLength: logText.length,
+                displayGameOverConditions, playerImage: gameStats.playerImage },
+        });
+        let saveResult: SaveDeleteResult = { key: 'nsSGv1', existed: value.saveExistedBefore, deleted: false };
+        if (saveDeleteFault) {
+            throw Error('删除存档失败（故障注入）');
+        }
+        if (host.deleteSaveGame) saveResult = host.deleteSaveGame();
+        steps.push({
+            step: 'delete-save', as3: 'src/PlayState.as:1329; src/DataHandler.as:3265', ok: true,
+            detail: 'DataHandler.DeleteSave：仅当 nsSGv1 绑定数据存在 objSG 时 erase/destroy；存储错误抛出让事务完整回滚。',
+            state: { ...saveResult, rawBeforePresent: value.saveRawBefore != null,
+                existedBefore: value.saveExistedBefore },
+        });
+        const days = Math.floor(hoursSurvived / 24);
+        const remainder = hoursSurvived % 24;
+        let statsText = '生存时间: ';
+        if (days > 0) statsText += days + ' 天, ';
+        statsText += remainder.toFixed(2) + ' 小时.\n';
+        statsText += gameStats.causeOfDeath;
+        const clipboardText = statsText + '\n\n' + gameStats.log + '\n\n' + gameStats.conditions;
+        const gameOver: PlayerGameOverState = {
+            active: true,
+            stats: gameStats,
+            statsText,
+            logText: gameStats.log,
+            conditionsText: gameStats.conditions,
+            clipboardText,
+            floatyText: value.fatalDescriptionText,
+            saveKey: saveResult.key,
+            saveExisted: value.saveExistedBefore,
+            saveDeleted: saveResult.deleted,
+            battleClosed: true,
+            playerAlive: false,
+        };
+        host.gameOver = gameOver;
+        steps.push({
+            step: 'game-over', as3: 'src/GameOverState.as:35', ok: true,
+            detail: 'GameOverState.create：读取 FlxG.scores[0] 生成生存时间/死因、日志尾部、displayGameOver 条件文本与复制内容；PlayAgain 返回 MenuState，CopyClipboard 写入 stats+log+conditions。',
+            state: { statsText, logTextLength: gameOver.logText.length,
+                conditionsTextLength: gameOver.conditionsText.length, clipboardLength: clipboardText.length,
+                saveDeleted: saveResult.deleted, battleClosed: true },
+        });
+        const settlement: BattlePlayerDeathSettlement = {
+            playerName: this.playerName,
+            deathState: {
+                aliveBefore,
+                alive: false,
+                deathReason,
+                fatalConditions: [...value.fatalConditions],
+                fatalDescriptions: [...value.fatalDescriptions],
+                fatalDescriptionText: value.fatalDescriptionText,
+                blood: value.blood,
+                bloodNonPositive: value.bloodNonPositive,
+                conditionsBefore: [...value.conditionsBefore],
+                conditionsAfter,
+                removedFromBattle: value.battleBefore.present,
+                removedFromHex: true,
+                socketedTransferred: 0,
+            },
+            steps,
+            battleBefore: { ...battleBefore, combatants: [...battleBefore.combatants],
+                aiConditionsBefore: [...battleBefore.aiConditionsBefore] },
+            battleAfter: { closed: true, combatants: [], pairCount: 0 },
+            aiCleanup,
+            postCombat: {
+                conditionQueueModeled: false,
+                killQueueModeled: false,
+                fatalConditionsPreserved: fatalPreserved,
+                removedConditions,
+            },
+            gameStats,
+            gameOver,
+            save: {
+                key: saveResult.key,
+                rawBeforePresent: value.saveRawBefore != null,
+                existedBefore: value.saveExistedBefore,
+                deleted: saveResult.deleted,
+            },
+            messages: [{ text: value.fatalDescriptionText || `${this.playerName} 死亡。`, color: COLORS.bad }],
+            rolls: [],
+            rollsSupplied: [...rollsSupplied],
+            draws: 0,
+            rngCursor: 0,
+        };
+        steps.push({
+            step: 'update-world', as3: 'src/PlayState.as:1302,1373; src/Battle.as:322', ok: true,
+            detail: '世界状态更新：玩家死亡且 GameOver 激活，战场关闭、AI 保留在地图并完成 ExitBattle 清理；日期/回合/AP/玩家伤口与库存不变。',
+            state: { alive: host.alive, gameOverActive: true, battlePresent: this.battle !== null,
+                creatureCount: this.ai.creatures.length, saveDeleted: saveResult.deleted },
+        });
+        this.battleLastPlayerDeath = settlement;
+        return settlement;
+    }
+
+    runCombatTransactionPlayerDeath(rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail'; suppressRecord?: boolean } = {}): {
+            record: CombatTransactionRecord; settlement: BattlePlayerDeathSettlement | null; rngCursor: number;
+        } {
+        type PlayerDeathValue = { pre: PlayerDeathPreflightData | null; settlement: BattlePlayerDeathSettlement | null };
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const coreBefore = this.combatCoreFingerprint();
+        const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
+        const txLogBefore = this.combatTransactions.length;
+        const dateBefore = JSON.stringify(this.host.date);
+        const turnsBefore = this.turns;
+        const movesLeftBefore = this.movesLeft;
+        const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const inventoryBefore = JSON.stringify(this.host.inv.snapshot());
+        let saveRawBefore: string | null = null;
+        let saveReadable = false;
+        if (this.host.readSaveGameRaw) {
+            try {
+                saveRawBefore = this.host.readSaveGameRaw();
+                saveReadable = true;
+            } catch {
+                saveReadable = false;
+            }
+        }
+        const result = runCombatTransaction<PlayerDeathValue>({
+            kind: 'battle-player-death', action: 'player-death', rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const pre = this.playerDeathPreflight();
+                if (!pre.ok) return pre;
+                return { ok: true, value: { pre: pre.value, settlement: null } };
+            },
+            apply: (value) => {
+                if (!value.pre) throw Error('玩家死亡预检数据缺失');
+                const settlement = this.applyPlayerDeathSettlement(value.pre, rolls, options.fault === 'save-delete-fail');
+                value.settlement = settlement;
+                if (options.fault === 'apply-throw') throw Error('玩家死亡结算 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '玩家死亡结算校验失败';
+                const settlement = value.settlement;
+                if (!settlement) return '玩家死亡未生成结算结果';
+                if (JSON.stringify(this.battleLastPlayerDeath) !== JSON.stringify(settlement)) {
+                    return 'battleLastPlayerDeath 未写入';
+                }
+                if (this.battle !== null) return '玩家死亡后战场未关闭';
+                if (this.battleEntry !== null) return '玩家死亡后 battleEntry 未清除';
+                if (this.blocked && this.blocked.kind === 'combat') return '玩家死亡后战斗阻断未清除';
+                if (this.host.alive !== false) return '玩家死亡后 alive 仍为 true';
+                if (!this.host.deathReason) return '玩家死亡后缺少 deathReason';
+                if (!this.host.gameOver || !this.host.gameOver.active) return 'GameOver 状态未激活';
+                if (JSON.stringify(this.host.gameStats) !== JSON.stringify(settlement.gameStats)) {
+                    return 'GameStats 与结算记录不一致';
+                }
+                if (JSON.stringify(this.host.gameOver) !== JSON.stringify(settlement.gameOver)) {
+                    return 'GameOver 快照与结算记录不一致';
+                }
+                const stepIds = settlement.steps.map((step) => step.step).join(',');
+                if (stepIds !== 'alive-setter,player-killcreature,creature-killcreature,remove-battle,post-death-conditions,update-player,check-player-death,end-game,log-stats,delete-save,game-over,update-world') {
+                    return '玩家死亡步骤顺序不符合 AS3';
+                }
+                if (this.combatTransactions.length !== txLogBefore) return '玩家死亡结算产生重复事务记录';
+                if (settlement.draws !== 0 || settlement.rolls.length !== 0 ||
+                    settlement.rngCursor !== 0 || (rng.snapshot ? rng.snapshot() : 0) !== 0) {
+                    return '玩家死亡不应消耗随机数';
+                }
+                if (JSON.stringify(this.host.date) !== dateBefore) return '玩家死亡结算推进了日期';
+                if (this.turns !== turnsBefore || this.movesLeft !== movesLeftBefore) {
+                    return '玩家死亡结算推进了回合/AP';
+                }
+                if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore) {
+                    return '玩家死亡结算修改了玩家伤口';
+                }
+                if (JSON.stringify(this.host.inv.snapshot()) !== inventoryBefore) {
+                    return '玩家死亡结算修改了玩家库存';
+                }
+                const activeConditions = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).sort((a, b) => a - b);
+                if (JSON.stringify(activeConditions) !== JSON.stringify(settlement.deathState.conditionsAfter)) {
+                    return '玩家死亡后条件与结算记录不一致';
+                }
+                for (const cid of settlement.deathState.fatalConditions) {
+                    if (!this.hasCondition(cid)) return `玩家死亡后致命条件 ${cid} 被移除`;
+                }
+                if (settlement.deathState.alive !== false || !settlement.deathState.removedFromHex) {
+                    return '玩家死亡状态标记不完整';
+                }
+                if (settlement.battleBefore.present) {
+                    if (settlement.battleAfter.combatants.length !== 0 || settlement.battleAfter.pairCount !== 0) {
+                        return '玩家死亡后战场仍残留战斗者或配对';
+                    }
+                    if (!settlement.aiCleanup) return '玩家死亡后缺少 AI 清理记录';
+                    const c = this.ai.creatures.find((v) => `ai:${v.id}` === settlement.aiCleanup!.aiId);
+                    if (!c) return '玩家死亡后 AI 从地图消失';
+                    if (!c.conditions.includes(376)) return '玩家死亡后 AI 缺少条件 376';
+                    if (c.conditions.includes(506)) return '玩家死亡后 AI 未移除 506';
+                    for (const cid of settlement.aiCleanup.removedPostCombat) {
+                        if (c.conditions.includes(cid)) return `玩家死亡后 AI 仍保留战后移除条件 ${cid}`;
+                    }
+                    if (JSON.stringify(c.conditions) !== JSON.stringify(settlement.aiCleanup.conditionsAfter)) {
+                        return '玩家死亡后 AI 条件快照不一致';
+                    }
+                } else if (settlement.aiCleanup !== null) {
+                    return '无战场时不应有 AI 清理记录';
+                }
+                if (settlement.gameStats.hoursSurvived !== settlement.gameStats.hoursSurvived ||
+                    !Number.isFinite(settlement.gameStats.hoursSurvived)) {
+                    return '存活小时无效';
+                }
+                if (settlement.gameStats.conditions !== settlement.gameOver.conditionsText ||
+                    settlement.gameStats.log !== settlement.gameOver.logText) {
+                    return 'GameOver 文本与 GameStats 不一致';
+                }
+                const expectedClipboard = settlement.gameOver.statsText + '\n\n' +
+                    settlement.gameOver.logText + '\n\n' + settlement.gameOver.conditionsText;
+                if (settlement.gameOver.clipboardText !== expectedClipboard) {
+                    return 'GameOver 复制文本不一致';
+                }
+                if (settlement.gameStats.fatalDescriptionText &&
+                    !settlement.gameStats.causeOfDeath.includes(settlement.gameStats.fatalDescriptionText)) {
+                    return 'GameOver 死因未包含致命条件描述';
+                }
+                if (settlement.save.deleted) {
+                    const rawAfter = this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null;
+                    if (rawAfter != null) return '玩家死亡后存档未删除';
+                } else if (saveReadable && settlement.save.rawBeforePresent) {
+                    const rawAfter = this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null;
+                    if (rawAfter !== saveRawBefore) return '玩家死亡未删除存档却修改了存档内容';
+                }
+                if (this.saveHasObjSg(saveRawBefore) && !settlement.save.deleted) {
+                    return '存在可删除存档但玩家死亡未执行 DeleteSave';
+                }
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+                if (saveReadable && this.host.restoreSaveGameRaw) {
+                    this.host.restoreSaveGameRaw(saveRawBefore);
+                }
+            },
+            detail: (value) => ({
+                settlement: value?.settlement ?? null,
+                battleClosed: this.battle === null,
+                gameOverActive: !!this.host.gameOver?.active,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            commitReason: '提交阶段二十七玩家死亡与 GameOver 闭环：Alive setter→Player/Creature.KillCreature→Battle 移除/关闭→EndTurn(0) 条件清理→UpdatePlayer/CheckPlayerDeath→EndGame/LogPlayerStats→DeleteSave→GameOverState；不消耗随机数，任一步失败完整回滚世界与存档',
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
         if (result.record.status === 'committed' && result.value?.settlement) {
