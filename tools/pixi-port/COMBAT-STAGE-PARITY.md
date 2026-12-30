@@ -52,3 +52,9 @@
 - **耐久与顺序字段**：物品条目/叶子/物品攻击模式新增 `durability`（基础耐久、`degradePerUse`、`degradePerHour`、`degradePerEquipHour`、properties、socketLocked）；表条目增加 `groupIndex/entryIndex/orderIndex`，叶子物品增加首次遍历 `orderIndex`，攻击模式增加 XML 顺序 `orderIndex` 与 `attackModeIndex`；`EquipBestWeapon` 预览新增 `priorityRule`、候选 `orderIndex/treasureOrder/tieBreakOrder` 与按伤害/遍历顺序排序的 `orderedCandidates`（不改变原版“实际背包顺序未知”的不确定性声明）。
 - **调试覆盖接口**：`debugCreatureEquipmentWithOverrides` 仅在克隆的 `Map` 上移除指定表/物品/模式/配置，验证缺失分支，不修改真实 `GameData`。
 - **测试**：`test/combat-equipment.test.mjs` 覆盖模板 2 的 `known` 映射、60.1 步枪模式/充能/耐久/顺序字段、`orderedCandidates` 排序，以及表回退 `unknown`、无回退缺表、缺武器、缺攻击模式、缺充能配置的 `unsupported` 与 issue code；确认原数据与世界状态零变更。仍不生成装备实例、不抽随机数、不装备物品。
+
+## 新阶段四：玩家攻击模式就绪校验
+
+- **只读校验器（`src/combat-preflight.ts` `validatePlayerAttackMode`）**：基于真实 `InventorySystem` 实例校验当前/指定攻击模式：XML 模式定义存在、玩家模板 23 基础模式链接、物品模式必须由实际装备槽的 `itemAttacks` 链接（`item-not-equipped`/`mode-not-linked`）、物品/模式/条件引用缺失、`expectedSlots`、攻击后耐久（`UseDegrade` 一次，非近战条件 50 或远程条件 87 未满足时再减一次；`weapon-break-unresolved` 标记 `unknown`）、充能配置逐项核对（`charge-profile-missing`/`charge-item-missing`/`charge-degrade-unresolved`/`insufficient-charges`）、`chargesLeft`/`loaded` 与 `attackerConditions`。输出 `resolution='known'|'unknown'|'unsupported'` 与 `canAttack` 仅表示“就绪审计通过”，不表示命中、消耗或结算。
+- **调试 API**：`debugValidatePlayerAttackMode(modeId?, overrides?)` 仅在克隆 `GameData` 上移除模式/充能配置/充能物品以验证缺失分支，不修改真实数据；调用不消耗随机数、不改世界/背包/伤口/日期。
+- **测试**：`test/combat-player-validation.test.mjs` 覆盖基础模式 `known/canAttack`、装备 60.1 步枪但无 10.0 弹药（`insufficient-charges`、`loaded=false`、`chargesLeft=0`）、装入弹药后就绪、条件 87 改变 `degradeCount`、耐久 0 触发 `weapon-break-unresolved`（`unknown`）、缺充能配置/充能物品/XML 模式（`unsupported`）、卸下步枪后模式缺失，以及覆盖校验前后真实世界零变更。

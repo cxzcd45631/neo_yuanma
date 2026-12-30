@@ -12,7 +12,7 @@ import { EncounterEngine } from './game-state';
 import { createScavengeProbes } from './probes';
 import { buildGameData, type GameData } from './game-data';
 import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect, makeArrayRng } from './creature-world';
-import { sampleWoundLevel } from './combat-preflight';
+import { sampleWoundLevel, validatePlayerAttackMode, playerAttackModes } from './combat-preflight';
 import { attackHitChance, retreatChance, previewAttackCheck, previewTripCheck } from './battle-runtime';
 import { mapCreatureEquipmentReadOnly, previewEquipBestWeaponReadOnly } from './creature-equipment';
 
@@ -481,6 +481,35 @@ async function boot(): Promise<void> {
             const w = engine?.world;
             const c = w?.ai.creatures.find((v) => v.id === id);
             return engine && c ? previewEquipBestWeaponReadOnly(engine.data, c.templateId, { pairRange, assumeAmmoLoaded }) : null;
+        },
+        debugValidatePlayerAttackMode: (modeId?: number, overrides: {
+            removeAttackMode?: number; removeChargeProfile?: number; removeChargeItem?: string;
+        } = {}) => {
+            if (!engine) return null;
+            const base = engine.data;
+            const data = {
+                ...base,
+                items: new Map(base.items),
+                chargeProfiles: new Map(base.chargeProfiles),
+                creatures: {
+                    ...base.creatures,
+                    attackModes: new Map(base.creatures.attackModes),
+                    itemAttackModes: new Map(base.creatures.itemAttackModes),
+                },
+            } as typeof base;
+            if (overrides.removeAttackMode != null) data.creatures.attackModes.delete(overrides.removeAttackMode);
+            if (overrides.removeChargeProfile != null) data.chargeProfiles.delete(overrides.removeChargeProfile);
+            if (overrides.removeChargeItem) data.items.delete(overrides.removeChargeItem);
+            const modes = playerAttackModes(data, engine.inv);
+            const w = engine.world;
+            let mode = modeId == null
+                ? (w?.currentAttackMode ? modes.find((m) => m.key === w.currentAttackMode?.key) ?? w.currentAttackMode : null)
+                : modes.find((m) => m.id === modeId) ?? null;
+            if (!mode && modeId != null && overrides.removeAttackMode === modeId) {
+                mode = playerAttackModes(base, engine.inv).find((m) => m.id === modeId) ?? null;
+            }
+            const conditions = new Set([...engine.conditions].filter(([, n]) => n > 0).map(([id]) => id));
+            return validatePlayerAttackMode({ data, inv: engine.inv, mode, playerConditions: conditions });
         },
         debugCombatWoundLevel: (modeId: number, multiplier: number, cutRoll: number, bluntRoll: number) => {
             const mode = engine?.data.creatures.attackModes.get(modeId);

@@ -1,6 +1,6 @@
 import type { AttackModeDef } from './creature-data';
 import type { GameData } from './game-data';
-import type { InventorySystem } from './inventory';
+import type { InventorySystem, ItemInstance } from './inventory';
 import { INV_SLOT_ORDER } from './inventory';
 import { chargeSupplyForInstance } from './loot';
 import type { MapCreature } from './creature-world';
@@ -183,4 +183,215 @@ export function sampleWoundLevel(mode: Pick<PlayerAttackMode, 'type' | 'damageCu
     const multiplier = mode.type === 0 ? attackerDamageMultiplier : 1;
     return { cut: mid(cutRoll) * mode.damageCut * multiplier,
         blunt: mid(bluntRoll) * mode.damageBlunt * multiplier };
+}
+
+
+export type PlayerAttackValidationIssue = { code: string; detail: string };
+export type PlayerChargeValidation = {
+    profileId: number;
+    itemId: string;
+    itemExists: boolean;
+    perUse: number;
+    degrade: boolean;
+    required: number;
+    available: number;
+    afterUse: number;
+    loaded: boolean;
+    resolution: 'known' | 'unsupported';
+    issues: string[];
+};
+export type PlayerAttackModeValidation = {
+    modeKey: string | null;
+    modeId: number | null;
+    source: 'base' | 'item' | 'missing';
+    itemUid: number | null;
+    itemDefId: string | null;
+    itemName: string | null;
+    itemSlot: number | null;
+    expectedSlots: number[];
+    durability: {
+        current: number;
+        degradePerUse: number;
+        degradeCount: number;
+        afterAttack: number;
+        wouldBreak: boolean;
+        properties: number[];
+        degradeIndex: number;
+    } | null;
+    charges: PlayerChargeValidation[];
+    chargesLeft: number | null;
+    loaded: boolean | null;
+    attackerConditions: [number, number][];
+    resolution: 'known' | 'unknown' | 'unsupported';
+    issues: PlayerAttackValidationIssue[];
+    canAttack: boolean;
+    reason: string;
+};
+
+// Read-only validation of the player's current attack mode against the real
+// inventory instance: equipped slot linkage, XML mode/charge profile/item
+// definitions, ammo/charge counts and weapon durability after the attack's
+// UseDegrade calls. This is a readiness audit; it never draws RNG or settles
+// a hit, discharge, degrade replacement or target wound.
+export function validatePlayerAttackMode(input: {
+    data: GameData;
+    inv: InventorySystem;
+    mode: PlayerAttackMode | null;
+    playerConditions: ReadonlySet<number>;
+}): PlayerAttackModeValidation {
+    const { data, inv, mode, playerConditions } = input;
+    const issues: PlayerAttackValidationIssue[] = [];
+    const unsupported = new Set<string>();
+    const unknown = new Set<string>();
+    const add = (code: string, detail: string, kind: 'unsupported' | 'unknown' | 'known' = 'unsupported') => {
+        issues.push({ code, detail });
+        if (kind === 'unsupported') unsupported.add(code);
+        else if (kind === 'unknown') unknown.add(code);
+    };
+    const empty = (reason: string): PlayerAttackModeValidation => ({
+        modeKey: mode?.key ?? null, modeId: mode?.id ?? null, source: 'missing',
+        itemUid: null, itemDefId: null, itemName: null, itemSlot: null, expectedSlots: [],
+        durability: null, charges: [], chargesLeft: null, loaded: null,
+        attackerConditions: [], resolution: 'unsupported', issues, canAttack: false, reason,
+    });
+    if (!mode) {
+        add('mode-missing', '当前没有可校验的玩家攻击模式');
+        return empty('没有可校验的玩家攻击模式');
+    }
+    const modeDef = data.creatures.attackModes.get(mode.id);
+    if (!modeDef) {
+        add('attack-mode-missing', `attackmodes.xml 缺少模式 ${mode.id}`);
+        return empty(`攻击模式 ${mode.id} 的 XML 定义缺失`);
+    }
+    const attackerConditions = mode.attackerConditions.map(([id, chance]) => [id, chance] as [number, number]);
+    for (const [id, chance] of attackerConditions) {
+        if (!data.conditions.has(id)) add('attacker-condition-missing', `攻击模式 ${mode.id} 引用的条件 ${id} 未定义`);
+        if (!Number.isFinite(chance)) add('attacker-condition-chance-invalid', `攻击模式 ${mode.id} 条件 ${id} 概率无效`);
+    }
+    let source: 'base' | 'item' = mode.itemUid == null ? 'base' : 'item';
+    let item: ItemInstance | null = null;
+    let itemDefId: string | null = null;
+    let itemName: string | null = null;
+    let itemSlot: number | null = null;
+    let expectedSlots: number[] = [];
+    let durability: PlayerAttackModeValidation['durability'] = null;
+    let charges: PlayerChargeValidation[] = [];
+    let chargesLeft: number | null = 0;
+    let loaded: boolean | null = true;
+    if (source === 'base') {
+        const template = data.creatures.templates.get(23);
+        if (!template || !template.attackModeIds.includes(mode.id)) {
+            add('base-mode-unlinked', `玩家模板 23 未包含基础模式 ${mode.id}`);
+        }
+        if (modeDef.chargeProfileIds.length > 0) {
+            add('base-mode-charge-unresolved', `基础模式 ${mode.id} 需要充能配置但无关联物品实例`);
+            chargesLeft = null;
+            loaded = null;
+        }
+    } else {
+        const uid = mode.itemUid!;
+        item = inv.items.get(uid) ?? null;
+        if (!item) {
+            add('item-missing', `攻击模式 ${mode.id} 关联物品 uid=${uid} 已不存在`);
+        } else {
+            itemDefId = item.defId;
+            itemName = item.def.name;
+            itemSlot = item.slotIndex;
+            if (!item.equipped || item.slotIndex == null) {
+                add('item-not-equipped', `物品 ${item.defId}(uid=${uid}) 未实际装备在槽位`);
+            }
+            const pairs = data.creatures.itemAttackModes.get(item.defId) ?? [];
+            expectedSlots = pairs.filter(([, id]) => id === mode.id).map(([slot]) => slot);
+            if (!pairs.some(([slot, id]) => id === mode.id && slot === item!.slotIndex)) {
+                add('mode-not-linked', `物品 ${item.defId}(uid=${uid}) 当前槽位 ${item.slotIndex ?? 'none'} 未链接模式 ${mode.id}`);
+            }
+            const current = Number.isFinite(item.durability) ? item.durability : 1;
+            const degradePerUse = item.def.degradePerUse;
+            const noDoubleDegrade = (mode.type === 0 && playerConditions.has(50)) ||
+                (mode.type === 1 && playerConditions.has(87));
+            const degradeCount = 1 + (noDoubleDegrade ? 0 : 1);
+            const afterAttack = current - degradePerUse * degradeCount;
+            const wouldBreak = afterAttack <= 0;
+            const properties = [...item.def.properties];
+            const degradeIndex = properties.includes(82) ? 1 : 0;
+            durability = { current, degradePerUse, degradeCount, afterAttack, wouldBreak,
+                properties, degradeIndex };
+            if (wouldBreak) {
+                add('weapon-break-unresolved', `物品 ${item.defId}(uid=${uid}) 攻击后耐久 ${afterAttack} <= 0，损坏替换分支尚未接入战斗结算`, 'unknown');
+            }
+        }
+        if (!item) {
+            chargesLeft = null;
+            loaded = null;
+        } else {
+            const supply = chargeSupplyForInstance(inv, item.uid);
+            for (const id of modeDef.chargeProfileIds) {
+                const cp = data.chargeProfiles.get(id);
+                if (!cp) {
+                    add('charge-profile-missing', `模式 ${mode.id} 引用的充能配置 ${id} 缺失`);
+                    charges.push({ profileId: id, itemId: '', itemExists: false, perUse: 0, degrade: false,
+                        required: 0, available: 0, afterUse: 0, loaded: false, resolution: 'unsupported',
+                        issues: ['charge-profile-missing'] });
+                    continue;
+                }
+                const itemExists = data.items.has(cp.itemId);
+                const cpIssues: string[] = [];
+                let cpUnsupported = false;
+                if (!itemExists) {
+                    add('charge-item-missing', `充能配置 ${id} 引用的物品 ${cp.itemId} 定义缺失`);
+                    cpIssues.push('charge-item-missing');
+                    cpUnsupported = true;
+                }
+                const required = cp.perUse;
+                const supplyEntry = supply.get(cp.itemId);
+                const available = cp.degrade
+                    ? (supplyEntry?.durability ?? 0)
+                    : (supplyEntry?.count ?? 0);
+                const loadedProfile = required <= 0 || available >= required;
+                if (cp.degrade && required > 0) {
+                    add('charge-degrade-unresolved', `充能配置 ${id} 的 bDegrade=1 放电/转移分支尚未接入战斗结算`);
+                    cpIssues.push('charge-degrade-unresolved');
+                    cpUnsupported = true;
+                }
+                if (!loadedProfile) {
+                    add('insufficient-charges', `充能配置 ${id} 需要 ${required} 个 ${cp.itemId}，实际可用 ${available}`, 'known');
+                    cpIssues.push('insufficient-charges');
+                }
+                charges.push({ profileId: id, itemId: cp.itemId, itemExists, perUse: cp.perUse,
+                    degrade: cp.degrade, required, available, afterUse: available - required,
+                    loaded: loadedProfile, resolution: cpUnsupported ? 'unsupported' : 'known',
+                    issues: cpIssues });
+            }
+            if (charges.some((c) => c.resolution === 'unsupported')) {
+                chargesLeft = null;
+                loaded = null;
+            } else {
+                loaded = charges.every((c) => c.loaded);
+                const requiredCharges = charges.filter((c) => c.required > 0);
+                chargesLeft = requiredCharges.length === 0 ? 0 :
+                    Math.min(...requiredCharges.map((c) => Math.floor(c.available / c.required)));
+            }
+        }
+    }
+    const resolution: PlayerAttackModeValidation['resolution'] = unsupported.size > 0 ? 'unsupported' :
+        unknown.size > 0 ? 'unknown' : 'known';
+    const canAttack = resolution === 'known' && loaded === true && !unsupported.size;
+    let reason: string;
+    if (unsupported.size > 0) {
+        const first = issues.find((i) => unsupported.has(i.code));
+        reason = first ? `攻击模式校验失败: ${first.detail}` : '攻击模式校验失败';
+    } else if (unknown.size > 0) {
+        const first = issues.find((i) => unknown.has(i.code));
+        reason = first ? `攻击模式分支未结算: ${first.detail}` : '攻击模式分支未结算';
+    } else if (loaded === false) {
+        reason = '攻击模式充能/弹药不足，无法攻击';
+    } else {
+        reason = '攻击模式校验通过（仅就绪审计，不表示命中或结算）';
+    }
+    return {
+        modeKey: mode.key, modeId: mode.id, source, itemUid: mode.itemUid,
+        itemDefId, itemName, itemSlot, expectedSlots, durability,
+        charges, chargesLeft, loaded, attackerConditions,
+        resolution, issues, canAttack, reason,
+    };
 }
