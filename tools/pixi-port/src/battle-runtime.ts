@@ -96,64 +96,199 @@ export function makeBattle(tile: HexTile, actors: BattleActor[], precip: boolean
 export function effectiveRange(pair: BattlePair, us: BattleActor): number {
     return pair.range * (us.modeType === 1 && !us.conditions.includes(87) ? 2 : 1);
 }
-export type MoveFilter = { move: BattleMoveDef; status: 'available' | 'unavailable' | 'unknown'; reason: string };
-export function filterBattleMoves(battle: BattleState, pair: BattlePair, moves: BattleMoveDef[],
-    rng: () => number): MoveFilter[] {
+export type MoveCheckName = 'actor-state' | 'us-preconditions' | 'them-preconditions' |
+    'see-them' | 'see-us' | 'all-out-of-range' | 'in-attack-range' | 'min-charges' |
+    'min-range' | 'max-range' | 'attack-mode-type' | 'hex-type' | 'chance';
+export type MoveCheck = { check: MoveCheckName; status: 'pass' | 'fail' | 'unknown'; detail?: string };
+export type MoveFilter = {
+    move: BattleMoveDef;
+    status: 'available' | 'unavailable' | 'unknown';
+    reason: string;
+    checks: MoveCheck[];
+    chanceRoll: number | null;
+    rngDraws: number;
+    wouldDraw: number;
+};
+export type BattleOptionRanges = {
+    actorId: string;
+    shortestRange: number;
+    longestRange: number;
+    longestAttackRange: number;
+    unknownAttackRange: boolean;
+    opposingCount: number;
+};
+export function battleOptionRanges(battle: BattleState, actorId: string): BattleOptionRanges {
+    const actor = battle.combatants.find((a) => a.id === actorId);
+    if (!actor) throw Error('actor not found');
+    const opposing = battle.pairs.filter((p) => p.us === actorId &&
+        battle.combatants.find((a) => a.id === p.them)?.faction !== actor.faction);
+    const ranges = opposing.map((p) => p.range);
+    const targets = opposing.map((p) => battle.combatants.find((a) => a.id === p.them))
+        .filter((a): a is BattleActor => !!a);
+    const activeTargets = targets.filter((a) => !a.asleep && !a.conditions.includes(18));
+    const knownAttackRanges = activeTargets.map((a) => a.modeRange)
+        .filter((v): v is number => v != null);
+    return {
+        actorId,
+        shortestRange: ranges.length ? Math.min(...ranges) : -1,
+        longestRange: ranges.length ? Math.max(...ranges) : -1,
+        longestAttackRange: knownAttackRanges.length ? Math.max(...knownAttackRanges) : -1,
+        unknownAttackRange: activeTargets.some((a) => a.modeRange == null),
+        opposingCount: opposing.length,
+    };
+}
+type MoveEvaluationInput = {
+    rng?: () => number;
+    sampleRoll?: number;
+    preview?: boolean;
+};
+function evaluateBattleMove(battle: BattleState, pair: BattlePair, move: BattleMoveDef,
+    input: MoveEvaluationInput): MoveFilter {
     const us = battle.combatants.find((a) => a.id === pair.us);
     const them = battle.combatants.find((a) => a.id === pair.them);
     if (!us || !them) throw Error('pair occupant not found');
-    const opposing = battle.pairs.filter((p) => p.us === us.id && battle.combatants.find((a) => a.id === p.them)?.faction !== us.faction);
-    const shortest = opposing.length ? Math.min(...opposing.map((p) => p.range)) : -1;
-    const longestAttack = opposing.filter((p) => {
-        const a = battle.combatants.find((v) => v.id === p.them);
-        return a && !a.asleep && !a.conditions.includes(18);
-    }).map((p) => battle.combatants.find((a) => a.id === p.them)?.modeRange)
-        .filter((v): v is number => v != null);
-    const maxAttack = longestAttack.length ? Math.max(...longestAttack) : -1;
-    const opponentRangeUnknown = opposing.some((p) => {
-        const actor = battle.combatants.find((a) => a.id === p.them);
-        return actor && !actor.asleep && !actor.conditions.includes(18) && actor.modeRange == null;
+    const ranges = battleOptionRanges(battle, us.id);
+    const checks: MoveCheck[] = [];
+    const done = (status: MoveFilter['status'], reason: string, extra: Partial<MoveFilter> = {}): MoveFilter => ({
+        move, status, reason, checks, chanceRoll: null, rngDraws: 0, wouldDraw: 0, ...extra,
     });
-    const unavailable = (move: BattleMoveDef): string => {
-        const has = (actor: BattleActor, requirement: number) => requirement > 0 ? actor.conditions.includes(requirement) :
-            requirement < 0 ? !actor.conditions.includes(-requirement) : true;
-        if (us.asleep || us.conditions.includes(18)) return 'actor-asleep';
-        if (!move.usPre.every((c) => has(us, c)) || !move.themPre.every((c) => has(them, c))) return 'condition';
-        if (move.seeThem !== 2 && pair.themSpotted != null && Boolean(move.seeThem) !== pair.themSpotted ||
-            move.seeUs !== 2 && pair.usSpotted != null && Boolean(move.seeUs) !== pair.usSpotted) return 'sight';
-        if (move.allOutOfRange && maxAttack >= shortest) return 'opponent-range';
-        if (move.inAttackRange && us.modeRange != null && effectiveRange(pair, us) > us.modeRange) return 'out-of-range';
-        if (move.minCharges > 0 && us.chargesLeft != null && us.chargesLeft < move.minCharges) return 'charges';
-        if (move.minRange >= 0 && pair.range < move.minRange || move.maxRange >= 0 && pair.range > move.maxRange) return 'pair-range';
-        if (move.attackModeType >= 0 && us.modeType != null && move.attackModeType !== us.modeType) return 'attack-type';
-        if (move.hexTypes.length && !move.hexTypes.includes(battle.tile.code + 1)) return 'hex-type';
-        return '';
-    };
-    return moves.map((move): MoveFilter => {
-        const reason = unavailable(move);
-        // In AS3 IsAvailable always draws FLAT after earlier checks, even if chance=1.
-        if (reason) return { move, status: 'unavailable', reason };
-        if (move.allOutOfRange && opponentRangeUnknown)
-            return { move, status: 'unknown', reason: 'opponent-range-unresolved' };
-        if (move.seeThem !== 2 && pair.themSpotted == null || move.seeUs !== 2 && pair.usSpotted == null)
-            return { move, status: 'unknown', reason: 'sight-unresolved' };
-        if (us.modeType == null && (move.attackModeType >= 0 || move.inAttackRange || move.minCharges > 0))
-            return { move, status: 'unknown', reason: 'attack-mode-unresolved' };
-        if (move.inAttackRange && us.modeRange == null)
-            return { move, status: 'unknown', reason: 'attack-range-unresolved' };
-        if (move.minCharges > 0 && us.modeId != null && us.chargesLeft == null && !us.equipped)
-            return { move, status: 'unknown', reason: 'charges-unresolved' };
-        const roll = rng();
-        if (roll > move.chance) return { move, status: 'unavailable', reason: 'chance' };
-        return { move, status: 'available', reason: '' };
-    }).sort((a, b) => a.move.priority - b.move.priority);
+    const has = (actor: BattleActor, requirement: number) => requirement > 0 ? actor.conditions.includes(requirement) :
+        requirement < 0 ? !actor.conditions.includes(-requirement) : true;
+    checks.push({ check: 'actor-state', status: us.asleep || us.conditions.includes(18) ? 'fail' : 'pass',
+        detail: us.asleep ? 'asleep' : us.conditions.includes(18) ? 'condition-18' : 'ready' });
+    if (us.asleep || us.conditions.includes(18)) return done('unavailable', 'actor-asleep');
+    const usPre = move.usPre.every((c) => has(us, c));
+    checks.push({ check: 'us-preconditions', status: usPre ? 'pass' : 'fail',
+        detail: usPre ? '' : `requirements=${move.usPre.join(',')}` });
+    if (!usPre) return done('unavailable', 'condition');
+    const themPre = move.themPre.every((c) => has(them, c));
+    checks.push({ check: 'them-preconditions', status: themPre ? 'pass' : 'fail',
+        detail: themPre ? '' : `requirements=${move.themPre.join(',')}` });
+    if (!themPre) return done('unavailable', 'condition');
+    const seeThemKnown = move.seeThem === 2 || pair.themSpotted != null;
+    const seeThemFail = seeThemKnown && move.seeThem !== 2 && Boolean(move.seeThem) !== pair.themSpotted;
+    checks.push({ check: 'see-them', status: !seeThemKnown ? 'unknown' : seeThemFail ? 'fail' : 'pass',
+        detail: move.seeThem === 2 ? 'not-required' : pair.themSpotted == null ? 'unresolved' : String(pair.themSpotted) });
+    if (seeThemFail) return done('unavailable', 'sight');
+    const seeUsKnown = move.seeUs === 2 || pair.usSpotted != null;
+    const seeUsFail = seeUsKnown && move.seeUs !== 2 && Boolean(move.seeUs) !== pair.usSpotted;
+    checks.push({ check: 'see-us', status: !seeUsKnown ? 'unknown' : seeUsFail ? 'fail' : 'pass',
+        detail: move.seeUs === 2 ? 'not-required' : pair.usSpotted == null ? 'unresolved' : String(pair.usSpotted) });
+    if (seeUsFail) return done('unavailable', 'sight');
+    const outOfRangeFail = move.allOutOfRange && ranges.longestAttackRange >= ranges.shortestRange;
+    const outOfRangeUnknown = move.allOutOfRange && ranges.unknownAttackRange;
+    checks.push({ check: 'all-out-of-range', status: !move.allOutOfRange ? 'pass' :
+        outOfRangeFail ? 'fail' : outOfRangeUnknown ? 'unknown' : 'pass',
+        detail: !move.allOutOfRange ? 'not-required' :
+            `longestAttack=${ranges.longestAttackRange},shortest=${ranges.shortestRange}` });
+    if (outOfRangeFail) return done('unavailable', 'opponent-range');
+    const effective = effectiveRange(pair, us);
+    const rangeFail = move.inAttackRange && us.modeRange != null && effective > us.modeRange;
+    const rangeUnknown = move.inAttackRange && us.modeRange == null;
+    checks.push({ check: 'in-attack-range', status: !move.inAttackRange ? 'pass' :
+        rangeFail ? 'fail' : rangeUnknown ? 'unknown' : 'pass',
+        detail: !move.inAttackRange ? 'not-required' :
+            `effective=${effective},modeRange=${us.modeRange ?? 'unknown'}` });
+    if (rangeFail) return done('unavailable', 'out-of-range');
+    const chargeFail = move.minCharges > 0 && us.chargesLeft != null && us.chargesLeft < move.minCharges;
+    const chargeUnknown = move.minCharges > 0 && us.modeId != null && us.chargesLeft == null && !us.equipped;
+    checks.push({ check: 'min-charges', status: move.minCharges <= 0 ? 'pass' :
+        chargeFail ? 'fail' : chargeUnknown ? 'unknown' : 'pass',
+        detail: move.minCharges <= 0 ? 'not-required' :
+            `need=${move.minCharges},left=${us.chargesLeft ?? 'unknown'}` });
+    if (chargeFail) return done('unavailable', 'charges');
+    const minRangeFail = move.minRange >= 0 && pair.range < move.minRange;
+    checks.push({ check: 'min-range', status: move.minRange < 0 ? 'pass' : minRangeFail ? 'fail' : 'pass',
+        detail: move.minRange < 0 ? 'not-required' : `range=${pair.range},min=${move.minRange}` });
+    if (minRangeFail) return done('unavailable', 'pair-range');
+    const maxRangeFail = move.maxRange >= 0 && pair.range > move.maxRange;
+    checks.push({ check: 'max-range', status: move.maxRange < 0 ? 'pass' : maxRangeFail ? 'fail' : 'pass',
+        detail: move.maxRange < 0 ? 'not-required' : `range=${pair.range},max=${move.maxRange}` });
+    if (maxRangeFail) return done('unavailable', 'pair-range');
+    const typeFail = move.attackModeType >= 0 && us.modeType != null && move.attackModeType !== us.modeType;
+    const typeUnknown = move.attackModeType >= 0 && us.modeType == null;
+    checks.push({ check: 'attack-mode-type', status: move.attackModeType < 0 ? 'pass' :
+        typeFail ? 'fail' : typeUnknown ? 'unknown' : 'pass',
+        detail: move.attackModeType < 0 ? 'not-required' :
+            `required=${move.attackModeType},actual=${us.modeType ?? 'unknown'}` });
+    if (typeFail) return done('unavailable', 'attack-type');
+    const hexFail = move.hexTypes.length > 0 && !move.hexTypes.includes(battle.tile.code + 1);
+    checks.push({ check: 'hex-type', status: move.hexTypes.length === 0 ? 'pass' : hexFail ? 'fail' : 'pass',
+        detail: move.hexTypes.length === 0 ? 'not-required' : `tile=${battle.tile.code + 1}` });
+    if (hexFail) return done('unavailable', 'hex-type');
+
+    // Unknown precedence mirrors the existing AS3 preflight order: all-out-of-range,
+    // sight, attack mode, attack range, then unresolved charges.
+    const unknownOrder: { reason: string; active: boolean; detail: string }[] = [
+        { reason: 'opponent-range-unresolved', active: outOfRangeUnknown, detail: 'opponent attack range unresolved' },
+        { reason: 'sight-unresolved', active: !seeThemKnown || !seeUsKnown, detail: 'pair sight flag unresolved' },
+        { reason: 'attack-mode-unresolved', active: us.modeType == null &&
+            (move.attackModeType >= 0 || move.inAttackRange || move.minCharges > 0), detail: 'actor attack mode unresolved' },
+        { reason: 'attack-range-unresolved', active: rangeUnknown, detail: 'actor attack range unresolved' },
+        { reason: 'charges-unresolved', active: chargeUnknown, detail: 'actor charges unresolved' },
+    ];
+    const unknown = unknownOrder.find((u) => u.active);
+    if (unknown) {
+        // Reflect the selected unknown in the corresponding check entry.
+        const name: MoveCheckName = unknown.reason === 'opponent-range-unresolved' ? 'all-out-of-range' :
+            unknown.reason === 'sight-unresolved' ? 'see-them' :
+            unknown.reason === 'attack-mode-unresolved' ? 'attack-mode-type' :
+            unknown.reason === 'attack-range-unresolved' ? 'in-attack-range' : 'min-charges';
+        const item = checks.find((c) => c.check === name);
+        if (item) item.status = 'unknown';
+        return done('unknown', unknown.reason);
+    }
+
+    if (input.preview) {
+        if (move.chance < 1) {
+            checks.push({ check: 'chance', status: 'unknown',
+                detail: `fChance=${move.chance}; preview does not draw FLAT` });
+            return done('unknown', 'chance-not-committed', { wouldDraw: 1 });
+        }
+        checks.push({ check: 'chance', status: 'pass',
+            detail: `fChance=${move.chance}; AS3 still draws FLAT` });
+        return done('available', '', { wouldDraw: 1 });
+    }
+    let roll: number;
+    let draws = 0;
+    if (input.rng) {
+        roll = input.rng();
+        draws = 1;
+    } else if (input.sampleRoll != null) {
+        roll = input.sampleRoll;
+        draws = 1;
+    } else {
+        // Audit without a supplied sample roll: chance=1 is guaranteed, otherwise unknown.
+        if (move.chance < 1) {
+            checks.push({ check: 'chance', status: 'unknown', detail: `fChance=${move.chance}; no sample roll` });
+            return done('unknown', 'chance-not-committed', { wouldDraw: 1 });
+        }
+        checks.push({ check: 'chance', status: 'pass', detail: `fChance=${move.chance}; AS3 still draws FLAT` });
+        return done('available', '', { wouldDraw: 1 });
+    }
+    const chanceFail = roll > move.chance;
+    checks.push({ check: 'chance', status: chanceFail ? 'fail' : 'pass',
+        detail: `roll=${roll},fChance=${move.chance}` });
+    return done(chanceFail ? 'unavailable' : 'available', chanceFail ? 'chance' : '',
+        { chanceRoll: roll, rngDraws: draws, wouldDraw: 1 });
+}
+export function filterBattleMoves(battle: BattleState, pair: BattlePair, moves: BattleMoveDef[],
+    rng: () => number): MoveFilter[] {
+    return moves.map((move) => evaluateBattleMove(battle, pair, move, { rng }))
+        .sort((a, b) => a.move.priority - b.move.priority);
+}
+export function checkBattleMoveAvailability(battle: BattleState, pair: BattlePair, move: BattleMoveDef,
+    options: { roll?: number } = {}): MoveFilter {
+    if (options.roll != null && (!Number.isFinite(options.roll) || options.roll < 0 || options.roll >= 1))
+        throw Error('invalid hypothetical FLAT roll');
+    return evaluateBattleMove(battle, pair, move, options.roll != null
+        ? { sampleRoll: options.roll } : {});
 }
 // UI/read-only option inspection: no DM.Rand draw. The chance field is not
 // considered succeeded until the actual (currently blocked) battle turn runs.
 export function previewBattleMoves(battle: BattleState, pair: BattlePair, moves: BattleMoveDef[]): MoveFilter[] {
-    const preview = filterBattleMoves(battle, pair, moves, () => 0);
-    return preview.map((item) => item.status === 'available' && item.move.chance < 1
-        ? { ...item, status: 'unknown' as const, reason: 'chance-not-committed' } : item);
+    return moves.map((move) => evaluateBattleMove(battle, pair, move, { preview: true }))
+        .sort((a, b) => a.move.priority - b.move.priority);
 }
 // CombatPair.CheckAttack formula, with no RNG or side effects. A sleeping/unspotted
 // target requires the caller to resolve its awareness branch before using this.

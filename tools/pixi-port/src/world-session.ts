@@ -46,8 +46,9 @@ import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
 import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
-import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck,
-    type AttackCheckPreview, type BattleActor, type BattleState, type MoveFilter, type TripCheckPreview } from './battle-runtime';
+import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
+    battleOptionRanges, type AttackCheckPreview, type BattleActor, type BattleOptionRanges, type BattleState,
+    type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
 export type MoveResult = {
@@ -797,6 +798,60 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, rngCursor: result.rngCursor, mutated: mode === 'commit' };
+    }
+
+    battleOptionRanges(actor: 'player' | number): BattleOptionRanges | null {
+        if (!this.battle) return null;
+        const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
+        try {
+            return battleOptionRanges(this.battle, actorId);
+        } catch {
+            return null;
+        }
+    }
+
+    battleMoveCheck(actor: 'player' | number, moveId: string, roll?: number): {
+        pairUs: string; pairThem: string; filter: MoveFilter;
+    } | null {
+        const battle = this.battle;
+        const move = this.host.data.battleMoves.find((m) => m.id === moveId);
+        if (!battle || !move) return null;
+        const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
+        const pair = battle.pairs.find((p) => p.us === actorId);
+        if (!pair) return null;
+        return { pairUs: pair.us, pairThem: pair.them,
+            filter: checkBattleMoveAvailability(battle, pair, move, roll != null ? { roll } : {}) };
+    }
+
+    runCombatTransactionMoveAudit(actor: 'player' | number, moveId: string, roll?: number): {
+        record: CombatTransactionRecord; filter: MoveFilter | null;
+    } {
+        const rng = makeArrayRng([]);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const battleBefore = JSON.stringify(this.battle);
+        const coreBefore = this.combatCoreFingerprint();
+        const result = runCombatTransaction<{ filter: MoveFilter }>({
+            kind: 'battle-move-audit', action: `${actor}:${moveId}`,
+            rng, capture: () => this.combatCoreFingerprint(),
+            preflight: () => {
+                if (roll != null && (!Number.isFinite(roll) || roll < 0 || roll >= 1))
+                    return { ok: false, reason: '假设 FLAT 抽签必须在 [0,1) 内' };
+                const check = this.battleMoveCheck(actor, moveId, roll);
+                if (!check) return { ok: false, reason: '战场、配对或 BattleMove XML 不存在，无法审计可用性' };
+                return { ok: true, value: { filter: check.filter } };
+            },
+            validate: (value) => value.filter.checks.length > 0 ? null : 'BattleMove 可用性缺少检查轨迹',
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: (value) => ({
+                actor, moveId, roll: roll ?? null,
+                filter: value?.filter ?? null,
+                battleUnchanged: JSON.stringify(this.battle) === battleBefore,
+                stateUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            readOnlyReason: '只读 BattleMove 可用性审计：显式假设抽签不消耗真实随机数，不提交战斗动作',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, filter: result.value?.filter ?? null };
     }
 
     battleOptions(creatureId: number): MoveFilter[] {

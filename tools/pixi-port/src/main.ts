@@ -414,6 +414,17 @@ async function boot(): Promise<void> {
             return b;
         },
         debugBattleOptions: (id: number) => engine?.world?.battleOptions(id) ?? [],
+        debugBattleOptionRanges: (actor: 'player' | number) => engine?.world?.battleOptionRanges(actor) ?? null,
+        debugBattleMoveCheck: (actor: 'player' | number, moveId: string, roll?: number) => {
+            const result = engine?.world?.battleMoveCheck(actor, moveId, roll) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionMoveAudit: (actor: 'player' | number, moveId: string, roll?: number) => {
+            const result = engine?.world?.runCombatTransactionMoveAudit(actor, moveId, roll) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
         debugTryBattleMove: (id: number, moveId: string) => {
             const result = engine?.world?.tryBattleMove(id, moveId) ?? null;
             worldScreen?.sync();
