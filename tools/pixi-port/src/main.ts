@@ -495,6 +495,12 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionMovement: (actor: 'player' | number, moveId: string, rolls: number[] = [],
+            options: { opponentMoveId?: string; fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionMovement(actor, moveId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
         debugBattleSetRange: (creatureId: number, range: number) => {
             const battle = engine?.world?.battle;
             if (!battle || !Number.isInteger(range) || range < 0) return false;

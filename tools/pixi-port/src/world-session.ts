@@ -47,7 +47,7 @@ import type { ItemInstance } from './inventory';
 import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
-    battleOptionRanges, effectiveRange, type AttackCheckPreview, type BattleActor, type BattleOptionRanges,
+    battleOptionRanges, effectiveRange, retreatChance, type AttackCheckPreview, type BattleActor, type BattleOptionRanges,
     type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
@@ -98,6 +98,7 @@ export type CombatWorldSnapshot = {
     battleLastCheck: WorldSession['battleLastCheck'];
     battleLastExchange: WorldSession['battleLastExchange'];
     battleLastAIAttack: WorldSession['battleLastAIAttack'];
+    battleLastMovement: WorldSession['battleLastMovement'];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
@@ -208,6 +209,33 @@ export type BattleOrderAudit = {
     readOnly: true;
 };
 
+export type BattleMovementPairCondition = {
+    id: number; chanceType: number; chance: number | null; roll: number | null;
+    success: boolean; applied: boolean;
+    effect: 'approach' | 'retreat' | 'change-range-all' | 'none';
+    rangeBefore: number; rangeAfter: number;
+    allRangesBefore: number[]; allRangesAfter: number[];
+};
+
+export type BattleLastMovement = {
+    actorId: string; targetId: string; moveId: string; creatureId: number | null;
+    groups: string[]; success: boolean; branch: string;
+    chanceType: [number, number, number]; chance: number | null;
+    checkRolls: number[]; rolls: number[]; draws: number;
+    opponentMoveId: string | null; opponentMoveAssumed: boolean; opponentEngages: boolean;
+    pairConditions: BattleMovementPairCondition[];
+    usConditionsDeferred: [number, number, number][];
+    themConditionsDeferred: [number, number, number][];
+    usFailConditionsDeferred: [number, number, number][];
+    themFailConditionsDeferred: [number, number, number][];
+    fatigue: { base: number; modifier: number; applied: number; sleepDebtBefore: number; sleepDebtAfter: number };
+    rangeBefore: number; rangeAfter: number;
+    pairRangesBefore: number[]; pairRangesAfter: number[];
+    removedCondition137: string[];
+    messages: { text: string; color?: number }[];
+    unsupported: string[];
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -254,6 +282,7 @@ export class WorldSession {
     battleLastCheck: BattleLastCheck | null = null;
     battleLastExchange: BattleLastExchange | null = null;
     battleLastAIAttack: BattleLastAIAttack | null = null;
+    battleLastMovement: BattleLastMovement | null = null;
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
@@ -624,6 +653,7 @@ export class WorldSession {
             battleLastCheck: clone(this.battleLastCheck),
             battleLastExchange: clone(this.battleLastExchange),
             battleLastAIAttack: clone(this.battleLastAIAttack),
+            battleLastMovement: clone(this.battleLastMovement),
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
             consumedTriggers: [...this.host.consumedTriggers],
@@ -670,6 +700,7 @@ export class WorldSession {
         this.battleLastCheck = clone(snap.battleLastCheck);
         this.battleLastExchange = clone(snap.battleLastExchange);
         this.battleLastAIAttack = clone(snap.battleLastAIAttack);
+        this.battleLastMovement = clone(snap.battleLastMovement);
         this.blocked = clone(snap.blocked);
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
@@ -1064,6 +1095,353 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, audit: result.value?.audit ?? null };
+    }
+
+    runCombatTransactionMovement(actor: 'player' | number, moveId: string, rolls: number[] = [],
+        options: { opponentMoveId?: string; fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        record: CombatTransactionRecord; movement: BattleLastMovement | null;
+    } {
+        type MovementValue = {
+            actorId: string; targetId: string; creatureId: number | null;
+            move: BattleMoveDef; pair: BattleState['pairs'][number];
+            us: BattleActor; them: BattleActor;
+            opponentMoveId: string | null; opponentMoveAssumed: boolean; opponentEngages: boolean;
+            movement: BattleLastMovement | null;
+            messages: { text: string; color?: number }[]; unsupported: string[];
+        };
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const messagesBefore = this.messages.length;
+        const coreBefore = this.combatCoreFingerprint();
+        const result = runCombatTransaction<MovementValue>({
+            kind: 'battle-movement', action: `${actor}:${moveId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const battle = this.battle;
+                if (!battle) return { ok: false, reason: '战场尚未创建，不能执行移动事务' };
+                const data = this.host.data;
+                const move = data.battleMoves.find((m) => m.id === moveId);
+                if (!move) return { ok: false, reason: '战斗行动 XML 未定义' };
+                const groups = move.groups;
+                if (groups.length === 0 || !groups.every((g) => g === 'approach' || g === 'fallBack' || g === 'retreat'))
+                    return { ok: false, reason: `阶段十二仅结算接近/后退/撤退移动行动（bApproach/bFallBack/bRetreat），行动 ${moveId} 分组 ${groups.join(',') || '无'} 未启用` };
+                if (battle.combatants.length !== 2)
+                    return { ok: false, reason: '阶段十二仅支持单一对手的移动范围变更' };
+                const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
+                const pair = battle.pairs.find((p) => p.us === actorId);
+                const us = battle.combatants.find((a) => a.id === actorId);
+                const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
+                if (!pair || !us || !them)
+                    return { ok: false, reason: '移动行动者与目标配对不存在' };
+                const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === pair.us);
+                if (!inverse) return { ok: false, reason: '移动配对缺少反向 CombatPair' };
+                if (pair.usSpotted == null || pair.themSpotted == null)
+                    return { ok: false, reason: 'CombatPair 视野标志未解析' };
+                if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，不能执行移动' };
+                if (this.asleep) return { ok: false, reason: '玩家睡眠中不能执行移动' };
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return { ok: false, reason: `玩家已处于致命状态(${playerFatal.join(',')})，不能执行移动` };
+                if (!(this.host.vitals.blood > 0))
+                    return { ok: false, reason: '玩家生命体征异常，不能执行移动' };
+                if (actorId !== 'player') {
+                    const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
+                    if (!c) return { ok: false, reason: 'AI 移动者不存在' };
+                    if (c.asleep) return { ok: false, reason: 'AI 睡眠中不能执行移动' };
+                    const fatal = c.conditions.filter((id) => data.conditions.get(id)?.fatal);
+                    if (fatal.length > 0)
+                        return { ok: false, reason: `AI 已处于致命状态(${fatal.join(',')})，不能执行移动` };
+                    if (!(c.vitals.blood > 0)) return { ok: false, reason: 'AI 生命体征异常，不能执行移动' };
+                } else {
+                    const targetId = pair.them;
+                    const c = this.ai.creatures.find((v) => `ai:${v.id}` === targetId);
+                    if (!c) return { ok: false, reason: '目标不是真实同格 AI 生物' };
+                    if (c.asleep) return { ok: false, reason: 'AI 目标睡眠中的移动结算尚未启用' };
+                    const fatal = c.conditions.filter((id) => data.conditions.get(id)?.fatal);
+                    if (fatal.length > 0)
+                        return { ok: false, reason: `AI 目标已处于致命状态(${fatal.join(',')})，不能执行移动` };
+                    if (!(c.vitals.blood > 0)) return { ok: false, reason: 'AI 目标生命体征异常，不能执行移动' };
+                }
+                if (move.chanceType[1] !== 0 && move.chanceType[1] !== 7)
+                    return { ok: false, reason: `阶段十二移动行动仅结算总是成功或 CheckRetreat 判定(${move.chanceType[1]})` };
+                const allVectors = [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
+                    ...move.consequences.vPairConditions, ...move.consequences.vUsFailConditions,
+                    ...move.consequences.vThemFailConditions, ...move.consequences.vPairFailConditions];
+                for (const vec of allVectors) {
+                    if (!data.conditions.has(Math.abs(vec[0])))
+                        return { ok: false, reason: `行动引用的条件 ${Math.abs(vec[0])} 未定义` };
+                }
+                const selfVectors = [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
+                    ...move.consequences.vUsFailConditions, ...move.consequences.vThemFailConditions];
+                for (const vec of selfVectors) {
+                    if (vec[1] !== 0)
+                        return { ok: false, reason: `阶段十二移动行动的自身/对方条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
+                }
+                const rangeIds = new Set([138, 139, 209]);
+                const pairVectors = [...move.consequences.vPairConditions, ...move.consequences.vPairFailConditions];
+                for (const vec of pairVectors) {
+                    if (!rangeIds.has(vec[0]))
+                        return { ok: false, reason: `阶段十二仅结算移动配对距离条件 138/139/209，条件 ${vec[0]} 尚未结算` };
+                    if (vec[1] !== 0 && vec[1] !== 6 && vec[1] !== 7)
+                        return { ok: false, reason: `移动配对条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
+                }
+                if (!pairVectors.some((vec) => rangeIds.has(vec[0])))
+                    return { ok: false, reason: '阶段十二仅结算包含 ChangeRange 配对条件的移动行动' };
+                let opponentMove: BattleMoveDef | null = null;
+                let opponentMoveAssumed = false;
+                if (options.opponentMoveId != null) {
+                    opponentMove = data.battleMoves.find((m) => m.id === options.opponentMoveId) ?? null;
+                    if (!opponentMove)
+                        return { ok: false, reason: `假设对手行动 ${options.opponentMoveId} 未定义` };
+                    opponentMoveAssumed = true;
+                } else if (them.moveId) {
+                    opponentMove = data.battleMoves.find((m) => m.id === them.moveId) ?? null;
+                    if (!opponentMove) return { ok: false, reason: `对手当前行动 ${them.moveId} 未定义` };
+                }
+                const opponentEngages = !!opponentMove &&
+                    opponentMove.groups.some((g) => g === 'approach' || g === 'offense' || g === 'position');
+                const syncClone = (source: BattleActor, clone: BattleActor): string | null => {
+                    if (clone.id === 'player') {
+                        this.syncBattlePlayerActor(clone);
+                        return null;
+                    }
+                    const cc = this.ai.creatures.find((v) => `ai:${v.id}` === clone.id);
+                    if (!cc) return 'AI 演员不存在';
+                    this.syncBattleActorFromCreature(clone, cc);
+                    return null;
+                };
+                const usClone: BattleActor = { ...us, conditions: [...us.conditions] };
+                const themClone: BattleActor = { ...them, conditions: [...them.conditions] };
+                const usErr = syncClone(us, usClone);
+                if (usErr) return { ok: false, reason: usErr };
+                const themErr = syncClone(them, themClone);
+                if (themErr) return { ok: false, reason: themErr };
+                const pairClone = { ...pair };
+                const availabilityBattle: BattleState = {
+                    ...battle,
+                    combatants: battle.combatants.map((a) => a.id === usClone.id ? usClone :
+                        a.id === themClone.id ? themClone : a),
+                    pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
+                };
+                const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
+                if (availability.status !== 'available')
+                    return { ok: false, reason: `移动行动不可用: ${availability.reason}`,
+                        detail: { availability } };
+                return { ok: true, value: {
+                    actorId, targetId: pair.them, creatureId: typeof actor === 'number' ? actor : null,
+                    move, pair, us, them, opponentMoveId: opponentMove?.id ?? null,
+                    opponentMoveAssumed, opponentEngages,
+                    movement: null, messages: [], unsupported: [],
+                } };
+            },
+            apply: (value, txRng) => {
+                const battle = this.battle!;
+                const pair = value.pair;
+                const us = value.us;
+                const them = value.them;
+                const move = value.move;
+                const data = this.host.data;
+                const allRolls: number[] = [];
+                const draw = () => { const v = txRng(); allRolls.push(v); return v; };
+                const actorCreature = value.actorId === 'player' ? null :
+                    this.ai.creatures.find((v) => `ai:${v.id}` === value.actorId)!;
+                const syncActor = (id: string): void => {
+                    const actor = battle.combatants.find((a) => a.id === id);
+                    if (!actor) return;
+                    if (id === 'player') this.syncBattlePlayerActor(actor);
+                    else {
+                        const cc = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                        if (cc) this.syncBattleActorFromCreature(actor, cc);
+                    }
+                };
+                syncActor(value.actorId);
+                syncActor(value.targetId);
+                const pairRangesBefore = battle.pairs.map((p) => p.range);
+                const rangeBefore = pair.range;
+                const sleepDebtBefore = value.actorId === 'player' ? this.sleepDebt : actorCreature!.sleepDebt;
+                const removedCondition137: string[] = [];
+                const remove137 = (id: string): void => {
+                    if (id === 'player') {
+                        if (this.hasCondition(137)) {
+                            this.rawRemove(137);
+                            this.recomputeStats();
+                            removedCondition137.push('player');
+                        }
+                        return;
+                    }
+                    const cc = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                    if (cc) {
+                        const at = cc.conditions.indexOf(137);
+                        if (at >= 0) {
+                            cc.conditions.splice(at, 1);
+                            delete cc.conditionStartMs[137];
+                            removedCondition137.push(id);
+                        }
+                    }
+                };
+                const changeRange = (targetPair: BattleState['pairs'][number], delta: number): void => {
+                    const fromActor = battle.combatants.find((a) => a.id === targetPair.us);
+                    const fromTarget = battle.combatants.find((a) => a.id === targetPair.them);
+                    let next = targetPair.range + delta;
+                    if (next <= 0) {
+                        next = 0;
+                        if (fromActor && fromTarget && fromActor.faction !== fromTarget.faction) {
+                            remove137(targetPair.us);
+                            remove137(targetPair.them);
+                        }
+                    }
+                    targetPair.range = next;
+                    const inv = battle.pairs.find((p) => p.us === targetPair.them && p.them === targetPair.us);
+                    if (inv) inv.range = next;
+                };
+                const retreatCheck = (): { chance: number | null; roll: number; success: boolean } => {
+                    const roll = draw();
+                    const raw = retreatChance({
+                        range: pair.range, min: battle.tile.minRange, max: battle.tile.maxRange,
+                        actorMoves: us.movesPerTurn, opponentMoves: them.movesPerTurn,
+                        opponentEngages: value.opponentEngages,
+                        opponentSpottedActor: pair.usSpotted === true,
+                        opponentConditions: new Set(them.conditions),
+                        actorConditions: new Set(us.conditions),
+                    });
+                    const finite = Number.isFinite(raw);
+                    return { chance: finite ? raw : null, roll, success: finite && roll < raw };
+                };
+                const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
+                const outcome = evaluateBattleMoveSuccess({
+                    move, pair, us, them, battle, tileLight,
+                    precip: this.weather?.bPrecip ?? false, rng: draw,
+                    opponentEngages: value.opponentEngages,
+                });
+                if (!outcome.supported) throw Error(outcome.reason);
+                const usVecs = outcome.success ? move.consequences.vUsConditions : move.consequences.vUsFailConditions;
+                const themVecs = outcome.success ? move.consequences.vThemConditions : move.consequences.vThemFailConditions;
+                const pairVecs = outcome.success ? move.consequences.vPairConditions : move.consequences.vPairFailConditions;
+                const pairConditions: BattleMovementPairCondition[] = [];
+                for (const vec of pairVecs) {
+                    const id = vec[0];
+                    let success = true;
+                    let roll: number | null = null;
+                    let chance: number | null = null;
+                    if (vec[1] === 6) {
+                        roll = draw();
+                        chance = vec[2];
+                        success = roll <= chance;
+                    } else if (vec[1] === 7) {
+                        const retreat = retreatCheck();
+                        roll = retreat.roll;
+                        chance = retreat.chance;
+                        success = retreat.success;
+                    }
+                    const allRangesBefore = battle.pairs.map((p) => p.range);
+                    const before = pair.range;
+                    let applied = false;
+                    if (success) {
+                        if (id === 138) changeRange(pair, -1);
+                        else if (id === 139) changeRange(pair, +1);
+                        else if (id === 209) {
+                            for (const p of battle.pairs.filter((x) => x.us === value.actorId)) changeRange(p, +1);
+                        }
+                        applied = true;
+                    }
+                    pairConditions.push({
+                        id, chanceType: vec[1], chance, roll, success, applied,
+                        effect: id === 138 ? 'approach' : id === 139 ? 'retreat' : id === 209 ? 'change-range-all' : 'none',
+                        rangeBefore: before, rangeAfter: pair.range,
+                        allRangesBefore, allRangesAfter: battle.pairs.map((p) => p.range),
+                    });
+                }
+                const fatigueApplied = move.fatigue * us.fatigueModifier;
+                if (value.actorId === 'player') this.sleepDebt = sleepDebtBefore + fatigueApplied;
+                else actorCreature!.sleepDebt = sleepDebtBefore + fatigueApplied;
+                us.moveLastId = moveId;
+                us.targetLastId = value.targetId;
+                syncActor(value.actorId);
+                syncActor(value.targetId);
+                const movement: BattleLastMovement = {
+                    actorId: value.actorId, targetId: value.targetId, moveId,
+                    creatureId: value.creatureId, groups: [...move.groups],
+                    success: outcome.success, branch: outcome.branch,
+                    chanceType: [...outcome.chanceType] as [number, number, number],
+                    chance: outcome.chance, checkRolls: [...outcome.rolls], rolls: allRolls,
+                    draws: allRolls.length, opponentMoveId: value.opponentMoveId,
+                    opponentMoveAssumed: value.opponentMoveAssumed, opponentEngages: value.opponentEngages,
+                    pairConditions,
+                    usConditionsDeferred: usVecs.map((v) => [...v] as [number, number, number]),
+                    themConditionsDeferred: themVecs.map((v) => [...v] as [number, number, number]),
+                    usFailConditionsDeferred: (outcome.success ? [] : move.consequences.vUsFailConditions)
+                        .map((v) => [...v] as [number, number, number]),
+                    themFailConditionsDeferred: (outcome.success ? [] : move.consequences.vThemFailConditions)
+                        .map((v) => [...v] as [number, number, number]),
+                    fatigue: { base: move.fatigue, modifier: us.fatigueModifier, applied: fatigueApplied,
+                        sleepDebtBefore, sleepDebtAfter: value.actorId === 'player' ? this.sleepDebt : actorCreature!.sleepDebt },
+                    rangeBefore, rangeAfter: pair.range,
+                    pairRangesBefore, pairRangesAfter: battle.pairs.map((p) => p.range),
+                    removedCondition137, messages: value.messages, unsupported: value.unsupported,
+                };
+                value.movement = movement;
+                this.battleLastMovement = movement;
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                if (!value.movement) return '未记录移动结果';
+                const movement = value.movement;
+                if (this.battleLastMovement !== movement) return 'battleLastMovement 未写入';
+                const battle = this.battle;
+                if (!battle) return '战场丢失';
+                const pairNow = battle.pairs.find((p) => p.us === movement.actorId && p.them === movement.targetId);
+                if (!pairNow) return '移动配对丢失';
+                if (pairNow.range !== movement.rangeAfter) return '配对距离与记录不一致';
+                const inverse = battle.pairs.find((p) => p.us === movement.targetId && p.them === movement.actorId);
+                if (!inverse || inverse.range !== pairNow.range) return '反向配对距离未同步';
+                if (battle.pairs.some((p) => !Number.isFinite(p.range) || p.range < 0))
+                    return '移动后配对距离无效';
+                const fx = movement.fatigue;
+                if (movement.actorId === 'player') {
+                    if (this.sleepDebt !== fx.sleepDebtBefore + fx.applied) return '玩家疲劳睡眠债不一致';
+                } else {
+                    const c = this.ai.creatures.find((v) => `ai:${v.id}` === movement.actorId);
+                    if (!c || c.sleepDebt !== fx.sleepDebtBefore + fx.applied) return 'AI 疲劳睡眠债不一致';
+                }
+                const playerActor = battle.combatants.find((a) => a.id === 'player');
+                const expectedPlayerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                if (!playerActor || JSON.stringify(playerActor.conditions) !== JSON.stringify(expectedPlayerConds) ||
+                    playerActor.asleep !== this.asleep) return '玩家 BattleActor 未同步';
+                for (const c of this.ai.creatures) {
+                    const aa = battle.combatants.find((a) => a.id === `ai:${c.id}`);
+                    if (!aa) continue;
+                    if (JSON.stringify(aa.conditions) !== JSON.stringify(c.conditions) ||
+                        aa.asleep !== c.asleep) return 'AI BattleActor 未同步';
+                }
+                const actorNow = battle.combatants.find((a) => a.id === movement.actorId);
+                if (!actorNow || actorNow.moveLastId !== movement.moveId || actorNow.targetLastId !== movement.targetId)
+                    return '移动 moveLast/targetLast 未记录';
+                if (this.host.alive === false) return '玩家在移动中死亡';
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0) return `玩家出现致命状态(${playerFatal.join(',')})`;
+                for (const c of this.ai.creatures) {
+                    const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
+                    if (fatal.length > 0) return `AI 出现致命状态(${fatal.join(',')})`;
+                }
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            },
+            detail: (value) => ({
+                movement: value?.movement ?? null,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+                unsupported: value?.unsupported ?? [],
+            }),
+            commitReason: '提交移动行动：按 ChangeRange 配对条件 138/139/209 更新双向距离并同步 Actor、疲劳与 moveLast/targetLast；自身/对方非致命条件延后',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, movement: result.value?.movement ?? null };
     }
 
     runCombatTransactionAttackCheck(actor: 'player' | number, moveId: string, rolls: number[] = [],

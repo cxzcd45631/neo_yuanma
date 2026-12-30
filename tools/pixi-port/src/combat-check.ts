@@ -1,8 +1,8 @@
-import { attackHitChance, effectiveRange, previewTripCheck,
+import { attackHitChance, effectiveRange, previewTripCheck, retreatChance,
     type BattleActor, type BattleMoveDef, type BattlePair, type BattleState } from './battle-runtime';
 
 export type BattleCheckBranch = 'always' | 'morale' | 'flat' | 'trip-normal' | 'trip-custom' |
-    'sleep-awake' | 'unspotted' | 'normal' | 'default';
+    'sleep-awake' | 'unspotted' | 'normal' | 'retreat' | 'default';
 export type BattleAttackFormulaInputs = {
     defense: number;
     tileLight: number;
@@ -50,6 +50,7 @@ export function evaluateBattleMoveSuccess(input: {
     tileLight: number;
     precip: boolean;
     rng: () => number;
+    opponentEngages?: boolean;
 }): BattleCheckOutcome {
     const { move, pair, us, them, battle, rng } = input;
     const chanceType = move.chanceType;
@@ -66,8 +67,17 @@ export function evaluateBattleMoveSuccess(input: {
         chanceType, modifier, targetAsleep: them.asleep, usSpotted: pair.usSpotted, formula: null,
     };
     if (type === 7) {
-        return { supported: false, reason: '撤退 CheckRetreat 判定在后续阶段结算',
-            chanceType, draws: 0 };
+        const chanceRaw = retreatChance({
+            range: pair.range, min: battle.tile.minRange, max: battle.tile.maxRange,
+            actorMoves: us.movesPerTurn, opponentMoves: them.movesPerTurn,
+            opponentEngages: input.opponentEngages ?? false,
+            opponentSpottedActor: pair.usSpotted === true,
+            opponentConditions: new Set(them.conditions), actorConditions: new Set(us.conditions),
+        });
+        const roll = draw();
+        const finite = Number.isFinite(chanceRaw);
+        return { supported: true, success: finite && roll < chanceRaw, branch: 'retreat',
+            ...base, chance: finite ? chanceRaw : null, rolls, draws: rolls.length, attackType: null };
     }
     if (type === 0 || type === 5) {
         return { supported: true, success: true, branch: type === 0 ? 'always' : 'morale',
