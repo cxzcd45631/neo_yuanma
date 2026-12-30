@@ -35,19 +35,20 @@ const core = (w) => ({ date: w.date, turns: w.turns, player: w.player, vitals: w
     inventory: w.inventory, wounds: w.wounds, creatures: w.creatures, battle: w.battle,
     blocked: w.blocked, battleEntry: w.battleEntry, pendingEncounters: w.pendingEncounters });
 
-test('multiple co-located AI opponents refuse battle creation without drawing RNG or mutating state', async () => {
+test('more than two co-located AI opponents refuse battle creation without drawing RNG or mutating state', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w = await openWorld(page);
         const { x, y } = w.player.hex;
         const first = await page.evaluate(([col, row]) => window.__neoPort.debugCreatureSpawn(1, col, row, []), [x, y]);
         const second = await page.evaluate(([col, row]) => window.__neoPort.debugCreatureSpawn(1, col, row, []), [x, y]);
-        assert.ok(first && second);
+        const third = await page.evaluate(([col, row]) => window.__neoPort.debugCreatureSpawn(1, col, row, []), [x, y]);
+        assert.ok(first && second && third);
         const before = core((await state(page)).world);
         assert.equal(await page.evaluate(() => window.__neoPort.debugCreateBattleAtCurrentHex([0.2, 0.3, 0.4, 0.5])), null);
         const tx = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.4, 0.5]));
         assert.equal(tx.record.status, 'refused');
-        assert.match(tx.record.reason, /多个真实 AI/);
+        assert.match(tx.record.reason, /超过两个真实 AI/);
         assert.equal(tx.record.rngDraws, 0);
         assert.equal(tx.record.rngCursor, 0);
         assert.equal(tx.record.stateUnchanged, true);

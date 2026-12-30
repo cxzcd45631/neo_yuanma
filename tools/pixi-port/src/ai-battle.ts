@@ -19,6 +19,29 @@ export type AISelectionOptions = {
     position: string[];
     passive: string[];
 };
+export type AISelectionTarget = {
+    opponentId: string;
+    faction: number;
+    sameFaction: boolean;
+    pairRange: number;
+    themSpotted: boolean;
+    usSpotted: boolean;
+    factionRep: number | null;
+    factionRepRoll: number | null;
+    factionRepSkip: boolean;
+    morale: number;
+    moraleAdjusted: number;
+    score: number;
+    selected: boolean;
+    reason: string;
+};
+export type AISelectionSameFactionExchange = {
+    opponentId: string;
+    actorLeader: number;
+    opponentLeader: number;
+    opponentFactionRepBefore: Record<number, number>;
+    opponentFactionRepAfter: Record<number, number>;
+};
 export type AISelectionResult = {
     creatureId: number;
     actorId: string;
@@ -66,6 +89,9 @@ export type AISelectionResult = {
     moveChanceType: [number, number, number];
     lastFailUpdated: boolean;
     options: AISelectionOptions;
+    pairOptions: Record<string, AISelectionOptions>;
+    targets: AISelectionTarget[];
+    sameFactionExchanges: AISelectionSameFactionExchange[];
     unavailable: { moveId: string; reason: string; chanceRoll?: number }[];
     draws: AISelectionDraw[];
 };
@@ -76,12 +102,17 @@ export type AISelectionContext = {
     creature: MapCreature;
     equipment: AIEquipmentState;
     factionRep: number;
+    factionReps?: Record<number, number>;
+    factionRepMaps?: Record<number, Map<number, number>>;
+    baseFactions?: Map<number, Map<number, number>>;
     tileLight: number;
     moves: BattleMoveDef[];
     overrides?: AISelectionOverrides;
 };
+export type AISelectionOpponent = { opponent: BattleActor; pair: BattlePair; inverse: BattlePair };
 export type AISelectionPreflight =
-    | { ok: true; actor: BattleActor; opponent: BattleActor; pair: BattlePair; inverse: BattlePair; potential: string[] }
+    | { ok: true; actor: BattleActor; opponent: BattleActor; pair: BattlePair; inverse: BattlePair;
+        opponents: AISelectionOpponent[]; potential: string[] }
     | { ok: false; reason: string };
 export type AISelectionOutcome =
     | { ok: true; selection: AISelectionResult }
@@ -103,32 +134,76 @@ function applyPriority(move: BattleMoveDef, overrides?: AISelectionOverrides): B
     return { ...move, priority: override };
 }
 
+function getFactionRepFromMap(map: Map<number, number>, faction: number, has151: boolean): number {
+    const value = map.get(faction);
+    if (value != null) return value;
+    return has151 ? 0 : -100;
+}
+
+function factionMapRecord(map: Map<number, number>, keys: number[]): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const key of keys) out[key] = map.get(key) ?? 0;
+    return out;
+}
+
 export function validateAISelectionContext(input: AISelectionContext): AISelectionPreflight {
     const { data, battle, actorId, creature, equipment, factionRep, tileLight, moves, overrides } = input;
     if (!Number.isFinite(factionRep) || !Number.isFinite(tileLight)) {
         return { ok: false, reason: 'AI 选招缺少有效的 factionRep 或地块光照值' };
     }
-    if (battle.combatants.length !== 2 || battle.pairs.length !== 2) {
-        return { ok: false, reason: 'AI 选招仅支持单一 AI 与单一玩家，多 AI 目标选择尚未支持' };
+    if (battle.combatants.length < 2 || battle.combatants.length > 3) {
+        return { ok: false, reason: 'AI 选招仅支持单玩家与一至两个 AI；多 AI 目标选择需要 2 或 3 名真实战斗者' };
+    }
+    if (battle.combatants.filter((a) => a.id === 'player').length !== 1) {
+        return { ok: false, reason: 'AI 选招战场必须包含唯一真实玩家角色' };
     }
     const actor = battle.combatants.find((a) => a.id === actorId);
-    const opponent = battle.combatants.find((a) => a.id !== actorId);
-    if (!actor || !opponent || opponent.id !== 'player' || !actor.id.startsWith('ai:')) {
-        return { ok: false, reason: 'AI 选招仅支持单一 AI 对单一玩家，目标集合未解析' };
-    }
-    if (actor.creatureId !== creature.id) {
+    if (!actor || !actor.id.startsWith('ai:') || actor.creatureId !== creature.id) {
         return { ok: false, reason: 'BattleActor 与 AI 生物身份不一致' };
     }
-    const pair = battle.pairs.find((p) => p.us === actor.id && p.them === opponent.id);
-    const inverse = battle.pairs.find((p) => p.us === opponent.id && p.them === actor.id);
-    if (!pair || !inverse) return { ok: false, reason: 'AI 与玩家的双向 CombatPair 不存在' };
-    if (pair.range !== inverse.range) return { ok: false, reason: '双向 CombatPair 距离不一致' };
-    if (pair.themSpotted == null || pair.usSpotted == null ||
-        inverse.themSpotted !== pair.usSpotted || inverse.usSpotted !== pair.themSpotted) {
-        return { ok: false, reason: 'CombatPair 视野标记未解析或双向不一致' };
+    const others = battle.combatants.filter((a) => a.id !== actorId);
+    if (others.length < 1 || others.length > 2) {
+        return { ok: false, reason: 'AI 选招目标集合数量不唯一或超出两个对手' };
+    }
+    if (battle.pairs.length !== battle.combatants.length * (battle.combatants.length - 1)) {
+        return { ok: false, reason: 'CombatPair 未覆盖全部角色，目标集合不完整' };
+    }
+    const actorPairs = battle.pairs.filter((p) => p.us === actorId);
+    if (actorPairs.length !== others.length) {
+        return { ok: false, reason: 'AI 的 CombatPair 未覆盖全部角色，目标集合不完整' };
+    }
+    const opponents: AISelectionOpponent[] = [];
+    const seen = new Set<string>();
+    for (const pair of actorPairs) {
+        const opponent = battle.combatants.find((a) => a.id === pair.them);
+        if (!opponent || opponent.id === actorId || seen.has(opponent.id)) {
+            return { ok: false, reason: 'AI 目标配对重复或目标不唯一' };
+        }
+        seen.add(opponent.id);
+        const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === actorId);
+        if (!inverse) return { ok: false, reason: 'AI 与目标的逆向 CombatPair 不存在' };
+        if (pair.range !== inverse.range) return { ok: false, reason: '双向 CombatPair 距离不一致' };
+        if (pair.themSpotted == null || pair.usSpotted == null ||
+            inverse.themSpotted !== pair.usSpotted || inverse.usSpotted !== pair.themSpotted) {
+            return { ok: false, reason: 'CombatPair 视野标记未解析或双向不一致' };
+        }
+        opponents.push({ opponent, pair, inverse });
+    }
+    if (opponents.length !== others.length || seen.size !== others.length) {
+        return { ok: false, reason: 'AI 目标集合与战斗者列表不一致' };
+    }
+    for (const p of battle.pairs) {
+        if (!battle.combatants.some((a) => a.id === p.us) || !battle.combatants.some((a) => a.id === p.them) ||
+            p.us === p.them) return { ok: false, reason: 'CombatPair 引用了非真实角色' };
+        const inv = battle.pairs.find((q) => q.us === p.them && q.them === p.us);
+        if (!inv || inv.range !== p.range || inv.themSpotted !== p.usSpotted || inv.usSpotted !== p.themSpotted) {
+            return { ok: false, reason: 'CombatPair 双向配对不完整或不一致' };
+        }
     }
     if (!actor.alive) return { ok: false, reason: 'AI 已死亡，死亡分支尚未支持' };
-    if (!opponent.alive) return { ok: false, reason: '目标已死亡，战斗移除与死亡结算尚未支持' };
+    for (const entry of opponents) {
+        if (!entry.opponent.alive) return { ok: false, reason: '目标已死亡，战斗移除与死亡结算尚未支持' };
+    }
     if (actor.asleep || has(actor, 18)) {
         return { ok: false, reason: 'AI 睡眠/失去意识分支尚未支持，不能调用 GetBattleMove2' };
     }
@@ -165,35 +240,87 @@ export function validateAISelectionContext(input: AISelectionContext): AISelecti
             return { ok: false, reason: 'AI 条件 151 下 EquipBestWeapon 重算可能改变当前模式，暂不支持' };
         }
     }
-    if (actor.faction === opponent.faction) {
-        return { ok: false, reason: '同阵营互通信息与 leader 比较尚未确认，暂不支持' };
+    const baseFactions = input.baseFactions ?? data.creatures.baseFactions;
+    const requiredFactions = [...baseFactions.keys()].sort((x, y) => x - y);
+    for (const entry of opponents) {
+        const opponent = entry.opponent;
+        if (opponent.faction === actor.faction) {
+            if (opponent.id === 'player') {
+                return { ok: false, reason: '同阵营玩家与 AI 互通信息尚未支持，暂不支持' };
+            }
+            if (!Number.isFinite(actor.leader) || !Number.isFinite(opponent.leader)) {
+                return { ok: false, reason: '同阵营 AI leader 信息不完整，无法交换阵营声望' };
+            }
+            if (Math.abs((actor.leader ?? 0) + (opponent.leader ?? 0)) <= 1e-12) {
+                return { ok: false, reason: '同阵营 AI leader 权重为零，无法交换阵营声望' };
+            }
+            if (Math.abs((actor.leader ?? 0) - (opponent.leader ?? 0)) <= 1e-12) {
+                return { ok: false, reason: '同阵营 AI leader 相同，行动顺序不唯一' };
+            }
+            continue;
+        }
+        if (input.factionReps && !Number.isFinite(input.factionReps[opponent.faction])) {
+            return { ok: false, reason: `阵营关系不完整: 缺少对阵营 ${opponent.faction} 的声望` };
+        }
+        if (opponent.modeType == null || opponent.modeRange == null || !Number.isFinite(opponent.modeRange)) {
+            return { ok: false, reason: '对手当前攻击模式/射程未解析，无法计算 nLongestAttackRange 与近战反击分支' };
+        }
+        if (condition151 && has(opponent, 401)) {
+            return { ok: false, reason: '目标条件 401 的士气分支尚未支持' };
+        }
+    }
+    if (!baseFactions.has(actor.faction)) {
+        return { ok: false, reason: `阵营关系不完整: AI ${actorId} 阵营 ${actor.faction} 未定义` };
+    }
+    if (input.factionRepMaps) {
+        const actorMap = input.factionRepMaps[creature.id];
+        if (!actorMap) return { ok: false, reason: `阵营关系不完整: AI ${actorId} 缺少阵营声望映射` };
+        const missing = requiredFactions.filter((f) => !actorMap.has(f));
+        if (missing.length > 0) {
+            return { ok: false, reason: `阵营关系不完整: AI ${actorId} 缺少阵营声望 ${missing.join(',')}` };
+        }
+    }
+    for (const entry of opponents) {
+        const opponent = entry.opponent;
+        if (opponent.id === 'player') continue;
+        if (!baseFactions.has(opponent.faction)) {
+            return { ok: false, reason: `阵营关系不完整: 目标 ${opponent.id} 阵营 ${opponent.faction} 未定义` };
+        }
+        if (input.factionRepMaps) {
+            const map = input.factionRepMaps[opponent.creatureId ?? -1];
+            if (!map) return { ok: false, reason: `阵营关系不完整: 目标 ${opponent.id} 缺少阵营声望映射` };
+            const missing = requiredFactions.filter((f) => !map.has(f));
+            if (missing.length > 0) {
+                return { ok: false, reason: `阵营关系不完整: 目标 ${opponent.id} 缺少阵营声望 ${missing.join(',')}` };
+            }
+        }
     }
     for (const id of [367, 464, 109]) {
         if (has(actor, id)) return { ok: false, reason: `AI 士气/目标分支依赖条件 ${id}，尚未支持` };
     }
-    if (has(opponent, 401)) return { ok: false, reason: '目标条件 401 的士气分支尚未支持' };
     if (tileLight + actor.light < actor.minLight) {
         return { ok: false, reason: '低光条件 109 分支（添加 109 与移动力上限）尚未支持' };
     }
-    if (opponent.modeType == null || opponent.modeRange == null || !Number.isFinite(opponent.modeRange)) {
-        return { ok: false, reason: '对手当前攻击模式/射程未解析，无法计算 nLongestAttackRange 与近战反击分支' };
-    }
-    if (effectiveMoves(moves, overrides).length === 0) {
+    const movesEffective = effectiveMoves(moves, overrides);
+    if (movesEffective.length === 0) {
         return { ok: false, reason: '全部 BattleMove 不可用，AI 无法选招' };
     }
     const potential: string[] = [];
-    for (const move of effectiveMoves(moves, overrides)) {
-        const check = checkBattleMoveAvailability(battle, pair, move);
-        if (check.status === 'unavailable') continue;
-        if (check.status === 'unknown' && check.reason !== 'chance-not-committed') {
-            return { ok: false, reason: `BattleMove ${move.id} 可用性未知: ${check.reason}` };
+    for (const entry of opponents) {
+        for (const move of movesEffective) {
+            const check = checkBattleMoveAvailability(battle, entry.pair, move);
+            if (check.status === 'unavailable') continue;
+            if (check.status === 'unknown' && check.reason !== 'chance-not-committed') {
+                return { ok: false, reason: `BattleMove ${move.id} 可用性未知: ${check.reason}` };
+            }
+            if (!potential.includes(move.id)) potential.push(move.id);
         }
-        potential.push(move.id);
     }
     if (potential.length === 0) {
         return { ok: false, reason: '全部 BattleMove 不可用，AI 无法选招' };
     }
-    return { ok: true, actor, opponent, pair, inverse, potential };
+    return { ok: true, actor, opponent: opponents[0].opponent, pair: opponents[0].pair,
+        inverse: opponents[0].inverse, opponents, potential };
 }
 
 export function previewAISelectionStatic(input: AISelectionContext): AISelectionPreflight {
@@ -209,11 +336,9 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
     let options: AISelectionOptions | undefined;
     const pre = validateAISelectionContext(input);
     if (!pre.ok) return failDraws(draws, pre.reason);
-    const { battle, actorId, equipment, factionRep, moves, overrides, rng } = input;
+    const { battle, actorId, equipment, factionRep, moves, overrides, rng, data } = input;
     const actor = pre.actor;
-    const opponent = pre.opponent;
-    const pair = pre.pair;
-    const inverse = pre.inverse;
+    const multi = pre.opponents.length > 1;
     const rawDraw = (label: string): number => {
         const raw = rng();
         if (!Number.isFinite(raw) || raw < 0 || raw >= 1) {
@@ -237,56 +362,70 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         return value;
     };
     try {
-        const lists: Record<keyof AISelectionOptions, BattleMoveDef[]> = {
-            all: [], approach: [], fallBack: [], offense: [], retreat: [], position: [], passive: [],
-        };
-        const unavailable: { moveId: string; reason: string; chanceRoll?: number }[] = [];
         const originalIndex = new Map(moves.map((move, index) => [move.id, index]));
-        const available: BattleMoveDef[] = [];
-        for (const move of effectiveMoves(moves, overrides)) {
-            const staticCheck = checkBattleMoveAvailability(battle, pair, move);
-            if (staticCheck.status === 'unavailable') {
-                unavailable.push({ moveId: move.id, reason: staticCheck.reason });
-                continue;
+        const unavailable: { moveId: string; reason: string; chanceRoll?: number }[] = [];
+        const pairOptions: Record<string, AISelectionOptions> = {};
+        const pairSorted: Record<string, Record<keyof AISelectionOptions, BattleMoveDef[]>> = {};
+        const pairAvailable: Record<string, BattleMoveDef[]> = {};
+        let firstOptions: AISelectionOptions | undefined;
+        let anyAvailable = false;
+        for (const entry of pre.opponents) {
+            const themId = entry.opponent.id;
+            const lists: Record<keyof AISelectionOptions, BattleMoveDef[]> = {
+                all: [], approach: [], fallBack: [], offense: [], retreat: [], position: [], passive: [],
+            };
+            const available: BattleMoveDef[] = [];
+            for (const move of effectiveMoves(moves, overrides)) {
+                const staticCheck = checkBattleMoveAvailability(battle, entry.pair, move);
+                if (staticCheck.status === 'unavailable') {
+                    unavailable.push({ moveId: move.id, reason: staticCheck.reason });
+                    continue;
+                }
+                if (staticCheck.status === 'unknown' && staticCheck.reason !== 'chance-not-committed') {
+                    return failDraws(draws, `BattleMove ${move.id} 可用性未知: ${staticCheck.reason}`, firstOptions);
+                }
+                const raw = drawFlat(multi ? `availability:${themId}:${move.id}` : `availability:${move.id}`);
+                const check = checkBattleMoveAvailability(battle, entry.pair, move, { roll: raw });
+                if (check.status === 'unknown') {
+                    return failDraws(draws, `BattleMove ${move.id} 可用性未知: ${check.reason}`, firstOptions);
+                }
+                if (check.status !== 'available') {
+                    unavailable.push({ moveId: move.id, reason: check.reason, chanceRoll: raw });
+                    continue;
+                }
+                const effective = applyPriority(move, overrides);
+                if (!finiteNonNegative(effective.priority)) {
+                    return failDraws(draws, `BattleMove ${move.id} 的 fPriority 无效: ${effective.priority}`, firstOptions);
+                }
+                available.push(effective);
+                lists.all.push(effective);
+                for (const group of effective.groups) lists[group].push(effective);
             }
-            if (staticCheck.status === 'unknown' && staticCheck.reason !== 'chance-not-committed') {
-                return failDraws(draws, `BattleMove ${move.id} 可用性未知: ${staticCheck.reason}`);
-            }
-            const raw = drawFlat(`availability:${move.id}`);
-            const check = checkBattleMoveAvailability(battle, pair, move, { roll: raw });
-            if (check.status === 'unknown') {
-                return failDraws(draws, `BattleMove ${move.id} 可用性未知: ${check.reason}`);
-            }
-            if (check.status !== 'available') {
-                unavailable.push({ moveId: move.id, reason: check.reason, chanceRoll: raw });
-                continue;
-            }
-            const effective = applyPriority(move, overrides);
-            if (!finiteNonNegative(effective.priority)) {
-                return failDraws(draws, `BattleMove ${move.id} 的 fPriority 无效: ${effective.priority}`);
-            }
-            available.push(effective);
-            lists.all.push(effective);
-            for (const group of effective.groups) lists[group].push(effective);
+            const sortList = (list: BattleMoveDef[]) => [...list].sort((a, b) =>
+                a.priority - b.priority || (originalIndex.get(a.id) ?? 0) - (originalIndex.get(b.id) ?? 0));
+            const sorted: Record<keyof AISelectionOptions, BattleMoveDef[]> = {
+                all: sortList(lists.all),
+                approach: sortList(lists.approach),
+                fallBack: sortList(lists.fallBack),
+                offense: sortList(lists.offense),
+                retreat: sortList(lists.retreat),
+                position: sortList(lists.position),
+                passive: sortList(lists.passive),
+            };
+            const pairOpt: AISelectionOptions = {
+                all: sorted.all.map(moveLabel), approach: sorted.approach.map(moveLabel),
+                fallBack: sorted.fallBack.map(moveLabel), offense: sorted.offense.map(moveLabel),
+                retreat: sorted.retreat.map(moveLabel), position: sorted.position.map(moveLabel),
+                passive: sorted.passive.map(moveLabel),
+            };
+            pairOptions[themId] = pairOpt;
+            pairSorted[themId] = sorted;
+            pairAvailable[themId] = available;
+            if (!firstOptions) firstOptions = pairOpt;
+            if (available.length > 0) anyAvailable = true;
         }
-        const sortList = (list: BattleMoveDef[]) => [...list].sort((a, b) =>
-            a.priority - b.priority || (originalIndex.get(a.id) ?? 0) - (originalIndex.get(b.id) ?? 0));
-        const sorted = {
-            all: sortList(lists.all),
-            approach: sortList(lists.approach),
-            fallBack: sortList(lists.fallBack),
-            offense: sortList(lists.offense),
-            retreat: sortList(lists.retreat),
-            position: sortList(lists.position),
-            passive: sortList(lists.passive),
-        };
-        options = {
-            all: sorted.all.map(moveLabel), approach: sorted.approach.map(moveLabel),
-            fallBack: sorted.fallBack.map(moveLabel), offense: sorted.offense.map(moveLabel),
-            retreat: sorted.retreat.map(moveLabel), position: sorted.position.map(moveLabel),
-            passive: sorted.passive.map(moveLabel),
-        };
-        if (available.length === 0) {
+        options = firstOptions;
+        if (!anyAvailable) {
             return failDraws(draws, '全部 BattleMove 不可用，AI 无法选招', options);
         }
 
@@ -306,50 +445,131 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         let loc8 = 0;
         let loc10 = 0;
         let loc11 = 0;
-        let loc12: BattlePair | null = pair;
+        let loc12: BattlePair | null = null;
         let loc13: BattlePair | null = null;
         let loc14 = false;
         let loc15 = false;
         let selectedPair: BattlePair | null = null;
-        // Single AI / single player: one enemy pair in m_dictCombatPairs.
-        loc12 = pair;
-        if (has(actor, 367)) return failDraws(draws, 'AI 条件 367 分支尚未支持', options);
-        if (has(actor, 464)) return failDraws(draws, 'AI 条件 464 分支尚未支持', options);
-        if (opponent.faction === actor.faction) return failDraws(draws, '同阵营互通信息尚未确认', options);
-        const factionRepRoll = drawFlat('faction-rep-flat');
-        const factionRepSkip = factionRep > 0.5 - factionRepRoll;
-        let targetMorale = 0.5;
-        let targetMoraleAdjusted = 0.5;
-        let targetScore = 0.5;
-        if (factionRepSkip) {
-            moraleSituHidden += 0.1;
-            opponents--;
-            loc8++;
-            loc13 = pair;
-        } else {
+        const targets: AISelectionTarget[] = [];
+        const sameFactionExchanges: AISelectionSameFactionExchange[] = [];
+        const baseFactions = input.baseFactions ?? data.creatures.baseFactions;
+        const requiredFactions = [...baseFactions.keys()].sort((a, b) => a - b);
+        let lastFactionRep = factionRep;
+        let lastFactionRepRoll = 0;
+        let lastFactionRepSkip = false;
+        const factionRepFor = (opponent: BattleActor): number => {
+            if (input.factionReps && input.factionReps[opponent.faction] != null) {
+                return input.factionReps[opponent.faction];
+            }
+            if (opponent.faction === 0) return factionRep;
+            return has(actor, 151) ? 0 : -100;
+        };
+        for (const entry of pre.opponents) {
+            const pair = entry.pair;
+            const opponent = entry.opponent;
+            if (loc12 == null) loc12 = pair;
+            if (opponent.faction !== actor.faction) loc12 = pair;
+            if (opponent.faction === actor.faction) {
+                if (opponent.id === 'player') {
+                    return failDraws(draws, '同阵营玩家与 AI 互通信息尚未支持，暂不支持', options);
+                }
+                if (!opponent.asleep) {
+                    moraleSituHidden += 0.5;
+                    const opponentMap = input.factionRepMaps?.[opponent.creatureId ?? -1];
+                    if (!opponentMap) {
+                        return failDraws(draws, '同阵营 AI 缺少阵营声望映射，无法交换信息', options);
+                    }
+                    const before = factionMapRecord(opponentMap, requiredFactions);
+                    const actorLeader = actor.leader ?? 0;
+                    const opponentLeader = opponent.leader ?? 0;
+                    for (const faction of requiredFactions) {
+                        const actorRep = getFactionRepFromMap(input.factionRepMaps?.[actor.creatureId ?? -1] ?? new Map(), faction, has(actor, 151));
+                        const oppRep = getFactionRepFromMap(opponentMap, faction, has(opponent, 151));
+                        const averaged = (actorRep * actorLeader + oppRep * opponentLeader) / (actorLeader + opponentLeader);
+                        opponentMap.set(faction, averaged);
+                    }
+                    sameFactionExchanges.push({
+                        opponentId: opponent.id,
+                        actorLeader,
+                        opponentLeader,
+                        opponentFactionRepBefore: before,
+                        opponentFactionRepAfter: factionMapRecord(opponentMap, requiredFactions),
+                    });
+                    if ((opponent.leader ?? 0) > (actor.leader ?? 0) && opponent.moveId != null) {
+                        const oppMove = data.battleMoves.find((m) => m.id === opponent.moveId);
+                        if (oppMove?.groups.includes('passive')) {
+                            loc14 = true;
+                            loc13 = pair;
+                        } else {
+                            loc15 = true;
+                        }
+                        leaderFlag = false;
+                    }
+                }
+                targets.push({
+                    opponentId: opponent.id, faction: opponent.faction, sameFaction: true,
+                    pairRange: pair.range, themSpotted: Boolean(pair.themSpotted), usSpotted: Boolean(pair.usSpotted),
+                    factionRep: null, factionRepRoll: null, factionRepSkip: false,
+                    morale: 0.5, moraleAdjusted: 0.5, score: 0.5, selected: false,
+                    reason: opponent.asleep ? 'same-faction-asleep' : 'same-faction-ally',
+                });
+                continue;
+            }
+            const rep = factionRepFor(opponent);
+            const roll = drawFlat(multi ? `faction-rep-flat:${opponent.id}` : 'faction-rep-flat');
+            const skip = rep > 0.5 - roll;
+            lastFactionRep = rep;
+            lastFactionRepRoll = roll;
+            lastFactionRepSkip = skip;
+            if (skip) {
+                moraleSituHidden += 0.1;
+                opponents--;
+                loc8++;
+                if (loc13 == null) loc13 = pair;
+                targets.push({
+                    opponentId: opponent.id, faction: opponent.faction, sameFaction: false,
+                    pairRange: pair.range, themSpotted: Boolean(pair.themSpotted), usSpotted: Boolean(pair.usSpotted),
+                    factionRep: rep, factionRepRoll: roll, factionRepSkip: true,
+                    morale: 0.5, moraleAdjusted: 0.5, score: 0.5, selected: false,
+                    reason: 'faction-rep-skip',
+                });
+                continue;
+            }
             let loc25 = 0.5;
             let loc26 = 0.5;
             if (pair.themSpotted) {
                 loc25 = opponent.morale;
                 if (has(actor, 151)) {
-                    if (has(opponent, 401)) return failDraws(draws, '目标条件 401 的士气分支尚未支持', options);
+                    if (has(opponent, 401)) {
+                        return failDraws(draws, '目标条件 401 的士气分支尚未支持', options);
+                    }
                     loc25 += opponent.modeMorale ?? 0;
                 }
                 if (!pair.usSpotted) loc25--;
                 if (pair.range > 0) loc26 = loc25 * 1 / pair.range;
                 else loc26 = loc25;
             }
-            targetMorale = loc25;
-            targetMoraleAdjusted = loc25;
-            targetScore = loc26;
+            const targetEntry: AISelectionTarget = {
+                opponentId: opponent.id, faction: opponent.faction, sameFaction: false,
+                pairRange: pair.range, themSpotted: Boolean(pair.themSpotted), usSpotted: Boolean(pair.usSpotted),
+                factionRep: rep, factionRepRoll: roll, factionRepSkip: false,
+                morale: loc25, moraleAdjusted: loc25, score: loc26, selected: false, reason: 'scored',
+            };
+            targets.push(targetEntry);
             if (selectedPair == null) {
                 selectedPair = pair;
                 loc10 = loc25;
                 loc11 = loc26;
+                targetEntry.selected = true;
             } else if (loc26 > loc11) {
+                const previous = targets.find((t) => t.selected);
+                if (previous) previous.selected = false;
                 selectedPair = pair;
                 loc10 = loc25;
                 loc11 = loc26;
+                targetEntry.selected = true;
+            } else if (Math.abs(loc26 - loc11) <= 1e-12) {
+                return failDraws(draws, `目标选择不唯一: ${selectedPair.them} 与 ${opponent.id} 评分相同`, options);
             }
         }
         let forward = false;
@@ -361,27 +581,40 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         let approach = false;
         if (selectedPair == null) selectedPair = loc12;
         if (!selectedPair) return failDraws(draws, 'AI 目标配对未解析', options);
+        const selectedEntry = pre.opponents.find((e) => e.pair === selectedPair) ?? pre.opponents[0];
+        const selectedOpponent = selectedEntry.opponent;
+        const selectedInverse = selectedEntry.inverse;
+        const selectedCandidate = targets.find((t) => t.opponentId === selectedOpponent.id && !t.sameFaction && !t.factionRepSkip);
+        const selectedFactionRep = selectedCandidate?.factionRep ?? factionRepFor(selectedOpponent);
+        const targetMorale = selectedCandidate?.morale ?? 0.5;
+        const targetMoraleAdjusted = selectedCandidate?.moraleAdjusted ?? 0.5;
+        const targetScore = selectedCandidate?.score ?? 0.5;
         if (loc14 || (opponents <= 0 && !loc15)) {
             if (loc8 > 0) {
                 passiveLeaderRetreat = true;
-                selectedPair = loc13 ?? pair;
+                selectedPair = loc13 ?? selectedPair;
             } else {
                 forward = true;
-                selectedPair = loc12 ?? pair;
+                selectedPair = loc12 ?? selectedPair;
             }
-        } else if (moraleSituHidden >= loc11 && factionRep <= 0) {
+        } else if (moraleSituHidden >= loc11 && selectedFactionRep <= 0) {
             hold = true;
         } else {
             forward = true;
         }
-        let lastFailUpdated = false;
+        const finalEntry = pre.opponents.find((e) => e.pair === selectedPair) ?? selectedEntry;
+        const finalOpponent = finalEntry.opponent;
+        const finalInverse = finalEntry.inverse;
+        const finalOptions = pairOptions[finalOpponent.id] ?? options;
+        const finalSorted = pairSorted[finalOpponent.id] ?? pairSorted[pre.opponents[0].opponent.id];
+        if (finalOptions) options = finalOptions;
         if (forward) {
-            lastFailUpdated = true;
             if (!selectedPair.themSpotted) {
                 if (!has(actor, 109)) position = true;
-            } else if (opponent.modeType === 0 && effectiveRange(inverse, opponent) <= (opponent.modeRange ?? -1)) {
-                if (has(opponent, 143) || has(opponent, 144) || has(opponent, 145) ||
-                    has(opponent, 146) || has(opponent, 148) || drawFlat('melee-standoff-flat') < 0.5) {
+            } else if (finalOpponent.modeType === 0 && effectiveRange(finalInverse, finalOpponent) <= (finalOpponent.modeRange ?? -1)) {
+                const standoffRoll = drawFlat(multi ? `melee-standoff-flat:${finalOpponent.id}` : 'melee-standoff-flat');
+                if (has(finalOpponent, 143) || has(finalOpponent, 144) || has(finalOpponent, 145) ||
+                    has(finalOpponent, 146) || has(finalOpponent, 148) || standoffRoll < 0.5) {
                     retreat = true;
                 } else {
                     position = true;
@@ -392,7 +625,7 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         } else if (hold) {
             if (!selectedPair.themSpotted) {
                 if (!has(actor, 109)) position = true;
-            } else if (effectiveRange(pair, actor) <= (actor.modeRange ?? -1)) {
+            } else if (effectiveRange(selectedPair, actor) <= (actor.modeRange ?? -1)) {
                 offense = true;
             } else {
                 approach = true;
@@ -425,35 +658,35 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         };
         let selected: BattleMoveDef | null = null;
         let group: AISelectionResult['group'] = 'all';
-        let allForSelection = sorted.all;
+        let allForSelection = finalSorted.all;
         if (passiveLeaderRetreat) {
-            if (sorted.passive.length > 0) {
+            if (finalSorted.passive.length > 0) {
                 group = 'passive';
-                selected = chooseFrom(sorted.passive, 'passive');
+                selected = chooseFrom(finalSorted.passive, 'passive');
             } else {
                 retreat = true;
             }
         } else {
-            allForSelection = sorted.all.filter((move) => !move.groups.includes('passive'));
+            allForSelection = finalSorted.all.filter((move) => !move.groups.includes('passive'));
         }
         if (!selected) {
             if (position) {
                 group = 'position';
-                selected = chooseFrom(sorted.position, 'position');
+                selected = chooseFrom(finalSorted.position, 'position');
             } else if (retreat) {
-                if (sorted.retreat.length > 0) {
+                if (finalSorted.retreat.length > 0) {
                     group = 'retreat';
-                    selected = chooseFrom(sorted.retreat, 'retreat');
+                    selected = chooseFrom(finalSorted.retreat, 'retreat');
                 } else {
                     group = 'fallBack';
-                    selected = chooseFrom(sorted.fallBack, 'fallBack');
+                    selected = chooseFrom(finalSorted.fallBack, 'fallBack');
                 }
             } else if (approach) {
                 group = 'approach';
-                selected = chooseFrom(sorted.approach, 'approach');
+                selected = chooseFrom(finalSorted.approach, 'approach');
             } else if (offense) {
                 group = 'offense';
-                selected = chooseFrom(sorted.offense, 'offense');
+                selected = chooseFrom(finalSorted.offense, 'offense');
             }
             if (!selected) {
                 group = 'all';
@@ -465,21 +698,25 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         if (!Number.isFinite(moraleSituHidden) || !Number.isFinite(moraleSitu) || !Number.isFinite(loc11)) {
             return failDraws(draws, 'AI 士气或目标评分不是有限数值', options);
         }
+        const selectedTarget = targets.find((t) => t.opponentId === finalOpponent.id);
+        if (selectedTarget) selectedTarget.selected = true;
         const selection: AISelectionResult = {
-            creatureId: input.creature.id, actorId, targetId: selectedPair.them,
+            creatureId: input.creature.id, actorId, targetId: finalOpponent.id,
             activity: '?', leaderFlag,
             modeId: equipment.equippedAttackMode!.modeId, modeType: equipment.equippedAttackMode!.type,
             modeRange: equipment.equippedAttackMode!.range, modeItemUid: equipment.equippedAttackMode!.itemUid,
             modeMorale, morale, moraleHidden, moraleSitu, moraleSituHidden,
             hiddenRollRaw, hiddenRollMid, hiddenJitter,
-            opponents, combatants, factionRep, factionRepRoll, factionRepSkip,
+            opponents, combatants, factionRep: lastFactionRep, factionRepRoll: lastFactionRepRoll,
+            factionRepSkip: lastFactionRepSkip,
             targetMorale, targetMoraleAdjusted, targetScore,
-            pairRange: selectedPair.range, effectiveRange: effectiveRange(pair, actor),
-            pairThemSpotted: Boolean(pair.themSpotted), pairUsSpotted: Boolean(pair.usSpotted),
+            pairRange: selectedPair.range, effectiveRange: effectiveRange(selectedPair, actor),
+            pairThemSpotted: Boolean(selectedPair.themSpotted), pairUsSpotted: Boolean(selectedPair.usSpotted),
             flags: { forward, hold, passiveLeaderRetreat, offense, position, retreat, approach },
             group, moveId: selected.id, moveName: selected.name, moveOrder: selected.order,
             movePriority: selected.priority, moveChanceType: [...selected.chanceType] as [number, number, number],
-            lastFailUpdated, options, unavailable, draws: [...draws],
+            lastFailUpdated: forward, options: finalOptions ?? options!,
+            pairOptions, targets, sameFactionExchanges, unavailable, draws: [...draws],
         };
         return { ok: true, selection };
     } catch (error) {

@@ -368,7 +368,7 @@ async function boot(): Promise<void> {
         debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; foodDebt?: number; waterDebt?: number;
             hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; headHomeLoot?: boolean; lastFailTimer?: number;
             lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number; faction?: number;
-            factionRep?: Record<string, number>;
+            factionRep?: Record<string, number>; replaceFactionRep?: boolean;
             waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number };
             vitals?: { blood?: number; immune?: number; pain?: number; coreTemp?: number };
             wounds?: Record<string, unknown> | null; initialWoundUnresolved?: boolean }) => {
@@ -400,6 +400,7 @@ async function boot(): Promise<void> {
             if (patch.leader != null) c.leader = patch.leader;
             if (patch.faction != null) c.faction = patch.faction;
             if (patch.factionRep) {
+                if (patch.replaceFactionRep) c.factionRep.clear();
                 for (const [faction, value] of Object.entries(patch.factionRep)) {
                     if (Number.isFinite(Number(faction)) && Number.isFinite(value)) c.factionRep.set(Number(faction), value);
                 }
@@ -579,7 +580,7 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactionBattleExit: (actor: 'player' | number, moveId: string, rolls: number[] = [],
-            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail'; targetId?: string } = {}) => {
             const result = engine?.world?.runCombatTransactionBattleExit(actor, moveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
@@ -590,7 +591,7 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactionAIDeath: (rolls: number[] = [],
-            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail'; creatureId?: number } = {}) => {
             const result = engine?.world?.runCombatTransactionAIDeath(rolls, options) ?? null;
             worldScreen?.sync();
             return result;
@@ -627,6 +628,40 @@ async function boot(): Promise<void> {
                 battleLastPlayerDeath: w?.battleLastPlayerDeath
                     ? JSON.parse(JSON.stringify(w.battleLastPlayerDeath)) : null,
             };
+        },
+        debugBattleSetAllLeaders: (leaders: number[] | Record<string, number>) => {
+            const battle = engine?.world?.battle;
+            if (!battle) return false;
+            for (const a of battle.combatants) {
+                let value: number | undefined;
+                if (Array.isArray(leaders)) {
+                    value = leaders[battle.combatants.indexOf(a)];
+                } else {
+                    value = leaders[a.id] ?? (a.creatureId != null ? leaders[String(a.creatureId)] : undefined);
+                }
+                if (value == null || !Number.isFinite(value)) return false;
+                a.leader = value;
+            }
+            battle.orderVerified = battle.combatants.every((a) => a.leader != null);
+            if (battle.orderVerified) battle.combatants.sort((a, b) => (b.leader ?? 0) - (a.leader ?? 0));
+            worldScreen?.sync();
+            return battle.orderVerified;
+        },
+        debugBattleSetPairRange: (us: 'player' | number | string, them: 'player' | number | string, range: number) => {
+            const battle = engine?.world?.battle;
+            if (!battle || !Number.isInteger(range) || range < 0) return false;
+            const idOf = (v: 'player' | number | string): string =>
+                v === 'player' ? 'player' : typeof v === 'number' ? `ai:${v}` : v.startsWith('ai:') ? v : `ai:${v}`;
+            const usId = idOf(us), themId = idOf(them);
+            let found = false;
+            for (const p of battle.pairs) {
+                if ((p.us === usId && p.them === themId) || (p.us === themId && p.them === usId)) {
+                    p.range = range;
+                    found = true;
+                }
+            }
+            if (found) worldScreen?.sync();
+            return found;
         },
         debugBattleSetRange: (creatureId: number, range: number) => {
             const battle = engine?.world?.battle;

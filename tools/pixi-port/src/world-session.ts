@@ -242,6 +242,8 @@ export type BattleOrderAudit = {
     sorted: { actorId: string; moveId: string; order: number; tie: boolean }[];
     tie: boolean; tieActors: string[]; nextActor: string | null;
     exchangeAllowed: boolean; blockers: string[]; originalCombatantOrder: string[];
+    multi?: boolean;
+    aiOrders?: { actorId: string; moveId: string; order: number; leader: number | null }[];
     readOnly: true;
 };
 
@@ -500,7 +502,7 @@ export type BattleAIDeathSettlement = {
     };
     steps: BattleAIDeathStep[];
     battleBefore: { combatants: string[]; pairCount: number; roundsResolved: number };
-    battleAfter: { closed: true; combatants: string[]; pairCount: number };
+    battleAfter: { closed: boolean; combatants: string[]; pairCount: number };
     corpseTreasure: {
         tableId: number;
         groups: number;
@@ -959,10 +961,11 @@ export class WorldSession {
         if (this.battle) return this.battle;
         if (this.blocked && this.blocked.kind !== 'combat') return null;
         const occupants = this.ai.at(this.currentHex);
-        if (occupants.length !== 1 || this.host.alive === false) return null;
+        if (occupants.length < 1 || occupants.length > 2 || this.host.alive === false) return null;
         if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId))) return null;
         const playerMode = this.currentAttackMode;
         const ps = this.stats.stats;
+        const aiStats = new Map<number, ReturnType<typeof computePlayerStats>['stats']>();
         const actors: BattleActor[] = [{ id: 'player', creatureId: null, templateId: 23, faction: 0,
             leader: null, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
             asleep: this.asleep, modeId: playerMode?.id ?? null, modeType: playerMode?.type ?? null,
@@ -980,6 +983,7 @@ export class WorldSession {
         for (const c of occupants) {
             const stats = computePlayerStats(this.host.data,
                 new Map(c.conditions.map((id) => [id, 1]))).stats;
+            aiStats.set(c.id, stats);
             const template = this.host.data.creatures.templates.get(c.templateId);
             const aiEquipment = c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved ? c.equipment : null;
             const aiMode = aiEquipment?.equippedAttackMode ?? null;
@@ -1003,15 +1007,21 @@ export class WorldSession {
         }
         try {
             this.battle = makeBattle(this.currentHex, actors, this.weather?.bPrecip ?? false, rng, (a, b) => {
-                if (a.id === 'player') return this.canSeeCreature(occupants.find((c) => `ai:${c.id}` === b.id)!);
-                if (b.id === 'player') {
-                    const c = occupants.find((v) => `ai:${v.id}` === a.id)!;
-                    const stats = computePlayerStats(this.host.data, new Map(c.conditions.map((id) => [id, 1]))).stats;
-                    return canDetect({ asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel,
+                const occA = a.id === 'player' ? null : occupants.find((c) => `ai:${c.id}` === a.id);
+                const occB = b.id === 'player' ? null : occupants.find((c) => `ai:${c.id}` === b.id);
+                if (!occA && !occB) return false;
+                if (!occA) return this.canSeeCreature(occB!);
+                if (!occB) {
+                    const stats = aiStats.get(occA.id)!;
+                    return canDetect({ asleep: occA.asleep, detection: stats.m_fBaseDetectionLevel + occA.detectionLevel,
                         minLight: stats.fMinLightLevel }, { tile: this.currentHex, visibility: this.stats.stats.m_fVisibility,
                         light: this.stats.stats.m_fLightLevel }, this.timeOfDay);
                 }
-                return null; // AI-to-AI sight is not settled by the map model.
+                const statsA = aiStats.get(occA.id)!;
+                const statsB = aiStats.get(occB.id)!;
+                return canDetect({ asleep: occA.asleep, detection: statsA.m_fBaseDetectionLevel + occA.detectionLevel,
+                    minLight: statsA.fMinLightLevel }, { tile: this.currentHex, visibility: statsB.m_fVisibility,
+                    light: statsB.m_fLightLevel }, this.timeOfDay);
             });
         } catch {
             return null; // invalid terrain/occupants: preserve the unmodified world
@@ -1188,6 +1198,7 @@ export class WorldSession {
                 vitals: c.vitals, wounds: c.wounds, initialWoundUnresolved: c.initialWoundUnresolved,
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
                 lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
+                factionRep: [...c.factionRep.entries()].sort((a, b) => a[0] - b[0]),
                 home: c.home, waypoints: c.waypoints,
                 equipmentUnresolved: c.equipmentUnresolved, startingTreasureUnresolved: c.startingTreasureUnresolved,
                 equipment: c.equipment })),
@@ -1222,8 +1233,8 @@ export class WorldSession {
                     return { ok: false, reason: '当前存在其他未结算世界事件，不能创建战斗事务' };
                 if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId)))
                     return { ok: false, reason: '同格生物模板未解析，不能创建战斗事务' };
-                if (!this.battle && occupants.length > 1)
-                    return { ok: false, reason: '同格存在多个真实 AI；当前战斗模型仅支持单个 AI 对手，禁止推断多人战斗顺序' };
+                if (!this.battle && occupants.length > 2)
+                    return { ok: false, reason: '同格存在超过两个真实 AI（多个真实 AI）；阶段二十八仅支持最多两个 AI 对手，禁止推断多人战斗顺序' };
                 if (this.hasCondition(500) || occupants.some((c) => c.conditions.includes(500)))
                     return { ok: false, reason: '条件 500 退出战斗期间不能重新创建战场' };
                 return { ok: true, value: { existing: this.battle, occupants: occupants.length } };
@@ -1394,12 +1405,22 @@ export class WorldSession {
         } | null = null;
         let beforeActor: { conditions: number[]; asleep: boolean; alive: boolean; modeId: number | null;
             modeType: number | null; modeRange: number | null; modeItemUid: number | null; equipped: boolean } | null = null;
+        let beforeAllAi: Record<number, {
+            conditions: number[]; movesLeft: number; equipment: string | null; activity: string;
+            lastFail: { x: number; y: number } | null; lastFailTimer: number;
+            factionRep: [number, number][];
+        }> | null = null;
         const buildContext = (c: MapCreature, rngFn: () => number) => {
             const battle = this.battle!;
             const actorId = `ai:${c.id}`;
+            const factionReps: Record<number, number> = {};
+            for (const [faction, value] of c.factionRep) factionReps[faction] = value;
+            const factionRepMaps: Record<number, Map<number, number>> = {};
+            for (const cc of this.ai.creatures) factionRepMaps[cc.id] = cc.factionRep;
             return {
                 data: this.host.data, battle, actorId, creature: c, equipment: c.equipment!,
                 factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
+                factionReps, factionRepMaps, baseFactions: this.host.data.creatures.baseFactions,
                 tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
                 moves: this.host.data.battleMoves, overrides: options.overrides, rng: rngFn,
             };
@@ -1431,6 +1452,15 @@ export class WorldSession {
                     modeId: actor.modeId, modeType: actor.modeType, modeRange: actor.modeRange,
                     modeItemUid: actor.modeItemUid, equipped: actor.equipped,
                 };
+                beforeAllAi = {};
+                for (const cc of this.ai.creatures) {
+                    beforeAllAi[cc.id] = {
+                        conditions: [...cc.conditions], movesLeft: cc.movesLeft,
+                        equipment: JSON.stringify(cc.equipment), activity: cc.activity,
+                        lastFail: cc.lastFail ? { ...cc.lastFail } : null, lastFailTimer: cc.lastFailTimer,
+                        factionRep: [...cc.factionRep.entries()].sort((a, b) => a[0] - b[0]),
+                    };
+                }
                 return { ok: true, value: { selection: null, draws: [] } };
             },
             apply: (value, txRng) => {
@@ -1489,6 +1519,47 @@ export class WorldSession {
                         actor.modeRange !== beforeActor.modeRange || actor.modeItemUid !== beforeActor.modeItemUid ||
                         actor.equipped !== beforeActor.equipped) return 'AI 选招修改了 BattleActor 非选招字段';
                 }
+                if (beforeAllAi) {
+                    const exchanges = new Map(selection.sameFactionExchanges.map((e) => [e.opponentId, e]));
+                    for (const [id, before] of Object.entries(beforeAllAi)) {
+                        const cc = this.ai.creatures.find((v) => v.id === Number(id));
+                        if (!cc) return `AI 选招移除了生物 ${id}`;
+                        const actualRep = JSON.stringify([...cc.factionRep.entries()].sort((a, b) => a[0] - b[0]));
+                        if (cc.id === creatureId) {
+                            if (actualRep !== JSON.stringify(before.factionRep))
+                                return 'AI 选招修改了行动者自身阵营声望';
+                            continue;
+                        }
+                        if (JSON.stringify(cc.conditions) !== JSON.stringify(before.conditions) ||
+                            cc.movesLeft !== before.movesLeft ||
+                            JSON.stringify(cc.equipment) !== before.equipment ||
+                            cc.activity !== before.activity ||
+                            JSON.stringify(cc.lastFail) !== JSON.stringify(before.lastFail) ||
+                            cc.lastFailTimer !== before.lastFailTimer)
+                            return `AI 选招修改了非行动者 AI ${id} 的状态`;
+                        const exchange = exchanges.get(`ai:${id}`);
+                        if (exchange) {
+                            const beforeRecord = Object.fromEntries(before.factionRep.map(([f, v]) => [String(f), v]));
+                            for (const [key, value] of Object.entries(exchange.opponentFactionRepBefore)) {
+                                if (beforeRecord[key] !== value)
+                                    return `同阵营信息交换 ${id} 交换前声望记录不一致`;
+                            }
+                            const afterRecord = Object.fromEntries([...cc.factionRep.entries()].map(([f, v]) => [String(f), v]));
+                            for (const [key, value] of Object.entries(exchange.opponentFactionRepAfter)) {
+                                if (afterRecord[key] !== value)
+                                    return `同阵营信息交换 ${id} 交换后声望未同步`;
+                            }
+                        } else if (actualRep !== JSON.stringify(before.factionRep)) {
+                            return `AI 选招在未声明交换时修改了 AI ${id} 的阵营声望`;
+                        }
+                    }
+                    for (const exchange of selection.sameFactionExchanges) {
+                        if (!exchange.opponentId.startsWith('ai:') || !beforeAllAi[Number(exchange.opponentId.slice(3))])
+                            return `同阵营信息交换目标 ${exchange.opponentId} 不是战斗中的真实 AI`;
+                    }
+                }
+                if (!selection.targets.some((t) => t.opponentId === selection.targetId && t.selected))
+                    return 'AI 选招目标标记与 targetId 不一致';
                 if (JSON.stringify(this.host.date) !== dateBefore) return 'AI 选招修改了日期';
                 if (JSON.stringify(this.host.inv.snapshot()) !== playerInvBefore) return 'AI 选招修改了玩家库存';
                 if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore) return 'AI 选招修改了玩家伤口';
@@ -2247,6 +2318,9 @@ export class WorldSession {
                 if (!aiMove) return { ok: false, reason: `AI 行动 ${aiMoveId} 未在 XML 中定义` };
                 if (!Number.isFinite(playerMove.order) || !Number.isFinite(aiMove.order))
                     return { ok: false, reason: 'BattleMove fOrder 不是有限数值' };
+                if (battle.combatants.length < 2 || battle.combatants.length > 3 ||
+                    battle.pairs.length !== battle.combatants.length * (battle.combatants.length - 1))
+                    return { ok: false, reason: '行动顺序审计仅支持单玩家与一至两个 AI 的完整 CombatPair' };
                 const playerPair = battle.pairs.find((p) => p.us === 'player');
                 if (!playerPair) return { ok: false, reason: '玩家战场配对不存在' };
                 const aiId = playerPair.them;
@@ -2255,21 +2329,26 @@ export class WorldSession {
                 const ai = battle.combatants.find((a) => a.id === aiId);
                 if (!aiPair || !player || !ai)
                     return { ok: false, reason: '玩家与 AI 的双向战斗配对不存在' };
+                const aiActors = battle.combatants.filter((a) => a.id.startsWith('ai:'));
+                if (aiActors.some((a) => !battle.pairs.some((p) => p.us === a.id && p.them === 'player')))
+                    return { ok: false, reason: '多 AI 行动顺序缺少与玩家的双向 CombatPair' };
                 const playerOrder = playerMove.order;
                 const aiOrder = aiMove.order;
-                const tie = Math.abs(playerOrder - aiOrder) <= 1e-9;
                 const entries = [
                     { actorId: 'player', moveId: playerMoveId, order: playerOrder },
-                    { actorId: aiId, moveId: aiMoveId, order: aiOrder },
+                    ...aiActors.map((a) => ({ actorId: a.id, moveId: aiMoveId, order: aiOrder })),
                 ].sort((a, b) => a.order - b.order);
-                const sorted = entries.map((entry) => ({ ...entry, tie }));
-                const tieActors = tie ? sorted.map((entry) => entry.actorId) : [];
-                const leaderVerified = battle.orderVerified &&
-                    player.leader != null && ai.leader != null;
+                const tiedWith = (entry: { order: number }): boolean =>
+                    entries.some((other) => other !== entry && Math.abs(other.order - entry.order) <= 1e-9);
+                const tie = entries.some((entry) => tiedWith(entry));
+                const sorted = entries.map((entry) => ({ ...entry, tie: tiedWith(entry) }));
+                const tieActors = tie ? sorted.filter((entry) => entry.tie).map((entry) => entry.actorId) : [];
+                const leaderVerified = battle.orderVerified && battle.combatants.every((a) => a.leader != null);
                 const blockers: string[] = [];
                 if (tie) blockers.push('order-tie-unresolved');
                 if (!leaderVerified) blockers.push('leader-unverified');
                 blockers.push('ai-move-selection-unresolved');
+                const multi = battle.combatants.length > 2;
                 const audit: BattleOrderAudit = {
                     playerMoveId, aiMoveId, playerOrder, aiOrder,
                     playerLeader: player.leader, aiLeader: ai.leader,
@@ -2278,12 +2357,16 @@ export class WorldSession {
                     nextActor: tie ? null : sorted[0].actorId,
                     exchangeAllowed: blockers.length === 0, blockers,
                     originalCombatantOrder: battle.combatants.map((a) => a.id),
+                    ...(multi ? { multi: true,
+                        aiOrders: aiActors.map((a) => ({ actorId: a.id, moveId: aiMoveId,
+                            order: aiOrder, leader: a.leader })) } : {}),
                     readOnly: true,
                 };
                 return { ok: true, value: { audit } };
             },
             validate: (value) => {
-                if (value.audit.sorted.length !== 2) return '行动顺序审计缺少双人条目';
+                if (value.audit.sorted.length !== value.audit.originalCombatantOrder.length)
+                    return '行动顺序审计条目与战斗者数量不一致';
                 if (value.audit.tie && value.audit.nextActor !== null)
                     return '平手顺序不得推断先手';
                 if (!value.audit.tie && value.audit.nextActor !== value.audit.sorted[0].actorId)
@@ -2903,11 +2986,13 @@ export class WorldSession {
     }
 
     runCombatTransactionBattleExit(actor: 'player' | number, moveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; skipAvailabilityCheck?: boolean } = {}): {
+        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; skipAvailabilityCheck?: boolean;
+            targetId?: string } = {}): {
         record: CombatTransactionRecord; exit: BattleLastExit | null;
     } {
         type ExitValue = {
             actorId: string; targetId: string; creatureId: number | null;
+            partial: boolean;
             move: BattleMoveDef; pair: BattleState['pairs'][number];
             us: BattleActor; them: BattleActor;
             exit: BattleLastExit | null;
@@ -2921,6 +3006,8 @@ export class WorldSession {
         const woundsBefore = JSON.stringify(this.host.wounds.snapshot());
         const aiBefore = JSON.stringify(this.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row,
             wounds: c.wounds, vitals: c.vitals })));
+        const aiConditionsBefore = JSON.stringify(this.ai.creatures.map((c) => ({ id: c.id, conditions: [...c.conditions] })));
+        const playerHad376Before = this.hasCondition(376);
         const result = runCombatTransaction<ExitValue>({
             kind: 'battle-exit', action: `${actor}:${moveId}`, rng,
             capture: () => this.combatCoreFingerprint(),
@@ -2935,10 +3022,29 @@ export class WorldSession {
                     return { ok: false, reason: `阶段十三仅结算停战/交谈退出行动 90.104/90.7，行动 ${moveId} 未启用` };
                 if (move.groups.length === 0 || !move.groups.every((g) => g === 'passive'))
                     return { ok: false, reason: '阶段十三仅结算被动交谈/停战行动（bPassive）' };
-                if (battle.combatants.length !== 2)
-                    return { ok: false, reason: '阶段十三仅支持单一对手的非致死退出' };
+                if (battle.combatants.length !== 2 && battle.combatants.length !== 3)
+                    return { ok: false, reason: '阶段十三仅支持单一对手的非致死退出；阶段二十八最多支持两个 AI 与单一玩家' };
+                if (battle.pairs.length !== battle.combatants.length * (battle.combatants.length - 1))
+                    return { ok: false, reason: 'CombatPair 未覆盖全部战斗者，退出目标不完整' };
+                const partial = battle.combatants.length === 3;
                 const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
-                const pair = battle.pairs.find((p) => p.us === actorId);
+                if (partial && actor === 'player')
+                    return { ok: false, reason: '阶段二十八多 AI 战斗暂不支持玩家单独退出' };
+                const actorPairs = battle.pairs.filter((p) => p.us === actorId);
+                let pair: BattleState['pairs'][number] | undefined;
+                if (!partial) {
+                    pair = actorPairs[0];
+                } else {
+                    const requested = options.targetId ?? battle.combatants.find((a) => a.id === actorId)?.targetId ?? null;
+                    if (requested) pair = actorPairs.find((p) => p.them === requested);
+                    else if (actorPairs.length === 1) pair = actorPairs[0];
+                    else {
+                        const playerPairs = actorPairs.filter((p) => p.them === 'player');
+                        if (playerPairs.length === 1) pair = playerPairs[0];
+                        else return { ok: false, reason: '退出目标不唯一：多个 CombatPair 需指定 targetId' };
+                    }
+                    if (!pair) return { ok: false, reason: '退出目标不存在于行动者的 CombatPair' };
+                }
                 const us = battle.combatants.find((a) => a.id === actorId);
                 const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
                 if (!pair || !us || !them)
@@ -3034,7 +3140,7 @@ export class WorldSession {
                 }
                 return { ok: true, value: {
                     actorId, targetId: pair.them, creatureId: typeof actor === 'number' ? actor : null,
-                    move, pair, us, them, exit: null, messages: [], unsupported: [],
+                    partial, move, pair, us, them, exit: null, messages: [], unsupported: [],
                 } };
             },
             apply: (value, txRng) => {
@@ -3128,7 +3234,10 @@ export class WorldSession {
                 }
                 const hasCondition = (id: string, cid: number): boolean => id === 'player' ?
                     this.hasCondition(cid) : (this.ai.creatures.find((v) => `ai:${v.id}` === id)?.conditions.includes(cid) ?? false);
-                if (!battle.combatants.every((a) => hasCondition(a.id, 500)))
+                if (value.partial) {
+                    if (!hasCondition(value.actorId, 500) || !hasCondition(value.targetId, 500))
+                        throw Error('退出双方未获得条件 500，非致死退出未触发');
+                } else if (!battle.combatants.every((a) => hasCondition(a.id, 500)))
                     throw Error('条件 500 未覆盖所有活跃战斗者，非致死退出未触发');
                 const postCombatIds = [...data.conditions.values()]
                     .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
@@ -3139,7 +3248,8 @@ export class WorldSession {
                     pairApplied.push({ id, effect: 'faction-rep', applied: true, detail });
                 }
                 const exitActions: BattleExitAction[] = [];
-                for (const id of combatantsBefore) {
+                const exitIds = value.partial ? [value.actorId] : combatantsBefore;
+                for (const id of exitIds) {
                     const removedPostCombat: number[] = [];
                     let removed506 = false;
                     if (id === 'player') {
@@ -3184,11 +3294,21 @@ export class WorldSession {
                     exitActions.push({ actorId: id, exitBattleValue: 0, removed: true,
                         condition376Added: true, removedPostCombat, removed506, teleported: false });
                 }
-                battle.combatants.splice(0, battle.combatants.length);
-                battle.pairs.splice(0, battle.pairs.length);
-                this.battle = null;
-                if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
-                this.battleEntry = null;
+                let combatantsAfter: string[] = [];
+                if (value.partial) {
+                    const idx = battle.combatants.findIndex((a) => a.id === value.actorId);
+                    if (idx < 0) throw Error('退出行动者不在 Battle 战斗者列表');
+                    battle.combatants.splice(idx, 1);
+                    const keptPairs = battle.pairs.filter((p) => p.us !== value.actorId && p.them !== value.actorId);
+                    battle.pairs.splice(0, battle.pairs.length, ...keptPairs);
+                    combatantsAfter = battle.combatants.map((a) => a.id);
+                } else {
+                    battle.combatants.splice(0, battle.combatants.length);
+                    battle.pairs.splice(0, battle.pairs.length);
+                    this.battle = null;
+                    if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
+                    this.battleEntry = null;
+                }
                 const aiNow = targetCreature ?? actorCreature;
                 const exit: BattleLastExit = {
                     actorId: value.actorId, targetId: value.targetId, moveId,
@@ -3199,8 +3319,9 @@ export class WorldSession {
                     usConditionsApplied: usApplied, themConditionsApplied: themApplied,
                     pairConditionsDeferred: [],
                     pairConditionsApplied: pairApplied,
-                    exitTriggered: true, exitReason: 'all-condition-500',
-                    combatantsBefore, combatantsAfter: [], exitActions, battleClosed: true,
+                    exitTriggered: true,
+                    exitReason: value.partial ? 'actor-condition-500-partial' : 'all-condition-500',
+                    combatantsBefore, combatantsAfter, exitActions, battleClosed: !value.partial,
                     conditionsAfter: {
                         player: [...this.host.conditions].filter(([, n]) => n > 0).map(([cid]) => cid),
                         ai: aiNow ? [...aiNow.conditions] : [],
@@ -3217,34 +3338,74 @@ export class WorldSession {
                 if (!value.exit) return '未记录非致死退出结果';
                 const exit = value.exit;
                 if (this.battleLastExit !== exit) return 'battleLastExit 未写入';
-                if (this.battle !== null) return '非致死退出后战场未关闭';
-                if (this.blocked && this.blocked.kind === 'combat') return '非致死退出后战斗阻断未清除';
-                if (this.battleEntry !== null) return '非致死退出后 battleEntry 未清除';
                 if (this.host.alive === false) return '玩家在非致死退出中死亡';
                 const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
                     .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
                 if (playerFatal.length > 0) return `玩家出现致命状态(${playerFatal.join(',')})`;
-                if (!this.hasCondition(376)) return '玩家未获得退出战斗条件 376';
-                if (!this.hasCondition(500)) return '玩家缺少退出战斗条件 500';
-                for (const c of this.ai.creatures) {
-                    const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
-                    if (fatal.length > 0) return `AI 出现致命状态(${fatal.join(',')})`;
-                    if (!(c.vitals.blood > 0)) return 'AI 生命体征归零，死亡结算尚未启用';
-                    if (!c.conditions.includes(376)) return `AI ${c.id} 未获得退出战斗条件 376`;
-                    if (!c.conditions.includes(500)) return `AI ${c.id} 缺少退出战斗条件 500`;
-                    if (c.conditions.includes(506)) return `AI ${c.id} 未移除 506`;
-                }
                 const aiAfter = JSON.stringify(this.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row,
                     wounds: c.wounds, vitals: c.vitals })));
                 if (aiAfter !== aiBefore) return '非致死退出修改了 AI 位置/伤口/生命体征';
                 if (JSON.stringify(this.host.inv.snapshot()) !== inventoryBefore) return '非致死退出修改了玩家背包';
                 if (JSON.stringify(this.host.wounds.snapshot()) !== woundsBefore) return '非致死退出修改了玩家伤口';
-                if (exit.exitActions.length !== 2 || exit.exitActions.some((a) => !a.removed))
-                    return '退出动作未覆盖全部战斗者';
-                if (exit.combatantsAfter.length !== 0) return '退出后仍有战斗者';
                 const expectedPlayer = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
                 if (JSON.stringify(exit.conditionsAfter.player) !== JSON.stringify(expectedPlayer))
                     return '退出后玩家条件记录不一致';
+                if (exit.battleClosed) {
+                    if (this.battle !== null) return '非致死退出后战场未关闭';
+                    if (this.blocked && this.blocked.kind === 'combat') return '非致死退出后战斗阻断未清除';
+                    if (this.battleEntry !== null) return '非致死退出后 battleEntry 未清除';
+                    if (!this.hasCondition(376)) return '玩家未获得退出战斗条件 376';
+                    if (!this.hasCondition(500)) return '玩家缺少退出战斗条件 500';
+                    for (const c of this.ai.creatures) {
+                        const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
+                        if (fatal.length > 0) return `AI 出现致命状态(${fatal.join(',')})`;
+                        if (!(c.vitals.blood > 0)) return 'AI 生命体征归零，死亡结算尚未启用';
+                        if (!c.conditions.includes(376)) return `AI ${c.id} 未获得退出战斗条件 376`;
+                        if (!c.conditions.includes(500)) return `AI ${c.id} 缺少退出战斗条件 500`;
+                        if (c.conditions.includes(506)) return `AI ${c.id} 未移除 506`;
+                    }
+                    if (exit.exitActions.length !== 2 || exit.exitActions.some((a) => !a.removed))
+                        return '退出动作未覆盖全部战斗者';
+                    if (exit.combatantsAfter.length !== 0) return '退出后仍有战斗者';
+                } else {
+                    if (this.battle === null) return '多 AI 部分退出后仍有存活战斗者，战场不得关闭';
+                    if (this.battleEntry === null) return '多 AI 部分退出后 battleEntry 未保留';
+                    if (exit.exitActions.length !== 1 || exit.exitActions[0].actorId !== exit.actorId ||
+                        !exit.exitActions[0].removed)
+                        return '多 AI 部分退出动作未精确覆盖退出 AI';
+                    const battleIds = this.battle.combatants.map((a) => a.id);
+                    if (JSON.stringify(battleIds) !== JSON.stringify(exit.combatantsAfter))
+                        return '多 AI 部分退出后剩余战斗者与记录不一致';
+                    if (this.battle.pairs.length !== battleIds.length * (battleIds.length - 1))
+                        return '多 AI 部分退出后剩余 CombatPair 数量不一致';
+                    if (this.battle.pairs.some((p) => p.us === exit.actorId || p.them === exit.actorId))
+                        return '多 AI 部分退出后仍保留退出 AI 的 CombatPair';
+                    if (!this.hasCondition(500)) return '多 AI 部分退出玩家缺少退出条件 500';
+                    if (!playerHad376Before && this.hasCondition(376))
+                        return '多 AI 部分退出不得提前给玩家添加条件 376';
+                    const exitingAi = this.ai.creatures.find((c) => `ai:${c.id}` === exit.actorId);
+                    if (!exitingAi) return '多 AI 部分退出后退出 AI 不存在';
+                    if (!exitingAi.conditions.includes(376)) return '退出 AI 未获得条件 376';
+                    if (!exitingAi.conditions.includes(500)) return '退出 AI 缺少退出条件 500';
+                    if (exitingAi.conditions.includes(506)) return '退出 AI 未移除 506';
+                    const beforeConds = JSON.parse(aiConditionsBefore) as { id: number; conditions: number[] }[];
+                    for (const c of this.ai.creatures) {
+                        if (`ai:${c.id}` === exit.actorId) continue;
+                        const before = beforeConds.find((v) => v.id === c.id);
+                        if (before && JSON.stringify(before.conditions) !== JSON.stringify(c.conditions))
+                            return `多 AI 部分退出修改了未退出 AI ${c.id} 的条件`;
+                        if (c.conditions.includes(376) && !(before?.conditions.includes(376)))
+                            return `多 AI 部分退出给未退出 AI ${c.id} 添加了条件 376`;
+                    }
+                    const actorAi = this.ai.creatures.find((c) => `ai:${c.id}` === exit.actorId);
+                    const targetAi = exit.targetId === 'player' ? null :
+                        this.ai.creatures.find((c) => `ai:${c.id}` === exit.targetId);
+                    const recordedAi = exit.conditionsAfter.ai;
+                    const matches = (recordedAi.length === 0 && !targetAi) ||
+                        (actorAi && JSON.stringify(recordedAi) === JSON.stringify(actorAi.conditions)) ||
+                        (targetAi && JSON.stringify(recordedAi) === JSON.stringify(targetAi.conditions));
+                    if (!matches) return '多 AI 部分退出 AI 条件记录不一致';
+                }
                 for (const action of exit.exitActions) {
                     if (action.actorId === 'player') {
                         for (const cid of action.removedPostCombat) {
@@ -3275,20 +3436,45 @@ export class WorldSession {
         return { record: result.record, exit: result.value?.exit ?? null };
     }
 
-    private aiDeathPreflight(): { ok: true; value: AIDeathPreflightData } |
+    private aiDeathPreflight(targetCreatureId?: number): { ok: true; value: AIDeathPreflightData } |
         { ok: false; reason: string; detail?: Record<string, unknown> } {
         const battle = this.battle;
         if (!battle) return { ok: false, reason: '战场尚未创建，不能结算 AI 死亡' };
-        if (battle.combatants.length !== 2 || battle.pairs.length !== 2)
-            return { ok: false, reason: '阶段二十六仅支持单一 AI 与单一玩家的死亡结算' };
+        if (battle.combatants.length < 2 || battle.combatants.length > 3 ||
+            battle.pairs.length !== battle.combatants.length * (battle.combatants.length - 1))
+            return { ok: false, reason: '阶段二十六仅支持单一 AI 与单一玩家，阶段二十八最多支持两个 AI 与单一玩家' };
         const player = battle.combatants.find((a) => a.id === 'player');
-        const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
-        if (!player || !ai || ai.creatureId == null)
+        const aiActors = battle.combatants.filter((a) => a.id.startsWith('ai:'));
+        if (!player || aiActors.length < 1 || aiActors.length > 2 || aiActors.some((a) => a.creatureId == null))
             return { ok: false, reason: 'AI 死亡结算的战斗者配对未解析' };
         if (this.host.alive === false)
             return { ok: false, reason: '玩家已死亡，阶段二十六仅支持玩家存活时的 AI 死亡' };
-        if (this.ai.creatures.length !== 1)
-            return { ok: false, reason: '地图存在其他 AI，阶段二十六仅支持单一 AI 死亡' };
+        const battleCreatureIds = new Set(aiActors.map((a) => a.creatureId!));
+        if (this.ai.creatures.length !== aiActors.length ||
+            this.ai.creatures.some((v) => !battleCreatureIds.has(v.id)))
+            return { ok: false, reason: aiActors.length === 1
+                ? '地图存在其他 AI，阶段二十六仅支持单一 AI 死亡'
+                : '地图 AI 与战场战斗者不一致，阶段二十八不能结算多 AI 死亡' };
+        if (this.ai.creatures.some((v) => v.col !== this.currentHex.col || v.row !== this.currentHex.row))
+            return { ok: false, reason: '存在不在当前地块的 AI，阶段二十八不能结算 AI 死亡' };
+        const preData = this.host.data;
+        const eligible = aiActors.filter((a) => {
+            const cc = this.ai.creatures.find((v) => v.id === a.creatureId)!;
+            const fatal = cc.conditions.filter((id) => preData.conditions.get(id)?.fatal);
+            return fatal.length > 0 || !(cc.vitals.blood > 0);
+        });
+        let ai: BattleActor;
+        if (targetCreatureId != null) {
+            const found = aiActors.find((a) => a.creatureId === targetCreatureId);
+            if (!found) return { ok: false, reason: '指定的 AI 死亡目标不在战场战斗者中' };
+            ai = found;
+        } else if (eligible.length === 1) {
+            ai = eligible[0];
+        } else if (eligible.length === 0) {
+            return { ok: false, reason: 'AI 尚未处于死亡状态（无致命条件且生命体征未归零），阶段二十六不推断死亡' };
+        } else {
+            return { ok: false, reason: 'AI 死亡目标不唯一：多个 AI 同时满足死亡条件，需指定 creatureId' };
+        }
         const c = this.ai.creatures.find((v) => `ai:${v.id}` === ai.id);
         if (!c || c.id !== ai.creatureId) return { ok: false, reason: '目标不是真实同格 AI 生物' };
         if (this.currentHex.col !== battle.tile.x || this.currentHex.row !== battle.tile.y)
@@ -3489,48 +3675,57 @@ export class WorldSession {
             .map(([id]) => id).sort((a, b) => a - b);
         const postCombatIds = [...data.conditions.values()]
             .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
+        const remainingCombatants = battle.combatants.map((a) => a.id);
+        const keepBattle = remainingCombatants.length > 1;
         const playerActor = battle.combatants.find((a) => a.id === 'player') ?? null;
         const removedPostCombat: number[] = [];
         let condition376Added = false;
-        if (!this.hasCondition(376)) {
-            if (this.host.worldAddCondition) this.host.worldAddCondition(376);
-            else this.rawAdd(376);
-            condition376Added = true;
-        }
-        for (const cid of postCombatIds) {
-            let guard = 0;
-            while (this.hasCondition(cid) && guard++ < 16) {
-                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
-                else this.rawRemove(cid);
-                removedPostCombat.push(cid);
+        if (!keepBattle) {
+            if (!this.hasCondition(376)) {
+                if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+                else this.rawAdd(376);
+                condition376Added = true;
             }
+            for (const cid of postCombatIds) {
+                let guard = 0;
+                while (this.hasCondition(cid) && guard++ < 16) {
+                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                    else this.rawRemove(cid);
+                    removedPostCombat.push(cid);
+                }
+            }
+            this.recomputeStats();
+            if (playerActor) {
+                playerActor.exitBattle = 0;
+                playerActor.moveId = null;
+                playerActor.targetId = null;
+                playerActor.moveLastId = null;
+                playerActor.targetLastId = null;
+            }
+            battle.combatants.splice(0);
+            battle.pairs.splice(0);
+            this.battle = null;
+            if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
+            this.battleEntry = null;
         }
-        this.recomputeStats();
-        if (playerActor) {
-            playerActor.exitBattle = 0;
-            playerActor.moveId = null;
-            playerActor.targetId = null;
-            playerActor.moveLastId = null;
-            playerActor.targetLastId = null;
-        }
-        battle.combatants.splice(0);
-        battle.pairs.splice(0);
-        this.battle = null;
-        if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
-        this.battleEntry = null;
         const playerConditionsAfter = [...this.host.conditions].filter(([, n]) => n > 0)
             .map(([id]) => id).sort((a, b) => a - b);
         steps.push({
             step: 'cleanup-battle', as3: 'src/Battle.as:200,322; src/Creature.as:1628', ok: true,
-            detail: 'ProcessRemoveQueue/CloseBattle：剩余玩家 ExitBattle=0、添加 376、移除 bRemovePostCombat 条件，清空战场与战斗阻断。',
-            state: { playerConditions: playerConditionsAfter, removedPostCombat },
+            detail: keepBattle
+                ? 'ProcessRemoveQueue 移除死亡 AI 与其双向 CombatPair；仍有存活 AI，战场保持开启，不添加玩家 376/不清理战后条件/不关闭战斗阻断。'
+                : 'ProcessRemoveQueue/CloseBattle：剩余玩家 ExitBattle=0、添加 376、移除 bRemovePostCombat 条件，清空战场与战斗阻断。',
+            state: { playerConditions: playerConditionsAfter, removedPostCombat, battleClosed: !keepBattle,
+                remainingCombatants, remainingPairs: battle.pairs.length },
         });
         const settlement: BattleAIDeathSettlement = {
             creatureId: c.id, templateId: c.templateId, name: value.name, corpseId: value.corpseId,
             deathState: { alive: false, removedFromBattle: true, removedFromMap: true,
                 fatalConditions: value.fatalConditions, blood: value.blood,
                 conditionsBefore: value.conditionsBefore },
-            steps, battleBefore, battleAfter: { closed: true, combatants: [], pairCount: 0 },
+            steps, battleBefore, battleAfter: keepBattle
+                ? { closed: false, combatants: remainingCombatants, pairCount: battle.pairs.length }
+                : { closed: true, combatants: [], pairCount: 0 },
             corpseTreasure: { tableId: value.corpseId, groups: value.corpseGroups,
                 entries: value.corpseEntries, generatedUids, generated },
             aiItems: { rootUids: [...value.aiRootUids], items: aiItems },
@@ -3545,16 +3740,18 @@ export class WorldSession {
         };
         steps.push({
             step: 'update-world', as3: 'src/AICreature.as:1498; src/Creature.as:761; src/PlayState.as:1366', ok: true,
-            detail: '世界状态更新：AI 已从 CreatureWorld/Battle 移除，掉落进入地面/营地，玩家存活且战斗关闭。',
+            detail: keepBattle
+                ? '世界状态更新：死亡 AI 已从 CreatureWorld/Battle 移除，掉落进入地面/营地；玩家与剩余 AI 继续战斗。'
+                : '世界状态更新：AI 已从 CreatureWorld/Battle 移除，掉落进入地面/营地，玩家存活且战斗关闭。',
             state: { creatureCount: this.ai.creatures.length, battlePresent: this.battle !== null,
-                dropCount: drops.length, playerAlive: this.host.alive !== false },
+                dropCount: drops.length, playerAlive: this.host.alive !== false, battleClosed: !keepBattle },
         });
         this.battleLastAIDeath = settlement;
         return settlement;
     }
 
     runCombatTransactionAIDeath(rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean } = {}): {
+        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; creatureId?: number } = {}): {
             record: CombatTransactionRecord; settlement: BattleAIDeathSettlement | null; rngCursor: number;
         } {
         type AIDeathValue = { pre: AIDeathPreflightData | null; settlement: BattleAIDeathSettlement | null };
@@ -3577,7 +3774,7 @@ export class WorldSession {
             capture: () => this.combatCoreFingerprint(),
             allowStateChange: true,
             preflight: () => {
-                const pre = this.aiDeathPreflight();
+                const pre = this.aiDeathPreflight(options.creatureId);
                 if (!pre.ok) return pre;
                 return { ok: true, value: { pre: pre.value, settlement: null } };
             },
@@ -3594,8 +3791,6 @@ export class WorldSession {
                 if (!settlement) return 'AI 死亡未生成结算结果';
                 if (JSON.stringify(this.battleLastAIDeath) !== JSON.stringify(settlement))
                     return 'battleLastAIDeath 未写入';
-                if (this.battle !== null) return 'AI 死亡后战场未关闭';
-                if (this.battleEntry !== null) return 'AI 死亡后 battleEntry 未清除';
                 if (this.ai.creatures.some((c) => c.id === settlement.creatureId))
                     return 'AI 死亡后仍在地图 CreatureWorld';
                 if (settlement.deathState.alive !== false || !settlement.deathState.removedFromBattle ||
@@ -3636,17 +3831,41 @@ export class WorldSession {
                     if (drop.placedIn === 'camp' && !container.camp)
                         return '营地掉落容器不是营地实例';
                 }
-                if (!this.hasCondition(376)) return 'AI 死亡后玩家缺少条件 376';
-                for (const cid of settlement.postCombat.removedPostCombat) {
-                    if (this.hasCondition(cid)) return `AI 死亡后玩家仍保留战后移除条件 ${cid}`;
-                }
-                const expectedConditions = [...new Set([...settlement.postCombat.conditionsAfterDrops, 376])]
-                    .filter((id) => !settlement.postCombat.removedPostCombat.includes(id))
-                    .sort((a, b) => a - b);
                 const actualConditions = [...this.host.conditions].filter(([, n]) => n > 0)
                     .map(([id]) => id).sort((a, b) => a - b);
-                if (JSON.stringify(actualConditions) !== JSON.stringify(expectedConditions))
-                    return `AI 死亡后玩家条件与预期不一致: 实际 ${JSON.stringify(actualConditions)} 预期 ${JSON.stringify(expectedConditions)}`;
+                if (settlement.battleAfter.closed) {
+                    if (this.battle !== null) return 'AI 死亡后战场未关闭';
+                    if (this.battleEntry !== null) return 'AI 死亡后 battleEntry 未清除';
+                    if (settlement.battleAfter.combatants.length !== 0 || settlement.battleAfter.pairCount !== 0)
+                        return '单 AI 死亡后 battleAfter 必须为空战场';
+                    if (!this.hasCondition(376)) return 'AI 死亡后玩家缺少条件 376';
+                    for (const cid of settlement.postCombat.removedPostCombat) {
+                        if (this.hasCondition(cid)) return `AI 死亡后玩家仍保留战后移除条件 ${cid}`;
+                    }
+                    const expectedConditions = [...new Set([...settlement.postCombat.conditionsAfterDrops, 376])]
+                        .filter((id) => !settlement.postCombat.removedPostCombat.includes(id))
+                        .sort((a, b) => a - b);
+                    if (JSON.stringify(actualConditions) !== JSON.stringify(expectedConditions))
+                        return `AI 死亡后玩家条件与预期不一致: 实际 ${JSON.stringify(actualConditions)} 预期 ${JSON.stringify(expectedConditions)}`;
+                } else {
+                    if (this.battle === null) return '多 AI 死亡后仍有存活 AI，战场不得关闭';
+                    if (this.battleEntry === null) return '多 AI 死亡后 battleEntry 未保留';
+                    const ids = this.battle.combatants.map((a) => a.id);
+                    if (JSON.stringify(ids) !== JSON.stringify(settlement.battleAfter.combatants))
+                        return '多 AI 死亡后剩余战斗者与 battleAfter 不一致';
+                    if (this.battle.pairs.length !== settlement.battleAfter.pairCount ||
+                        this.battle.pairs.length !== ids.length * (ids.length - 1))
+                        return '多 AI 死亡后剩余 CombatPair 数量不一致';
+                    const deadId = `ai:${settlement.creatureId}`;
+                    if (this.battle.pairs.some((p) => p.us === deadId || p.them === deadId))
+                        return '多 AI 死亡后仍保留死亡 AI 的 CombatPair';
+                    if (settlement.postCombat.condition376Added)
+                        return '多 AI 死亡后不得提前给玩家添加条件 376';
+                    if (settlement.postCombat.removedPostCombat.length > 0)
+                        return '多 AI 死亡后不得提前清理玩家战后条件';
+                    if (JSON.stringify(actualConditions) !== JSON.stringify(settlement.postCombat.conditionsAfterDrops))
+                        return '多 AI 死亡后玩家条件发生变化';
+                }
                 if (JSON.stringify(actualConditions) !== JSON.stringify(settlement.postCombat.playerConditionsAfter))
                     return 'AI 死亡后玩家条件快照不一致';
                 if (actualConditions.some((id) => this.host.data.conditions.get(id)?.fatal))
@@ -3663,7 +3882,7 @@ export class WorldSession {
                 battleClosed: this.battle === null,
                 coreUnchanged: this.combatCoreFingerprint() === coreBefore,
             }),
-            commitReason: '提交阶段二十六单一 AI 死亡最小闭环：按 AS3 顺序设置死亡状态→从 Battle/CreatureWorld 移除→生成 nCorpseID 尸体 treasure→DropItem 放置地面/营地→容量检查→清理玩家 376/战后条件并关闭战场→更新世界；任一步失败完整回滚',
+            commitReason: '提交阶段二十六/二十八 AI 死亡最小闭环：按 AS3 顺序设置死亡状态→从 Battle/CreatureWorld 移除→生成 nCorpseID 尸体 treasure→DropItem 放置地面/营地→容量检查→单 AI 关闭战场/多 AI 保持剩余战场→更新世界；任一步失败完整回滚',
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
         if (result.record.status === 'committed' && result.value?.settlement) {
