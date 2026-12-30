@@ -454,6 +454,29 @@ async function boot(): Promise<void> {
         },
         debugCreatureEquipmentByTemplate: (templateId: number) =>
             engine ? mapCreatureEquipmentReadOnly(engine.data, templateId) : null,
+        debugCreatureEquipmentWithOverrides: (templateId: number, overrides: {
+            removeTreasures?: string[]; removeItem?: string; removeMode?: number; removeProfile?: number;
+        }) => {
+            if (!engine) return null;
+            const base = engine.data;
+            const data = {
+                ...base,
+                items: new Map(base.items),
+                treasures: new Map(base.treasures),
+                chargeProfiles: new Map(base.chargeProfiles),
+                creatures: {
+                    ...base.creatures,
+                    templates: new Map(base.creatures.templates),
+                    attackModes: new Map(base.creatures.attackModes),
+                    itemAttackModes: new Map(base.creatures.itemAttackModes),
+                },
+            } as typeof base;
+            for (const id of overrides.removeTreasures ?? []) data.treasures.delete(String(id));
+            if (overrides.removeItem) data.items.delete(overrides.removeItem);
+            if (overrides.removeMode != null) data.creatures.attackModes.delete(overrides.removeMode);
+            if (overrides.removeProfile != null) data.chargeProfiles.delete(overrides.removeProfile);
+            return mapCreatureEquipmentReadOnly(data, templateId);
+        },
         debugEquipBestWeapon: (id: number, pairRange?: number | null, assumeAmmoLoaded?: boolean) => {
             const w = engine?.world;
             const c = w?.ai.creatures.find((v) => v.id === id);

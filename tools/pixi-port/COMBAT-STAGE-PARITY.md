@@ -45,3 +45,10 @@
 - **玩家 leader 未伪造**：`player.leader=null`，`battle.orderVerified=false`，不消耗额外随机数生成玩家 `m_fLeader`。
 - **多人战斗安全阻断**：玩家同格存在多个真实 AI 且尚无战场时，`createBattleAtCurrentHex` 返回 `null`，创建事务预检拒绝并记录“多个真实 AI”，零随机消耗、零世界变更；已有战场的旧冲突校验（新增生物导致角色数不匹配）保持回滚行为。
 - **测试**：`test/combat-actor.test.mjs` 验证多 AI 拒绝与状态不变、玩家/AI 演员字段（含条件 25/50 的可见度/光照/防御/士气/伤害倍率）、移动力、bookkeeping 字段、`orderVerified=false` 与全部字段有限性。
+
+## 新阶段三：敌人装备映射分类、耐久与优先级审计
+
+- **分类模型（`src/creature-equipment.ts`）**：新增 `EquipmentResolution='known'|'unknown'|'unsupported'` 与 `EquipmentIssue`；映射根、`MappedTreasureTable`、条目、叶子物品、攻击模式、`MappedItemAttackMode`、充能配置均带 `resolution`/`issues`。表缺失但回退到表 3 标记 `unknown` + `treasure-table-missing-fallback`；表缺失且无回退、物品定义缺失（`item-missing`）、攻击模式缺失（`attack-mode-missing`）、充能配置缺失（`charge-profile-missing`）与配置物品缺失（`charge-item-missing`）标记 `unsupported`；嵌套循环/深度超限同样 `unsupported`。
+- **耐久与顺序字段**：物品条目/叶子/物品攻击模式新增 `durability`（基础耐久、`degradePerUse`、`degradePerHour`、`degradePerEquipHour`、properties、socketLocked）；表条目增加 `groupIndex/entryIndex/orderIndex`，叶子物品增加首次遍历 `orderIndex`，攻击模式增加 XML 顺序 `orderIndex` 与 `attackModeIndex`；`EquipBestWeapon` 预览新增 `priorityRule`、候选 `orderIndex/treasureOrder/tieBreakOrder` 与按伤害/遍历顺序排序的 `orderedCandidates`（不改变原版“实际背包顺序未知”的不确定性声明）。
+- **调试覆盖接口**：`debugCreatureEquipmentWithOverrides` 仅在克隆的 `Map` 上移除指定表/物品/模式/配置，验证缺失分支，不修改真实 `GameData`。
+- **测试**：`test/combat-equipment.test.mjs` 覆盖模板 2 的 `known` 映射、60.1 步枪模式/充能/耐久/顺序字段、`orderedCandidates` 排序，以及表回退 `unknown`、无回退缺表、缺武器、缺攻击模式、缺充能配置的 `unsupported` 与 issue code；确认原数据与世界状态零变更。仍不生成装备实例、不抽随机数、不装备物品。
