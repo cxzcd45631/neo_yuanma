@@ -1393,3 +1393,10 @@
 - **移动与退出事务**：`90.107/90.108/90.88` 移动在配对前先应用自身/对方条件（如 `90.88` 的 `-137/147/155→98/339/737`）并同步 Actor，再按严格子集结算 `138/139/209` 配对距离；移动配对条件 159/497 仍保持未启用。`90.104/90.7` 退出应用配对 496 声望（`pairConditionsApplied` 记录详情、`pairConditionsDeferred` 为空），继续执行双方条件 500、`ExitBattle=0` 清理、条件 376、战后条件移除与条件 500 重入阻断；无死亡、掉落或传送。
 - **原版依据**：`BattleMove.Succeeds/Execute`、`AttackMode.ApplyConditions`、`CombatPair.ChangeFactionRep`、`Creature.ChangeFactionRep/Threat/JustMoved`、`Creature.AddCondition/RemoveCondition`、`PlayerCondition` 的 `bChangeFactionRep` 与条件 211/491/496/504 数据。
 - **调试 API 与测试**：沿用 `debugCombatTransactionPlayerAttack`/`debugCombatTransactionAIAttack`/`debugCombatTransactionMovement`/`debugCombatTransactionBattleExit`；更新 `test/combat-player-attack.test.mjs`、`test/combat-ai-attack.test.mjs`、`test/combat-movement.test.mjs`、`test/combat-battle-exit.test.mjs` 以断言实际条件/声望效果，并新增 `test/combat-condition-effects.test.mjs` 覆盖 211 与 Threat 士气（模式 2 士气 0.4）、491 目标/玩家声望与 504、攻击/移动/退出故障完整回滚、`155→98`、`-137` 移除与 AI 条件不变。
+
+
+## 新阶段十六：战斗调试面板与事务摘要
+
+- **世界状态摘要**：世界快照新增 `battleLastOrderAudit`、`battleLastDeathAudit`（并纳入战斗快照捕获/恢复），只读顺序/死亡审计成功后保留最近结果，失败或拒绝不覆盖上次结果。世界状态输出新增 `battleDebug`，包含事务总数、最近事务（`sequence/kind/action/status/applied/reason/rngDraws/rngCommitted/rngCursor/stateUnchanged`）、最近 8 条事务摘要、最近移动/退出/顺序审计/死亡审计摘要，以及按来源（`player-attack`/`ai-attack`/`movement`/`battle-exit`）归类的条件应用记录（自身/对方/攻击者/配对）。
+- **战斗面板（`WorldScreen.syncBattlePanel`）**：面板扩大为 700×420、字号 18，保留原战斗入口只读说明，并追加最近事务状态、最近玩家攻击/AI 攻击的命中与自身/对方/攻击者/配对条件 ID、最近移动的距离变化与条件应用、最近退出的退出原因与条件应用及战场关闭状态、最近顺序审计的先手/交换许可/阻断、最近死亡审计的触发/结算阻断摘要；非致死退出清空战场与入口后，面板保持打开以显示最近退出记录，按 E 或地图按钮关闭。
+- **测试**：新增 `test/combat-debug-panel.test.mjs`，覆盖战斗创建后打开面板、顺序审计与死亡审计摘要、玩家攻击 90.41 的 211/491 条件应用、移动 90.107 的 98/340 与 138、AI 攻击 90.33 的 155/737 与 491/504、非致死退出 90.104 后面板保持打开并显示 137/155/500/496 与战场关闭状态。

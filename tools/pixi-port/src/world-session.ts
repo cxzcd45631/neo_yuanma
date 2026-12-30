@@ -100,6 +100,8 @@ export type CombatWorldSnapshot = {
     battleLastAIAttack: WorldSession['battleLastAIAttack'];
     battleLastMovement: WorldSession['battleLastMovement'];
     battleLastExit: WorldSession['battleLastExit'];
+    battleLastOrderAudit: WorldSession['battleLastOrderAudit'];
+    battleLastDeathAudit: WorldSession['battleLastDeathAudit'];
     playerFactionRep: [number, number][];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
@@ -362,6 +364,8 @@ export class WorldSession {
     battleLastAIAttack: BattleLastAIAttack | null = null;
     battleLastMovement: BattleLastMovement | null = null;
     battleLastExit: BattleLastExit | null = null;
+    battleLastOrderAudit: BattleOrderAudit | null = null;
+    battleLastDeathAudit: CombatDeathAudit | null = null;
     playerFactionRep = new Map<number, number>();
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
@@ -736,6 +740,8 @@ export class WorldSession {
             battleLastAIAttack: clone(this.battleLastAIAttack),
             battleLastMovement: clone(this.battleLastMovement),
             battleLastExit: clone(this.battleLastExit),
+            battleLastOrderAudit: clone(this.battleLastOrderAudit),
+            battleLastDeathAudit: clone(this.battleLastDeathAudit),
             playerFactionRep: [...this.playerFactionRep.entries()],
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
@@ -789,6 +795,8 @@ export class WorldSession {
         this.battleLastAIAttack = clone(snap.battleLastAIAttack);
         this.battleLastMovement = clone(snap.battleLastMovement);
         this.battleLastExit = clone(snap.battleLastExit);
+        this.battleLastOrderAudit = clone(snap.battleLastOrderAudit);
+        this.battleLastDeathAudit = clone(snap.battleLastDeathAudit);
         this.playerFactionRep.clear();
         for (const [faction, value] of snap.playerFactionRep) this.playerFactionRep.set(faction, value);
         this.blocked = clone(snap.blocked);
@@ -1186,6 +1194,7 @@ export class WorldSession {
             readOnlyReason: '只读行动顺序审计：按 BattleMove fOrder 升序报告先手；平手、leader 未验证与 AI GetBattleMove2 未解析均阻止真实交换',
         });
         this.recordCombatTransaction(result.record);
+        if (result.value?.audit) this.battleLastOrderAudit = result.value.audit;
         return { record: result.record, audit: result.value?.audit ?? null };
     }
 
@@ -2175,6 +2184,7 @@ export class WorldSession {
             readOnlyReason: '只读战斗死亡预审计：只报告致命条件/生命体征/死亡触发与未实现结算步骤，不执行死亡、掉落、尸体、战利品或游戏结束',
         });
         this.recordCombatTransaction(result.record);
+        if (result.value?.audit) this.battleLastDeathAudit = result.value.audit;
         return { record: result.record, audit: result.value?.audit ?? null };
     }
 

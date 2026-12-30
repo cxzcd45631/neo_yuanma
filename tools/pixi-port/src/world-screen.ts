@@ -580,12 +580,12 @@ export class WorldMapScreen {
 
     private buildBattlePanel(): void {
         const background = new Graphics();
-        background.rect(0, 0, 700, 310).fill({ color: 0x101822, alpha: 0.96 });
+        background.rect(0, 0, 700, 420).fill({ color: 0x101822, alpha: 0.96 });
         this.battlePanel.position.set(300, 215);
         this.battlePanel.addChild(background);
         const spec = bodyStyle('', 670, 0xffffff);
         spec.font = 'pixelmid';
-        spec.size = 24;
+        spec.size = 18;
         this.battlePanelText = new FlxTextSprite(spec);
         this.battlePanelText.sprite.position.set(15, 12);
         this.battlePanel.addChild(this.battlePanelText.sprite);
@@ -593,20 +593,123 @@ export class WorldMapScreen {
     }
 
     private syncBattlePanel(): void {
-        const entry = this.world.battleEntry;
-        const battle = this.world.battle;
+        const w = this.world;
+        const entry = w.battleEntry;
+        const battle = w.battle;
         const target = entry && this.engine.data.creatures.templates.get(entry.templateId);
         const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${entry?.creatureId}`);
+        const fmt = (apps: { id: number; applied?: boolean }[] | undefined): string =>
+            (apps ?? []).map((a) => `${a.id}${a.applied === false ? '(未)' : ''}`).join(',') || '无';
         const lines = ['战斗入口（只读；未结算）',
             entry ? `目标 #${entry.creatureId} 模板 ${entry.templateId} ${target?.namePublic ?? ''} @${entry.at.x},${entry.at.y}` : '暂无接触目标',
             battle ? `战斗格距离 ${pair?.range ?? '?'}；战斗者 ${battle.combatants.length}；先后手${battle.orderVerified ? '按领导力排序' : '未知（玩家领导力未保存）'}` : '尚未同格，未生成战场或抽取距离',
             `原版回合时长 0.01 小时；已结算 ${battle?.roundsResolved ?? 0} 回合`,
-            `玩家模式 ${this.world.currentAttackMode?.name ?? '未知'}；行动 AP ${this.world.movesLeft.toFixed(2)}`,
+            `玩家模式 ${w.currentAttackMode?.name ?? '未知'}；行动 AP ${w.movesLeft.toFixed(2)}`,
             '敌人装备、伤口和尸体掉落未实例化；攻击/撤退等操作安全阻断。',
             '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。'];
+        const tx = w.combatTransactions;
+        if (tx.length) {
+            const last = tx[tx.length - 1];
+            lines.push(`事务 #${last.sequence} ${last.kind} ${last.action}：${last.status}${last.applied ? '（已提交）' : '（未提交）'}；抽签 ${last.rngDraws}；世界${last.stateUnchanged ? '未变' : '已变'}；累计 ${tx.length} 条`);
+        }
+        if (w.battleLastExchange) {
+            const ex = w.battleLastExchange;
+            lines.push(`玩家攻击 ${ex.moveId} ${ex.success ? '命中' : '未命中'}：自身[${fmt(ex.usConditionsApplied)}] 对方[${fmt(ex.themConditionsApplied)}] 攻击者[${fmt(ex.attackerConditionsApplied)}] 配对[${fmt(ex.pairConditions)}]`);
+        }
+        if (w.battleLastAIAttack) {
+            const ex = w.battleLastAIAttack;
+            lines.push(`AI攻击 ${ex.moveId} ${ex.success ? '命中' : '未命中'}：自身[${fmt(ex.usConditionsApplied)}] 对方[${fmt(ex.themConditionsApplied)}] 攻击者[${fmt(ex.attackerConditionsApplied)}] 配对[${fmt(ex.pairConditions)}]`);
+        }
+        if (w.battleLastMovement) {
+            const m = w.battleLastMovement;
+            lines.push(`移动 ${m.moveId} ${m.success ? '成功' : '失败'}：距离 ${m.rangeBefore}→${m.rangeAfter}；自身[${fmt(m.usConditionsApplied)}] 对方[${fmt(m.themConditionsApplied)}] 配对[${fmt(m.pairConditions)}]`);
+        }
+        if (w.battleLastExit) {
+            const e = w.battleLastExit;
+            lines.push(`退出 ${e.moveId}：${e.exitReason}；自身[${fmt(e.usConditionsApplied)}] 对方[${fmt(e.themConditionsApplied)}] 配对[${fmt(e.pairConditionsApplied)}]；战场${e.battleClosed ? '已关闭' : '未关闭'}`);
+        }
+        if (w.battleLastOrderAudit) {
+            const a = w.battleLastOrderAudit;
+            lines.push(`顺序审计 ${a.playerMoveId}/${a.aiMoveId}：先手 ${a.nextActor ?? '平手'}；允许交换 ${a.exchangeAllowed ? '是' : '否'}；阻断 ${a.blockers.join(',') || '无'}`);
+        }
+        if (w.battleLastDeathAudit) {
+            const a = w.battleLastDeathAudit;
+            lines.push(`死亡审计 玩家${a.player.wouldDie ? '触发' : '正常'}/AI${a.ai.wouldDie ? '触发' : '正常'}；结算${a.settlementBlocked ? '阻断' : '允许'}；阻断 ${a.blockers.length} 项`);
+        }
         this.battlePanelDescription = lines.join('\n');
         this.battlePanelText.update({ ...this.battlePanelText.spec, text: this.battlePanelDescription });
-        this.battlePanel.visible = this.battlePanelOpen && !!entry;
+        this.battlePanel.visible = this.battlePanelOpen &&
+            (!!entry || !!battle || !!w.battleLastMovement || !!w.battleLastExit ||
+                !!w.battleLastOrderAudit || !!w.battleLastDeathAudit);
+    }
+
+    private combatDebugSummary(): Record<string, unknown> {
+        const w = this.world;
+        const tx = w.combatTransactions.map((r) => ({
+            sequence: r.sequence, kind: r.kind, action: r.action, status: r.status,
+            applied: r.applied, reason: r.reason, rngDraws: r.rngDraws,
+            rngCommitted: r.rngCommitted, rngCursor: r.rngCursor,
+            stateUnchanged: r.stateUnchanged,
+        }));
+        const last = tx.length ? tx[tx.length - 1] : null;
+        const conditionApplications: Record<string, unknown>[] = [];
+        if (w.battleLastExchange) {
+            const ex = w.battleLastExchange;
+            conditionApplications.push({ source: 'player-attack', moveId: ex.moveId,
+                actorId: ex.actorId, targetId: ex.targetId,
+                us: ex.usConditionsApplied, them: ex.themConditionsApplied,
+                attacker: ex.attackerConditionsApplied,
+                pair: ex.pairConditions.map((p) => ({ id: p.id, effect: p.effect, applied: p.applied })) });
+        }
+        if (w.battleLastAIAttack) {
+            const ex = w.battleLastAIAttack;
+            conditionApplications.push({ source: 'ai-attack', moveId: ex.moveId,
+                actorId: ex.actorId, targetId: ex.targetId,
+                us: ex.usConditionsApplied, them: ex.themConditionsApplied,
+                attacker: ex.attackerConditionsApplied,
+                pair: ex.pairConditions.map((p) => ({ id: p.id, effect: p.effect, applied: p.applied })) });
+        }
+        if (w.battleLastMovement) {
+            const m = w.battleLastMovement;
+            conditionApplications.push({ source: 'movement', moveId: m.moveId,
+                actorId: m.actorId, targetId: m.targetId,
+                us: m.usConditionsApplied, them: m.themConditionsApplied,
+                pair: m.pairConditions.map((p) => ({ id: p.id, effect: p.effect, applied: p.applied })) });
+        }
+        if (w.battleLastExit) {
+            const e = w.battleLastExit;
+            conditionApplications.push({ source: 'battle-exit', moveId: e.moveId,
+                actorId: e.actorId, targetId: e.targetId,
+                us: e.usConditionsApplied, them: e.themConditionsApplied,
+                pair: e.pairConditionsApplied });
+        }
+        const movement = w.battleLastMovement;
+        const exit = w.battleLastExit;
+        const order = w.battleLastOrderAudit;
+        const death = w.battleLastDeathAudit;
+        return JSON.parse(JSON.stringify({
+            transactionCount: tx.length,
+            lastTransaction: last,
+            recentTransactions: tx.slice(-8),
+            lastMovement: movement ? { moveId: movement.moveId, actorId: movement.actorId,
+                targetId: movement.targetId, success: movement.success,
+                rangeBefore: movement.rangeBefore, rangeAfter: movement.rangeAfter,
+                usApplied: movement.usConditionsApplied, themApplied: movement.themConditionsApplied,
+                pair: movement.pairConditions.map((p) => ({ id: p.id, effect: p.effect, applied: p.applied })) } : null,
+            lastExit: exit ? { moveId: exit.moveId, actorId: exit.actorId, targetId: exit.targetId,
+                exitReason: exit.exitReason, battleClosed: exit.battleClosed,
+                usApplied: exit.usConditionsApplied, themApplied: exit.themConditionsApplied,
+                pairApplied: exit.pairConditionsApplied } : null,
+            lastOrderAudit: order ? { playerMoveId: order.playerMoveId, aiMoveId: order.aiMoveId,
+                nextActor: order.nextActor, tie: order.tie, exchangeAllowed: order.exchangeAllowed,
+                blockers: order.blockers, readOnly: order.readOnly } : null,
+            lastDeathAudit: death ? { targetId: death.targetId,
+                playerWouldDie: death.player.wouldDie, aiWouldDie: death.ai.wouldDie,
+                settlementBlocked: death.settlementBlocked,
+                deathSettlementEnabled: death.deathSettlementEnabled,
+                blockers: death.blockers } : null,
+            conditionApplications,
+        }));
     }
 
     private onActionButton(key: string): void {
@@ -924,7 +1027,7 @@ export class WorldMapScreen {
                 ev.preventDefault();
                 // PlayState justReleased("E"): btnScavenge alive -> PlayerScavenge; else btnEncounter (unimplemented).
                 if (this.world.canScavenge) this.scavengePanel.openFromMap();
-                else if (this.world.battleEntry) {
+                else if (this.world.battleEntry || this.battlePanelOpen) {
                     this.battlePanelOpen = !this.battlePanelOpen;
                     this.syncBattlePanel();
                 }
@@ -1610,6 +1713,9 @@ export class WorldMapScreen {
             battleLastAIAttack: w.battleLastAIAttack ? JSON.parse(JSON.stringify(w.battleLastAIAttack)) : null,
             battleLastMovement: w.battleLastMovement ? JSON.parse(JSON.stringify(w.battleLastMovement)) : null,
             battleLastExit: w.battleLastExit ? JSON.parse(JSON.stringify(w.battleLastExit)) : null,
+            battleLastOrderAudit: w.battleLastOrderAudit ? JSON.parse(JSON.stringify(w.battleLastOrderAudit)) : null,
+            battleLastDeathAudit: w.battleLastDeathAudit ? JSON.parse(JSON.stringify(w.battleLastDeathAudit)) : null,
+            battleDebug: this.combatDebugSummary(),
             playerFactionRep: Object.fromEntries(w.playerFactionRep),
             pendingEncounters: [...w.pendingEncounters],
             creatures: w.ai.creatures.map((c) => ({ ...c, home: { ...c.home }, conditions: [...c.conditions],
