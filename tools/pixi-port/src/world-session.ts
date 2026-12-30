@@ -48,11 +48,12 @@ import {
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
+import type { WoundRuntime } from './wounds';
 import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
-    battleOptionRanges, effectiveRange, retreatChance, type AttackCheckPreview, type BattleActor, type BattleOptionRanges,
-    type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
+    battleOptionRanges, effectiveRange, attackHitChance, retreatChance, type AttackCheckPreview, type BattleActor,
+    type BattleOptionRanges, type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
@@ -126,6 +127,36 @@ export type CombatWorldSnapshot = {
     visibleTiles: { x: number; y: number }[];
     camera: { sprX: number; sprY: number; scrollX: number; scrollY: number };
     tileScents: { index: number; scent: number; scentOwner: string | null }[];
+};
+
+export type PortSaveGameV1 = {
+    portSaveVersion: 1;
+    savedAt: DateParts;
+    meta: {
+        playerName: string;
+        skills: string[];
+        traits: string[];
+        knownRecipeIds: number[];
+        startHex: { x: number; y: number };
+    };
+    snapshot: Record<string, unknown>;
+    messages: WorldMessage[];
+    unsupportedWorld: string[];
+};
+
+export type PortSaveWrite = {
+    key: 'nsSGv1';
+    raw: string;
+    bytes: number;
+    payload: PortSaveGameV1;
+};
+
+export type PortSaveLoad = {
+    key: 'nsSGv1';
+    raw: string;
+    bytes: number;
+    payload: PortSaveGameV1;
+    restored: { date: DateParts; turns: number; movesLeft: number; battlePresent: boolean };
 };
 
 export type BattleLastCheck = {
@@ -2254,6 +2285,53 @@ export class WorldSession {
         }
     }
 
+    battleHitPreview(actor: 'player' | number, targetId?: string): {
+        actorId: string; targetId: string; pairRange: number; effectiveRange: number;
+        type: 0 | 1; branch: 'normal' | 'unspotted' | 'sleep-awake' | 'unresolved';
+        chance: number | null;
+        formula: { defense: number; light: number; type: 0 | 1; range: number; modeRange: number;
+            precip: boolean; cover: number; modifier: number } | null;
+        reason: string; readOnly: true;
+    } | null {
+        const battle = this.battle;
+        if (!battle) return null;
+        const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
+        const us = battle.combatants.find((a) => a.id === actorId);
+        if (!us) return null;
+        const pair = battle.pairs.find((p) => p.us === actorId && (!targetId || p.them === targetId));
+        if (!pair) return null;
+        const them = battle.combatants.find((a) => a.id === pair.them);
+        if (!them) return null;
+        const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
+        const type: 0 | 1 = us.modeType === 1 ? 1 : 0;
+        const range = effectiveRange(pair, us);
+        let branch: 'normal' | 'unspotted' | 'sleep-awake' | 'unresolved' = 'normal';
+        let chance: number | null = null;
+        let formula: { defense: number; light: number; type: 0 | 1; range: number; modeRange: number;
+            precip: boolean; cover: number; modifier: number } | null = null;
+        let reason = '只读命中率预览：不消费随机数、不改世界状态';
+        if (us.modeRange == null) {
+            branch = 'unresolved';
+            reason = '当前攻击模式射程未解析';
+        } else if (pair.usSpotted == null) {
+            branch = 'unresolved';
+            reason = 'CombatPair 视野未解析';
+        } else if (them.asleep) {
+            branch = 'sleep-awake';
+            reason = `睡眠目标：觉察判定 > ${them.sleepAwareness} 自动命中，否则进入普通命中`;
+        } else if (pair.usSpotted === false) {
+            branch = 'unspotted';
+            reason = '目标未发现攻击者：自动命中';
+        } else {
+            formula = { defense: them.defense, light: tileLight + them.light - us.minLight, type,
+                range, modeRange: us.modeRange, precip: this.weather?.bPrecip ?? false,
+                cover: them.cover, modifier: 1 };
+            chance = attackHitChance(formula);
+        }
+        return { actorId, targetId: pair.them, pairRange: pair.range, effectiveRange: range, type,
+            branch, chance, formula, reason, readOnly: true };
+    }
+
     battleMoveCheck(actor: 'player' | number, moveId: string, roll?: number): {
         pairUs: string; pairThem: string; filter: MoveFilter;
     } | null {
@@ -3892,6 +3970,281 @@ export class WorldSession {
         return {
             record: result.record,
             settlement: result.record.status === 'committed' ? result.value?.settlement ?? null : null,
+            rngCursor: result.rngCursor,
+        };
+    }
+
+    private serializeCombatSnapshot(snap: CombatWorldSnapshot): Record<string, unknown> {
+        const invRaw = snap.inv as unknown as { items: Map<number, ItemInstance>; [key: string]: unknown };
+        const inv = {
+            ...invRaw,
+            items: [...invRaw.items.entries()].map(([uid, item]) => {
+                const { def: _def, ...rest } = item;
+                void _def;
+                return [uid, { ...rest, contents: [...item.contents], components: [...item.components],
+                    ...(item.camp ? { camp: JSON.parse(JSON.stringify(item.camp)) as unknown } : {}) }];
+            }),
+        };
+        const wounds = [...snap.wounds.entries()].map(([id, wound]) => {
+            const w = wound as unknown as WoundRuntime;
+            const { def: _def, ...rest } = w;
+            void _def;
+            return [id, { ...rest, conditions: [...w.conditions.entries()],
+                conditionStartMs: [...w.conditionStartMs.entries()] }];
+        });
+        const ai = {
+            ...snap.ai,
+            creatures: snap.ai.creatures.map((c) => ({ ...c, factionRep: [...c.factionRep.entries()] })),
+        };
+        return { ...snap, inv, wounds, ai };
+    }
+
+    private deserializeCombatSnapshot(raw: Record<string, unknown>): CombatWorldSnapshot {
+        const invRaw = raw.inv as { items: [number, Record<string, unknown>][]; [key: string]: unknown };
+        const items = new Map<number, ItemInstance>();
+        for (const entry of invRaw.items) {
+            const uid = Number(entry[0]);
+            const state = entry[1];
+            const defId = String(state.defId);
+            const def = this.host.data.items.get(defId);
+            if (!def) throw Error(`存档物品定义缺失: ${defId} (uid=${uid})`);
+            items.set(uid, {
+                ...(state as unknown as ItemInstance), uid, def, defId,
+                contents: [...(state.contents as number[])],
+                components: [...(state.components as number[])],
+            });
+        }
+        const inv = { ...invRaw, items } as unknown as CombatWorldSnapshot['inv'];
+        const wounds = new Map<number, WoundRuntime>();
+        for (const entry of raw.wounds as [number, Record<string, unknown>][]) {
+            const w = entry[1];
+            wounds.set(Number(entry[0]), {
+                ...(w as unknown as WoundRuntime),
+                conditions: new Map((w.conditions as [number, number][]) ?? []),
+                conditionStartMs: new Map((w.conditionStartMs as [number, number][]) ?? []),
+            });
+        }
+        const aiRaw = raw.ai as { creatures: Record<string, unknown>[]; forbidden: [string, number][]; nextId: number };
+        const ai = {
+            ...aiRaw,
+            creatures: aiRaw.creatures.map((c) => ({
+                ...(c as unknown as MapCreature),
+                factionRep: new Map((c.factionRep as [number, number][]) ?? []),
+            })),
+        } as unknown as CombatWorldSnapshot['ai'];
+        return { ...(raw as unknown as CombatWorldSnapshot), inv, wounds, ai };
+    }
+
+    private buildPortSavePayload(): PortSaveGameV1 {
+        const snap = this.captureCombatWorldSnapshot();
+        return {
+            portSaveVersion: 1,
+            savedAt: { ...this.host.date },
+            meta: {
+                playerName: this.playerName,
+                skills: [...(this.host.skills ?? [])],
+                traits: [...(this.host.traits ?? [])],
+                knownRecipeIds: [...(this.host.knownRecipeIds ?? [])],
+                startHex: { ...this.host.startHex },
+            },
+            snapshot: this.serializeCombatSnapshot(snap),
+            messages: this.messages.map((m) => ({ ...m })),
+            unsupportedWorld: [...this.unsupported],
+        };
+    }
+
+    runCombatTransactionSave(options: { fault?: 'apply-throw' | 'validate-fail' | 'write-fail' } = {}): {
+        record: CombatTransactionRecord; save: PortSaveWrite | null; rngCursor: number;
+    } {
+        const rng = makeArrayRng([]);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const rawBefore = this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null;
+        let payload: PortSaveGameV1 | null = null;
+        let rawOut = '';
+        const result = runCombatTransaction<{ payload: PortSaveGameV1; raw: string }>({
+            kind: 'save-game', action: 'save-game', rng,
+            capture: () => this.combatCoreFingerprint(),
+            preflight: () => {
+                if (this.host.alive === false || this.host.gameOver)
+                    return { ok: false, reason: '玩家已死亡或处于 GameOver，不能保存' };
+                if (this.battle)
+                    return { ok: false, reason: '战斗进行中：Battle/CombatPair 未持久化，存档已安全阻断，未写入部分存档' };
+                if (this.battleEntry)
+                    return { ok: false, reason: '存在战斗入口/接触未结算，存档已安全阻断，未写入部分存档' };
+                if (this.blocked && this.blocked.kind === 'combat')
+                    return { ok: false, reason: '战斗阻断未结算，存档已安全阻断，未写入部分存档' };
+                if (this.blocked)
+                    return { ok: false, reason: '存在未结算世界事件，存档已安全阻断，未写入部分存档' };
+                if (this.combatEncounterQueue.length > 0 || this.pendingEncounters.length > 0)
+                    return { ok: false, reason: '存在未结算战斗遭遇，存档已安全阻断，未写入部分存档' };
+                if (!this.host.writeSaveGameRaw) return { ok: false, reason: '宿主不支持写入存档' };
+                const built = this.buildPortSavePayload();
+                const raw = JSON.stringify({ objSG: built });
+                return { ok: true, value: { payload: built, raw } };
+            },
+            apply: (value) => {
+                payload = value.payload;
+                rawOut = value.raw;
+                if (options.fault === 'write-fail') {
+                    this.host.writeSaveGameRaw!('{"objSG":');
+                    throw Error('模拟存档写入中断');
+                }
+                this.host.writeSaveGameRaw!(value.raw);
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                if (!this.host.readSaveGameRaw) return '宿主不支持读取存档校验';
+                const raw = this.host.readSaveGameRaw();
+                if (raw !== value.raw) return '存档写入内容不一致';
+                let parsed: { objSG?: PortSaveGameV1 } | null = null;
+                try {
+                    parsed = JSON.parse(raw) as { objSG?: PortSaveGameV1 };
+                } catch {
+                    return '存档 JSON 无法解析';
+                }
+                const obj = parsed?.objSG;
+                if (!obj || obj.portSaveVersion !== 1) return '存档版本/结构校验失败';
+                const snap = obj.snapshot;
+                if (snap.battle !== null || snap.battleEntry !== null)
+                    return '存档不得包含活动 Battle/CombatPair';
+                if (snap.alive === false || snap.gameOver != null)
+                    return '存档不得包含 GameOver 状态';
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                this.host.restoreSaveGameRaw?.(rawBefore);
+            },
+            detail: () => ({
+                key: 'nsSGv1', bytes: rawOut.length,
+                savedAt: payload?.savedAt ?? null,
+                battlePersisted: false, combatantsPersisted: false,
+                payload: payload ? { meta: payload.meta, messages: payload.messages.length } : null,
+            }),
+            commitReason: '提交存档事务：战斗进行中/未结算战斗入口原子阻断且不写入部分存档；仅保存非战斗世界快照（AI 伤口/条件/声望/装备、库存/弹药/耐久、地面/营地掉落、时间/回合/日志），不持久化 Battle/CombatPair',
+        });
+        this.recordCombatTransaction(result.record);
+        return {
+            record: result.record,
+            save: result.record.status === 'committed' && payload
+                ? { key: 'nsSGv1', raw: rawOut, bytes: rawOut.length, payload }
+                : null,
+            rngCursor: result.rngCursor,
+        };
+    }
+
+    runCombatTransactionLoad(rawOverride?: string, options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        record: CombatTransactionRecord; load: PortSaveLoad | null; rngCursor: number;
+    } {
+        const rng = makeArrayRng([]);
+        const snapshotBefore = this.captureCombatWorldSnapshot();
+        const messagesBefore = this.messages.map((m) => ({ ...m }));
+        const unsupportedBefore = [...this.unsupported];
+        let payload: PortSaveGameV1 | null = null;
+        let rawIn = '';
+        let restoreInfo: PortSaveLoad['restored'] | null = null;
+        const result = runCombatTransaction<{ payload: PortSaveGameV1; snapshot: CombatWorldSnapshot; raw: string }>({
+            kind: 'load-game', action: 'load-game', rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                if (this.battle || (this.blocked && this.blocked.kind === 'combat') ||
+                    this.combatEncounterQueue.length > 0)
+                    return { ok: false, reason: '战斗进行中不能读取存档，避免覆盖未保存的战斗状态' };
+                const raw = rawOverride ?? (this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null);
+                if (raw == null) return { ok: false, reason: '未找到可读取的存档' };
+                let parsed: unknown;
+                try {
+                    parsed = JSON.parse(raw);
+                } catch {
+                    return { ok: false, reason: '存档损坏，无法解析 JSON' };
+                }
+                const obj = parsed && typeof parsed === 'object'
+                    ? (parsed as { objSG?: unknown }).objSG : undefined;
+                if (!obj || typeof obj !== 'object') return { ok: false, reason: '存档缺少 objSG 数据' };
+                const data = obj as Partial<PortSaveGameV1>;
+                if (data.portSaveVersion !== 1)
+                    return { ok: false, reason: '存档版本不支持或缺失 portSaveVersion' };
+                if (!data.snapshot || typeof data.snapshot !== 'object')
+                    return { ok: false, reason: '存档缺少世界快照' };
+                const snapRaw = data.snapshot;
+                if (snapRaw.battle !== null || snapRaw.battleEntry !== null)
+                    return { ok: false, reason: '存档包含未支持的 Battle/CombatPair 状态，不能恢复' };
+                if (snapRaw.alive === false || snapRaw.gameOver != null)
+                    return { ok: false, reason: '存档为死亡/GameOver 状态，未支持恢复' };
+                if (!snapRaw.inv || !Array.isArray((snapRaw.inv as { items?: unknown }).items) ||
+                    !Array.isArray(snapRaw.wounds) || !snapRaw.ai ||
+                    !Array.isArray((snapRaw.ai as { creatures?: unknown }).creatures))
+                    return { ok: false, reason: '存档世界快照结构不完整' };
+                try {
+                    const snapshot = this.deserializeCombatSnapshot(snapRaw);
+                    payload = data as PortSaveGameV1;
+                    rawIn = raw;
+                    return { ok: true, value: { payload: payload!, snapshot, raw } };
+                } catch (error) {
+                    return { ok: false, reason: '存档快照无法恢复: ' +
+                        (error instanceof Error ? error.message : String(error)) };
+                }
+            },
+            apply: (value) => {
+                this.restoreCombatWorldSnapshot(value.snapshot);
+                const meta = value.payload.meta;
+                if (meta) {
+                    if (this.host.skills && Array.isArray(meta.skills))
+                        this.host.skills.splice(0, this.host.skills.length, ...meta.skills);
+                    if (this.host.traits && Array.isArray(meta.traits))
+                        this.host.traits.splice(0, this.host.traits.length, ...meta.traits);
+                    if (this.host.knownRecipeIds && Array.isArray(meta.knownRecipeIds))
+                        this.host.knownRecipeIds.splice(0, this.host.knownRecipeIds.length, ...meta.knownRecipeIds);
+                    if (this.host.startHex && meta.startHex) Object.assign(this.host.startHex, meta.startHex);
+                }
+                const messages = Array.isArray(value.payload.messages) ? value.payload.messages : [];
+                this.messages.splice(0, this.messages.length, ...messages.map((m) => ({ ...m })));
+                const unsupported = Array.isArray(value.payload.unsupportedWorld) ? value.payload.unsupportedWorld : [];
+                this.unsupported.splice(0, this.unsupported.length, ...unsupported);
+                if (this.host.unsupportedWorld && this.host.unsupportedWorld !== this.unsupported) {
+                    this.host.unsupportedWorld.splice(0, this.host.unsupportedWorld.length, ...unsupported);
+                }
+                restoreInfo = {
+                    date: { ...this.host.date }, turns: this.turns, movesLeft: this.movesLeft,
+                    battlePresent: this.battle !== null,
+                };
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                if (this.battle !== null) return '读档后不得存在 Battle/CombatPair';
+                if (this.battleEntry !== null) return '读档后不得存在 battleEntry';
+                const currentSerialized = this.serializeCombatSnapshot(this.captureCombatWorldSnapshot());
+                if (JSON.stringify(currentSerialized) !== JSON.stringify(value.payload.snapshot))
+                    return '读档后世界快照与存档不一致';
+                const messages = Array.isArray(value.payload.messages) ? value.payload.messages : [];
+                if (JSON.stringify(this.messages) !== JSON.stringify(messages))
+                    return '读档后消息记录不一致';
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshotBefore);
+                this.messages.splice(0, this.messages.length, ...messagesBefore);
+                this.unsupported.splice(0, this.unsupported.length, ...unsupportedBefore);
+            },
+            detail: (value) => ({
+                key: 'nsSGv1', bytes: rawIn.length,
+                restored: restoreInfo,
+                payload: value ? {
+                    savedAt: value.payload.savedAt, meta: value.payload.meta,
+                    battlePersisted: (value.payload.snapshot as Record<string, unknown>).battle != null,
+                } : null,
+            }),
+            commitReason: '提交读档事务：从 nsSGv1 的 objSG 恢复非战斗世界快照（玩家/AI/库存/弹药/耐久/伤口/条件/声望/装备/地面营地掉落/时间回合/日志），不重放攻击或掉落，不重复扣弹药/写伤口/推进时间；无效或战斗中存档原子拒绝',
+        });
+        this.recordCombatTransaction(result.record);
+        return {
+            record: result.record,
+            load: result.record.status === 'committed' && payload && restoreInfo
+                ? { key: 'nsSGv1', raw: rawIn, bytes: rawIn.length, payload, restored: restoreInfo }
+                : null,
             rngCursor: result.rngCursor,
         };
     }

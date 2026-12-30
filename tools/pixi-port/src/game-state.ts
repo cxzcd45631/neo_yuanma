@@ -409,6 +409,14 @@ export class EncounterEngine {
         }
     }
 
+    writeSaveGameRaw(raw: string): void {
+        try {
+            localStorage.setItem(SAVE_GAME_KEY, raw);
+        } catch (error) {
+            throw Error('写入存档失败: ' + (error instanceof Error ? error.message : String(error)));
+        }
+    }
+
     restoreSaveGameRaw(raw: string | null): void {
         try {
             if (raw == null) localStorage.removeItem(SAVE_GAME_KEY);

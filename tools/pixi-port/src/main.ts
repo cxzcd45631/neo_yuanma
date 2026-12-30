@@ -602,6 +602,25 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugSaveGame: (options: { fault?: 'apply-throw' | 'validate-fail' | 'write-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionSave(options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugLoadGame: (options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionLoad(undefined, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugLoadGameRaw: (raw: string, options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionLoad(raw, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugReadSaveGameRaw: () => {
+            try { return localStorage.getItem('nsSGv1'); } catch { return null; }
+        },
+        debugDeleteSaveGame: () => engine?.deleteSaveGame() ?? null,
         debugGameOverState: () => gameOverScreen?.snapshot() ?? (engine?.gameOver ? JSON.parse(JSON.stringify(engine.gameOver)) : null),
         debugGameOverAftermath: () => {
             if (!engine) return null;

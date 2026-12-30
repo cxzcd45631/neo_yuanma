@@ -1553,3 +1553,17 @@
 - **事务回滚与指纹**：`combatCoreFingerprint` 纳入每个 `MapCreature.factionRep`；AI 选招事务快照全部 AI 条件/移动力/装备/activity/lastFail/leader 与 factionRep，仅允许同阵营交换声明中对手的声望按记录变化，并在 validate 校验行动者自身、未交换 AI 与交换前后记录一致；`apply-throw`/`validate-fail` 完整恢复世界快照与 RNG 游标。多 AI 死亡/退出/选招的故障注入测试均验证完整回滚。
 - **测试**：新增 `test/combat-multi-ai.test.mjs`（6 项）覆盖两个 AI 同格创建 3 战斗者/6 双向配对与多 AI 只读行动顺序审计、同阵营 ExchangeFactionInfo 声望交换/不选盟友/leader 相同阻断、异阵营目标评分与固定随机流重复一致且不复制另一 AI 结果/目标并列与阵营关系不完整阻断、一个 AI 非致死退出另一 AI 仍在场及故障回滚、两个 AI 依次死亡（首个保持战场/末个关闭战场/目标不唯一阻断/掉落与故障回滚）、同阵营选招交换故障回滚 factionRep 与完整世界快照。既有 `test/combat-actor.test.mjs` 的多 AI 拒绝用例改为 3 AI 场景（仍验证零 RNG/状态不变）。完整测试总数更新为 **46 文件 / 213 项**。
 - **继续阻断与差异**：超过两个 AI、玩家在多 AI 战斗中的单独退出、多 AI `HandleCombatResponse` 全角色动作交换（当前仅支持选招/顺序审计/退出/死亡）、同阵营玩家信息交换、条件 401/367/464 分支、复杂装备/容器与未支持掉落链仍保持原子阻断。阶段二十九的完整战斗 UI 与阶段三十的存档恢复/最终 parity 尚未实现。
+
+
+## 新阶段二十九：完整战斗 UI
+
+- **目标与边界**：在阶段二十八多 AI 数据/事务稳定后扩展 `src/world-screen.ts` 的战斗面板，使其显示真实 `WorldSession` 状态而不冒充原版 SWF 像素复刻。面板背景/文本布局扩大为 1000×700、字号 13、按钮层位于 y=440，新增目标按钮与更完整的只读信息区；所有既有 `battlePanel` 文本匹配与按钮 key（`move:<id>`、`confirm`）保持兼容。
+- **双方列表与多 AI 目标**：`battlePanel.sides` 与面板文本“战斗者列表”逐个列出玩家与每个真实 AI：角色 id、名称、阵营、leader（未定显示“未定”）、当前模式（id/type/range）、弹药/充能（玩家 `chargesLeft`/充能配置数；AI `modeChargeProfiles`/装备物品 uid）、条件、伤口摘要、掩体与士气。多 AI 战场为每个 AI 生成 `target:<creatureId>` 按钮，真实点击只更新 `battleSelectedTargetId` 与面板选中状态，不调用事务、不消费随机数、不改世界状态；`battlePanel.selectedTargetId`/`hitPreview`/`sides` 等在快照中结构化暴露。
+- **距离/掩体/地面与模式弹药**：保留原有“距离 …；掩体 战场… 玩家… AI…；地面…”文本并新增“配对距离”列出全部战斗者双向 pair 距离与“模式与弹药”列出玩家/每个 AI 的当前模式与充能信息。
+- **可用动作与退出/交谈**：面板继续按选中目标计算玩家 `battleOptions`（只读 `previewBattleMoves`，不消费 RNG），列出可用动作与不可用阻断原因及检查轨迹；90.104 标注“退出战斗”、90.7 标注“非致死交谈”，可用时选择后通过 `confirm` 调用 `WorldSession.confirmBattleResponse`（`battle-response` 事务）真实提交；多 AI 场景下未支持的全角色响应由事务原子拒绝并在面板显示最近事务阻断/回滚原因。
+- **AI 选招状态**：显示 `battleLastAISelection` 的行动者、目标、动作、分组、`moveOrder`、`moraleSituHidden`、配对距离、各目标评分与选中标记、同阵营交换次数及抽签数量；尚未执行时明确显示“尚未执行”。
+- **只读命中预览**：新增 `WorldSession.battleHitPreview(actor, targetId?)`，按当前 `BattleActor` 模式、pair 距离/有效距离、目标防御/掩体/光照、玩家/目标 sleep/unspotted 分支使用 `attackHitChance` 计算，返回 `branch`、`chance`、`formula`、`reason` 与 `readOnly:true`；不调用 `Math.random`、不写 `battleLastCheck`、不修改任何世界状态。面板显示玩家→选中目标与每个 AI→玩家的命中预览，快照暴露 `battlePanel.hitPreview`。
+- **最近伤口/条件/事务**：玩家伤口来自 `engine.woundsSnapshot()`（切/钝/出血/感染 >0 的槽位），AI 伤口来自真实 `MapCreature.wounds.slots`；条件列出玩家与每个 AI 当前条件 id；事务区保留“事务 #…”与“最近事务阻断/回滚：status reason”，并新增最近 3 条事务历史（`battlePanel.lastTransactions`）。
+- **刷新与点击语义**：面板打开/刷新、目标切换、动作选择均只读同步，测试用 `Math.random` 计数器验证零随机消耗、用完整世界核心 checkpoint 验证零世界变化、用 `battleDebug.transactionCount` 验证不产生事务；只有真实点击 `confirm` 才调用 `WorldSession` 事务 API。面板明确显示“本面板不是原版 SWF 像素复刻”和“只读刷新不消费随机数/确认响应才调用事务 API”。
+- **测试**：新增 `test/combat-ui.test.mjs`（4 项）覆盖双方列表/距离掩体地面/模式弹药/AI 选招/命中预览/伤口/条件/事务历史与真实点击刷新零 RNG、零状态变化；真实点击选择动作与确认只调用 `battle-response` 事务 API；多 AI 目标列表与真实点击目标切换零 RNG、零状态变化及拒绝回滚原因展示；真实点击退出战斗 90.104 与非致死交谈 90.7 入口与提交。完整测试总数更新为 **47 文件 / 217 项**。
+- **仍阻断与差异**：面板不是原版 SWF 像素/贴图复刻；多 AI 全角色 `HandleCombatResponse` 动作交换、玩家在多 AI 战斗中的单独退出、复杂物品/装备响应与未支持 BattleMove 仍由事务原子阻断并显示原因；阶段三十存档/恢复与最终 parity 尚未实现。

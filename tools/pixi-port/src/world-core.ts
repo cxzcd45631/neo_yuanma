@@ -714,7 +714,11 @@ export type WorldHost = {
     gameOver?: PlayerGameOverState | null;
     deleteSaveGame?(): SaveDeleteResult;
     readSaveGameRaw?(): string | null;
+    writeSaveGameRaw?(raw: string): void;
     restoreSaveGameRaw?(raw: string | null): void;
+    skills?: string[];
+    traits?: string[];
+    knownRecipeIds?: number[];
     morale?: number;
     gameNowMs?(): number;
     onCreatureEndTurnConditions?(hours: number, rng: () => number): void;

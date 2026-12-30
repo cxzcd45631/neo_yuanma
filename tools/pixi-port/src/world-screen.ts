@@ -141,6 +141,18 @@ export class WorldMapScreen {
     private battlePanelDescription = '';
     private battlePanelOpen = false;
     private battleSelectedMoveId: string | null = null;
+    private battleSelectedTargetId: number | null = null;
+    private battlePanelData: {
+        selectedTargetId: number | null;
+        sides: { actorId: string; name: string; faction: number; leader: number | null; mode: string;
+            ammo: string; conditions: number[]; wounds: string; cover: number; morale: number }[];
+        hitPreview: ReturnType<WorldSession['battleHitPreview']> | null;
+        aiSelection: unknown;
+        wounds: { player: string; ai: { creatureId: number; summary: string }[] };
+        conditions: { player: number[]; ai: { creatureId: number; conditions: number[] }[] };
+        lastTransactions: { sequence: number; kind: string; action: string; status: string; reason: string }[];
+    } = { selectedTargetId: null, sides: [], hitPreview: null, aiSelection: null,
+        wounds: { player: '', ai: [] }, conditions: { player: [], ai: [] }, lastTransactions: [] };
     private battleUiRolls: number[] = [];
     private pressedBattleButton: string | null = null;
     private readonly tooltip = new Tooltip();
@@ -586,16 +598,17 @@ export class WorldMapScreen {
 
     private buildBattlePanel(): void {
         const background = new Graphics();
-        background.rect(0, 0, 760, 600).fill({ color: 0x101822, alpha: 0.96 });
-        this.battlePanel.position.set(270, 110);
+        background.rect(0, 0, 1000, 700).fill({ color: 0x101822, alpha: 0.96 });
+        background.rect(0, 0, 1000, 700).stroke({ color: 0x40566e, width: 1 });
+        this.battlePanel.position.set(180, 25);
         this.battlePanel.addChild(background);
-        const spec = bodyStyle('', 730, 0xffffff);
+        const spec = bodyStyle('', 960, 0xffffff);
         spec.font = 'pixelmid';
-        spec.size = 15;
+        spec.size = 13;
         this.battlePanelText = new FlxTextSprite(spec);
         this.battlePanelText.sprite.position.set(15, 10);
         this.battlePanel.addChild(this.battlePanelText.sprite);
-        this.battlePanelButtonsLayer.position.set(15, 310);
+        this.battlePanelButtonsLayer.position.set(15, 440);
         this.battlePanel.addChild(this.battlePanelButtonsLayer);
         this.battlePanel.visible = false;
     }
@@ -604,14 +617,24 @@ export class WorldMapScreen {
         this.battleUiRolls = [...rolls];
     }
 
-    private rebuildBattlePanelButtons(options: ReturnType<WorldSession['battleOptions']>): void {
+    private rebuildBattlePanelButtons(options: ReturnType<WorldSession['battleOptions']>,
+        targets: { creatureId: number; name: string }[] = []): void {
         this.battlePanelButtonsLayer.removeChildren();
         this.battlePanelButtonsSnapshot = [];
         const buttons: { key: string; moveId?: string; label: string; enabled: boolean; selected: boolean }[] = [];
+        for (const t of targets) {
+            buttons.push({
+                key: `target:${t.creatureId}`,
+                label: `目标 #${t.creatureId} ${t.name}${this.battleSelectedTargetId === t.creatureId ? ' [当前]' : ''}`,
+                enabled: true, selected: this.battleSelectedTargetId === t.creatureId,
+            });
+        }
         for (const opt of options) {
+            const tag = opt.move.id === '90.104' ? '（退出战斗）'
+                : opt.move.id === '90.7' ? '（非致死交谈）' : '';
             buttons.push({
                 key: `move:${opt.move.id}`, moveId: opt.move.id,
-                label: `${opt.move.id} ${opt.move.name} [${opt.status}]`,
+                label: `${opt.move.id} ${opt.move.name}${tag} [${opt.status}]`,
                 enabled: opt.status === 'available',
                 selected: this.battleSelectedMoveId === opt.move.id,
             });
@@ -620,9 +643,9 @@ export class WorldMapScreen {
             key: 'confirm', label: this.battleSelectedMoveId ? `确认响应 ${this.battleSelectedMoveId}` : '确认响应（未选择）',
             enabled: this.battleSelectedMoveId != null, selected: false,
         });
-        const colW = 365;
+        const colW = 480;
         const rowH = 28;
-        const perCol = 8;
+        const perCol = 6;
         buttons.forEach((b, i) => {
             const col = i < perCol ? 0 : 1;
             const row = i < perCol ? i : i - perCol;
@@ -650,6 +673,14 @@ export class WorldMapScreen {
     }
 
     private onBattlePanelButton(key: string): void {
+        if (key.startsWith('target:')) {
+            const id = Number(key.slice(7));
+            if (!Number.isFinite(id)) return;
+            this.battleSelectedTargetId = id;
+            this.battleSelectedMoveId = null;
+            this.sync();
+            return;
+        }
         if (key.startsWith('move:')) {
             this.battleSelectedMoveId = key.slice(5);
             this.sync();
@@ -666,11 +697,26 @@ export class WorldMapScreen {
 
     private syncBattlePanel(): void {
         const w = this.world;
+        const data = this.engine.data;
         const entry = w.battleEntry;
         const battle = w.battle;
-        const target = entry && this.engine.data.creatures.templates.get(entry.templateId);
-        const creatureId = entry?.creatureId ??
-            battle?.combatants.find((a) => a.id.startsWith('ai:'))?.creatureId ?? null;
+        const templateName = (templateId: number): string => {
+            const t = data.creatures.templates.get(templateId);
+            return t?.namePublic || t?.namePrivate || `模板${templateId}`;
+        };
+        const aiActors = battle ? battle.combatants.filter((a) => a.id.startsWith('ai:')) : [];
+        const entryCreatureId = entry?.creatureId ?? null;
+        let targetCreatureId: number | null;
+        if (battle) {
+            targetCreatureId = aiActors.find((a) => a.creatureId === this.battleSelectedTargetId)?.creatureId
+                ?? (entryCreatureId != null && aiActors.some((a) => a.creatureId === entryCreatureId)
+                    ? entryCreatureId : aiActors[0]?.creatureId ?? null);
+            this.battleSelectedTargetId = targetCreatureId;
+        } else {
+            targetCreatureId = this.battleSelectedTargetId ?? entryCreatureId;
+        }
+        const creatureId = targetCreatureId ?? entryCreatureId;
+        const target = entry && data.creatures.templates.get(entry.templateId);
         const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
         const panelMoveIds = ['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7'];
         const options = battle && creatureId != null
@@ -682,13 +728,71 @@ export class WorldMapScreen {
             ? options.find((o) => o.move.id === this.battleSelectedMoveId) ?? null : null;
         const fmt = (apps: { id: number; applied?: boolean }[] | undefined): string =>
             (apps ?? []).map((a) => `${a.id}${a.applied === false ? '(未)' : ''}`).join(',') || '无';
+        const playerWounds = this.engine.woundsSnapshot();
+        const activePlayerWounds = playerWounds.filter((w) =>
+            w.cut > 0 || w.blunt > 0 || w.bleed > 0 || w.infection > 0);
+        const playerWoundText = activePlayerWounds.map((w) =>
+            `${w.name}(切${w.cut.toFixed(1)} 钝${w.blunt.toFixed(1)} 出${w.bleed.toFixed(1)} 染${w.infection.toFixed(1)})`).join('；') || '无';
+        const aiWoundSummary = (wounds: unknown): string => {
+            if (!wounds || typeof wounds !== 'object') return '无';
+            const slots = (wounds as { slots?: { cut?: number; blunt?: number; bleed?: number;
+                infection?: number; name?: string; slotName?: string }[] }).slots;
+            if (!Array.isArray(slots)) return '无';
+            const active = slots.filter((s) => (s.cut ?? 0) > 0 || (s.blunt ?? 0) > 0 ||
+                (s.bleed ?? 0) > 0 || (s.infection ?? 0) > 0);
+            return active.map((s) => `${s.name ?? s.slotName ?? '伤口'}(切${(s.cut ?? 0).toFixed(1)} 钝${(s.blunt ?? 0).toFixed(1)} 出${(s.bleed ?? 0).toFixed(1)} 染${(s.infection ?? 0).toFixed(1)})`).join('；') || '无';
+        };
+        const sides: { actorId: string; name: string; faction: number; leader: number | null; mode: string;
+            ammo: string; conditions: number[]; wounds: string; cover: number; morale: number }[] = [];
+        if (battle) {
+            for (const a of battle.combatants) {
+                const isPlayer = a.id === 'player';
+                const c = isPlayer ? null : w.ai.creatures.find((v) => `ai:${v.id}` === a.id) ?? null;
+                const equipMode = c?.equipment?.equippedAttackMode ?? null;
+                const modeName = isPlayer ? (w.currentAttackMode?.name ?? '无')
+                    : (equipMode?.name ?? `模式${a.modeId ?? '?'}`);
+                const modeInfo = `${modeName}(${a.modeId ?? '?'}/${a.modeType ?? '?'}/${a.modeRange ?? '?'})`;
+                const ammo = isPlayer
+                    ? `${w.currentAttackMode?.chargesLeft ?? '无充能'}${w.currentAttackMode?.chargeProfileIds.length ? `/${w.currentAttackMode.chargeProfileIds.length}配置` : ''}`
+                    : `充能配置${a.modeChargeProfiles ?? '未解析'}${equipMode?.itemUid != null ? ` 物品${equipMode.itemUid}` : ''}`;
+                sides.push({
+                    actorId: a.id,
+                    name: isPlayer ? w.playerName : `${templateName(a.templateId)}#${a.creatureId ?? '?'}`,
+                    faction: a.faction, leader: a.leader, mode: modeInfo, ammo,
+                    conditions: [...a.conditions],
+                    wounds: isPlayer ? playerWoundText : aiWoundSummary(c?.wounds),
+                    cover: a.cover, morale: a.morale,
+                });
+            }
+        }
+        const playerHitPreview = battle && creatureId != null
+            ? w.battleHitPreview('player', `ai:${creatureId}`) : null;
+        const aiHitPreviews = battle ? aiActors.map((a) => ({
+            actorId: a.id,
+            preview: a.creatureId != null ? w.battleHitPreview(a.creatureId, 'player') : null,
+        })) : [];
+        const playerCondIds = [...this.engine.conditions.entries()].filter(([, n]) => n > 0)
+            .map(([id]) => id).sort((a, b) => a - b);
+        const aiWounds = aiActors.map((a) => {
+            const c = w.ai.creatures.find((v) => v.id === a.creatureId);
+            return { creatureId: a.creatureId ?? 0, summary: aiWoundSummary(c?.wounds) };
+        });
+        const aiConditions = aiActors.map((a) => ({ creatureId: a.creatureId ?? 0, conditions: [...a.conditions] }));
+        const lastTransactions = w.combatTransactions.slice(-3).map((r) => ({
+            sequence: r.sequence, kind: r.kind, action: r.action, status: r.status, reason: r.reason,
+        }));
+        const aiSelection = w.battleLastAISelection;
         const lines = ['战斗入口（只读；未结算）',
             entry ? `目标 #${entry.creatureId} 模板 ${entry.templateId} ${target?.namePublic ?? ''} @${entry.at.x},${entry.at.y}` : '暂无接触目标',
             battle ? `战斗格距离 ${pair?.range ?? '?'}；战斗者 ${battle.combatants.length}；先后手${battle.orderVerified ? '按领导力排序' : '未知（玩家领导力未保存）'}` : '尚未同格，未生成战场或抽取距离',
             `原版回合时长 0.01 小时；已结算 ${battle?.roundsResolved ?? 0} 回合`,
             `玩家模式 ${w.currentAttackMode?.name ?? '未知'}；行动 AP ${w.movesLeft.toFixed(2)}`,
-            '敌人装备、伤口和尸体掉落未实例化；攻击/撤退等操作安全阻断。',
+            'UI 说明：只读刷新不消费随机数；选择动作/目标只改面板状态；确认响应才调用 WorldSession 事务 API；本面板不是原版 SWF 像素复刻。',
             '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。'];
+        if (sides.length > 0) {
+            lines.push('战斗者列表：' + sides.map((s) =>
+                `${s.actorId} ${s.name} 阵营${s.faction} 领导${s.leader ?? '未定'} 模式${s.mode} 弹药/充能${s.ammo} 条件[${s.conditions.join(',')}] 伤口[${s.wounds}] 掩体${s.cover.toFixed(2)} 士气${s.morale.toFixed(2)}`).join(' | '));
+        }
         if (battle) {
             const playerActor = battle.combatants.find((a) => a.id === 'player');
             const aiActor = battle.combatants.find((a) => a.id.startsWith('ai:'));
@@ -696,13 +800,29 @@ export class WorldMapScreen {
                 ? `${w.currentAttackMode.chargesLeft ?? '无充能'}` : '无';
             lines.push(`战斗响应：玩家条件[${playerActor?.conditions.join(',') ?? ''}] 弹药/充能 ${modeAmmo}；AI条件[${aiActor?.conditions.join(',') ?? ''}] 模式 ${aiActor?.modeId ?? '未知'}`);
             lines.push(`距离 ${pair?.range ?? '?'}；掩体 战场${battle.cover.toFixed(2)} 玩家${(playerActor?.cover ?? 0).toFixed(2)} AI${(aiActor?.cover ?? 0).toFixed(2)}；地面${battle.ground.toFixed(2)}；回合日志${w.battleRoundLog.length}`);
+            const pairRanges: string[] = [];
+            for (let i = 0; i < battle.combatants.length; i++) for (let j = 0; j < i; j++) {
+                const a = battle.combatants[i], b = battle.combatants[j];
+                const p = battle.pairs.find((v) => v.us === a.id && v.them === b.id);
+                if (p) pairRanges.push(`${a.id}<->${b.id}=${p.range}`);
+            }
+            lines.push(`配对距离：${pairRanges.join('；') || '无'}`);
+            const modeParts = sides.map((s) => `${s.actorId} ${s.mode} 弹药/充能${s.ammo}`);
+            lines.push(`模式与弹药：${modeParts.join('；')}`);
             const avail = options.filter((o) => o.status === 'available').map((o) => o.move.id);
             const blocked = options.filter((o) => o.status !== 'available')
                 .map((o) => `${o.move.id}:${o.status}:${o.reason}`);
             lines.push(`可用动作：${avail.join(',') || '无'}；阻断：${blocked.join('；') || '无'}`);
+            lines.push('退出战斗/非致死交谈：90.104 提出停战 / 90.7 同意交谈（可用时选择后点击确认响应；由 WorldSession 事务结算）');
             if (selected) {
                 lines.push(`已选动作 ${selected.move.id} ${selected.move.name}：${selected.status}${selected.reason ? ` (${selected.reason})` : ''}；检查[${selected.checks.map((c) => `${c.check}:${c.status}${c.detail ? `(${c.detail})` : ''}`).join('；')}]`);
             }
+            lines.push(`命中预览：玩家→${playerHitPreview?.targetId ?? '无'} ${playerHitPreview?.branch ?? '未解析'} 命中率${playerHitPreview?.chance != null ? playerHitPreview.chance.toFixed(3) : 'N/A'}（${playerHitPreview?.reason ?? '无战场'}）；${aiHitPreviews.map((h) => `${h.actorId}→${h.preview?.targetId ?? '无'} ${h.preview?.branch ?? '未解析'} 命中率${h.preview?.chance != null ? h.preview.chance.toFixed(3) : 'N/A'}`).join('；') || 'AI无'}`);
+            lines.push(aiSelection
+                ? `AI 选招：${aiSelection.actorId} → ${aiSelection.targetId} ${aiSelection.moveId} ${aiSelection.group} order ${aiSelection.moveOrder} 士气隐藏 ${aiSelection.moraleSituHidden.toFixed(3)} 配对距离 ${aiSelection.pairRange} 目标[${aiSelection.targets.map((t) => `${t.opponentId}:${t.score.toFixed(3)}${t.selected ? '*' : ''}`).join(',')}] 同阵营交换${aiSelection.sameFactionExchanges.length} 抽签${aiSelection.draws.length}`
+                : 'AI 选招：尚未执行');
+            lines.push(`最近伤口：玩家[${playerWoundText}]；${aiWounds.map((a) => `AI#${a.creatureId}[${a.summary}]`).join('；') || 'AI无'}`);
+            lines.push(`最近条件：玩家[${playerCondIds.join(',') || '无'}]；${aiConditions.map((a) => `AI#${a.creatureId}[${a.conditions.join(',') || '无'}]`).join('；') || 'AI无'}`);
             if (w.battleLastResponse) {
                 const r = w.battleLastResponse;
                 lines.push(`最近响应 ${r.moveId}：遭遇 ${r.encounter.id}→${r.appendedEncounterId}；应用${r.encounterApplied?.id ?? '无'}；EndDMTurn ${r.endDmTurn.hours}h；抽签 ${r.draws}（交换${r.exchangeDraws}+回合${r.endTurnDraws}）；战场${r.battleClosed ? '已关闭' : '保留'}；轮次${r.exchange.time.roundsBefore ?? '-'}→${r.exchange.time.roundsAfter ?? '-'}`);
@@ -713,6 +833,7 @@ export class WorldMapScreen {
             const last = tx[tx.length - 1];
             lines.push(`事务 #${last.sequence} ${last.kind} ${last.action}：${last.status}${last.applied ? '（已提交）' : '（未提交）'}；抽签 ${last.rngDraws}；世界${last.stateUnchanged ? '未变' : '已变'}；累计 ${tx.length} 条`);
             if (last.status !== 'committed') lines.push(`最近事务阻断/回滚：${last.status} ${last.reason}`);
+            lines.push(`最近事务历史：${lastTransactions.map((t) => `#${t.sequence} ${t.kind} ${t.status}${t.status !== 'committed' ? `(${t.reason})` : ''}`).join('；')}`);
         }
         if (w.battleLastExchange) {
             const ex = w.battleLastExchange;
@@ -743,7 +864,19 @@ export class WorldMapScreen {
         this.battlePanel.visible = this.battlePanelOpen &&
             (!!entry || !!battle || !!w.battleLastMovement || !!w.battleLastExit ||
                 !!w.battleLastOrderAudit || !!w.battleLastDeathAudit || !!w.battleLastResponse);
-        this.rebuildBattlePanelButtons(options);
+        this.battlePanelData = {
+            selectedTargetId: targetCreatureId,
+            sides,
+            hitPreview: playerHitPreview,
+            aiSelection: aiSelection ? JSON.parse(JSON.stringify(aiSelection)) as unknown : null,
+            wounds: { player: playerWoundText, ai: aiWounds },
+            conditions: { player: playerCondIds, ai: aiConditions },
+            lastTransactions,
+        };
+        const targets = aiActors.filter((a) => a.creatureId != null).map((a) => ({
+            creatureId: a.creatureId!, name: templateName(a.templateId),
+        }));
+        this.rebuildBattlePanelButtons(options, targets);
     }
 
     private combatDebugSummary(): Record<string, unknown> {
@@ -1850,7 +1983,9 @@ export class WorldMapScreen {
                 pairs: w.battle.pairs.map((p) => ({ ...p })) } : null,
             battlePanel: { open: this.battlePanel.visible, text: this.battlePanelDescription,
                 selectedMoveId: this.battleSelectedMoveId,
-                buttons: this.battlePanelButtonsSnapshot.map((b) => ({ ...b })) },
+                buttons: this.battlePanelButtonsSnapshot.map((b) => ({ ...b })),
+                ...JSON.parse(JSON.stringify(this.battlePanelData)) as typeof this.battlePanelData,
+                selectedTargetId: this.battleSelectedTargetId },
             battleLastAttempt: w.battleLastAttempt ? { ...w.battleLastAttempt } : null,
             battleLastCheck: w.battleLastCheck ? JSON.parse(JSON.stringify(w.battleLastCheck)) : null,
             battleLastExchange: w.battleLastExchange ? JSON.parse(JSON.stringify(w.battleLastExchange)) : null,

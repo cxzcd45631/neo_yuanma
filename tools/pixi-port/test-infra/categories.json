@@ -21,6 +21,7 @@
     "test/combat-ai-death.test.mjs",
     "test/combat-player-death.test.mjs",
     "test/combat-multi-ai.test.mjs",
+    "test/combat-ui.test.mjs",
     "test/combat-debug-panel.test.mjs",
     "test/combat-end-dm-turn.test.mjs",
     "test/combat-equipment.test.mjs",
