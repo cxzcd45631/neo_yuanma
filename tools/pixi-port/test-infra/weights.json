@@ -16,6 +16,7 @@
   "combat-battle-exit.test.mjs": 13200,
   "inventory-invariants.test.mjs": 8700,
   "combat-ai-attack.test.mjs": 8700,
+  "combat-ai-equipment.test.mjs": 9000,
   "combat-player-attack.test.mjs": 8600,
   "combat-end-dm-turn.test.mjs": 8200,
   "combat-condition-effects.test.mjs": 8000,

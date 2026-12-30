@@ -1,4 +1,5 @@
 import type { CreatureData, CreatureTemplateDef, SourceCreatureDef } from './creature-data';
+import type { AIEquipmentState } from './ai-equipment';
 import type { GameData, TriggerRow } from './game-data';
 import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, HOURS_PER_TURN, type HexTile, type WorldGrid } from './world-core';
 
@@ -42,6 +43,8 @@ export type MapCreature = {
     // Starting treasure/equipment, medical, looting and combat are NOT resolved by this stage.
     equipmentUnresolved: boolean;
     startingTreasureUnresolved: boolean;
+    // Stage 19 minimal transaction: real private ItemInstances/slots/attack modes.
+    equipment: AIEquipmentState | null;
 };
 export type AIInitialWound = {
     slotId: number;
@@ -314,7 +317,7 @@ export class CreatureWorld {
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
             initialWound: null, headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
             vitals: { blood: 1, immune: 1, pain: 1, coreTemp: 98.6 }, wounds: null,
-            equipmentUnresolved: true, startingTreasureUnresolved: true,
+            equipmentUnresolved: true, startingTreasureUnresolved: true, equipment: null,
         };
         if (conditions.includes(473)) {
             // AICreature.Initialize (src/AICreature.as:199-212):
@@ -358,6 +361,7 @@ export class CreatureWorld {
                 initialWound: c.initialWound ? { ...c.initialWound } : null,
                 vitals: { ...c.vitals },
                 wounds: c.wounds ? JSON.parse(JSON.stringify(c.wounds)) as Record<string, unknown> : null,
+                equipment: c.equipment ? JSON.parse(JSON.stringify(c.equipment)) as AIEquipmentState : null,
             })),
             forbidden: [...this.forbidden.entries()],
             nextId: this.nextId,
@@ -378,6 +382,7 @@ export class CreatureWorld {
                 initialWound: c.initialWound ? { ...c.initialWound } : null,
                 vitals: { ...c.vitals },
                 wounds: c.wounds ? JSON.parse(JSON.stringify(c.wounds)) as Record<string, unknown> : null,
+                equipment: c.equipment ? JSON.parse(JSON.stringify(c.equipment)) as AIEquipmentState : null,
             });
         }
         this.forbidden.clear();

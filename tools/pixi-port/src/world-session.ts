@@ -36,7 +36,7 @@ import {
     type WorldHost,
     type WorldMessage,
 } from './world-core';
-import type { TriggerRow } from './game-data';
+import type { GameData, TriggerRow } from './game-data';
 import {
     hexDmcCoefficient,
     refreshScavengePool,
@@ -53,6 +53,7 @@ import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-chec
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
 import { mapCreatureEquipmentReadOnly } from './creature-equipment';
+import { instantiateAIEquipment, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
 import type { AttackModeDef } from './creature-data';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
@@ -835,7 +836,9 @@ export class WorldSession {
                 vitals: c.vitals, wounds: c.wounds, initialWoundUnresolved: c.initialWoundUnresolved,
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
                 lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
-                home: c.home, waypoints: c.waypoints })),
+                home: c.home, waypoints: c.waypoints,
+                equipmentUnresolved: c.equipmentUnresolved, startingTreasureUnresolved: c.startingTreasureUnresolved,
+                equipment: c.equipment })),
             blocked: this.blocked, pendingEncounters: this.pendingEncounters,
             currentHex: { x: this.currentHex.col, y: this.currentHex.row },
             weather: this.weather, vitalsBase: this.host.vitalsBase,
@@ -905,6 +908,112 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, battle: this.battle, rngCursor: result.rngCursor };
+    }
+
+    // Stage 19 minimal AI equipment transaction: generate the template's real
+    // starting treasure into a private AI InventorySystem, run AICreature.TakeItem
+    // and EquipBestWeapon, and commit only the serializable AI equipment state.
+    runCombatTransactionAIEquipment(creatureId: number, rolls: number[] = [],
+        options: { pairRange?: number | null; fault?: 'apply-throw' | 'validate-fail'; data?: GameData } = {}): {
+        record: CombatTransactionRecord; equipment: AIEquipmentState | null; rngCursor: number;
+    } {
+        const data = options.data ?? this.host.data;
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const coreBefore = this.combatCoreFingerprint();
+        const playerInvBefore = JSON.stringify(this.host.inv.snapshot());
+        const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const playerConditionsBefore = JSON.stringify([...this.host.conditions.entries()]
+            .filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0]));
+        const dateBefore = JSON.stringify(this.host.date);
+        type EquipmentValue = {
+            creatureId: number; templateId: number; equipment: AIEquipmentState | null;
+            rollsConsumed: number; issues: AIEquipmentIssue[];
+        };
+        const result = runCombatTransaction<EquipmentValue>({
+            kind: 'battle-equipment', action: `ai-equipment:${creatureId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return { ok: false, reason: '目标 AI 不存在' };
+                if (c.equipment != null || !c.startingTreasureUnresolved)
+                    return { ok: false, reason: '目标 AI 已实例化装备，阶段十九不重复生成' };
+                if (this.battle)
+                    return { ok: false, reason: '战斗已创建；AI 装备实例化必须在战斗前完成' };
+                if (this.blocked)
+                    return { ok: false, reason: '当前存在未结算世界事件，禁止 AI 装备实例化' };
+                const validation = validateAIEquipmentTemplate(data, c.templateId);
+                if (!validation.ok) {
+                    return { ok: false, reason: validation.reason,
+                        detail: { creatureId, templateId: c.templateId, issues: validation.issues } };
+                }
+                return { ok: true, value: { creatureId, templateId: c.templateId,
+                    equipment: null, rollsConsumed: 0, issues: [] } };
+            },
+            apply: (value, txRng) => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId)!;
+                const outcome = instantiateAIEquipment(data, {
+                    creatureId: c.id, templateId: c.templateId, conditions: [...c.conditions],
+                    roll: txRng, pairRange: options.pairRange ?? null,
+                });
+                if (!outcome.ok) {
+                    value.issues = outcome.issues;
+                    throw Error(outcome.reason);
+                }
+                value.equipment = outcome.state;
+                value.rollsConsumed = outcome.rollsConsumed;
+                value.issues = [];
+                c.equipment = outcome.state;
+                c.startingTreasureUnresolved = false;
+                c.equipmentUnresolved = false;
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return '目标 AI 不存在';
+                if (!c.equipment) return 'AI 装备未写入世界状态';
+                if (c.startingTreasureUnresolved || c.equipmentUnresolved)
+                    return 'AI 装备未标记为已实例化';
+                if (!value.equipment) return '事务结果缺少 AI 装备状态';
+                const errors = validateAIInventoryPlain(value.equipment.inventory, data);
+                if (errors.length > 0) return `AI 私有库存不变量失败: ${errors.join('; ')}`;
+                if (value.equipment.attackModes.length === 0) return 'AI 攻击模式为空';
+                const equipped = value.equipment.attackModes[value.equipment.currentAttackModeIndex];
+                if (!equipped || !value.equipment.equippedAttackMode) return '当前攻击模式索引无效';
+                if (JSON.stringify(this.host.inv.snapshot()) !== playerInvBefore)
+                    return '玩家库存被 AI 装备事务修改';
+                if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore)
+                    return '玩家伤口被 AI 装备事务修改';
+                if (JSON.stringify([...this.host.conditions.entries()]
+                    .filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0])) !== playerConditionsBefore)
+                    return '玩家条件被 AI 装备事务修改';
+                if (JSON.stringify(this.host.date) !== dateBefore)
+                    return '日期被 AI 装备事务修改';
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: (value) => ({
+                creatureId,
+                templateId: value?.templateId ?? this.ai.creatures.find((v) => v.id === creatureId)?.templateId ?? null,
+                rollsConsumed: value?.rollsConsumed ?? null,
+                issues: value?.issues ?? [],
+                itemsCreated: value?.equipment ? value.equipment.inventory.items.length : 0,
+                currentAttackMode: value?.equipment?.equippedAttackMode ? {
+                    modeId: value.equipment.equippedAttackMode.modeId,
+                    name: value.equipment.equippedAttackMode.name,
+                    itemUid: value.equipment.equippedAttackMode.itemUid,
+                    totalDamage: value.equipment.equippedAttackMode.totalDamage,
+                } : null,
+                equipBestWeapon: value?.equipment?.equipBestWeapon ?? null,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            commitReason: '提交 AI 私有装备实例化最小事务：真实 ItemInstance/容器/槽位/充能/耐久与 EquipBestWeapon；条件效果、叠加、护甲与战斗结算仍延后',
+        });
+        this.recordCombatTransaction(result.record);
+        const c = this.ai.creatures.find((v) => v.id === creatureId);
+        return { record: result.record, equipment: c?.equipment ?? null, rngCursor: result.rngCursor };
     }
 
     runCombatTransactionMove(creatureId: number, moveId: string): {

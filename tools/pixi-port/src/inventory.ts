@@ -84,6 +84,35 @@ export type ItemInstance = {
     lastDegradeMs?: number | null;
 };
 
+export type PlainItemState = {
+    uid: number;
+    defId: string;
+    durability: number;
+    desc: string;
+    identified: boolean;
+    contents: number[];
+    parentUid: number | null;
+    offsetX: number;
+    offsetY: number;
+    slotIndex: number | null;
+    slotDepth: number;
+    rotations: number;
+    equipped: boolean;
+    unplaced: boolean;
+    components: number[];
+    componentOf: number | null;
+    hintRecipeId?: number;
+    camp?: CampRuntimeData;
+    lastDegradeMs?: number | null;
+};
+
+export type PlainInventoryState = {
+    items: PlainItemState[];
+    slots: [number, number[][]][];
+    unplaced: number[];
+    nextUid: number;
+};
+
 export type LocationSnapshot = {
     kind: 'slot' | 'container' | 'none';
     slotIndex?: number;
@@ -203,17 +232,42 @@ export class InventorySystem {
     private inPossessSync = false;
     lastFailure: { operation: string; uid: number; reason: string; message: string } | null = null;
     private nextUid = 1;
+    private readonly slotAllowances: Record<number, number[]> | null;
 
     constructor(
         private readonly getDef: (id: string) => ItemDef | undefined,
         private readonly host: InventoryHost,
+        options: { slotOrder?: number[]; slotAllowances?: Record<number, number[]>; uidStart?: number; includeWoundSlots?: boolean } = {},
     ) {
-        for (const slotIndex of INV_SLOT_ORDER) {
-            const allowances = SLOT_DEFS[slotIndex].allowances;
-            this.slots.set(slotIndex, allowances.map(() => []));
+        this.slotAllowances = options.slotAllowances ?? null;
+        for (const slotIndex of options.slotOrder ?? INV_SLOT_ORDER) {
+            const allowances = this.allowancesFor(slotIndex);
+            if (allowances) this.slots.set(slotIndex, allowances.map(() => []));
         }
         // GUIInventoryWound slots (100..116) are vSocketedItems[0] lists with allowance [1].
-        for (const woundId of WOUND_SLOT_IDS) this.slots.set(woundId, [[]]);
+        if (options.includeWoundSlots !== false) {
+            for (const woundId of WOUND_SLOT_IDS) this.slots.set(woundId, [[]]);
+        }
+        this.nextUid = options.uidStart ?? 1;
+    }
+
+    private allowancesFor(slotIndex: number): number[] | null {
+        return this.slotAllowances?.[slotIndex] ?? SLOT_DEFS[slotIndex]?.allowances ?? (WOUND_SLOT_IDS.has(slotIndex) ? [1] : null);
+    }
+
+    private slotDepthFor(slotIndex: number, item: ItemInstance): number {
+        if (slotIndex === 20 || slotIndex === 21 || WOUND_SLOT_IDS.has(slotIndex)) return 0;
+        return item.def.slotDepth;
+    }
+
+    isSlotDepthFree(slotIndex: number, depth: number): boolean {
+        const levels = this.slots.get(slotIndex);
+        const allowances = this.allowancesFor(slotIndex);
+        if (!levels || !allowances) return false;
+        if (slotIndex === 20 || slotIndex === 21 || WOUND_SLOT_IDS.has(slotIndex)) {
+            return (levels[0]?.length ?? 0) < allowances[0];
+        }
+        return depth >= 0 && depth < levels.length && depth < allowances.length && levels[depth].length < allowances[depth];
     }
 
     // ItemInstance constructor equivalent.
@@ -304,7 +358,7 @@ export class InventorySystem {
     private ensureSlotLevels(slotIndex: number): number[][] {
         let levels = this.slots.get(slotIndex);
         if (!levels) {
-            const allowances = SLOT_DEFS[slotIndex]?.allowances ?? (WOUND_SLOT_IDS.has(slotIndex) ? [1] : null);
+            const allowances = this.allowancesFor(slotIndex);
             if (!allowances) return [];
             levels = allowances.map(() => []);
             this.slots.set(slotIndex, levels);
@@ -673,6 +727,57 @@ export class InventorySystem {
         this.possessApplied = new Map(snap.possessApplied);
     }
 
+    // Plain JSON-safe snapshot for private AI inventories. Unlike captureState,
+    // ItemDef references are replaced by defId and rebuilt through resolveDef.
+    capturePlainState(): PlainInventoryState {
+        return {
+            items: [...this.items.values()].map((it) => {
+                const { def: _def, ...rest } = it;
+                void _def;
+                return {
+                    ...rest,
+                    defId: it.defId,
+                    contents: [...it.contents],
+                    components: [...it.components],
+                    camp: InventorySystem.cloneCamp(it.camp),
+                };
+            }),
+            slots: [...this.slots.entries()].map(([k, lv]) => [k, lv.map((a) => [...a])] as [number, number[][]]),
+            unplaced: [...this.unplaced],
+            nextUid: this.nextUid,
+        };
+    }
+
+    restorePlainState(snap: PlainInventoryState, resolveDef: (id: string) => ItemDef | undefined): string | null {
+        const defs = new Map<number, ItemDef>();
+        for (const s of snap.items) {
+            const def = resolveDef(s.defId);
+            if (!def) return `missing item definition ${s.defId} for uid ${s.uid}`;
+            defs.set(s.uid, def);
+        }
+        this.items.clear();
+        for (const s of snap.items) {
+            const def = defs.get(s.uid)!;
+            this.items.set(s.uid, {
+                uid: s.uid, defId: s.defId, def, durability: s.durability, desc: s.desc,
+                identified: s.identified, contents: [...s.contents], parentUid: s.parentUid,
+                offsetX: s.offsetX, offsetY: s.offsetY, slotIndex: s.slotIndex, slotDepth: s.slotDepth,
+                rotations: s.rotations, equipped: s.equipped, unplaced: s.unplaced,
+                components: [...s.components], componentOf: s.componentOf,
+                ...(s.hintRecipeId !== undefined ? { hintRecipeId: s.hintRecipeId } : {}),
+                ...(s.camp ? { camp: InventorySystem.cloneCamp(s.camp) } : {}),
+                ...(s.lastDegradeMs !== undefined ? { lastDegradeMs: s.lastDegradeMs } : {}),
+            });
+        }
+        this.slots.clear();
+        for (const [k, lv] of snap.slots) this.slots.set(k, lv.map((a) => [...a]));
+        this.unplaced.length = 0;
+        this.unplaced.push(...snap.unplaced);
+        this.nextUid = snap.nextUid;
+        this.lastFailure = null;
+        return null;
+    }
+
     // ---- slot equipment condition helpers ----
     private applyEquipConditions(item: ItemInstance, slotIndex: number, add: boolean): void {
         for (const entry of item.def.equipConditions) {
@@ -758,8 +863,8 @@ export class InventorySystem {
     private attachSlot(uid: number, slotIndex: number): void {
         const item = this.items.get(uid)!;
         const levels = this.ensureSlotLevels(slotIndex);
-        // GUIInventoryWound.SocketItem always pushes to vSocketedItems[0].
-        const depth = WOUND_SLOT_IDS.has(slotIndex) ? 0 : item.def.slotDepth;
+        // GUIInventoryWound.SocketItem always pushes to vSocketedItems[0]; hold slots too.
+        const depth = this.slotDepthFor(slotIndex, item);
         const arr = levels[Math.min(depth, levels.length - 1)];
         arr.push(uid);
         item.slotIndex = slotIndex;
@@ -886,8 +991,9 @@ export class InventorySystem {
         if (!this.acceptsSlot(item, slotIndex)) return { result: GUIFIT_CANNOT_FIT };
         const levels = this.ensureSlotLevels(slotIndex);
         if (levels.length === 0) return { result: GUIFIT_CANNOT_FIT };
-        // GUIInventoryWound.IsSlotDepthFree checks vSocketedItems[0].length < allowance.
-        const depth = WOUND_SLOT_IDS.has(slotIndex) ? 0 : item.def.slotDepth;
+        // GUIInventoryWound.IsSlotDepthFree checks vSocketedItems[0].length < allowance;
+        // hold slots (20/21) also socket into vSocketedItems[0].
+        const depth = this.slotDepthFor(slotIndex, item);
         if (depth < 0 || depth >= levels.length) return { result: GUIFIT_CANNOT_FIT };
         const arr = levels[depth];
         if (arr.length === 0 || (arr.length === 1 && arr[0] === uid)) return { result: GUIFIT_CAN_SOCKET };
@@ -968,6 +1074,43 @@ export class InventorySystem {
         if (old.slotIndex != null) this.applyEquipConditions(existing, old.slotIndex, true);
         this.changed();
         return { ok: true, uid, result: GUIFIT_CAN_SOCKET_SWAP, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    // GUIInventorySlot.SocketItem when the target depth is free (no swap/stack).
+    socketItemNoSwap(uid: number, slotIndex: number): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('socketItemNoSwap', uid, 'missing-item', '物品不存在。');
+        if (!this.acceptsSlot(item, slotIndex)) {
+            return this.fail('socketItemNoSwap', uid, 'slot-reject', `无法将 ${item.def.name} 放入该槽位。`);
+        }
+        const depth = this.slotDepthFor(slotIndex, item);
+        if (!this.isSlotDepthFree(slotIndex, depth)) {
+            const existing = this.topItemInSlot(slotIndex);
+            const msg = existing ? `该槽位已被 ${existing.def.name} 占用或物品不可交换。` : `无法将 ${item.def.name} 放入该槽位。`;
+            return this.fail('socketItemNoSwap', uid, 'slot-occupied', msg);
+        }
+        const oldLoc = this.locationOf(uid);
+        const old = this.detach(uid);
+        this.attachSlot(uid, slotIndex);
+        this.commitEquipChange(uid, old.slotIndex, slotIndex);
+        this.changed();
+        return { ok: true, uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    // GUIInventorySlot.UnSocketItem for one socketed item (respects bSocketLocked).
+    unsocketItem(uid: number, force = false): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('unsocketItem', uid, 'missing-item', '物品不存在。');
+        if (item.slotIndex == null) return this.fail('unsocketItem', uid, 'not-socketed', '物品未装备在槽位中。');
+        if (!force && item.def.socketLocked) {
+            return this.fail('unsocketItem', uid, 'socket-locked', `${item.def.name} 已锁定在槽位中。`);
+        }
+        const oldLoc = this.locationOf(uid);
+        const oldSlot = item.slotIndex;
+        this.detach(uid);
+        this.commitEquipChange(uid, oldSlot, null);
+        this.changed();
+        return { ok: true, uid, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
     moveToContainer(uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}): MoveOutcome {

@@ -550,6 +550,50 @@ async function boot(): Promise<void> {
             const c = w?.ai.creatures.find((v) => v.id === id);
             return engine && c ? mapCreatureEquipmentReadOnly(engine.data, c.templateId) : null;
         },
+        debugCreatureEquipmentState: (id: number) => {
+            const c = engine?.world?.ai.creatures.find((v) => v.id === id);
+            return c ? c.equipment : null;
+        },
+        debugCombatTransactionAIEquipment: (creatureId: number, rolls: number[] = [], options: {
+            pairRange?: number | null; fault?: 'apply-throw' | 'validate-fail';
+            overrides?: { removeTreasures?: string[]; removeItem?: string; removeMode?: number;
+                removeProfile?: number; markTransferMode?: number };
+        } = {}) => {
+            if (!engine) return null;
+            let data = engine.data;
+            const ov = options.overrides;
+            if (ov) {
+                const base = engine.data;
+                const cloned = {
+                    ...base,
+                    items: new Map(base.items),
+                    treasures: new Map(base.treasures),
+                    chargeProfiles: new Map(base.chargeProfiles),
+                    creatures: {
+                        ...base.creatures,
+                        templates: new Map(base.creatures.templates),
+                        attackModes: new Map(base.creatures.attackModes),
+                        itemAttackModes: new Map(base.creatures.itemAttackModes),
+                    },
+                } as typeof base;
+                for (const id of ov.removeTreasures ?? []) cloned.treasures.delete(String(id));
+                if (ov.removeItem) cloned.items.delete(ov.removeItem);
+                if (ov.removeMode != null) cloned.creatures.attackModes.delete(ov.removeMode);
+                if (ov.removeProfile != null) cloned.chargeProfiles.delete(ov.removeProfile);
+                if (ov.markTransferMode != null) {
+                    const mode = cloned.creatures.attackModes.get(ov.markTransferMode);
+                    if (mode) cloned.creatures.attackModes.set(ov.markTransferMode, { ...mode, transfer: true });
+                }
+                data = cloned;
+            }
+            const world = engine.world;
+            if (!world) return null;
+            const result = world.runCombatTransactionAIEquipment(creatureId, rolls, {
+                pairRange: options.pairRange, fault: options.fault, data,
+            });
+            worldScreen?.sync();
+            return result;
+        },
         debugCreatureEquipmentByTemplate: (templateId: number) =>
             engine ? mapCreatureEquipmentReadOnly(engine.data, templateId) : null,
         debugCreatureEquipmentWithOverrides: (templateId: number, overrides: {
