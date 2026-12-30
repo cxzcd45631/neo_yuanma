@@ -7,8 +7,8 @@
   the existing read-only debug API. It is **not** a replacement for the full
   regression.
 - `npm run test:full:fast` — the equivalent full regression gate. It discovers
-  every `test/*.test.mjs` file (currently 40 files / 188 tests), shards them
-  across 6 workers, and requires all 188 tests to pass with 0 skipped, 0
+  every `test/*.test.mjs` file (currently 41 files / 191 tests), shards them
+  across 6 workers, and requires all 191 tests to pass with 0 skipped, 0
   failed, no duplicate or missing files, and no fixture errors. A mismatch or
   any failure returns a non-zero exit code.
 
@@ -67,7 +67,9 @@ After adding the stage-21 exchange suite, the same gate passed 185/185 tests acr
 39 files in 119.7s (and `npm run test:combat` passed 59/59 tests across 22 files in
 56.1s). After adding the stage-22 special-conditions suite, the same gate passed
 188/188 tests across 40 files in 124.0s (and `npm run test:combat` passed 62/62
-tests across 23 files in 62.2s).
+tests across 23 files in 62.2s). After adding the stage-23 combat-response suite,
+the same gate passed 191/191 tests across 41 files in 130.3s (and
+`npm run test:combat` passed 65/65 tests across 24 files in 68.0s).
 
 ## Test-only fast modes
 
@@ -114,7 +116,7 @@ its original behavior. Worker stdout/stderr is saved to a temporary log director
 
 The full fast runner reports files, workers, tests, passed, failed, skipped,
 total duration, per-worker timings, and per-file timings. It defaults to
-expecting 188 tests; override with `--expected-tests=N` only when intentionally
+expecting 191 tests; override with `--expected-tests=N` only when intentionally
 changing the suite.
 
 ## Categories
@@ -125,7 +127,7 @@ Category commands use the same worker fixture and sharding runner with
 | Command | Coverage |
 |---|---|
 | `npm run test:unit` | `http-security` + 5 pure Node suites (XML/GameData parsing, BattleMove/runtime formulas, CheckAttack/CheckTrip/retreat, combat transaction state machine/RNG rollback, creature equipment mapping/EquipBestWeapon read-only) — 6 files / 27 tests, no browser |
-| `npm run test:combat` | `battle-stage` and all `combat-*` browser suites — 23 files / 62 tests |
+| `npm run test:combat` | `battle-stage` and all `combat-*` browser suites — 24 files / 65 tests |
 | `npm run test:ai` | `creature-ai` — 1 file |
 | `npm run test:world` | `stage2`–`stage9`, `inventory-invariants`, `http-security` |
 | `npm run test:ui` | `stage1`–`stage9` real UI flows |

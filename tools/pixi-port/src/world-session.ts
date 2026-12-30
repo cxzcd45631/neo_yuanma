@@ -108,6 +108,9 @@ export type CombatWorldSnapshot = {
     battleLastDeathAudit: WorldSession['battleLastDeathAudit'];
     battleLastAISelection: WorldSession['battleLastAISelection'];
     battleLastExchangeOrder: WorldSession['battleLastExchangeOrder'];
+    battleLastResponse: WorldSession['battleLastResponse'];
+    battleRoundLog: WorldSession['battleRoundLog'];
+    combatEncounterQueue: number[];
     playerFactionRep: [number, number][];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
@@ -256,6 +259,33 @@ export type BattleExchangeResult = {
         movesLeftBefore: number; movesLeftAfter: number; roundsBefore: number | null; roundsAfter: number | null };
     unsupported: string[];
 };
+export type BattleEncounterRef = { id: number; type: number; name: string };
+export type BattleEndDmTurnSummary = {
+    hours: number; dateBefore: DateParts; dateAfter: DateParts;
+    turnsBefore: number; turnsAfter: number;
+    playerSleepDebtBefore: number; playerSleepDebtAfter: number;
+    aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
+    aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
+    roundsBefore: number | null; roundsAfter: number | null; rolls: number[];
+};
+export type BattleLastResponse = {
+    moveId: string; encounter: BattleEncounterRef; appendedEncounterId: number;
+    encounterApplied: BattleEncounterRef | null; combatEncounterQueueAfter: number[];
+    exchange: BattleExchangeResult; endDmTurn: BattleEndDmTurnSummary;
+    rolls: number[]; draws: number; exchangeDraws: number; endTurnDraws: number;
+    battleClosed: boolean; messages: { text: string; color?: number }[]; unsupported: string[];
+};
+export type BattleRoundLogEntry = {
+    round: number; moveId: string; at: DateParts;
+    firstActorId: string; secondActorId: string; aiMoveId: string;
+    exchangeDraws: number; endTurnDraws: number; draws: number;
+    dateBefore: DateParts; dateAfter: DateParts;
+    turnsBefore: number; turnsAfter: number;
+    roundsBefore: number | null; roundsAfter: number | null;
+    playerWounds: number; aiWounds: number;
+    encounterId: number; battleClosed: boolean;
+    messages: { text: string; color?: number }[]; unsupported: string[];
+};
 
 export type BattleMovementPairCondition = {
     id: number; chanceType: number; chance: number | null; roll: number | null;
@@ -397,6 +427,9 @@ export class WorldSession {
     battleLastDeathAudit: CombatDeathAudit | null = null;
     battleLastAISelection: AISelectionResult | null = null;
     battleLastExchangeOrder: BattleExchangeResult | null = null;
+    battleLastResponse: BattleLastResponse | null = null;
+    battleRoundLog: BattleRoundLogEntry[] = [];
+    combatEncounterQueue: number[] = [];
     playerFactionRep = new Map<number, number>();
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
@@ -783,6 +816,9 @@ export class WorldSession {
             battleLastDeathAudit: clone(this.battleLastDeathAudit),
             battleLastAISelection: clone(this.battleLastAISelection),
             battleLastExchangeOrder: clone(this.battleLastExchangeOrder),
+            battleLastResponse: clone(this.battleLastResponse),
+            battleRoundLog: clone(this.battleRoundLog),
+            combatEncounterQueue: [...this.combatEncounterQueue],
             playerFactionRep: [...this.playerFactionRep.entries()],
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
@@ -840,6 +876,9 @@ export class WorldSession {
         this.battleLastDeathAudit = clone(snap.battleLastDeathAudit);
         this.battleLastAISelection = clone(snap.battleLastAISelection);
         this.battleLastExchangeOrder = clone(snap.battleLastExchangeOrder);
+        this.battleLastResponse = clone(snap.battleLastResponse);
+        this.battleRoundLog = clone(snap.battleRoundLog);
+        this.combatEncounterQueue = [...snap.combatEncounterQueue];
         this.playerFactionRep.clear();
         for (const [faction, value] of snap.playerFactionRep) this.playerFactionRep.set(faction, value);
         this.blocked = clone(snap.blocked);
@@ -1220,8 +1259,64 @@ export class WorldSession {
     // and both actions inside one transaction with one RNG stream. Inner action
     // transactions run with suppressed records and restore their own snapshot on
     // failure; the outer transaction owns the single commit/rollback boundary.
+    private combatExchangePreflight(playerMoveId: string, overrides: AISelectionOverrides | undefined,
+        rngFn: () => number): { ok: true } | { ok: false; reason: string; detail?: Record<string, unknown> } {
+        const battle = this.battle;
+        if (!battle) return { ok: false, reason: '战场尚未创建，不能执行行动交换' };
+        if (battle.combatants.length !== 2 || battle.pairs.length !== 2)
+            return { ok: false, reason: '阶段二十一仅支持单一 AI 与单一玩家的行动交换' };
+        const player = battle.combatants.find((a) => a.id === 'player');
+        const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
+        if (!player || !ai || ai.creatureId == null)
+            return { ok: false, reason: '行动交换的战斗者配对未解析' };
+        if (!battle.orderVerified || player.leader == null || ai.leader == null)
+            return { ok: false, reason: 'leader 未确认（leader-unverified），不能执行行动交换' };
+        if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，行动交换尚未支持' };
+        if (this.asleep) return { ok: false, reason: '玩家睡眠中，行动交换尚未支持' };
+        const c = this.ai.creatures.find((v) => v.id === ai.creatureId);
+        if (!c) return { ok: false, reason: 'AI 生物不存在' };
+        if (c.equipment == null || c.equipmentUnresolved || c.startingTreasureUnresolved)
+            return { ok: false, reason: 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化' };
+        const move = this.host.data.battleMoves.find((m) => m.id === playerMoveId);
+        if (!move) return { ok: false, reason: '玩家行动 XML 未定义' };
+        const supportedPlayerMoves = new Set(['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7']);
+        if (!supportedPlayerMoves.has(playerMoveId))
+            return { ok: false, reason: `阶段二十一交换仅结算玩家行动 90.33/90.41/90.107/90.108/90.88/90.104/90.7，行动 ${playerMoveId} 未启用` };
+        if (!Number.isFinite(move.order))
+            return { ok: false, reason: `玩家行动 ${playerMoveId} 的 fOrder 无效` };
+        const pair = battle.pairs.find((p) => p.us === 'player' && p.them === ai.id);
+        const inverse = battle.pairs.find((p) => p.us === ai.id && p.them === 'player');
+        if (!pair || !inverse) return { ok: false, reason: '玩家与 AI 的双向 CombatPair 不存在' };
+        if (pair.usSpotted == null || pair.themSpotted == null)
+            return { ok: false, reason: 'CombatPair 视野标志未解析' };
+        const aiContext = {
+            data: this.host.data, battle, actorId: `ai:${c.id}`, creature: c, equipment: c.equipment,
+            factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
+            tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
+            moves: this.host.data.battleMoves, overrides, rng: rngFn,
+        };
+        const aiPre = validateAISelectionContext(aiContext);
+        if (!aiPre.ok) return { ok: false, reason: aiPre.reason };
+        const playerClone: BattleActor = { ...player, conditions: [...player.conditions] };
+        const aiClone: BattleActor = { ...ai, conditions: [...ai.conditions] };
+        this.syncBattlePlayerActor(playerClone);
+        this.syncBattleActorFromCreature(aiClone, c);
+        const pairClone = { ...pair };
+        const availabilityBattle: BattleState = {
+            ...battle,
+            combatants: battle.combatants.map((a) => a.id === playerClone.id ? playerClone :
+                a.id === aiClone.id ? aiClone : a),
+            pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
+        };
+        const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
+        if (availability.status !== 'available')
+            return { ok: false, reason: `玩家行动不可用: ${availability.reason}`, detail: { availability } };
+        return { ok: true };
+    }
+
     runCombatTransactionExchange(playerMoveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides } = {}): {
+        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides;
+            suppressRecord?: boolean } = {}): {
             record: CombatTransactionRecord; result: BattleExchangeResult | null; rngCursor: number;
         } {
         type ExchangeValue = { result: BattleExchangeResult | null };
@@ -1235,7 +1330,6 @@ export class WorldSession {
         const txLogBefore = this.combatTransactions.length;
         const playerSleepBefore = this.sleepDebt;
         const aiSleepBefore = this.ai.creatures.map((c) => ({ id: c.id, sleepDebt: c.sleepDebt }));
-        const supportedPlayerMoves = new Set(['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7']);
         const playerKindFor = (id: string): 'battle-movement' | 'battle-attack' | 'battle-exit' =>
             id === '90.104' || id === '90.7' ? 'battle-exit' :
                 id === '90.107' || id === '90.108' || id === '90.88' ? 'battle-movement' : 'battle-attack';
@@ -1256,50 +1350,8 @@ export class WorldSession {
             capture: () => this.combatCoreFingerprint(),
             allowStateChange: true,
             preflight: () => {
-                const battle = this.battle;
-                if (!battle) return { ok: false, reason: '战场尚未创建，不能执行行动交换' };
-                if (battle.combatants.length !== 2 || battle.pairs.length !== 2)
-                    return { ok: false, reason: '阶段二十一仅支持单一 AI 与单一玩家的行动交换' };
-                const player = battle.combatants.find((a) => a.id === 'player');
-                const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
-                if (!player || !ai || ai.creatureId == null)
-                    return { ok: false, reason: '行动交换的战斗者配对未解析' };
-                if (!battle.orderVerified || player.leader == null || ai.leader == null)
-                    return { ok: false, reason: 'leader 未确认（leader-unverified），不能执行行动交换' };
-                if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，行动交换尚未支持' };
-                if (this.asleep) return { ok: false, reason: '玩家睡眠中，行动交换尚未支持' };
-                const c = this.ai.creatures.find((v) => v.id === ai.creatureId);
-                if (!c) return { ok: false, reason: 'AI 生物不存在' };
-                if (c.equipment == null || c.equipmentUnresolved || c.startingTreasureUnresolved)
-                    return { ok: false, reason: 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化' };
-                const move = this.host.data.battleMoves.find((m) => m.id === playerMoveId);
-                if (!move) return { ok: false, reason: '玩家行动 XML 未定义' };
-                if (!supportedPlayerMoves.has(playerMoveId))
-                    return { ok: false, reason: `阶段二十一交换仅结算玩家行动 90.33/90.41/90.107/90.108/90.88/90.104/90.7，行动 ${playerMoveId} 未启用` };
-                if (!Number.isFinite(move.order))
-                    return { ok: false, reason: `玩家行动 ${playerMoveId} 的 fOrder 无效` };
-                const pair = battle.pairs.find((p) => p.us === 'player' && p.them === ai.id);
-                const inverse = battle.pairs.find((p) => p.us === ai.id && p.them === 'player');
-                if (!pair || !inverse) return { ok: false, reason: '玩家与 AI 的双向 CombatPair 不存在' };
-                if (pair.usSpotted == null || pair.themSpotted == null)
-                    return { ok: false, reason: 'CombatPair 视野标志未解析' };
-                const aiPre = validateAISelectionContext(buildAIContext(c, () => 0.5));
-                if (!aiPre.ok) return { ok: false, reason: aiPre.reason };
-                const playerClone: BattleActor = { ...player, conditions: [...player.conditions] };
-                const aiClone: BattleActor = { ...ai, conditions: [...ai.conditions] };
-                this.syncBattlePlayerActor(playerClone);
-                this.syncBattleActorFromCreature(aiClone, c);
-                const pairClone = { ...pair };
-                const availabilityBattle: BattleState = {
-                    ...battle,
-                    combatants: battle.combatants.map((a) => a.id === playerClone.id ? playerClone :
-                        a.id === aiClone.id ? aiClone : a),
-                    pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
-                };
-                const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
-                if (availability.status !== 'available')
-                    return { ok: false, reason: `玩家行动不可用: ${availability.reason}`, detail: { availability } };
-                return { ok: true, value: { result: null } };
+                const pre = this.combatExchangePreflight(playerMoveId, options.overrides, () => 0.5);
+                return pre.ok ? { ok: true, value: { result: null } } : pre;
             },
             apply: (value, txRng) => {
                 const battle = this.battle!;
@@ -1479,7 +1531,7 @@ export class WorldSession {
             }),
             commitReason: '提交 Battle.HandleCombatResponse 单玩家单 AI 交换：确认 leader、按 m_fOrder 排序、同事务 AI GetBattleMove2 选招与双方各一次行动、统一 RNG 流与移除队列；死亡/多 AI/未知 ExitBattle 延后',
         });
-        this.recordCombatTransaction(result.record);
+        if (!options.suppressRecord) this.recordCombatTransaction(result.record);
         if (result.record.status === 'committed' && result.value?.result) {
             for (const action of result.value.result.actions) {
                 if (action.kind !== 'battle-attack') continue;
@@ -1493,7 +1545,191 @@ export class WorldSession {
         };
     }
 
-    runCombatTransactionMove(creatureId: number, moveId: string): {
+    runCombatTransactionCombatResponse(playerMoveId: string, rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides;
+            items?: unknown[] } = {}): {
+            record: CombatTransactionRecord; response: BattleLastResponse | null; rngCursor: number;
+        } {
+        type ResponseValue = { response: BattleLastResponse | null; round: BattleRoundLogEntry | null };
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
+        const txLogBefore = this.combatTransactions.length;
+        const dateBefore = JSON.stringify(this.host.date);
+        const turnsBefore = this.turns;
+        let responseForDetail: BattleLastResponse | null = null;
+        let roundForDetail: BattleRoundLogEntry | null = null;
+        const result = runCombatTransaction<ResponseValue>({
+            kind: 'battle-response', action: `confirm-response:${playerMoveId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                if (options.items && options.items.length > 0)
+                    return { ok: false, reason: '复杂战斗响应物品尚未支持' };
+                if (this.pendingEncounters.some((id) => id !== 236))
+                    return { ok: false, reason: '非战斗 Encounter 混入战斗面板，尚未结算' };
+                if (this.combatEncounterQueue.some((id) => id !== 236))
+                    return { ok: false, reason: '战斗遭遇队列包含非战斗 Encounter，尚未结算' };
+                const pre = this.combatExchangePreflight(playerMoveId, options.overrides, () => 0.5);
+                if (!pre.ok) return pre;
+                if (!this.battle) return { ok: false, reason: '战斗响应缺少 Battle 模型' };
+                return { ok: true, value: { response: null, round: null } };
+            },
+            apply: (value, txRng) => {
+                const cursor = rng.snapshot ? rng.snapshot() : 0;
+                const exchange = this.runCombatTransactionExchange(playerMoveId, rolls.slice(cursor),
+                    { suppressRecord: true, overrides: options.overrides });
+                if (exchange.record.status !== 'committed' || !exchange.result)
+                    throw Error(exchange.record.reason);
+                const exchangeDraws = exchange.record.rngDraws;
+                for (let i = 0; i < exchangeDraws; i++) txRng();
+                const encounter: BattleEncounterRef = this.battle
+                    ? { id: 236, type: 2, name: '战斗' }
+                    : { id: 0, type: 0, name: '' };
+                let appendedEncounterId = 0;
+                if (encounter.id !== 0) {
+                    this.combatEncounterQueue.push(encounter.id);
+                    appendedEncounterId = encounter.id;
+                }
+                const endCursor = rng.snapshot ? rng.snapshot() : 0;
+                const end = this.runCombatTransactionEndDMTurn(rolls.slice(endCursor),
+                    { suppressRecord: true, allowWithoutBattle: true });
+                if (end.record.status !== 'committed' || !end.summary)
+                    throw Error(end.record.reason);
+                const endTurnDraws = end.record.rngDraws;
+                for (let i = 0; i < endTurnDraws; i++) txRng();
+                let encounterApplied: BattleEncounterRef | null = null;
+                if (this.combatEncounterQueue.length > 0) {
+                    const id = this.combatEncounterQueue.pop()!;
+                    if (id !== 236) throw Error(`非战斗遭遇 ${id} 尚未结算`);
+                    encounterApplied = { id: 236, type: 2, name: '战斗' };
+                }
+                const exchangeResult = exchange.result;
+                const consumed = rng.snapshot ? rng.snapshot() : 0;
+                const draws = exchangeDraws + endTurnDraws;
+                if (consumed !== draws)
+                    throw Error(`战斗响应抽签游标不一致: ${consumed} != ${draws}`);
+                const playerWoundCount = this.host.wounds.snapshot()
+                    .filter((w) => w.cut > 0 || w.blunt > 0 || w.bleed > 0 || w.infection > 0).length;
+                const aiCreature = this.ai.creatures.find((c) => `ai:${c.id}` ===
+                    exchangeResult.actions.find((a) => a.actorId.startsWith('ai:'))?.actorId);
+                const aiWoundCount = aiCreature && isAIWoundState(aiCreature.wounds)
+                    ? aiCreature.wounds.slots.filter((s) => s.cut > 0 || s.blunt > 0 || s.bleed > 0 || s.infection > 0).length
+                    : 0;
+                const response: BattleLastResponse = {
+                    moveId: playerMoveId, encounter, appendedEncounterId, encounterApplied,
+                    combatEncounterQueueAfter: [...this.combatEncounterQueue],
+                    exchange: exchangeResult, endDmTurn: end.summary,
+                    rolls: rolls.slice(0, consumed), draws, exchangeDraws, endTurnDraws,
+                    battleClosed: this.battle === null,
+                    messages: exchangeResult.actions.flatMap((a) => a.messages).map((m) => ({ ...m })),
+                    unsupported: [...new Set([...exchangeResult.unsupported,
+                        ...this.unsupported.slice(unsupportedBefore)])],
+                };
+                this.battleLastResponse = response;
+                const roundEntry: BattleRoundLogEntry = {
+                    round: this.battleRoundLog.length + 1, moveId: playerMoveId, at: { ...this.host.date },
+                    firstActorId: exchangeResult.firstActorId, secondActorId: exchangeResult.secondActorId,
+                    aiMoveId: exchangeResult.aiMoveId, exchangeDraws, endTurnDraws, draws,
+                    dateBefore: { ...exchangeResult.time.dateBefore }, dateAfter: { ...this.host.date },
+                    turnsBefore: exchangeResult.time.turnsBefore, turnsAfter: this.turns,
+                    roundsBefore: exchangeResult.time.roundsBefore,
+                    roundsAfter: this.battle ? this.battle.roundsResolved : null,
+                    playerWounds: playerWoundCount, aiWounds: aiWoundCount,
+                    encounterId: encounter.id, battleClosed: this.battle === null,
+                    messages: response.messages.map((m) => ({ ...m })), unsupported: [...response.unsupported],
+                };
+                this.battleRoundLog.push(roundEntry);
+                value.response = response;
+                value.round = roundEntry;
+                responseForDetail = response;
+                roundForDetail = roundEntry;
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                const response = value.response;
+                const roundEntry = value.round;
+                if (!response || !roundEntry) return '战斗响应未生成结果';
+                if (JSON.stringify(this.battleLastResponse) !== JSON.stringify(response))
+                    return 'battleLastResponse 未写入';
+                if (JSON.stringify(this.battleRoundLog[this.battleRoundLog.length - 1]) !== JSON.stringify(roundEntry))
+                    return 'battleRoundLog 未记录当前回合';
+                if (response.draws !== response.exchangeDraws + response.endTurnDraws)
+                    return '战斗响应抽签总数不一致';
+                if (response.rolls.length !== response.draws)
+                    return '战斗响应随机序列长度与抽签数不一致';
+                if ((rng.snapshot ? rng.snapshot() : 0) !== response.draws)
+                    return '战斗响应 RNG 游标与抽签记录不一致';
+                if (this.combatTransactions.length !== txLogBefore)
+                    return '战斗响应内层事务被重复记录';
+                if (this.turns !== response.exchange.time.turnsBefore + 1 ||
+                    this.turns !== response.endDmTurn.turnsAfter)
+                    return '战斗响应 EndDMTurn 未推进一次回合';
+                if (response.endDmTurn.turnsBefore !== response.exchange.time.turnsBefore)
+                    return 'EndDMTurn 回合前记录与行动交换不一致';
+                if (JSON.stringify(this.host.date) !== JSON.stringify(response.endDmTurn.dateAfter))
+                    return '战斗响应日期与 EndDMTurn 记录不一致';
+                if (response.endDmTurn.dateBefore.day !== response.exchange.time.dateBefore.day ||
+                    response.endDmTurn.dateBefore.hour !== response.exchange.time.dateBefore.hour)
+                    return '行动交换与 EndDMTurn 日期起点不一致';
+                if (response.battleClosed) {
+                    if (this.battle !== null) return '退出战斗响应后战场未关闭';
+                    if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null)
+                        return '关闭战场后的 EndDMTurn 不应记录战斗回合推进';
+                } else {
+                    if (!this.battle) return '非退出战斗响应后战场丢失';
+                    if (this.battle.roundsResolved !== (response.exchange.time.roundsBefore ?? -1) + 1)
+                        return '战斗响应 battle.roundsResolved 未推进';
+                    if (response.endDmTurn.roundsAfter !== this.battle.roundsResolved)
+                        return 'EndDMTurn 战斗回合记录不一致';
+                }
+                if (JSON.stringify(this.combatEncounterQueue) !== JSON.stringify(response.combatEncounterQueueAfter))
+                    return '战斗遭遇队列与响应记录不一致';
+                if (response.encounter.id === 236 && response.appendedEncounterId !== 236)
+                    return '战斗遭遇 236 未追加';
+                if (response.encounter.id === 0 && response.appendedEncounterId !== 0)
+                    return '空遭遇不应追加';
+                if (response.encounter.id === 236 && !response.encounterApplied)
+                    return '战斗遭遇 236 未在 NextEncounter 中应用';
+                if (JSON.stringify(this.host.date) === dateBefore && response.endDmTurn.hours > 0)
+                    return '战斗响应未推进 0.01h 日期';
+                if (this.turns !== turnsBefore + 1) return '战斗响应未推进世界回合';
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            },
+            detail: () => ({
+                response: responseForDetail, round: roundForDetail,
+                coreUnchanged: false,
+            }),
+            commitReason: '提交 GUIInventory.ConfirmResponse 战斗响应：Battle.HandleCombatResponse 交换事务 + Encounter 236 追加/应用 + EndDMTurn(0.01,true,true) 原子提交；非战斗遭遇链/响应物品继续阻断',
+        });
+        if (!result.record.applied) {
+            this.recordCombatTransaction(result.record);
+            return { record: result.record, response: null, rngCursor: result.rngCursor };
+        }
+        this.recordCombatTransaction(result.record);
+        return {
+            record: result.record,
+            response: result.record.status === 'committed' ? result.value?.response ?? null : null,
+            rngCursor: result.rngCursor,
+        };
+    }
+
+    confirmBattleResponse(playerMoveId: string, rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides;
+            items?: unknown[] } = {}): {
+            record: CombatTransactionRecord; response: BattleLastResponse | null; rngCursor: number;
+        } {
+        return this.runCombatTransactionCombatResponse(playerMoveId, rolls, options);
+    }
+
+        runCombatTransactionMove(creatureId: number, moveId: string): {
         record: CombatTransactionRecord; response: { ok: false; reason: string }; battleUnchanged: boolean;
     } {
         const rng = makeArrayRng([]);
@@ -4106,14 +4342,15 @@ export class WorldSession {
     // NextEncounter / RestockShops / AI exposure and equipment degradation are
     // deliberately left out or refused while unresolved.
     runCombatTransactionEndDMTurn(rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean;
+            allowWithoutBattle?: boolean } = {}): {
         record: CombatTransactionRecord;
         summary: {
             hours: number; dateBefore: DateParts; dateAfter: DateParts; turnsBefore: number; turnsAfter: number;
             playerSleepDebtBefore: number; playerSleepDebtAfter: number;
             aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
             aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
-            roundsBefore: number; roundsAfter: number;
+            roundsBefore: number | null; roundsAfter: number | null;
             rolls: number[];
         } | null;
     } {
@@ -4128,7 +4365,7 @@ export class WorldSession {
                 playerSleepDebtBefore: number; playerSleepDebtAfter: number;
                 aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
                 aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
-                roundsBefore: number; roundsAfter: number; rolls: number[];
+                roundsBefore: number | null; roundsAfter: number | null; rolls: number[];
             };
         };
         const result = runCombatTransaction<EndDmValue>({
@@ -4136,7 +4373,8 @@ export class WorldSession {
             capture: () => this.combatCoreFingerprint(),
             allowStateChange: true,
             preflight: () => {
-                if (!this.battle) return { ok: false, reason: '战场尚未创建，不能执行战斗回合 EndDMTurn' };
+                if (!this.battle && !options.allowWithoutBattle)
+                    return { ok: false, reason: '战场尚未创建，不能执行战斗回合 EndDMTurn' };
                 if (this.host.alive === false) return { ok: false, reason: '角色已死亡，不能执行战斗回合 EndDMTurn' };
                 if (this.asleep) return { ok: false, reason: '玩家睡眠中的战斗回合结算尚未启用' };
                 const data = this.host.data;
@@ -4144,8 +4382,18 @@ export class WorldSession {
                     .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal);
                 if (playerFatal.length > 0)
                     return { ok: false, reason: `玩家已处于致命状态(${playerFatal.join(',')})，死亡结算尚未启用` };
-                const pair = this.battle.pairs.find((p) => p.us === 'player');
-                const them = pair ? this.battle.combatants.find((a) => a.id === pair.them) : null;
+                const battle = this.battle;
+                if (!battle) {
+                    return { ok: true, value: { summary: {
+                        hours, dateBefore: { ...this.host.date }, dateAfter: { ...this.host.date },
+                        turnsBefore: this.turns, turnsAfter: this.turns,
+                        playerSleepDebtBefore: this.sleepDebt, playerSleepDebtAfter: this.sleepDebt,
+                        aiConditionUpdate: null, aiWounds: null,
+                        roundsBefore: null, roundsAfter: null, rolls: [],
+                    } } };
+                }
+                const pair = battle.pairs.find((p) => p.us === 'player');
+                const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
                 if (!pair || !them) return { ok: false, reason: '玩家战场配对或目标不存在' };
                 const c = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them);
                 if (!c || them.creatureId !== c.id) return { ok: false, reason: '目标不是真实同格 AI 生物' };
@@ -4182,35 +4430,35 @@ export class WorldSession {
                     turnsBefore: this.turns, turnsAfter: this.turns,
                     playerSleepDebtBefore: this.sleepDebt, playerSleepDebtAfter: this.sleepDebt,
                     aiConditionUpdate: null, aiWounds: null,
-                    roundsBefore: this.battle.roundsResolved, roundsAfter: this.battle.roundsResolved,
+                    roundsBefore: battle.roundsResolved, roundsAfter: battle.roundsResolved,
                     rolls: [],
                 } } };
             },
             apply: (value, txRng) => {
                 const allRolls: number[] = [];
                 const draw = () => { const v = txRng(); allRolls.push(v); return v; };
-                const battle = this.battle!;
-                const pair = battle.pairs.find((p) => p.us === 'player')!;
-                const c = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them)!;
+                const battle = this.battle;
+                const pair = battle?.pairs.find((p) => p.us === 'player') ?? null;
+                const c = pair ? this.ai.creatures.find((v) => `ai:${v.id}` === pair.them) ?? null : null;
                 const dateBefore = { ...this.host.date };
                 const turnsBefore = this.turns;
-                const roundsBefore = battle.roundsResolved;
+                const roundsBefore = battle ? battle.roundsResolved : null;
                 const playerSleepDebtBefore = this.sleepDebt;
                 const oldDay = this.host.date.day;
                 this.advanceDate(hours);
                 this.updateDate(draw);
                 this.centerCameraOnHex(this.currentHex);
                 this.playerEndTurn(hours, this.weather, draw, { inBattle: true });
-                const playerActor = battle.combatants.find((a) => a.id === 'player');
+                const playerActor = battle?.combatants.find((a) => a.id === 'player');
                 if (playerActor) this.syncBattlePlayerActor(playerActor);
                 const nowMs = this.host.gameNowMs?.() ?? 0;
-                const aiResult = this.aiCombatantEndTurn(c, hours, draw, nowMs);
-                for (const text of aiResult.unsupported) {
+                const aiResult = battle && c ? this.aiCombatantEndTurn(c, hours, draw, nowMs) : null;
+                for (const text of aiResult?.unsupported ?? []) {
                     if (!this.unsupported.includes(text)) this.unsupported.push(text);
                 }
-                const aiActor = battle.combatants.find((a) => a.id === `ai:${c.id}`);
-                if (aiActor) this.syncBattleActorFromCreature(aiActor, c);
-                battle.roundsResolved += 1;
+                const aiActor = battle && c ? battle.combatants.find((a) => a.id === `ai:${c.id}`) : null;
+                if (aiActor && c) this.syncBattleActorFromCreature(aiActor, c);
+                if (battle) battle.roundsResolved += 1;
                 this.host.onEndDMTurnTimeDegrade?.(draw);
                 this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
                 if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
@@ -4223,8 +4471,8 @@ export class WorldSession {
                     hours, dateBefore, dateAfter: { ...this.host.date },
                     turnsBefore, turnsAfter: this.turns,
                     playerSleepDebtBefore, playerSleepDebtAfter: this.sleepDebt,
-                    aiConditionUpdate: aiResult.conditionUpdate, aiWounds: aiResult.wounds,
-                    roundsBefore, roundsAfter: battle.roundsResolved, rolls: allRolls,
+                    aiConditionUpdate: aiResult?.conditionUpdate ?? null, aiWounds: aiResult?.wounds ?? null,
+                    roundsBefore, roundsAfter: battle ? battle.roundsResolved : null, rolls: allRolls,
                 };
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
@@ -4237,7 +4485,12 @@ export class WorldSession {
                 if (playerFatal.length > 0)
                     return `玩家出现致命状态(${playerFatal.join(',')})，死亡结算尚未启用`;
                 if (this.turns !== value.summary.turnsBefore + 1) return '回合数未推进';
-                if (!this.battle || this.battle.roundsResolved !== value.summary.roundsBefore + 1)
+                if (!this.battle) {
+                    if (value.summary.roundsBefore !== null || value.summary.roundsAfter !== null)
+                        return '无战场时 EndDMTurn 不得记录战斗回合推进';
+                    return null;
+                }
+                if (this.battle.roundsResolved !== (value.summary.roundsBefore ?? -1) + 1)
                     return 'battle.roundsResolved 未推进';
                 const pair = this.battle.pairs.find((p) => p.us === 'player');
                 const c = pair ? this.ai.creatures.find((v) => `ai:${v.id}` === pair.them) : null;
@@ -4261,7 +4514,7 @@ export class WorldSession {
             }),
             commitReason: '提交战斗回合 EndDMTurn 子集：0.01h 时间/天气/可见性、玩家与 AI EndTurn 子集、AI 定时条件/伤口、地面时间磨损与气味衰减；遭遇检查/死亡/掉落延后',
         });
-        this.recordCombatTransaction(result.record);
+        if (!options.suppressRecord) this.recordCombatTransaction(result.record);
         return { record: result.record, summary: result.value?.summary ?? null };
     }
 

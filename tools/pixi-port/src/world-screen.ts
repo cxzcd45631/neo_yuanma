@@ -135,8 +135,14 @@ export class WorldMapScreen {
     private readonly attackLayer = new Container();
     private readonly battlePanel = new Container();
     private battlePanelText!: FlxTextSprite;
+    private readonly battlePanelButtonsLayer = new Container();
+    private battlePanelButtonsSnapshot: { key: string; moveId?: string; label: string; x: number; y: number;
+        width: number; height: number; enabled: boolean; selected: boolean }[] = [];
     private battlePanelDescription = '';
     private battlePanelOpen = false;
+    private battleSelectedMoveId: string | null = null;
+    private battleUiRolls: number[] = [];
+    private pressedBattleButton: string | null = null;
     private readonly tooltip = new Tooltip();
     private readonly buttons = new Map<string, ImgButton>();
     private readonly buttonTips = new Map<string, string>();
@@ -580,16 +586,82 @@ export class WorldMapScreen {
 
     private buildBattlePanel(): void {
         const background = new Graphics();
-        background.rect(0, 0, 700, 420).fill({ color: 0x101822, alpha: 0.96 });
-        this.battlePanel.position.set(300, 215);
+        background.rect(0, 0, 760, 600).fill({ color: 0x101822, alpha: 0.96 });
+        this.battlePanel.position.set(270, 110);
         this.battlePanel.addChild(background);
-        const spec = bodyStyle('', 670, 0xffffff);
+        const spec = bodyStyle('', 730, 0xffffff);
         spec.font = 'pixelmid';
-        spec.size = 18;
+        spec.size = 15;
         this.battlePanelText = new FlxTextSprite(spec);
-        this.battlePanelText.sprite.position.set(15, 12);
+        this.battlePanelText.sprite.position.set(15, 10);
         this.battlePanel.addChild(this.battlePanelText.sprite);
+        this.battlePanelButtonsLayer.position.set(15, 310);
+        this.battlePanel.addChild(this.battlePanelButtonsLayer);
         this.battlePanel.visible = false;
+    }
+
+    setBattleUiRolls(rolls: number[]): void {
+        this.battleUiRolls = [...rolls];
+    }
+
+    private rebuildBattlePanelButtons(options: ReturnType<WorldSession['battleOptions']>): void {
+        this.battlePanelButtonsLayer.removeChildren();
+        this.battlePanelButtonsSnapshot = [];
+        const buttons: { key: string; moveId?: string; label: string; enabled: boolean; selected: boolean }[] = [];
+        for (const opt of options) {
+            buttons.push({
+                key: `move:${opt.move.id}`, moveId: opt.move.id,
+                label: `${opt.move.id} ${opt.move.name} [${opt.status}]`,
+                enabled: opt.status === 'available',
+                selected: this.battleSelectedMoveId === opt.move.id,
+            });
+        }
+        buttons.push({
+            key: 'confirm', label: this.battleSelectedMoveId ? `确认响应 ${this.battleSelectedMoveId}` : '确认响应（未选择）',
+            enabled: this.battleSelectedMoveId != null, selected: false,
+        });
+        const colW = 365;
+        const rowH = 28;
+        const perCol = 8;
+        buttons.forEach((b, i) => {
+            const col = i < perCol ? 0 : 1;
+            const row = i < perCol ? i : i - perCol;
+            const x = col * colW;
+            const y = row * rowH;
+            const bg = new Graphics();
+            const fill = b.selected ? 0x34506e : b.enabled ? 0x1f4d33 : 0x4a2525;
+            bg.rect(x, y, colW - 8, rowH - 4).fill({ color: fill, alpha: 0.98 });
+            bg.rect(x, y, colW - 8, rowH - 4).stroke({ color: b.selected ? 0x9fd3ff : 0x555555, width: 1 });
+            this.battlePanelButtonsLayer.addChild(bg);
+            const spec = bodyStyle('', colW - 20, b.enabled ? 0xffffff : 0xd8b0b0);
+            spec.font = 'pixelmid';
+            spec.size = 14;
+            const text = new FlxTextSprite(spec);
+            text.update({ ...spec, text: b.label });
+            text.sprite.position.set(x + 6, y + 4);
+            this.battlePanelButtonsLayer.addChild(text.sprite);
+            this.battlePanelButtonsSnapshot.push({
+                key: b.key, moveId: b.moveId, label: b.label,
+                x: this.battlePanel.position.x + this.battlePanelButtonsLayer.position.x + x,
+                y: this.battlePanel.position.y + this.battlePanelButtonsLayer.position.y + y,
+                width: colW - 8, height: rowH - 4, enabled: b.enabled, selected: b.selected,
+            });
+        });
+    }
+
+    private onBattlePanelButton(key: string): void {
+        if (key.startsWith('move:')) {
+            this.battleSelectedMoveId = key.slice(5);
+            this.sync();
+            return;
+        }
+        if (key === 'confirm') {
+            if (!this.battleSelectedMoveId) return;
+            const rolls = [...this.battleUiRolls];
+            this.battleUiRolls = [];
+            this.world.confirmBattleResponse(this.battleSelectedMoveId, rolls);
+            this.sync();
+        }
     }
 
     private syncBattlePanel(): void {
@@ -597,7 +669,17 @@ export class WorldMapScreen {
         const entry = w.battleEntry;
         const battle = w.battle;
         const target = entry && this.engine.data.creatures.templates.get(entry.templateId);
-        const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${entry?.creatureId}`);
+        const creatureId = entry?.creatureId ??
+            battle?.combatants.find((a) => a.id.startsWith('ai:'))?.creatureId ?? null;
+        const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
+        const panelMoveIds = ['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7'];
+        const options = battle && creatureId != null
+            ? this.world.battleOptions(creatureId).filter((o) => panelMoveIds.includes(o.move.id)) : [];
+        if (!battle || (this.battleSelectedMoveId && !options.some((o) => o.move.id === this.battleSelectedMoveId))) {
+            this.battleSelectedMoveId = null;
+        }
+        const selected = this.battleSelectedMoveId
+            ? options.find((o) => o.move.id === this.battleSelectedMoveId) ?? null : null;
         const fmt = (apps: { id: number; applied?: boolean }[] | undefined): string =>
             (apps ?? []).map((a) => `${a.id}${a.applied === false ? '(未)' : ''}`).join(',') || '无';
         const lines = ['战斗入口（只读；未结算）',
@@ -607,10 +689,30 @@ export class WorldMapScreen {
             `玩家模式 ${w.currentAttackMode?.name ?? '未知'}；行动 AP ${w.movesLeft.toFixed(2)}`,
             '敌人装备、伤口和尸体掉落未实例化；攻击/撤退等操作安全阻断。',
             '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。'];
+        if (battle) {
+            const playerActor = battle.combatants.find((a) => a.id === 'player');
+            const aiActor = battle.combatants.find((a) => a.id.startsWith('ai:'));
+            const modeAmmo = w.currentAttackMode
+                ? `${w.currentAttackMode.chargesLeft ?? '无充能'}` : '无';
+            lines.push(`战斗响应：玩家条件[${playerActor?.conditions.join(',') ?? ''}] 弹药/充能 ${modeAmmo}；AI条件[${aiActor?.conditions.join(',') ?? ''}] 模式 ${aiActor?.modeId ?? '未知'}`);
+            lines.push(`距离 ${pair?.range ?? '?'}；掩体 战场${battle.cover.toFixed(2)} 玩家${(playerActor?.cover ?? 0).toFixed(2)} AI${(aiActor?.cover ?? 0).toFixed(2)}；地面${battle.ground.toFixed(2)}；回合日志${w.battleRoundLog.length}`);
+            const avail = options.filter((o) => o.status === 'available').map((o) => o.move.id);
+            const blocked = options.filter((o) => o.status !== 'available')
+                .map((o) => `${o.move.id}:${o.status}:${o.reason}`);
+            lines.push(`可用动作：${avail.join(',') || '无'}；阻断：${blocked.join('；') || '无'}`);
+            if (selected) {
+                lines.push(`已选动作 ${selected.move.id} ${selected.move.name}：${selected.status}${selected.reason ? ` (${selected.reason})` : ''}；检查[${selected.checks.map((c) => `${c.check}:${c.status}${c.detail ? `(${c.detail})` : ''}`).join('；')}]`);
+            }
+            if (w.battleLastResponse) {
+                const r = w.battleLastResponse;
+                lines.push(`最近响应 ${r.moveId}：遭遇 ${r.encounter.id}→${r.appendedEncounterId}；应用${r.encounterApplied?.id ?? '无'}；EndDMTurn ${r.endDmTurn.hours}h；抽签 ${r.draws}（交换${r.exchangeDraws}+回合${r.endTurnDraws}）；战场${r.battleClosed ? '已关闭' : '保留'}；轮次${r.exchange.time.roundsBefore ?? '-'}→${r.exchange.time.roundsAfter ?? '-'}`);
+            }
+        }
         const tx = w.combatTransactions;
         if (tx.length) {
             const last = tx[tx.length - 1];
             lines.push(`事务 #${last.sequence} ${last.kind} ${last.action}：${last.status}${last.applied ? '（已提交）' : '（未提交）'}；抽签 ${last.rngDraws}；世界${last.stateUnchanged ? '未变' : '已变'}；累计 ${tx.length} 条`);
+            if (last.status !== 'committed') lines.push(`最近事务阻断/回滚：${last.status} ${last.reason}`);
         }
         if (w.battleLastExchange) {
             const ex = w.battleLastExchange;
@@ -640,7 +742,8 @@ export class WorldMapScreen {
         this.battlePanelText.update({ ...this.battlePanelText.spec, text: this.battlePanelDescription });
         this.battlePanel.visible = this.battlePanelOpen &&
             (!!entry || !!battle || !!w.battleLastMovement || !!w.battleLastExit ||
-                !!w.battleLastOrderAudit || !!w.battleLastDeathAudit);
+                !!w.battleLastOrderAudit || !!w.battleLastDeathAudit || !!w.battleLastResponse);
+        this.rebuildBattlePanelButtons(options);
     }
 
     private combatDebugSummary(): Record<string, unknown> {
@@ -834,6 +937,26 @@ export class WorldMapScreen {
                 this.messagePressed = false;
                 return;
             }
+            if (this.battlePanel.visible) {
+                const hit = this.battlePanelButtonsSnapshot.find((b) =>
+                    pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height);
+                if (hit) {
+                    this.pressedBattleButton = hit.key;
+                    this.pressedButton = null;
+                    this.pressedMapTile = null;
+                    this.messagePressed = false;
+                    return;
+                }
+                const panelX = this.battlePanel.position.x;
+                const panelY = this.battlePanel.position.y;
+                if (pt.x >= panelX && pt.x <= panelX + 760 && pt.y >= panelY && pt.y <= panelY + 600) {
+                    this.pressedBattleButton = null;
+                    this.pressedButton = null;
+                    this.pressedMapTile = null;
+                    this.messagePressed = false;
+                    return;
+                }
+            }
             const button = ev.button === 0 ? this.buttonAt(pt.x, pt.y) : null;
             if (button) {
                 this.pressedButton = button;
@@ -873,6 +996,14 @@ export class WorldMapScreen {
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
             const pt = toLogical(this.canvas, ev);
+            if (this.pressedBattleButton) {
+                const key = this.pressedBattleButton;
+                this.pressedBattleButton = null;
+                const hit = this.battlePanelButtonsSnapshot.find((b) => b.key === key &&
+                    pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height);
+                if (hit) this.onBattlePanelButton(key);
+                return;
+            }
             if (this.pressedButton) {
                 const b = this.pressedButton;
                 this.pressedButton = null;
@@ -922,6 +1053,7 @@ export class WorldMapScreen {
             }
         }) as EventListener);
         on(this.canvas, 'pointerleave', (() => {
+            this.pressedBattleButton = null;
             if (this.pressedButton) {
                 this.pressedButton.cancelPress();
                 this.pressedButton = null;
@@ -1706,7 +1838,9 @@ export class WorldMapScreen {
             battleEntry: w.battleEntry ? { ...w.battleEntry } : null,
             battle: w.battle ? { ...w.battle, combatants: w.battle.combatants.map((a) => ({ ...a, conditions: [...a.conditions] })),
                 pairs: w.battle.pairs.map((p) => ({ ...p })) } : null,
-            battlePanel: { open: this.battlePanel.visible, text: this.battlePanelDescription },
+            battlePanel: { open: this.battlePanel.visible, text: this.battlePanelDescription,
+                selectedMoveId: this.battleSelectedMoveId,
+                buttons: this.battlePanelButtonsSnapshot.map((b) => ({ ...b })) },
             battleLastAttempt: w.battleLastAttempt ? { ...w.battleLastAttempt } : null,
             battleLastCheck: w.battleLastCheck ? JSON.parse(JSON.stringify(w.battleLastCheck)) : null,
             battleLastExchange: w.battleLastExchange ? JSON.parse(JSON.stringify(w.battleLastExchange)) : null,
@@ -1717,6 +1851,9 @@ export class WorldMapScreen {
             battleLastDeathAudit: w.battleLastDeathAudit ? JSON.parse(JSON.stringify(w.battleLastDeathAudit)) : null,
             battleLastAISelection: w.battleLastAISelection ? JSON.parse(JSON.stringify(w.battleLastAISelection)) : null,
             battleLastExchangeOrder: w.battleLastExchangeOrder ? JSON.parse(JSON.stringify(w.battleLastExchangeOrder)) : null,
+            battleLastResponse: w.battleLastResponse ? JSON.parse(JSON.stringify(w.battleLastResponse)) : null,
+            battleRoundLog: JSON.parse(JSON.stringify(w.battleRoundLog)),
+            combatEncounterQueue: [...w.combatEncounterQueue],
             battleDebug: this.combatDebugSummary(),
             playerFactionRep: Object.fromEntries(w.playerFactionRep),
             pendingEncounters: [...w.pendingEncounters],

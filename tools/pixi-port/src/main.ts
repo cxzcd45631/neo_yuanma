@@ -544,6 +544,19 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionResponse: (playerMoveId: string, rolls: number[] = [], options: {
+            fault?: 'apply-throw' | 'validate-fail';
+            overrides?: { movePriorities?: Record<string, number>; removeMoves?: string[]; disableAllMoves?: boolean };
+            items?: unknown[];
+        } = {}) => {
+            const result = engine?.world?.runCombatTransactionCombatResponse(playerMoveId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugSetCombatUiRolls: (rolls: number[]) => {
+            worldScreen?.setBattleUiRolls(rolls);
+            return true;
+        },
         debugCombatTransactionMovement: (actor: 'player' | number, moveId: string, rolls: number[] = [],
             options: { opponentMoveId?: string; fault?: 'apply-throw' | 'validate-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionMovement(actor, moveId, rolls, options) ?? null;
