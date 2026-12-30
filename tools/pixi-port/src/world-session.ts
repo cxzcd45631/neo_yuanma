@@ -45,10 +45,11 @@ import {
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
 import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
-import { playerAttackModes, previewCombat, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
+import { playerAttackModes, previewCombat, validatePlayerAttackMode, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
-    battleOptionRanges, type AttackCheckPreview, type BattleActor, type BattleOptionRanges, type BattleState,
-    type MoveFilter, type TripCheckPreview } from './battle-runtime';
+    battleOptionRanges, effectiveRange, type AttackCheckPreview, type BattleActor, type BattleOptionRanges,
+    type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
+import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
 export type MoveResult = {
@@ -90,10 +91,23 @@ export type CombatWorldSnapshot = {
     battle: BattleState | null;
     battleEntry: WorldSession['battleEntry'];
     battleLastAttempt: WorldSession['battleLastAttempt'];
+    battleLastCheck: WorldSession['battleLastCheck'];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
     currentHex: { x: number; y: number }; mapVersion: number; lastMove: MoveResult | null;
+};
+
+export type BattleLastCheck = {
+    actorId: string; targetId: string; moveId: string;
+    success: boolean; branch: string; chanceType: [number, number, number];
+    chance: number | null; rolls: number[]; draws: number;
+    attackType: number | null; modifier: number; targetAsleep: boolean; usSpotted: boolean | null;
+    formula: BattleCheckResult['formula'];
+    fatigue: number; fatigueModifier: number; fatigueApplied: number;
+    sleepDebtBefore: number; sleepDebtAfter: number;
+    pairRange: number; effectiveRange: number;
+    actorModeId: number | null; actorModeItemUid: number | null;
 };
 
 export class WorldSession {
@@ -139,6 +153,7 @@ export class WorldSession {
     battle: BattleState | null = null;
     battleEntry: { creatureId: number; templateId: number; at: { x: number; y: number }; reason: string } | null = null;
     battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
+    battleLastCheck: BattleLastCheck | null = null;
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
@@ -416,7 +431,7 @@ export class WorldSession {
             leader: null, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
             asleep: this.asleep, modeId: playerMode?.id ?? null, modeType: playerMode?.type ?? null,
             modeRange: playerMode?.range ?? null, chargesLeft: playerMode?.chargesLeft ?? null,
-            equipped: playerMode?.itemUid != null || !!playerMode,
+            equipped: playerMode?.itemUid != null || !!playerMode, modeItemUid: playerMode?.itemUid ?? null,
             visibility: ps.m_fVisibility, light: ps.m_fLightLevel, minLight: ps.fMinLightLevel,
             detection: ps.m_fBaseDetectionLevel + this.detectionLevel, defense: ps.m_fDefense,
             sleepAwareness: ps.m_fSleepAwareness, morale: this.host.morale ?? 0,
@@ -430,7 +445,7 @@ export class WorldSession {
             const template = this.host.data.creatures.templates.get(c.templateId);
             actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
                 faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
-                modeId: null, modeType: null, modeRange: null, chargesLeft: null, equipped: false,
+                modeId: null, modeType: null, modeRange: null, chargesLeft: null, equipped: false, modeItemUid: null,
                 visibility: stats.m_fVisibility, light: stats.m_fLightLevel, minLight: stats.fMinLightLevel,
                 detection: stats.m_fBaseDetectionLevel + c.detectionLevel, defense: stats.m_fDefense,
                 sleepAwareness: stats.m_fSleepAwareness,
@@ -506,6 +521,7 @@ export class WorldSession {
             ai: this.ai.captureState(),
             battle: clone(this.battle), battleEntry: clone(this.battleEntry),
             battleLastAttempt: clone(this.battleLastAttempt),
+            battleLastCheck: clone(this.battleLastCheck),
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
             consumedTriggers: [...this.host.consumedTriggers],
@@ -545,6 +561,7 @@ export class WorldSession {
         this.ai.restoreState(snap.ai);
         this.battle = clone(snap.battle); this.battleEntry = clone(snap.battleEntry);
         this.battleLastAttempt = clone(snap.battleLastAttempt);
+        this.battleLastCheck = clone(snap.battleLastCheck);
         this.blocked = clone(snap.blocked);
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
@@ -852,6 +869,112 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, filter: result.value?.filter ?? null };
+    }
+
+    runCombatTransactionAttackCheck(actor: 'player' | number, moveId: string, rolls: number[] = [],
+        fault?: 'apply-throw' | 'validate-fail'): {
+        record: CombatTransactionRecord; check: BattleLastCheck | null;
+    } {
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const coreBefore = this.combatCoreFingerprint();
+        const battleBefore = JSON.stringify(this.battle);
+        const result = runCombatTransaction<{
+            actorId: string; targetId: string; moveId: string; move: BattleMoveDef;
+            pair: NonNullable<BattleState['pairs'][number]>;
+            sleepDebtBefore: number; fatigueApplied: number;
+            outcome: BattleCheckResult | null;
+        }>({
+            kind: 'battle-check', action: `${actor}:${moveId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const battle = this.battle;
+                const move = this.host.data.battleMoves.find((m) => m.id === moveId);
+                if (!battle) return { ok: false, reason: '战场尚未创建，不能执行命中/未命中事务' };
+                if (!move) return { ok: false, reason: '战斗行动 XML 未定义' };
+                const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
+                if (actorId !== 'player') return { ok: false, reason: 'AI 命中/未命中结算尚未启用（等待 AI 行动阶段）' };
+                const us = battle.combatants.find((a) => a.id === actorId);
+                const pair = battle.pairs.find((p) => p.us === actorId);
+                const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
+                if (!us || !pair || !them) return { ok: false, reason: '战场配对或目标不存在' };
+                if (us.modeId !== this.currentAttackMode?.id || us.modeItemUid !== (this.currentAttackMode?.itemUid ?? null))
+                    return { ok: false, reason: '战场记录的攻击模式与当前玩家模式不一致' };
+                const modes = playerAttackModes(this.host.data, this.host.inv);
+                const mode = modes.find((m) => m.id === us.modeId && m.itemUid === us.modeItemUid) ?? null;
+                const conditions = new Set([...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id));
+                const validation = validatePlayerAttackMode({ data: this.host.data, inv: this.host.inv,
+                    mode, playerConditions: conditions });
+                if (validation.resolution !== 'known' || !validation.canAttack) {
+                    return { ok: false, reason: `玩家攻击模式校验未通过: ${validation.reason}`,
+                        detail: { validation } };
+                }
+                const availability = checkBattleMoveAvailability(battle, pair, move);
+                if (availability.status !== 'available') {
+                    return { ok: false, reason: `行动不可用: ${availability.reason}`,
+                        detail: { availability } };
+                }
+                if (move.chanceType[1] === 7)
+                    return { ok: false, reason: '撤退 CheckRetreat 判定在后续阶段结算' };
+                return { ok: true, value: {
+                    actorId, targetId: them.id, moveId, move, pair,
+                    sleepDebtBefore: this.sleepDebt, fatigueApplied: 0, outcome: null,
+                } };
+            },
+            apply: (value, txRng) => {
+                const battle = this.battle!;
+                const us = battle.combatants.find((a) => a.id === value.actorId)!;
+                const them = battle.combatants.find((a) => a.id === value.targetId)!;
+                const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
+                const outcome = evaluateBattleMoveSuccess({
+                    move: value.move, pair: value.pair, us, them, battle, tileLight,
+                    precip: this.weather?.bPrecip ?? false, rng: txRng,
+                });
+                if (!outcome.supported) throw Error(outcome.reason);
+                value.outcome = outcome;
+                value.sleepDebtBefore = this.sleepDebt;
+                value.fatigueApplied = value.move.fatigue * us.fatigueModifier;
+                this.sleepDebt = value.sleepDebtBefore + value.fatigueApplied;
+                us.moveLastId = value.moveId;
+                us.targetLastId = value.targetId;
+                this.battleLastCheck = {
+                    actorId: value.actorId, targetId: value.targetId, moveId: value.moveId,
+                    success: outcome.success, branch: outcome.branch, chanceType: [...outcome.chanceType] as [number, number, number],
+                    chance: outcome.chance, rolls: [...outcome.rolls], draws: outcome.draws,
+                    attackType: outcome.attackType, modifier: outcome.modifier,
+                    targetAsleep: outcome.targetAsleep, usSpotted: outcome.usSpotted,
+                    formula: outcome.formula,
+                    fatigue: value.move.fatigue, fatigueModifier: us.fatigueModifier,
+                    fatigueApplied: value.fatigueApplied,
+                    sleepDebtBefore: value.sleepDebtBefore, sleepDebtAfter: this.sleepDebt,
+                    pairRange: value.pair.range, effectiveRange: effectiveRange(value.pair, us),
+                    actorModeId: us.modeId, actorModeItemUid: us.modeItemUid,
+                };
+                if (fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (fault === 'validate-fail') return '审计校验失败';
+                if (!value.outcome || !this.battleLastCheck) return '未记录命中/未命中结果';
+                if (this.battleLastCheck.success !== value.outcome.success) return '命中结果与记录不一致';
+                if (this.battleLastCheck.rolls.length !== value.outcome.draws) return '抽签记录数量不一致';
+                if (this.sleepDebt !== value.sleepDebtBefore + value.fatigueApplied) return '疲劳睡眠债不一致';
+                const us = this.battle?.combatants.find((a) => a.id === value.actorId);
+                if (!us || us.moveLastId !== value.moveId || us.targetLastId !== value.targetId)
+                    return 'moveLast/targetLast 未记录';
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: (value) => ({
+                check: this.battleLastCheck,
+                outcome: value?.outcome ?? null,
+                battleUnchanged: JSON.stringify(this.battle) === battleBefore,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            commitReason: '提交命中/未命中判定、疲劳睡眠债与 moveLast/targetLast；未应用伤口、条件、弹药或耐久',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, check: result.value ? this.battleLastCheck : null };
     }
 
     battleOptions(creatureId: number): MoveFilter[] {

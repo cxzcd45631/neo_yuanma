@@ -1605,6 +1605,7 @@ export class WorldMapScreen {
                 pairs: w.battle.pairs.map((p) => ({ ...p })) } : null,
             battlePanel: { open: this.battlePanel.visible, text: this.battlePanelDescription },
             battleLastAttempt: w.battleLastAttempt ? { ...w.battleLastAttempt } : null,
+            battleLastCheck: w.battleLastCheck ? JSON.parse(JSON.stringify(w.battleLastCheck)) : null,
             pendingEncounters: [...w.pendingEncounters],
             creatures: w.ai.creatures.map((c) => ({ ...c, home: { ...c.home }, conditions: [...c.conditions],
                 factionRep: Object.fromEntries(c.factionRep), waypoints: c.waypoints.map((p) => ({ ...p })),

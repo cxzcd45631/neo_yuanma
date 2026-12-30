@@ -7,7 +7,7 @@ export type BattleActor = {
     id: string; creatureId: number | null; templateId: number;
     faction: number; leader: number | null; conditions: number[]; asleep: boolean;
     modeId: number | null; modeType: number | null; modeRange: number | null;
-    chargesLeft: number | null; equipped: boolean;
+    chargesLeft: number | null; equipped: boolean; modeItemUid: number | null;
     // Creature combat fields mirrored from Creature.as for CombatPair/BattleMove:
     visibility: number; light: number; minLight: number; detection: number;
     defense: number; sleepAwareness: number; morale: number;
