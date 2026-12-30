@@ -127,6 +127,7 @@ export async function launch() {
         shared: false,
         async close() {
             await browser.close();
+            serverInfo.server.closeAllConnections?.();
             serverInfo.server.close();
             if (lock.listening) lock.close();
         },

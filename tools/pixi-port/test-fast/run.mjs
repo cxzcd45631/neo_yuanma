@@ -145,5 +145,11 @@ const elapsed = Math.round(performance.now() - started);
 process.stdout.write(`fast tests: ${5 - failures.length}/5 passed, ${elapsed} ms\n`);
 if (failures.length) {
     process.stderr.write(JSON.stringify({ failures }, null, 2) + '\n');
-    process.exitCode = 1;
 }
+const exitCode = failures.length ? 1 : 0;
+process.exitCode = exitCode;
+await Promise.all([
+    new Promise((resolve) => process.stdout.write('', resolve)),
+    new Promise((resolve) => process.stderr.write('', resolve)),
+]);
+process.exit(exitCode);

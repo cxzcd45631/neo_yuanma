@@ -26,6 +26,7 @@ export async function startWorkerFixture(options = {}) {
         childEnv,
         async close() {
             await browserServer.close();
+            serverInfo.server.closeAllConnections?.();
             serverInfo.server.close();
         },
     };

@@ -79,4 +79,10 @@ const summary = {
     failed: fixtureError != null || results.some((r) => r.code !== 0),
 };
 if (resultFile) writeFileSync(resultFile, JSON.stringify(summary, null, 2), 'utf8');
-process.exitCode = summary.failed ? 1 : 0;
+const exitCode = summary.failed ? 1 : 0;
+process.exitCode = exitCode;
+await Promise.all([
+    new Promise((resolve) => process.stdout.write('', resolve)),
+    new Promise((resolve) => process.stderr.write('', resolve)),
+]);
+process.exit(exitCode);

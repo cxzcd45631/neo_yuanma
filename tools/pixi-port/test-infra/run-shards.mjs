@@ -109,12 +109,14 @@ for (let i = 0; i < workerCount; i++) {
     process.stdout.write(`  worker ${i + 1} load=${load[i]}ms files=${shards[i].map((f) => basename(f)).join(', ')}\n`);
 }
 
+const logStreams = [];
 const workers = shards.map((shardFiles, index) => {
     const workerId = index + 1;
     const browserNeeded = shardFiles.some(needsBrowser);
     const resultFile = join(logDir, `worker-${workerId}.json`);
     const logFile = join(logDir, `worker-${workerId}.log`);
     const logStream = createWriteStream(logFile);
+    logStreams.push(logStream);
     const child = spawn(process.execPath, [resolve(here, 'run-worker.mjs'), ...shardFiles], {
         cwd: projectDir,
         env: {
@@ -144,6 +146,10 @@ const workers = shards.map((shardFiles, index) => {
 });
 
 const workerRuns = await Promise.all(workers);
+await Promise.all(logStreams.map((stream) => new Promise((resolve) => {
+    if (stream.closed) resolve();
+    else stream.once('close', resolve);
+})));
 const totalElapsed = performance.now() - started;
 const failures = [];
 const fileResults = [];
@@ -227,3 +233,10 @@ writeFileSync(join(logDir, 'summary.json'), JSON.stringify({
     workerSummaries, fileResults, tests, passed, failed, skipped, cancelled, todo,
     totalElapsedMs: Math.round(totalElapsed), failures,
 }, null, 2), 'utf8');
+const exitCode = failures.length ? 1 : 0;
+process.exitCode = exitCode;
+await Promise.all([
+    new Promise((resolve) => process.stdout.write('', resolve)),
+    new Promise((resolve) => process.stderr.write('', resolve)),
+]);
+process.exit(exitCode);
