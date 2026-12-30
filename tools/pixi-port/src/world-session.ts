@@ -52,6 +52,7 @@ import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, c
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
+import { mapCreatureEquipmentReadOnly } from './creature-equipment';
 import type { AttackModeDef } from './creature-data';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
@@ -96,6 +97,7 @@ export type CombatWorldSnapshot = {
     battleLastAttempt: WorldSession['battleLastAttempt'];
     battleLastCheck: WorldSession['battleLastCheck'];
     battleLastExchange: WorldSession['battleLastExchange'];
+    battleLastAIAttack: WorldSession['battleLastAIAttack'];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
@@ -160,6 +162,42 @@ export type BattleLastExchange = {
     messages: { text: string; color?: number }[];
 };
 
+export type BattleLastAIAttack = {
+    actorId: string; targetId: 'player'; moveId: string; creatureId: number;
+    modeId: number; modeType: number; modeRange: number; modeSource: 'base';
+    success: boolean; branch: string; chanceType: [number, number, number]; chance: number | null;
+    checkRolls: number[]; rolls: number[]; draws: number;
+    formula: BattleCheckResult['formula'];
+    forceAwake: {
+        chance: number; roll: number; wasAsleep: boolean; clearedAsleep: boolean;
+        removedCondition18: boolean; movesLeftBefore: number; movesLeftAfter: number;
+        sleepDebtBefore: number; sleepDebtAfter: number;
+    } | null;
+    targetAsleepBefore: boolean; targetAsleepAfter: boolean;
+    pairUsSpottedBefore: boolean | null; pairUsSpottedAfter: boolean | null;
+    usConditionsDeferred: [number, number, number][];
+    themConditionsDeferred: [number, number, number][];
+    attackerConditionsDeferred: [number, number][];
+    pairConditions: { id: number; effect: string; applied: boolean; detail?: unknown }[];
+    attack: {
+        oldUsSpotted: boolean; spottedRoll: number | null; newUsSpotted: boolean;
+        cutRoll: number; bluntRoll: number; levelBeforeMultiplier: { cut: number; blunt: number };
+        multiplier: number; multiplierReason: string;
+        wakeForceAwake: BattleLastAIAttack['forceAwake'];
+        wound: { slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
+            infection: number; pain: number; healed: boolean; conditions: number[] } | null;
+    } | null;
+    discharge: BattleLastExchange['discharge'];
+    fatigue: { base: number; modifier: number; applied: number; sleepDebtBefore: number; sleepDebtAfter: number };
+    postCheck: {
+        usSpottedBefore: boolean | null; recomputed: boolean; usSpottedAfter: boolean | null;
+        flatRoll: number | null; wakeForceAwake: BattleLastAIAttack['forceAwake'];
+    };
+    finalTarget: { conditions: number[]; vitals: WorldHost['vitals']; woundsCount: number; fatalConditions: number[] };
+    unsupported: string[];
+    messages: { text: string; color?: number }[];
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -205,6 +243,7 @@ export class WorldSession {
     battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
     battleLastCheck: BattleLastCheck | null = null;
     battleLastExchange: BattleLastExchange | null = null;
+    battleLastAIAttack: BattleLastAIAttack | null = null;
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
@@ -574,6 +613,7 @@ export class WorldSession {
             battleLastAttempt: clone(this.battleLastAttempt),
             battleLastCheck: clone(this.battleLastCheck),
             battleLastExchange: clone(this.battleLastExchange),
+            battleLastAIAttack: clone(this.battleLastAIAttack),
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
             consumedTriggers: [...this.host.consumedTriggers],
@@ -619,6 +659,7 @@ export class WorldSession {
         this.battleLastAttempt = clone(snap.battleLastAttempt);
         this.battleLastCheck = clone(snap.battleLastCheck);
         this.battleLastExchange = clone(snap.battleLastExchange);
+        this.battleLastAIAttack = clone(snap.battleLastAIAttack);
         this.blocked = clone(snap.blocked);
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
@@ -1557,6 +1598,408 @@ export class WorldSession {
         }
         return { record: result.record, check: result.value?.check ?? null,
             exchange: result.value?.exchange ?? null };
+    }
+
+    runCombatTransactionAIAttack(creatureId: number, moveId: string, rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        record: CombatTransactionRecord; exchange: BattleLastAIAttack | null;
+    } {
+        type AIAttackValue = {
+            actorId: string; targetId: 'player'; moveId: string; creatureId: number;
+            move: BattleMoveDef; modeDef: AttackModeDef; pair: BattleState['pairs'][number];
+            us: BattleActor; them: BattleActor; outcome: BattleCheckResult | null;
+            exchange: BattleLastAIAttack | null;
+            aiConditionsBefore: string; aiWoundsBefore: string;
+            messages: { text: string; color?: number }[]; unsupported: string[];
+        };
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const messagesBefore = this.messages.length;
+        const coreBefore = this.combatCoreFingerprint();
+        const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const result = runCombatTransaction<AIAttackValue>({
+            kind: 'battle-ai-attack', action: `ai:${creatureId}:${moveId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const battle = this.battle;
+                if (!battle) return { ok: false, reason: '战场尚未创建，不能执行 AI 攻击事务' };
+                const data = this.host.data;
+                const move = data.battleMoves.find((m) => m.id === moveId);
+                if (!move) return { ok: false, reason: '战斗行动 XML 未定义' };
+                if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，不能执行 AI 攻击' };
+                if (this.asleep) return { ok: false, reason: '玩家睡眠中的 AI 攻击结算尚未启用' };
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return { ok: false, reason: 'AI 攻击者不存在' };
+                if (c.asleep) return { ok: false, reason: 'AI 睡眠中不能执行攻击' };
+                if (c.initialWoundUnresolved)
+                    return { ok: false, reason: 'AI 初始伤口尚未结算，禁止攻击' };
+                if (c.wounds != null && !isAIWoundState(c.wounds))
+                    return { ok: false, reason: 'AI 伤口状态不是版本化结构' };
+                if (isAIWoundState(c.wounds) && c.wounds.slots.some((s) => s.cutArmor > 0 || s.bluntArmor > 0))
+                    return { ok: false, reason: 'AI 护甲减伤/装备耐久分支尚未结算' };
+                const equipIssue = checkSettledBlankEquipment(data, c.templateId);
+                if (equipIssue) return { ok: false, reason: equipIssue };
+                const mapping = mapCreatureEquipmentReadOnly(data, c.templateId);
+                if (!mapping) return { ok: false, reason: 'AI 模板装备映射缺失' };
+                if (mapping.baseModes.length !== 1)
+                    return { ok: false, reason: `AI 模板基础攻击模式数量 ${mapping.baseModes.length} 未解析` };
+                if (mapping.itemModes.length > 0)
+                    return { ok: false, reason: 'AI 模板存在未实例化装备攻击模式' };
+                const baseMode = mapping.baseModes[0];
+                if (baseMode.resolution !== 'known')
+                    return { ok: false, reason: `AI 基础攻击模式 ${baseMode.modeId} 未解析(${baseMode.resolution})` };
+                const modeDef = data.creatures.attackModes.get(baseMode.modeId);
+                if (!modeDef) return { ok: false, reason: `AI 攻击模式 ${baseMode.modeId} XML 缺失` };
+                if (modeDef.transfer)
+                    return { ok: false, reason: 'AI 攻击模式 bTransfer=1 转移弹体分支尚未结算' };
+                if (modeDef.chargeProfileIds.length > 0)
+                    return { ok: false, reason: 'AI 基础模式充能/弹药分支尚未结算' };
+                if (modeDef.type !== 0 && modeDef.type !== 1)
+                    return { ok: false, reason: 'AI 攻击模式类型不是近战/远程' };
+                const expectedMove = modeDef.type === 0 ? '90.33' : '90.41';
+                if (moveId !== expectedMove)
+                    return { ok: false, reason: `AI 基础模式 ${modeDef.id} 仅结算标准攻击 ${expectedMove}` };
+                if (!move.groups.includes('offense'))
+                    return { ok: false, reason: '阶段十仅结算 AI 攻击行动（bOffense）' };
+                const allVectors = [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
+                    ...move.consequences.vPairConditions, ...move.consequences.vUsFailConditions,
+                    ...move.consequences.vThemFailConditions, ...move.consequences.vPairFailConditions];
+                for (const vec of allVectors) {
+                    if (vec[1] !== 0)
+                        return { ok: false, reason: `行动条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
+                    if (!data.conditions.has(Math.abs(vec[0])))
+                        return { ok: false, reason: `行动引用的条件 ${Math.abs(vec[0])} 未定义` };
+                }
+                for (const vec of [...move.consequences.vPairConditions, ...move.consequences.vPairFailConditions]) {
+                    if (vec[0] < 0) return { ok: false, reason: '负向配对条件移除效果尚未结算' };
+                    if (pairConditionMechanic(data, vec[0]) === 'missing')
+                        return { ok: false, reason: `配对条件 ${vec[0]} 定义缺失` };
+                }
+                const actorId = `ai:${c.id}`;
+                const pair = battle.pairs.find((p) => p.us === actorId && p.them === 'player');
+                const us = battle.combatants.find((a) => a.id === actorId);
+                const them = battle.combatants.find((a) => a.id === 'player');
+                if (!pair || !us || !them)
+                    return { ok: false, reason: 'AI 与玩家的战场配对不存在' };
+                if (pair.usSpotted == null || pair.themSpotted == null)
+                    return { ok: false, reason: 'CombatPair 视野标志未解析' };
+                const fatal = c.conditions.filter((id) => data.conditions.get(id)?.fatal);
+                if (fatal.length > 0)
+                    return { ok: false, reason: `AI 已处于致命状态(${fatal.join(',')})，死亡结算尚未启用` };
+                if (!(c.vitals.blood > 0))
+                    return { ok: false, reason: 'AI 生命体征异常，死亡结算尚未启用' };
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return { ok: false, reason: `玩家已处于致命状态(${playerFatal.join(',')})，死亡结算尚未启用` };
+                if (!(this.host.vitals.blood > 0))
+                    return { ok: false, reason: '玩家生命体征异常，死亡结算尚未启用' };
+                const usClone: BattleActor = { ...us, conditions: [...us.conditions] };
+                this.syncBattleActorFromCreature(usClone, c);
+                usClone.modeId = modeDef.id;
+                usClone.modeType = modeDef.type;
+                usClone.modeRange = modeDef.range;
+                usClone.chargesLeft = null;
+                usClone.equipped = true;
+                usClone.modeItemUid = null;
+                const themClone: BattleActor = { ...them, conditions: [...them.conditions] };
+                this.syncBattlePlayerActor(themClone);
+                const availabilityBattle: BattleState = {
+                    ...battle,
+                    combatants: battle.combatants.map((a) => a.id === usClone.id ? usClone :
+                        a.id === themClone.id ? themClone : a),
+                };
+                const availability = checkBattleMoveAvailability(availabilityBattle, pair, move);
+                if (availability.status !== 'available')
+                    return { ok: false, reason: `AI 行动不可用: ${availability.reason}`,
+                        detail: { availability } };
+                return { ok: true, value: {
+                    actorId, targetId: 'player', moveId, creatureId, move, modeDef, pair, us, them,
+                    outcome: null, exchange: null,
+                    aiConditionsBefore: JSON.stringify(c.conditions),
+                    aiWoundsBefore: JSON.stringify(c.wounds),
+                    messages: [], unsupported: [],
+                } };
+            },
+            apply: (value, txRng) => {
+                const battle = this.battle!;
+                const pair = value.pair;
+                const us = value.us;
+                const them = value.them;
+                const c = this.ai.creatures.find((v) => v.id === value.creatureId)!;
+                const modeDef = value.modeDef;
+                const data = this.host.data;
+                const allRolls: number[] = [];
+                const draw = () => { const v = txRng(); allRolls.push(v); return v; };
+                const syncPlayerActor = () => {
+                    const pa = battle.combatants.find((a) => a.id === 'player');
+                    if (pa) this.syncBattlePlayerActor(pa);
+                };
+                const syncAiActor = () => {
+                    const aa = battle.combatants.find((a) => a.id === value.actorId);
+                    if (aa) this.syncBattleActorFromCreature(aa, c);
+                };
+                const exchange: BattleLastAIAttack = {
+                    actorId: value.actorId, targetId: 'player', moveId: value.moveId,
+                    creatureId: value.creatureId, modeId: modeDef.id, modeType: modeDef.type,
+                    modeRange: modeDef.range, modeSource: 'base',
+                    success: false, branch: '', chanceType: [...value.move.chanceType] as [number, number, number],
+                    chance: null, checkRolls: [], rolls: allRolls, draws: 0, formula: null,
+                    forceAwake: null, targetAsleepBefore: them.asleep, targetAsleepAfter: them.asleep,
+                    pairUsSpottedBefore: pair.usSpotted, pairUsSpottedAfter: pair.usSpotted,
+                    usConditionsDeferred: [], themConditionsDeferred: [], attackerConditionsDeferred: [],
+                    pairConditions: [], attack: null, discharge: null,
+                    fatigue: { base: value.move.fatigue, modifier: us.fatigueModifier, applied: 0,
+                        sleepDebtBefore: c.sleepDebt, sleepDebtAfter: c.sleepDebt },
+                    postCheck: { usSpottedBefore: pair.usSpotted, recomputed: false,
+                        usSpottedAfter: pair.usSpotted, flatRoll: null, wakeForceAwake: null },
+                    finalTarget: { conditions: [], vitals: { ...this.host.vitals },
+                        woundsCount: this.host.wounds.snapshot().length, fatalConditions: [] },
+                    unsupported: value.unsupported, messages: value.messages,
+                };
+                const setPairSpotted = (spotted: boolean) => {
+                    pair.usSpotted = spotted;
+                    const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === pair.us);
+                    if (inverse) inverse.themSpotted = spotted;
+                };
+                const getPairSpotted = (): boolean => {
+                    if (pair.usSpotted === true) return true;
+                    if (pair.usSpotted == null) throw Error('CombatPair.UsSpotted 未解析');
+                    const seen = this.canSeeCreature(c);
+                    setPairSpotted(seen);
+                    return seen;
+                };
+                const forceAwakePlayer = (): NonNullable<BattleLastAIAttack['forceAwake']> => {
+                    const sleepDebtBefore = this.sleepDebt;
+                    const wasAsleep = this.asleep;
+                    const had18 = this.hasCondition(18);
+                    const movesLeftBefore = this.movesLeft;
+                    const sq = this.stats.stats.fSleepQuality;
+                    const chance = 1 - sq + Math.max(0, (7 + 8 - 0) / 7);
+                    const captured: number[] = [];
+                    const wrapped = () => { const v = draw(); captured.push(v); return v; };
+                    this.forceAwake(wrapped);
+                    const rec = { chance, roll: captured[0], wasAsleep,
+                        clearedAsleep: wasAsleep && !this.asleep,
+                        removedCondition18: had18 && !this.hasCondition(18),
+                        movesLeftBefore, movesLeftAfter: this.movesLeft,
+                        sleepDebtBefore, sleepDebtAfter: this.sleepDebt };
+                    syncPlayerActor();
+                    return rec;
+                };
+                syncAiActor();
+                syncPlayerActor();
+                us.modeId = modeDef.id;
+                us.modeType = modeDef.type;
+                us.modeRange = modeDef.range;
+                us.chargesLeft = null;
+                us.equipped = true;
+                us.modeItemUid = null;
+                if (value.move.groups.includes('offense')) {
+                    const fa = forceAwakePlayer();
+                    exchange.forceAwake = fa;
+                    syncPlayerActor();
+                }
+                us.moveLastId = value.moveId;
+                us.targetLastId = value.targetId;
+                if (!them.asleep) getPairSpotted();
+                const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
+                const outcome = evaluateBattleMoveSuccess({
+                    move: value.move, pair, us, them, battle, tileLight,
+                    precip: this.weather?.bPrecip ?? false, rng: draw,
+                });
+                if (!outcome.supported) throw Error(outcome.reason);
+                value.outcome = outcome;
+                exchange.success = outcome.success;
+                exchange.branch = outcome.branch;
+                exchange.chanceType = [...outcome.chanceType] as [number, number, number];
+                exchange.chance = outcome.chance;
+                exchange.checkRolls = [...outcome.rolls];
+                exchange.formula = outcome.formula;
+                const consequence = outcome.success
+                    ? { us: value.move.consequences.vUsConditions, them: value.move.consequences.vThemConditions,
+                        pair: value.move.consequences.vPairConditions }
+                    : { us: value.move.consequences.vUsFailConditions, them: value.move.consequences.vThemFailConditions,
+                        pair: value.move.consequences.vPairFailConditions };
+                exchange.usConditionsDeferred = consequence.us.map((v) => [...v] as [number, number, number]);
+                exchange.themConditionsDeferred = consequence.them.map((v) => [...v] as [number, number, number]);
+                const noopDischarge = (): NonNullable<BattleLastAIAttack['discharge']> => ({
+                    weaponItemUid: null, weaponDurabilityBefore: null, weaponDurabilityAfter: null,
+                    degradeCalls: 0, degradeRecords: [], extraDegrade: false,
+                    chargesRemoved: [], chargeProfiles: [],
+                });
+                const attackSetter = () => {
+                    if (exchange.attack) throw Error('重复 Attack 条件未结算');
+                    const oldUsSpotted = getPairSpotted();
+                    let spottedRoll: number | null = null;
+                    let newUsSpotted: boolean;
+                    if (modeDef.type !== 0) {
+                        spottedRoll = draw();
+                        newUsSpotted = spottedRoll < 0.1;
+                    } else {
+                        newUsSpotted = true;
+                    }
+                    setPairSpotted(newUsSpotted);
+                    const cutRoll = draw();
+                    const bluntRoll = draw();
+                    const level = sampleWoundLevel(modeDef, us.attDmgMult, cutRoll, bluntRoll);
+                    let multiplier = 1;
+                    let reason = 'normal';
+                    let wakeForceAwake: BattleLastAIAttack['forceAwake'] = null;
+                    let wound: NonNullable<NonNullable<BattleLastAIAttack['attack']>['wound']> | null = null;
+                    if (them.asleep) {
+                        if (modeDef.type === 1) {
+                            multiplier = 3;
+                            reason = 'asleep-ranged';
+                        } else {
+                            const wakeRoll = draw();
+                            if (wakeRoll > them.sleepAwareness) {
+                                multiplier = 3;
+                                reason = 'asleep-unaware';
+                            } else {
+                                wakeForceAwake = forceAwakePlayer();
+                                reason = 'asleep-woken';
+                            }
+                        }
+                    } else if (oldUsSpotted === false) {
+                        multiplier = 2;
+                        reason = 'unspotted';
+                    }
+                    if (reason !== 'asleep-woken') {
+                        const template = data.creatures.templates.get(c.templateId);
+                        const aiName = template?.namePrivate || template?.namePublic || `AI#${c.id}`;
+                        const visible = this.canSeeCreature(c);
+                        const sourceName = visible ? aiName : 'Unknown Assailant';
+                        const weaponName = visible ? modeDef.name : '';
+                        const w = this.host.wounds.causeWound(level.blunt * multiplier, level.cut * multiplier, {
+                            rng: draw, pen: modeDef.penetration, param4: sourceName, param5: weaponName,
+                        });
+                        if (!w) throw Error('玩家伤口结算失败');
+                        const conditions = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                        wound = { slotId: w.def.id, slotName: w.def.name, cut: w.cut, blunt: w.blunt,
+                            bleed: w.bleed, infection: w.infection, pain: w.pain, healed: w.healed, conditions };
+                        exchange.attackerConditionsDeferred = modeDef.attackerConditions
+                            .map(([id, chance]) => [id, chance] as [number, number]);
+                        syncPlayerActor();
+                    }
+                    exchange.attack = {
+                        oldUsSpotted, spottedRoll, newUsSpotted, cutRoll, bluntRoll,
+                        levelBeforeMultiplier: level, multiplier, multiplierReason: reason,
+                        wakeForceAwake, wound,
+                    };
+                    exchange.discharge = noopDischarge();
+                };
+                for (const vec of consequence.pair) {
+                    const id = vec[0];
+                    const mech = pairConditionMechanic(data, id);
+                    if (mech === 'attack') {
+                        attackSetter();
+                        exchange.pairConditions.push({ id, effect: 'attack', applied: true });
+                    } else if (mech === 'discharge') {
+                        if (exchange.discharge) throw Error('重复 Discharge 条件未结算');
+                        exchange.discharge = noopDischarge();
+                        exchange.pairConditions.push({ id, effect: 'discharge', applied: true });
+                    } else if (mech === 'scatter-missile') {
+                        exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
+                            detail: { chargesUsed: 0 } });
+                    } else if (mech === 'deferred') {
+                        exchange.pairConditions.push({ id, effect: 'deferred', applied: false });
+                    } else {
+                        throw Error(`配对条件 ${id} 定义缺失`);
+                    }
+                }
+                const fatigueBefore = c.sleepDebt;
+                const fatigueApplied = value.move.fatigue * us.fatigueModifier;
+                c.sleepDebt = fatigueBefore + fatigueApplied;
+                exchange.fatigue = { base: value.move.fatigue, modifier: us.fatigueModifier,
+                    applied: fatigueApplied, sleepDebtBefore: fatigueBefore, sleepDebtAfter: c.sleepDebt };
+                const usSpottedBeforePost = pair.usSpotted;
+                const recomputed = usSpottedBeforePost !== true;
+                const usSpottedPost = getPairSpotted();
+                exchange.postCheck.usSpottedBefore = usSpottedBeforePost;
+                exchange.postCheck.recomputed = recomputed;
+                exchange.postCheck.usSpottedAfter = usSpottedPost;
+                if (!usSpottedPost) {
+                    const flatRoll = draw();
+                    exchange.postCheck.flatRoll = flatRoll;
+                    if (them.asleep && flatRoll / value.move.detect <= them.sleepAwareness) {
+                        const fa = forceAwakePlayer();
+                        exchange.postCheck.wakeForceAwake = fa;
+                    }
+                }
+                syncPlayerActor();
+                syncAiActor();
+                us.modeId = modeDef.id;
+                us.modeType = modeDef.type;
+                us.modeRange = modeDef.range;
+                exchange.rolls = allRolls;
+                exchange.draws = allRolls.length;
+                exchange.targetAsleepAfter = them.asleep;
+                exchange.pairUsSpottedAfter = pair.usSpotted;
+                exchange.postCheck.usSpottedAfter = pair.usSpotted;
+                exchange.finalTarget = {
+                    conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
+                    vitals: { ...this.host.vitals },
+                    woundsCount: this.host.wounds.snapshot().length,
+                    fatalConditions: [...this.host.conditions].filter(([, n]) => n > 0)
+                        .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal),
+                };
+                value.exchange = exchange;
+                this.battleLastAIAttack = exchange;
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                if (!value.outcome || !value.exchange) return '未记录 AI 攻击结果';
+                const c = this.ai.creatures.find((v) => v.id === value.creatureId);
+                if (!c) return 'AI 攻击者不存在';
+                if (this.battleLastAIAttack !== value.exchange) return 'battleLastAIAttack 未写入';
+                if (JSON.stringify(c.conditions) !== value.aiConditionsBefore)
+                    return 'AI 条件被意外修改';
+                if (JSON.stringify(c.wounds) !== value.aiWoundsBefore)
+                    return 'AI 伤口被意外修改';
+                const fx = value.exchange.fatigue;
+                if (c.sleepDebt !== fx.sleepDebtBefore + fx.applied)
+                    return 'AI 疲劳睡眠债不一致';
+                if (this.host.alive === false)
+                    return '玩家在 AI 攻击中死亡，死亡结算尚未启用';
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return `玩家出现致命状态(${playerFatal.join(',')})，死亡结算尚未启用`;
+                const woundsNow = JSON.stringify(this.host.wounds.snapshot());
+                if (value.exchange.attack?.wound) {
+                    if (woundsNow === playerWoundsBefore) return 'AI 命中未产生玩家伤口';
+                } else if (woundsNow !== playerWoundsBefore) {
+                    return 'AI 未命中却修改了玩家伤口';
+                }
+                const battle = this.battle;
+                if (!battle) return '战场丢失';
+                const pa = battle.combatants.find((a) => a.id === 'player');
+                const expectedPlayerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                if (!pa || JSON.stringify(pa.conditions) !== JSON.stringify(expectedPlayerConds) ||
+                    pa.asleep !== this.asleep) return '玩家 BattleActor 未同步';
+                const aa = battle.combatants.find((a) => a.id === value.actorId);
+                if (!aa || JSON.stringify(aa.conditions) !== JSON.stringify(c.conditions) ||
+                    aa.asleep !== c.asleep || aa.modeId !== value.modeDef.id ||
+                    aa.modeType !== value.modeDef.type || aa.modeRange !== value.modeDef.range)
+                    return 'AI BattleActor 未同步';
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            },
+            detail: (value) => ({
+                exchange: value?.exchange ?? null,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+                unsupported: value?.unsupported ?? [],
+            }),
+            commitReason: '提交 AI 标准基础模式攻击：玩家伤口/生命体征/条件、AI 疲劳与 Actor 同步；死亡、掉落和非致命条件延后',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, exchange: result.value?.exchange ?? null };
     }
 
     private syncBattlePlayerActor(actor: BattleActor): void {

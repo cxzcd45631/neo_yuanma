@@ -484,6 +484,26 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionAIAttack: (creatureId: number, moveId: string, rolls: number[],
+            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionAIAttack(creatureId, moveId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugBattleSetRange: (creatureId: number, range: number) => {
+            const battle = engine?.world?.battle;
+            if (!battle || !Number.isInteger(range) || range < 0) return false;
+            let found = false;
+            for (const p of battle.pairs) {
+                if ((p.us === `ai:${creatureId}` && p.them === 'player') ||
+                    (p.us === 'player' && p.them === `ai:${creatureId}`)) {
+                    p.range = range;
+                    found = true;
+                }
+            }
+            if (found) worldScreen?.sync();
+            return found;
+        },
         debugCombatSnapshotAudit: (mode: 'commit' | 'preflight-fail' | 'apply-throw' | 'validate-fail', rolls: number[]) => {
             const result = engine?.world?.runCombatTransactionSnapshotAudit(mode, rolls) ?? null;
             worldScreen?.sync();
