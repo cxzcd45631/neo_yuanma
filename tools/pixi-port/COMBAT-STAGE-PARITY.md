@@ -37,3 +37,11 @@
 - **事务回滚修正（`src/combat-transaction.ts`）**：预检拒绝无论是否已消耗随机数都调用完整快照恢复；`allowStateChange` 仅允许可验证的结算事务提交世界变更，模型事务仍保持核心状态不变校验；记录中 `stateUnchanged` 如实反映提交前后核心指纹。
 - **审计事务（调试 API `debugCombatSnapshotAudit`）**：在事务边界内同时修改日期、AP/预备、睡眠/休息、债务、体征、条件、嵌套/地面物品耐久与描述、玩家伤口、AI 生物（含 `vitals`/`wounds` 嵌套）、Battle/CombatPair、battleEntry/battleLastAttempt、blocked/pendingEncounters 并消耗随机数；`preflight-fail`/`apply-throw`/`validate-fail` 均验证 `rolled-back`、`rngDraws=2`、`rngCommitted=0`、`rngCursor=0`、`stateUnchanged=true`，世界快照（含嵌套物品、地面物品、AI 伤口占位与战场）完全恢复；`commit` 验证 `committed`、`rngCommitted=2`、`rngCursor=2` 且全部变更保留。
 - **测试**：`test/combat-snapshot.test.mjs` 单测试覆盖成功提交、预检失败、apply 抛错、validate 失败、RNG 游标恢复、嵌套物品/地面物品/玩家伤口/AI 字段与伤口占位/战场对象恢复。AI `wounds` 在本阶段仅为快照占位，**不宣称 AI 战斗伤口已结算**。
+
+## 新阶段二：Battle 角色模型与属性审计
+
+- **BattleActor 扩展（`src/battle-runtime.ts`）**：补齐 `visibility/light/minLight/detection/defense/sleepAwareness/morale/attDmgMult/defDmgMult/fatigueModifier/movesPerTurn/movesLeft` 以及 `cover/order/alive/exitBattle/moveId/targetId/moveLastId/targetLastId`；`makeBattle` 校验这些数值字段有限，防止 NaN 进入战斗模型。
+- **属性来源（`src/world-session.ts`、`src/world-core.ts`）**：`PlayerStats` 增加 `AttDmgMult`（基础 0.5）与 `DefDmgMult`（基础 1），条件 50/60/61/71/782/847 等修正进入真实属性；玩家演员读取真实统计、`host.morale`（快照新增 morale 字段）、`detectionLevel` 与移动力；AI 演员按实际 `conditions` 计算同源统计、`m_fMorale` 条件字段、`c.vitals`/`detectionLevel` 与模板移动力，攻击模式/装备仍保持未解析 `null/false`。
+- **玩家 leader 未伪造**：`player.leader=null`，`battle.orderVerified=false`，不消耗额外随机数生成玩家 `m_fLeader`。
+- **多人战斗安全阻断**：玩家同格存在多个真实 AI 且尚无战场时，`createBattleAtCurrentHex` 返回 `null`，创建事务预检拒绝并记录“多个真实 AI”，零随机消耗、零世界变更；已有战场的旧冲突校验（新增生物导致角色数不匹配）保持回滚行为。
+- **测试**：`test/combat-actor.test.mjs` 验证多 AI 拒绝与状态不变、玩家/AI 演员字段（含条件 25/50 的可见度/光照/防御/士气/伤害倍率）、移动力、bookkeeping 字段、`orderVerified=false` 与全部字段有限性。

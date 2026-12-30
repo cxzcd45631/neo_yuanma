@@ -556,6 +556,8 @@ export type PlayerStats = {
     m_fMoraleHidden: number;
     m_fSleepAwareness: number;
     m_nMorality: number;
+    AttDmgMult: number;
+    DefDmgMult: number;
 };
 
 const STAT_BASE: PlayerStats = {
@@ -588,6 +590,8 @@ const STAT_BASE: PlayerStats = {
     m_fMoraleHidden: 0,
     m_fSleepAwareness: 0.1,
     m_nMorality: 0,
+    AttDmgMult: 0.5,
+    DefDmgMult: 1,
 };
 
 const FIELD_ALIAS: Record<string, keyof PlayerStats> = {
@@ -671,6 +675,7 @@ export type WorldHost = {
     vitals: { blood: number; immune: number; pain: number; coreTemp: number; foodDebt: number; waterDebt: number; sleepDebt: number };
     vitalsBase?: { blood: number; immune: number; pain: number };
     alive?: boolean;
+    morale?: number;
     gameNowMs?(): number;
     onCreatureEndTurnConditions?(hours: number, rng: () => number): void;
     degradeWoundEquipmentForTurn?(hours: number, rng: () => number): void;

@@ -81,7 +81,7 @@ export type CombatWorldSnapshot = {
     weather: WeatherState | null; timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
     conditions: [number, number][]; vitals: WorldHost['vitals'];
     vitalsBase: { blood: number; immune: number; pain: number } | undefined;
-    alive: boolean; money: number; revealedHexes: string[]; mapLabels: [string, string][];
+    alive: boolean; morale: number; money: number; revealedHexes: string[]; mapLabels: [string, string][];
     teleportTrail: { x: number; y: number }[];
     inv: ReturnType<WorldHost['inv']['captureState']>;
     wounds: ReturnType<WorldHost['wounds']['captureState']>;
@@ -407,17 +407,40 @@ export class WorldSession {
         if (this.battle) return this.battle;
         if (this.blocked && this.blocked.kind !== 'combat') return null;
         const occupants = this.ai.at(this.currentHex);
-        if (!occupants.length || this.host.alive === false) return null;
+        if (occupants.length !== 1 || this.host.alive === false) return null;
         if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId))) return null;
         const playerMode = this.currentAttackMode;
+        const ps = this.stats.stats;
         const actors: BattleActor[] = [{ id: 'player', creatureId: null, templateId: 23, faction: 0,
             leader: null, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
             asleep: this.asleep, modeId: playerMode?.id ?? null, modeType: playerMode?.type ?? null,
             modeRange: playerMode?.range ?? null, chargesLeft: playerMode?.chargesLeft ?? null,
-            equipped: playerMode?.itemUid != null || !!playerMode }];
-        for (const c of occupants) actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
-            faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
-            modeId: null, modeType: null, modeRange: null, chargesLeft: null, equipped: false });
+            equipped: playerMode?.itemUid != null || !!playerMode,
+            visibility: ps.m_fVisibility, light: ps.m_fLightLevel, minLight: ps.fMinLightLevel,
+            detection: ps.m_fBaseDetectionLevel + this.detectionLevel, defense: ps.m_fDefense,
+            sleepAwareness: ps.m_fSleepAwareness, morale: this.host.morale ?? 0,
+            attDmgMult: ps.AttDmgMult, defDmgMult: ps.DefDmgMult, fatigueModifier: ps.m_fFatigueModifier,
+            movesPerTurn: this.totalMovesPerTurn, movesLeft: this.movesLeft,
+            cover: 0, order: 0.5, alive: true, exitBattle: 0,
+            moveId: null, targetId: null, moveLastId: null, targetLastId: null }];
+        for (const c of occupants) {
+            const stats = computePlayerStats(this.host.data,
+                new Map(c.conditions.map((id) => [id, 1]))).stats;
+            const template = this.host.data.creatures.templates.get(c.templateId);
+            actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
+                faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
+                modeId: null, modeType: null, modeRange: null, chargesLeft: null, equipped: false,
+                visibility: stats.m_fVisibility, light: stats.m_fLightLevel, minLight: stats.fMinLightLevel,
+                detection: stats.m_fBaseDetectionLevel + c.detectionLevel, defense: stats.m_fDefense,
+                sleepAwareness: stats.m_fSleepAwareness,
+                morale: this.conditionFieldTotal(c.conditions, 'm_fMorale'),
+                attDmgMult: stats.AttDmgMult, defDmgMult: stats.DefDmgMult,
+                fatigueModifier: stats.m_fFatigueModifier,
+                movesPerTurn: (template?.movesPerTurn ?? c.movesLeft) + stats.fMovesPerTurnModifier,
+                movesLeft: c.movesLeft,
+                cover: 0, order: 0.5, alive: true, exitBattle: 0,
+                moveId: null, targetId: null, moveLastId: null, targetLastId: null });
+        }
         try {
             this.battle = makeBattle(this.currentHex, actors, this.weather?.bPrecip ?? false, rng, (a, b) => {
                 if (a.id === 'player') return this.canSeeCreature(occupants.find((c) => `ai:${c.id}` === b.id)!);
@@ -441,6 +464,23 @@ export class WorldSession {
         return this.battle;
     }
 
+    private conditionFieldTotal(conditions: number[], field: string): number {
+        const counts = new Map<number, number>();
+        for (const id of conditions) counts.set(id, (counts.get(id) ?? 0) + 1);
+        let total = 0;
+        for (const [id, count] of counts) {
+            const def = this.host.data.conditions.get(id);
+            if (!def) continue;
+            const times = def.stackable ? count : 1;
+            for (let i = 0; i < def.fieldNames.length; i++) {
+                if (def.fieldNames[i] !== field) continue;
+                const mod = Number(def.modifiers[i] ?? 0);
+                if (Number.isFinite(mod)) total += mod * times;
+            }
+        }
+        return total;
+    }
+
     captureCombatWorldSnapshot(): CombatWorldSnapshot {
         const clone = <T>(value: T): T => value == null ? value : JSON.parse(JSON.stringify(value)) as T;
         return {
@@ -456,7 +496,7 @@ export class WorldSession {
             conditions: [...this.host.conditions.entries()],
             vitals: { ...this.host.vitals },
             vitalsBase: this.host.vitalsBase ? { ...this.host.vitalsBase } : undefined,
-            alive: this.host.alive !== false, money: this.host.money,
+            alive: this.host.alive !== false, morale: this.host.morale ?? 0, money: this.host.money,
             revealedHexes: [...this.host.revealedHexes],
             mapLabels: [...this.host.mapLabels.entries()],
             teleportTrail: this.host.teleportTrail.map((p) => ({ ...p })),
@@ -484,6 +524,7 @@ export class WorldSession {
         Object.assign(this.host.vitals, snap.vitals);
         if (this.host.vitalsBase && snap.vitalsBase) Object.assign(this.host.vitalsBase, snap.vitalsBase);
         this.host.alive = snap.alive;
+        if (this.host.morale !== undefined) this.host.morale = snap.morale;
         this.host.money = snap.money;
         this.host.revealedHexes.clear();
         for (const key of snap.revealedHexes) this.host.revealedHexes.add(key);
@@ -563,6 +604,8 @@ export class WorldSession {
                     return { ok: false, reason: '当前存在其他未结算世界事件，不能创建战斗事务' };
                 if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId)))
                     return { ok: false, reason: '同格生物模板未解析，不能创建战斗事务' };
+                if (!this.battle && occupants.length > 1)
+                    return { ok: false, reason: '同格存在多个真实 AI；当前战斗模型仅支持单个 AI 对手，禁止推断多人战斗顺序' };
                 return { ok: true, value: { existing: this.battle, occupants: occupants.length } };
             },
             apply: (value, txRng) => {

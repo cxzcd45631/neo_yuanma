@@ -8,6 +8,15 @@ export type BattleActor = {
     faction: number; leader: number | null; conditions: number[]; asleep: boolean;
     modeId: number | null; modeType: number | null; modeRange: number | null;
     chargesLeft: number | null; equipped: boolean;
+    // Creature combat fields mirrored from Creature.as for CombatPair/BattleMove:
+    visibility: number; light: number; minLight: number; detection: number;
+    defense: number; sleepAwareness: number; morale: number;
+    attDmgMult: number; defDmgMult: number; fatigueModifier: number;
+    movesPerTurn: number; movesLeft: number;
+    // Battle bookkeeping fields mirrored from Creature/Battle.
+    cover: number; order: number; alive: boolean; exitBattle: number;
+    moveId: string | null; targetId: string | null;
+    moveLastId: string | null; targetLastId: string | null;
 };
 export type BattlePair = { us: string; them: string; range: number; usSpotted: boolean | null; themSpotted: boolean | null };
 export type BattleState = {
@@ -51,7 +60,11 @@ export function parseBattleMoves(rows: Record<string, string>[]): BattleMoveDef[
 export function makeBattle(tile: HexTile, actors: BattleActor[], precip: boolean, rng: () => number,
     canSee: (us: BattleActor, them: BattleActor) => boolean | null): BattleState {
     if (typeof rng !== 'function') throw Error('battle RNG is required');
+    const finiteActorFields = ['visibility', 'light', 'minLight', 'detection', 'defense', 'sleepAwareness',
+        'morale', 'attDmgMult', 'defDmgMult', 'fatigueModifier', 'movesPerTurn', 'movesLeft', 'cover', 'order',
+        'exitBattle'] as const;
     if (actors.length < 2 || !actors.every((a) => !!a.id) || new Set(actors.map((a) => a.id)).size !== actors.length ||
+        !actors.every((a) => finiteActorFields.every((field) => Number.isFinite(a[field]))) ||
         !Number.isFinite(tile.type.minRange) || !Number.isFinite(tile.type.maxRange) ||
         tile.type.minRange < 0 || tile.type.maxRange < tile.type.minRange) throw Error('unresolved battle occupants/range');
     // Battle constructor consumes cover, ground, then one FLAT roll per unordered pair.
