@@ -573,7 +573,16 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
     // encounter trigger
     // 123「体温开始过低」then matches encounter 1072「低温车」. The port blocks
     // that world encounter instead of faking its settlement.
+    let triggerStateBeforeBlock = {
+        remaining: w.remainingTriggerCount,
+        consumed: [...w.consumedTriggers],
+    };
     for (let h = 9; h < 22; h++) {
+        const beforeTick = await state(page);
+        triggerStateBeforeBlock = {
+            remaining: beforeTick.world.remainingTriggerCount,
+            consumed: [...beforeTick.world.consumedTriggers],
+        };
         await pressSpace(page);
         current = await state(page);
         if (current.world.blocked) break;
@@ -589,6 +598,11 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
     assert.equal(w.blocked.name, '低温车');
     assert.deepEqual(w.blocked.triggerIds, [123]);
     assert.deepEqual(w.blocked.triggerNames, ['体温开始过低']);
+    // The encounter is unresolved, so its unique trigger must remain pending.
+    // Consuming it here would change the dynamic forbidden ring and make a
+    // blocked turn non-atomic.
+    assert.deepEqual(w.consumedTriggers, triggerStateBeforeBlock.consumed);
+    assert.equal(w.consumedTriggers.includes(123), false);
     assert.equal(w.messages.at(-1).text, '未实现: 世界遭遇 #1072「低温车」已触发，世界地图在此停止结算。');
     assert.ok(w.unsupported.some((u) => u.includes('世界遭遇未实现') && u.includes('#1072')));
     assert.equal(w.texts.movesLeft.startsWith('行动点: '), true);

@@ -649,6 +649,8 @@ export class WorldSession {
     // EncounterTrigger.Triggered for every remaining trigger + DM.EncounterCheck.
     encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true): void {
         if (!hex) return;
+        const triggersBefore = [...this.remainingTriggers];
+        const consumedBefore = new Set(this.host.consumedTriggers);
         const date = this.host.date;
         const jsMonth = date.month - 1;
         const triggered: number[] = [];
@@ -676,15 +678,17 @@ export class WorldSession {
             if (trigger.encounterId !== 1) triggered.push(trigger.encounterId);
             if (trigger.unique) uniqueMatched.push(trigger);
         }
-        for (const t of uniqueMatched) {
-            const idx = this.remainingTriggers.indexOf(t);
-            if (idx >= 0) this.remainingTriggers.splice(idx, 1);
-            this.ai?.changeTriggerForbidden(t, -1);
-            this.host.consumedTriggers.add(t.id);
-        }
         if (triggered.length > 0) {
             // World encounters are outside this port stage: block only the
             // settlement that would have opened them, never fake a result.
+            // Do not consume unique triggers or remove their dynamic forbidden
+            // rings yet. The encounter has not settled, so the whole preflight
+            // must remain retryable and externally side-effect free.
+            this.remainingTriggers.splice(0, this.remainingTriggers.length, ...triggersBefore);
+            for (const id of [...this.host.consumedTriggers]) {
+                if (!consumedBefore.has(id)) this.host.consumedTriggers.delete(id);
+            }
+            for (const id of consumedBefore) this.host.consumedTriggers.add(id);
             const first = triggered[triggered.length - 1];
             const enc = this.host.data.encounters.get(first);
             this.pendingEncounters = triggered;
@@ -700,7 +704,18 @@ export class WorldSession {
             this.noteOnce(
                 `世界遭遇未实现: ${label} (触发器 #${uniqueMatched.map((t) => t.id).join(', ') || '非unique'}); 已阻止本次结算`,
             );
-        } else if (performance.now() - this.lastTensionMs > 60_000 && !this.blocked) {
+        } else {
+            // Unique triggers whose encounter is already safely ignored (the
+            // original encounter id 1 path) may be consumed now. Any trigger
+            // that would have opened an unresolved encounter was handled above.
+            for (const t of uniqueMatched) {
+                const idx = this.remainingTriggers.indexOf(t);
+                if (idx >= 0) this.remainingTriggers.splice(idx, 1);
+                this.ai?.changeTriggerForbidden(t, -1);
+                this.host.consumedTriggers.add(t.id);
+            }
+        }
+        if (triggered.length === 0 && performance.now() - this.lastTensionMs > 60_000 && !this.blocked) {
             // DM.EncounterCheck checks real elapsed tension time only after no encounter.
             this.createTensionNow();
         }
