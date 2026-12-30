@@ -25,6 +25,7 @@ import {
     getTimeOfDayHour,
     getVisibleHexes,
     hexDistance,
+    isStatModifierField,
     loadHexMap,
     randomizeTerrainDef,
     textHeight,
@@ -56,6 +57,7 @@ import { mapCreatureEquipmentReadOnly } from './creature-equipment';
 import { instantiateAIEquipment, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
 import { selectAIMove, validateAISelectionContext, type AISelectionDraw, type AISelectionOverrides, type AISelectionResult } from './ai-battle';
 import type { AttackModeDef } from './creature-data';
+import { FIELDS_ABSENT_ON_CREATURE, SUPPORTED_CREATURE_IMMEDIATE_FIELDS } from './medical';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
 export type MoveResult = {
@@ -258,9 +260,10 @@ export type BattleExchangeResult = {
 export type BattleMovementPairCondition = {
     id: number; chanceType: number; chance: number | null; roll: number | null;
     success: boolean; applied: boolean;
-    effect: 'approach' | 'retreat' | 'change-range-all' | 'none';
+    effect: 'approach' | 'retreat' | 'change-range-all' | 'trip' | 'faction-rep' | 'none';
     rangeBefore: number; rangeAfter: number;
     allRangesBefore: number[]; allRangesAfter: number[];
+    detail?: unknown;
 };
 
 export type BattleLastMovement = {
@@ -1838,6 +1841,66 @@ export class WorldSession {
         return this.applyCombatConditionToAi(c, rawId, nowMs);
     }
 
+    private combatConditionApplicationIssue(rawId: number, target: 'actor' | 'pair'): string | null {
+        const id = Math.abs(rawId);
+        const def = this.host.data.conditions.get(id);
+        if (!def) return `条件 ${id} 未定义`;
+        if (target === 'pair') {
+            if (id === 138 || id === 139) {
+                if (!def.fieldNames.includes('ChangeRange')) return `配对条件 ${id} 缺少 ChangeRange 字段`;
+                return null;
+            }
+            if (id === 209) {
+                if (!def.fieldNames.includes('ChangeRangeAll')) return `配对条件 ${id} 缺少 ChangeRangeAll 字段`;
+                return null;
+            }
+            if (id === 159) {
+                if (!def.fieldNames.includes('Trip')) return `配对条件 ${id} 缺少 Trip 字段`;
+                return null;
+            }
+            if (id === 491 || id === 496 || id === 497) {
+                const effect = def.effects.find((e) => e.method === 'ChangeFactionRep');
+                if (!effect) return `配对条件 ${id} 缺少 ChangeFactionRep 效果`;
+                const delta = Number(effect.params[0]);
+                if (!Number.isFinite(delta) || delta === 0) return `配对条件 ${id} 的 ChangeFactionRep 参数无效`;
+                return null;
+            }
+            return `配对条件 ${id} 尚未结算`;
+        }
+        if (id === 155) {
+            if (!def.fieldNames.includes('JustMoved')) return `条件 ${id} 缺少 JustMoved 字段`;
+            return null;
+        }
+        const supportedImmediate = new Set([...SUPPORTED_CREATURE_IMMEDIATE_FIELDS, 'm_fMorale', 'Threat', 'AddRecipe']);
+        for (const effect of def.effects) {
+            if (!['SetImmunity', 'ChainCondition', 'ArmorWound'].includes(effect.method))
+                return `条件 ${id} 效果 ${effect.method} 未结算`;
+        }
+        for (const field of def.fieldNames) {
+            if (!field) continue;
+            if (field === 'JustMoved') continue;
+            if (isStatModifierField(field)) continue;
+            if (supportedImmediate.has(field)) continue;
+            if (FIELDS_ABSENT_ON_CREATURE.has(field)) continue;
+            return `条件 ${id} 字段 ${field} 未结算`;
+        }
+        return null;
+    }
+
+    private syncActorCover(actor: BattleActor): void {
+        actor.cover = actor.conditions.includes(137) ? (this.battle?.cover ?? 0) : 0;
+    }
+
+    private applyTripKnockdown(actorId: string, nowMs: number): { added: number[]; message: string } {
+        const a = this.applyCombatConditionRaw(actorId, 143, nowMs);
+        const b = this.applyCombatConditionRaw(actorId, 147, nowMs);
+        const name = actorId === 'player' ? this.playerName : (() => {
+            const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
+            return c ? (this.host.data.creatures.templates.get(c.templateId)?.namePublic || '目标') : '目标';
+        })();
+        return { added: [...a.added, ...b.added], message: `${name} 被绊倒了！` };
+    }
+
     private applyCombatConditionVector(actorId: string, vec: [number, number, number],
         draw: () => number, nowMs: number): CombatConditionApplication {
         const rawId = vec[0];
@@ -2009,17 +2072,23 @@ export class WorldSession {
                 for (const vec of selfVectors) {
                     if (vec[1] !== 0)
                         return { ok: false, reason: `阶段十二移动行动的自身/对方条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
+                    const issue = this.combatConditionApplicationIssue(vec[0], 'actor');
+                    if (issue) return { ok: false, reason: `阶段二十二移动条件 ${vec[0]} 未结算: ${issue}` };
                 }
-                const rangeIds = new Set([138, 139, 209]);
+                const pairIds = new Set([138, 139, 209, 159, 491, 496, 497]);
                 const pairVectors = [...move.consequences.vPairConditions, ...move.consequences.vPairFailConditions];
                 for (const vec of pairVectors) {
-                    if (!rangeIds.has(vec[0]))
-                        return { ok: false, reason: `阶段十二仅结算移动配对距离条件 138/139/209，条件 ${vec[0]} 尚未结算` };
-                    if (vec[1] !== 0 && vec[1] !== 6 && vec[1] !== 7)
+                    if (vec[0] <= 0 || !pairIds.has(vec[0]))
+                        return { ok: false, reason: `阶段二十二移动仅结算配对条件 138/139/209/159/491/496/497，条件 ${vec[0]} 尚未结算` };
+                    const issue = this.combatConditionApplicationIssue(vec[0], 'pair');
+                    if (issue) return { ok: false, reason: `阶段二十二移动配对条件 ${vec[0]} 未结算: ${issue}` };
+                    const allowedChance = vec[0] === 159 ? [0, 3, 4, 6] :
+                        (vec[0] === 491 || vec[0] === 496 || vec[0] === 497) ? [0] : [0, 6, 7];
+                    if (!allowedChance.includes(vec[1]))
                         return { ok: false, reason: `移动配对条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
                 }
-                if (!pairVectors.some((vec) => rangeIds.has(vec[0])))
-                    return { ok: false, reason: '阶段十二仅结算包含 ChangeRange 配对条件的移动行动' };
+                if (pairVectors.length === 0)
+                    return { ok: false, reason: '阶段二十二移动行动必须包含至少一个配对条件（ChangeRange/Trip/ChangeFactionRep）' };
                 let opponentMove: BattleMoveDef | null = null;
                 let opponentMoveAssumed = false;
                 if (options.opponentMoveId != null) {
@@ -2172,25 +2241,50 @@ export class WorldSession {
                         roll = retreat.roll;
                         chance = retreat.chance;
                         success = retreat.success;
+                    } else if (vec[1] === 3 || vec[1] === 4) {
+                        roll = draw();
+                        const trip = previewTripCheck({
+                            ground: battle.ground, multiplier: vec[1] === 4 ? vec[2] : 1,
+                            actorConditions: us.conditions, roll,
+                        });
+                        chance = trip.chance;
+                        success = trip.trip;
                     }
                     const allRangesBefore = battle.pairs.map((p) => p.range);
                     const before = pair.range;
                     let applied = false;
+                    let detail: unknown = undefined;
                     if (success) {
                         if (id === 138) changeRange(pair, -1);
                         else if (id === 139) changeRange(pair, +1);
                         else if (id === 209) {
                             for (const p of battle.pairs.filter((x) => x.us === value.actorId)) changeRange(p, +1);
+                        } else if (id === 159) {
+                            const trip = this.applyTripKnockdown(value.actorId, nowMs);
+                            detail = { knockedDown: value.actorId, added: trip.added, message: trip.message };
+                            value.messages.push({ text: trip.message, color: COLORS.bad });
+                            syncActor(value.actorId);
+                        } else if (id === 491 || id === 496 || id === 497) {
+                            detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
+                            syncActor(value.actorId);
+                            syncActor(value.targetId);
                         }
                         applied = true;
                     }
+                    const effect: BattleMovementPairCondition['effect'] = id === 138 ? 'approach' :
+                        id === 139 ? 'retreat' : id === 209 ? 'change-range-all' :
+                        id === 159 ? 'trip' : (id === 491 || id === 496 || id === 497) ? 'faction-rep' : 'none';
                     pairConditions.push({
-                        id, chanceType: vec[1], chance, roll, success, applied,
-                        effect: id === 138 ? 'approach' : id === 139 ? 'retreat' : id === 209 ? 'change-range-all' : 'none',
+                        id, chanceType: vec[1], chance, roll, success, applied, effect,
                         rangeBefore: before, rangeAfter: pair.range,
                         allRangesBefore, allRangesAfter: battle.pairs.map((p) => p.range),
+                        ...(detail !== undefined ? { detail } : {}),
                     });
                 }
+                syncActor(value.actorId);
+                syncActor(value.targetId);
+                const actingActor = battle.combatants.find((a) => a.id === value.actorId);
+                if (actingActor) this.syncActorCover(actingActor);
                 const fatigueApplied = move.fatigue * us.fatigueModifier;
                 if (value.actorId === 'player') this.sleepDebt = sleepDebtBefore + fatigueApplied;
                 else actorCreature!.sleepDebt = sleepDebtBefore + fatigueApplied;
@@ -2257,6 +2351,9 @@ export class WorldSession {
                 const actorNow = battle.combatants.find((a) => a.id === movement.actorId);
                 if (!actorNow || actorNow.moveLastId !== movement.moveId || actorNow.targetLastId !== movement.targetId)
                     return '移动 moveLast/targetLast 未记录';
+                const expectedCover = actorNow.conditions.includes(137) ? battle.cover : 0;
+                if (Math.abs(actorNow.cover - expectedCover) > 1e-9)
+                    return '移动后 BattleActor.cover 未同步';
                 if (this.host.alive === false) return '玩家在移动中死亡';
                 const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
                     .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
@@ -3028,10 +3125,16 @@ export class WorldSession {
                     if (!data.conditions.has(Math.abs(vec[0])))
                         return { ok: false, reason: `行动引用的条件 ${Math.abs(vec[0])} 未定义` };
                 }
+                for (const vec of [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
+                    ...move.consequences.vUsFailConditions, ...move.consequences.vThemFailConditions]) {
+                    const issue = this.combatConditionApplicationIssue(vec[0], 'actor');
+                    if (issue) return { ok: false, reason: `行动条件 ${vec[0]} 未结算: ${issue}` };
+                }
                 for (const vec of [...move.consequences.vPairConditions, ...move.consequences.vPairFailConditions]) {
                     if (vec[0] < 0) return { ok: false, reason: '负向配对条件移除效果尚未结算' };
                     const mech = pairConditionMechanic(data, vec[0]);
                     if (mech === 'missing') return { ok: false, reason: `配对条件 ${vec[0]} 定义缺失` };
+                    if (mech === 'deferred') return { ok: false, reason: `配对条件 ${vec[0]} 尚未结算` };
                 }
                 const us = battle.combatants.find((a) => a.id === 'player');
                 const pair = battle.pairs.find((p) => p.us === 'player');
@@ -3301,11 +3404,16 @@ export class WorldSession {
                     } else if (mech === 'scatter-missile') {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
+                    } else if (mech === 'trip') {
+                        const trip = this.applyTripKnockdown(value.actorId, nowMs);
+                        syncPlayerActor();
+                        syncTargetActor();
+                        exchange.pairConditions.push({ id, effect: 'trip', applied: true, detail: trip });
                     } else if (mech === 'faction-rep') {
                         const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
                         exchange.pairConditions.push({ id, effect: 'faction-rep', applied: true, detail });
                     } else if (mech === 'deferred') {
-                        exchange.pairConditions.push({ id, effect: 'deferred', applied: false });
+                        throw Error(`配对条件 ${id} 尚未结算`);
                     } else {
                         throw Error(`配对条件 ${id} 定义缺失`);
                     }
@@ -3358,6 +3466,7 @@ export class WorldSession {
                 value.exchange = exchange;
                 this.battleLastCheck = check;
                 this.battleLastExchange = exchange;
+                this.syncActorCover(us);
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
             validate: (value) => {
@@ -3488,10 +3597,16 @@ export class WorldSession {
                     if (!data.conditions.has(Math.abs(vec[0])))
                         return { ok: false, reason: `行动引用的条件 ${Math.abs(vec[0])} 未定义` };
                 }
+                for (const vec of [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
+                    ...move.consequences.vUsFailConditions, ...move.consequences.vThemFailConditions]) {
+                    const issue = this.combatConditionApplicationIssue(vec[0], 'actor');
+                    if (issue) return { ok: false, reason: `行动条件 ${vec[0]} 未结算: ${issue}` };
+                }
                 for (const vec of [...move.consequences.vPairConditions, ...move.consequences.vPairFailConditions]) {
                     if (vec[0] < 0) return { ok: false, reason: '负向配对条件移除效果尚未结算' };
-                    if (pairConditionMechanic(data, vec[0]) === 'missing')
-                        return { ok: false, reason: `配对条件 ${vec[0]} 定义缺失` };
+                    const mech = pairConditionMechanic(data, vec[0]);
+                    if (mech === 'missing') return { ok: false, reason: `配对条件 ${vec[0]} 定义缺失` };
+                    if (mech === 'deferred') return { ok: false, reason: `配对条件 ${vec[0]} 尚未结算` };
                 }
                 const actorId = `ai:${c.id}`;
                 const pair = battle.pairs.find((p) => p.us === actorId && p.them === 'player');
@@ -3732,11 +3847,16 @@ export class WorldSession {
                     } else if (mech === 'scatter-missile') {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
+                    } else if (mech === 'trip') {
+                        const trip = this.applyTripKnockdown(value.actorId, nowMs);
+                        syncAiActor();
+                        syncPlayerActor();
+                        exchange.pairConditions.push({ id, effect: 'trip', applied: true, detail: trip });
                     } else if (mech === 'faction-rep') {
                         const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
                         exchange.pairConditions.push({ id, effect: 'faction-rep', applied: true, detail });
                     } else if (mech === 'deferred') {
-                        exchange.pairConditions.push({ id, effect: 'deferred', applied: false });
+                        throw Error(`配对条件 ${id} 尚未结算`);
                     } else {
                         throw Error(`配对条件 ${id} 定义缺失`);
                     }
@@ -3779,6 +3899,7 @@ export class WorldSession {
                 };
                 value.exchange = exchange;
                 this.battleLastAIAttack = exchange;
+                this.syncActorCover(us);
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
             validate: (value) => {

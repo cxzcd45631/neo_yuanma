@@ -128,7 +128,7 @@ export function evaluateBattleMoveSuccess(input: {
             range: effectiveRange(pair, us),
             modeRange: us.modeRange,
             precip: input.precip,
-            cover: battle.cover,
+            cover: them.cover,
             modifier,
         };
         const chance = attackHitChance({

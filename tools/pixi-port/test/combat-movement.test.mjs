@@ -281,10 +281,14 @@ test('movement refuses unresolved moves/conditions, faults with draws roll back 
             assert.equal(attack.record.status, 'refused');
             assert.match(attack.record.reason, /仅结算接近\/后退\/撤退移动行动/);
             assert.equal(attack.record.rngDraws, 0);
-            const trip = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.22', []));
-            assert.equal(trip.record.status, 'refused');
-            assert.match(trip.record.reason, /仅结算移动配对距离条件 138\/139\/209/);
-            assert.equal(trip.record.rngDraws, 0);
+            const tripUnavailable = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.22', []));
+            assert.equal(tripUnavailable.record.status, 'refused');
+            assert.match(tripUnavailable.record.reason, /移动行动不可用: condition/);
+            assert.equal(tripUnavailable.record.rngDraws, 0);
+            const exitBattle = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.38', []));
+            assert.equal(exitBattle.record.status, 'refused');
+            assert.match(exitBattle.record.reason, /条件 142 字段 ExitBattle 未结算/);
+            assert.equal(exitBattle.record.rngDraws, 0);
             const mixed = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.42', []));
             assert.equal(mixed.record.status, 'refused');
             assert.match(mixed.record.reason, /仅结算接近\/后退\/撤退移动行动/);

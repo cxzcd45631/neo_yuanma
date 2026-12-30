@@ -15,7 +15,7 @@
 8. **第八阶段**：制作/配方基础闭环（`GUIInventory` `PANEL_CRAFT`、`Recipe`、`Ingredient`、`Player.AddRecipe`/`ItemRecipeHint`）：材料/工具区 205、产物区 206、可用材料区 210 与快速配方列表、按属性/充能工具匹配、原版 `PreSortItems` 价格排序、`m_vRecipesSorted` 复杂度降序匹配、`vAlsoTry` 备选、`m_nTempTreasureID` 临时预览产物、`bDegradeOutput` 最低消耗材料耐久传递、`m_vComponents` 真实部件生成/部件转移/`m_vDestroyed` 过滤与逆向拆解还原、`UseDegrade`/`Discharge` 工具磨损与放电及损坏替换、内容物与溢出安全落地、产物落地面、`m_fHours` 行动点扣除、配方学习与 `nHiddenID` 重定向、失败原子回滚与安全阻止未支持分支。
 9. **第九阶段**：营地、睡眠/休息与时间推进闭环——`camptypes.xml`/`ItemCamp` 营地实例与随机化增益、地块 `m_vCampItems`/记忆索引 `m_dictCamps`/`IsCampTile` 标志与 `IcoCamp` 地图图标、槽位 208 当前营地与 209 `93.5` 可用营地的切换、营地/地面 `aPossessConditions` 条件（睡袋、油布、营火、警报陷阱等）、营地物品参与制作与产物地面→营地溢出、搜寻/遭遇发现营地与 `m_vRemoveTreasure` 移除营地、`PlayerSleep`/`PlayerRest` 与 `DMRUNNING` 逐时循环、`Asleep` 概率清醒与 `Resting`/条件 185、逐时 `TimeDegrade`/`EquipDegrade` 与损坏替换，以及多项原版 parity 样本精确对照。
 10. **战斗预检阶段**：读取真实攻击模式及实际装备槽绑定，HUD O/L 切换并显示可核对弹药；对真实地图生物做只读侦测、战斗格内部距离/射程、AP 与充能预检。预检逻辑保留为 UI/装备/充能/可用性只读审计；地图真实点击与 `tryBattleMove` 仍安全阻断，战斗动作当前通过事务调试 API 验证。详见 `COMBAT-PREFLIGHT-PARITY.md`。
-11. **战斗稳定移植与最终审计（阶段一至二十一，当前）**：在严格可验证子集内实现真实同格单一 AI 的 `Battle/CombatPair` 创建、玩家 `90.33/90.41` 与 AI 基础模式 7 `90.33` 攻击（伤口/条件/武器耐久与弹药/疲劳/`BattleActor` 同步）、接近/后退/撤退移动 `90.107/90.108/90.88`、非致死停战/交谈退出 `90.104/90.7`、`0.01h` 战斗回合 `EndDMTurn`、非致死条件与 `491/496` 阵营声望/211 Threat/504、只读行动顺序/死亡预审计、战斗调试面板、确定性多回合/回滚压力测试，阶段十九的 AI 私有库存最小装备实例化事务（模板 1/2，真实 `ItemInstance`/容器/装备槽/充能物品/耐久与 `EquipBestWeapon`），阶段二十的单一 AI/单一玩家 `GetBattleMove2` 真实选招（已知近战装备/模式、士气与阵营关系、目标评分、优先级加权随机、事务抽签记录），以及阶段二十一按 `Battle.HandleCombatResponse` 编排的单玩家单 AI 行动交换（确认 leader、按 `m_fOrder` 升序执行玩家动作与 AI 选招/攻击、同一事务 RNG 流与完整回滚、同 order 平手/未支持 AI 动作阻断）。**死亡/尸体/战利品掉落、AI 装备条件效果/复杂护甲/叠加结算、多人战斗、非致命特殊 BattleMove、远程弹药与特殊武器、原版可点击战斗 UI 与存档持久化仍未实现**；未支持路径全部原子拒绝/回滚，不伪造装备、掉落或死亡结果。最终审计、差异与风险见 `COMBAT-STAGE-PARITY.md` 的“新阶段二十一”。
+11. **战斗稳定移植与最终审计（阶段一至二十二，当前）**：在严格可验证子集内实现真实同格单一 AI 的 `Battle/CombatPair` 创建、玩家 `90.33/90.41` 与 AI 基础模式 7 `90.33` 攻击（伤口/条件/武器耐久与弹药/疲劳/`BattleActor` 同步）、接近/后退/撤退移动 `90.107/90.108/90.88`、非致死停战/交谈退出 `90.104/90.7`、`0.01h` 战斗回合 `EndDMTurn`、非致死条件与 `491/496` 阵营声望/211 Threat/504、只读行动顺序/死亡预审计、战斗调试面板、确定性多回合/回滚压力测试，阶段十九的 AI 私有库存最小装备实例化事务（模板 1/2，真实 `ItemInstance`/容器/装备槽/充能物品/耐久与 `EquipBestWeapon`），阶段二十的单一 AI/单一玩家 `GetBattleMove2` 真实选招（已知近战装备/模式、士气与阵营关系、目标评分、优先级加权随机、事务抽签记录），阶段二十一按 `Battle.HandleCombatResponse` 编排的单玩家单 AI 行动交换（确认 leader、按 `m_fOrder` 升序执行玩家动作与 AI 选招/攻击、同一事务 RNG 流与完整回滚、同 order 平手/未支持 AI 动作阻断），以及阶段二十二的非致死特殊条件结算（移动/攻击配对 159 Trip 真实应用 KnockDown 143/147 并按 0.01h 回合计时到期、491/496/497 `ChangeFactionRep` 双向声望变更、137 Cover 行动后 `actor.cover` 同步与远程命中公式改用目标 `actor.cover`、未知字段/效果继续原子阻断；142 ExitBattle 已核对但仍因传送/遭遇链未结算而明确阻断）。**死亡/尸体/战利品掉落、AI 装备条件效果/复杂护甲/叠加结算、多人战斗、非致死特殊 BattleMove 全量（含 ExitBattle 传送链）、远程弹药与特殊武器、原版可点击战斗 UI 与存档持久化仍未实现**；未支持路径全部原子拒绝/回滚，不伪造装备、掉落或死亡结果。最终审计、差异与风险见 `COMBAT-STAGE-PARITY.md` 的“新阶段二十二”。
 - 审核修复（沿用）：服务器路径加固；`templateItems` 准确状态；`RandomSkills` 随机数调用顺序修正；`RemoveItem` 缺陷核查与标注；`DataHandler` 行提取排除 `pma/ns0:table` 结构定义行（第四阶段）。
 
 ## 运行与测试
@@ -25,8 +25,8 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 传统完整门禁（原始命令不变）：31 个既有测试文件 + 3 个阶段十九至二十一浏览器测试 + 5 个纯 Node 测试文件 = 39 文件 / 185 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 39 文件 / 185 项，开启 PNG 缓存传输与测试专用加速
+npm test             # 传统完整门禁（原始命令不变）：31 个既有测试文件 + 4 个阶段十九至二十二浏览器测试 + 5 个纯 Node 测试文件 = 40 文件 / 188 项
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 40 文件 / 188 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -41,7 +41,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 
 ### 测试架构与数量
 
-- 原有 31 个测试文件 / 147 项测试全部保留，未删减、未降低断言、未跳过；阶段五新增 5 个纯 Node 测试文件 / 24 项（直接导入 esbuild 打包的真实 TypeScript 模块），阶段十九新增 1 个浏览器测试文件 / 4 项（AI 私有装备实例化事务、容器/充能归属、缺失配置阻断与故障回滚），阶段二十新增 1 个浏览器测试文件 / 4 项（固定随机流选招、士气/阵营声望变化、不可用动作剔除、零权重/全不可用阻断与故障回滚），阶段二十一新增 1 个浏览器测试文件 / 6 项（玩家先手、AI 先手、AI 先手未命中后第二行动、同 order 平手与 leader 未确认阻断、AI 选招未解决/未支持动作回滚、apply/validate 故障完整回滚与资源不重复提交），完整测试总数为 **39 文件 / 185 项**。
+- 原有 31 个测试文件 / 147 项测试全部保留，未删减、未降低断言、未跳过；阶段五新增 5 个纯 Node 测试文件 / 24 项（直接导入 esbuild 打包的真实 TypeScript 模块），阶段十九新增 1 个浏览器测试文件 / 4 项（AI 私有装备实例化事务、容器/充能归属、缺失配置阻断与故障回滚），阶段二十新增 1 个浏览器测试文件 / 4 项（固定随机流选招、士气/阵营声望变化、不可用动作剔除、零权重/全不可用阻断与故障回滚），阶段二十一新增 1 个浏览器测试文件 / 6 项（玩家先手、AI 先手、AI 先手未命中后第二行动、同 order 平手与 leader 未确认阻断、AI 选招未解决/未支持动作回滚、apply/validate 故障完整回滚与资源不重复提交），阶段二十二新增 1 个浏览器测试文件 / 3 项（90.22 Trip 成功/失败与 143/147 计时到期、90.36 Trip/497 负向声望与 137 Cover 同步及故障完整回滚、range 0 移除 137 与远程命中公式使用目标 actor.cover），完整测试总数为 **40 文件 / 188 项**。
 - `npm test` 保持传统完整门禁，逐文件独立启动 server/browser，未设置 `PIXI_CACHE_PNG`，作为不可变对照基准。
 - `npm run test:full:fast` 由 `test-infra/run-shards.mjs` 自动发现全部 `test/*.test.mjs`，按 `test-infra/weights.json` 历史耗时均衡分片到 6 个 worker；每个 worker 只启动 1 个独立端口的 HTTP server 和 1 个 `chromium.launchServer` 浏览器，每个测试文件仍在独立 `node --test` 子进程执行并通过 CDP 连接共享浏览器。`newPage` 还会安装测试专用加速开关（`__PIXI_TEST_FAST_LOAD__` 快速加载/跳过非菜单图片校验/同步状态读取，`__PIXI_TEST_NO_RENDER__` 只跑 ticker 逻辑不绘制 WebGL）；`stage1.test.mjs` 保留原始加载节奏，`stage1`–`stage4` 保留渲染以维持像素断言，`PIXI_TEST_LEGACY=1` 可关闭全部加速做对照。完整回归从约 214s（4 workers）降到约 105s（6 workers）。
 - 状态隔离：每个测试仍通过 `newPage` 创建独立 `BrowserContext`/页面，保留 `pageerror` 收集；没有可靠游戏 reset API，因此不复用 page。`newPage` 按测试文件名和页面序号设置确定性 PRNG 种子，避免随机世界地面布局导致的既有偶发失败（不改断言/生产代码）。
@@ -100,6 +100,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 | `test/combat-ai-equipment.test.mjs` | 4 项阶段十九 AI 装备实例化事务测试：模板 2 固定随机序列生成真实 AI 私有 `ItemInstance`/容器/装备槽/充能/耐久与 `EquipBestWeapon` 顺序、医疗工具与弹药归属、缺失配置/转移弹体阻断、故障完整回滚、玩家库存隔离、条件 151 与 `pairRange=0` 行为 |
 | `test/combat-ai-selection.test.mjs` | 4 项阶段二十 AI 选招测试：固定随机流重复选招一致与逐抽签记录、不可用/`fChance` 失败动作剔除、士气与 factionRep 改变动作、零权重/相同优先级/全部不可用阻断、apply/validate 故障完整回滚、未实例化装备/同阵营/条件 367/远程模式/条件 151 重算零抽签拒绝 |
 | `test/combat-exchange-order.test.mjs` | 6 项阶段二十一行动交换测试：玩家先手移动后 AI 攻击、AI 先手攻击后玩家退出并关闭战场、AI 先手未命中仍应用失败条件并继续第二行动、同 order 平手与 leader 未确认原子阻断、AI 选招未解决/未支持动作回滚、apply/validate 故障完整回滚与随机流/时间/资源不重复提交 |
+| `test/combat-special-conditions.test.mjs` | 3 项阶段二十二特殊条件测试：90.22 Trip 成功应用 KnockDown 143/147、失败不击倒与两次 0.01h `EndDMTurn` 后 143/147 计时到期；90.36 Trip 失败 + 497 负向 `ChangeFactionRep`、137 Cover 同步及 apply/validate 故障完整回滚；range 0 移除 137 后 cover 归零、远程 90.41 命中公式使用目标 `actor.cover`；142 ExitBattle 继续明确阻断 |
 
 ## 本轮审核修复
 

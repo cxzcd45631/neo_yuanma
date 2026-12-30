@@ -108,7 +108,7 @@ export function checkSettledBlankEquipment(data: GameData, templateId: number): 
     return null;
 }
 
-export type PairConditionMechanic = 'attack' | 'discharge' | 'scatter-missile' | 'faction-rep' | 'deferred' | 'missing';
+export type PairConditionMechanic = 'attack' | 'discharge' | 'scatter-missile' | 'trip' | 'faction-rep' | 'deferred' | 'missing';
 
 export function pairConditionMechanic(data: GameData, id: number): PairConditionMechanic {
     if (id <= 0) return 'deferred';
@@ -117,6 +117,7 @@ export function pairConditionMechanic(data: GameData, id: number): PairCondition
     if (def.fieldNames.includes('Attack')) return 'attack';
     if (def.fieldNames.includes('Discharge')) return 'discharge';
     if (def.fieldNames.includes('ScatterMissile')) return 'scatter-missile';
+    if (def.fieldNames.includes('Trip')) return 'trip';
     if (def.effects.some((e) => e.method === 'ChangeFactionRep')) return 'faction-rep';
     return 'deferred';
 }
