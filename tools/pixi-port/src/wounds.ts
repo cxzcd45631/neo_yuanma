@@ -314,11 +314,15 @@ export class WoundSystem {
     }
 
     // Creature.CauseWound(blunt, cut, pen, source, weapon): GetWoundLocation then GUIInventoryWound.Damage.
-    causeWound(bluntIn: number, cutIn: number, opts: { rng?: () => number } = {}): WoundRuntime | null {
+    causeWound(bluntIn: number, cutIn: number, opts: {
+        rng?: () => number; pen?: number; param4?: string; param5?: string;
+    } = {}): WoundRuntime | null {
         const rng = opts.rng ?? Math.random;
         if (bluntIn < 0 || cutIn < 0) return null;
         const w = this.getWoundLocation(bluntIn, cutIn, rng);
-        return this.damageOnSlot(w, bluntIn, cutIn, rng, { param6: true });
+        return this.damageOnSlot(w, bluntIn, cutIn, rng, {
+            pen: opts.pen ?? 0, param4: opts.param4 ?? '', param5: opts.param5 ?? '', param6: true,
+        });
     }
 
     // GUIInventoryWound.Damage(blunt, cut, penetration, attackerLabel, weaponLabel, bRemoveDressing)

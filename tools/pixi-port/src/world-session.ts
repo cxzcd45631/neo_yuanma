@@ -45,11 +45,12 @@ import {
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
 import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
-import { playerAttackModes, previewCombat, validatePlayerAttackMode, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
+import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
     battleOptionRanges, effectiveRange, type AttackCheckPreview, type BattleActor, type BattleOptionRanges,
     type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
+import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 
 export type MoveResult = {
@@ -588,6 +589,7 @@ export class WorldSession {
             creatures: this.ai.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row,
                 movesLeft: c.movesLeft, conditions: [...c.conditions], activity: c.activity,
                 sleepDebt: c.sleepDebt, foodDebt: c.foodDebt, waterDebt: c.waterDebt, asleep: c.asleep,
+                vitals: c.vitals, wounds: c.wounds, initialWoundUnresolved: c.initialWoundUnresolved,
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
                 lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
                 home: c.home, waypoints: c.waypoints })),
@@ -975,6 +977,108 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, check: result.value ? this.battleLastCheck : null };
+    }
+
+    runCombatTransactionAIWound(creatureId: number, rolls: number[] = [],
+        options: { modeId?: number; fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        record: CombatTransactionRecord; hit: {
+            slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
+            infection: number; pain: number; healed: boolean; conditions: number[];
+        } | null; state: AIWoundState | null;
+    } {
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const coreBefore = this.combatCoreFingerprint();
+        const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const result = runCombatTransaction<{
+            creatureId: number; mode: PlayerAttackMode; cutRoll: number; bluntRoll: number;
+            level: { cut: number; blunt: number } | null;
+            hit: { slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
+                infection: number; pain: number; healed: boolean; conditions: number[] } | null;
+            state: AIWoundState | null; unsupported: string[];
+        }>({
+            kind: 'battle-check', action: `ai-wound:${creatureId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c) return { ok: false, reason: '目标 AI 不存在' };
+                if (c.initialWoundUnresolved)
+                    return { ok: false, reason: '目标 AI 的初始伤口尚未结算，禁止叠加战斗伤口事务' };
+                const battle = this.battle;
+                const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${c.id}`);
+                if (!battle || !pair) return { ok: false, reason: '玩家与该 AI 尚未建立同格战斗配对' };
+                const mode = options.modeId != null
+                    ? playerAttackModes(this.host.data, this.host.inv).find((m) => m.id === options.modeId) ?? null
+                    : this.currentAttackMode;
+                if (!mode) return { ok: false, reason: '没有可用的玩家攻击模式' };
+                const conditions = new Set([...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id));
+                const validation = validatePlayerAttackMode({ data: this.host.data, inv: this.host.inv,
+                    mode, playerConditions: conditions });
+                if (validation.resolution !== 'known' || !validation.canAttack)
+                    return { ok: false, reason: `玩家攻击模式校验未通过: ${validation.reason}`,
+                        detail: { validation } };
+                if (mode.type !== 0 && mode.type !== 1)
+                    return { ok: false, reason: '攻击模式类型不是近战/远程，无法计算 GetWoundLevel' };
+                const playerActor = battle.combatants.find((a) => a.id === 'player');
+                if (!playerActor || playerActor.modeId !== mode.id || playerActor.modeItemUid !== mode.itemUid)
+                    return { ok: false, reason: '战场记录的攻击模式与当前玩家模式不一致' };
+                return { ok: true, value: { creatureId, mode, cutRoll: 0, bluntRoll: 0,
+                    level: null, hit: null, state: null, unsupported: [] } };
+            },
+            apply: (value, txRng) => {
+                const c = this.ai.creatures.find((v) => v.id === creatureId)!;
+                const cutRoll = txRng();
+                const bluntRoll = txRng();
+                const level = sampleWoundLevel(value.mode, this.stats.stats.AttDmgMult, cutRoll, bluntRoll);
+                const ctx = new AIWoundContext(this.host.data, c, {
+                    nowMs: () => this.host.gameNowMs?.() ?? 0,
+                    onUnsupported: (text) => value.unsupported.push(text),
+                });
+                const hit = ctx.causeWound({ blunt: level.blunt, cut: level.cut,
+                    pen: value.mode.penetration, source: this.playerName, weapon: value.mode.name, rng: txRng });
+                if (!hit) throw Error('AI 伤口结算失败');
+                value.cutRoll = cutRoll;
+                value.bluntRoll = bluntRoll;
+                value.level = level;
+                value.hit = hit;
+                value.state = ctx.snapshot();
+                const actor = this.battle?.combatants.find((a) => a.id === `ai:${c.id}`);
+                if (actor) {
+                    actor.conditions = [...c.conditions];
+                    actor.asleep = c.asleep;
+                }
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                const c = this.ai.creatures.find((v) => v.id === creatureId);
+                if (!c || !value.hit) return '未记录 AI 伤口结果';
+                if (!isAIWoundState(c.wounds)) return 'AI 伤口未写入版本化状态';
+                const slot = c.wounds.slots.find((s) => s.id === value.hit!.slotId);
+                if (!slot) return '目标伤口槽未找到';
+                if (slot.cut <= 0 && slot.blunt <= 0) return '目标伤口槽没有伤害数值';
+                if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore)
+                    return '玩家伤口系统被意外修改';
+                const actor = this.battle?.combatants.find((a) => a.id === `ai:${c.id}`);
+                if (!actor || JSON.stringify(actor.conditions) !== JSON.stringify(c.conditions) ||
+                    actor.asleep !== c.asleep) return 'BattleActor 状态未同步';
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: (value) => ({
+                creatureId, modeId: value?.mode.id ?? null,
+                cutRoll: value?.cutRoll ?? null, bluntRoll: value?.bluntRoll ?? null,
+                level: value?.level ?? null, hit: value?.hit ?? null,
+                unsupported: value?.unsupported ?? [],
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            commitReason: '提交 AI 伤口等级/部位/阈值与生命体征；玩家伤口不变，未结算死亡或掉落',
+        });
+        this.recordCombatTransaction(result.record);
+        const c = this.ai.creatures.find((v) => v.id === creatureId);
+        return { record: result.record, hit: result.value?.hit ?? null,
+            state: c && isAIWoundState(c.wounds) ? c.wounds : null };
     }
 
     battleOptions(creatureId: number): MoveFilter[] {

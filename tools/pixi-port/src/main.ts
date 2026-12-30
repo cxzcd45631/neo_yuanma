@@ -345,7 +345,7 @@ async function boot(): Promise<void> {
             lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number;
             waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number };
             vitals?: { blood?: number; immune?: number; pain?: number; coreTemp?: number };
-            wounds?: Record<string, unknown> | null }) => {
+            wounds?: Record<string, unknown> | null; initialWoundUnresolved?: boolean }) => {
             const w = engine?.world;
             const c = w?.ai.creatures.find((v) => v.id === id);
             if (!w || !c) return false;
@@ -366,6 +366,7 @@ async function boot(): Promise<void> {
             if (patch.home) c.home = { ...patch.home };
             if (patch.vitals) Object.assign(c.vitals, patch.vitals);
             if (patch.wounds !== undefined) c.wounds = patch.wounds ? JSON.parse(JSON.stringify(patch.wounds)) : null;
+            if (patch.initialWoundUnresolved !== undefined) c.initialWoundUnresolved = patch.initialWoundUnresolved;
             worldScreen?.sync();
             return true;
         },
@@ -452,6 +453,12 @@ async function boot(): Promise<void> {
         debugCombatTransactionAttackCheck: (actor: 'player' | number, moveId: string, rolls: number[],
             fault?: 'apply-throw' | 'validate-fail') => {
             const result = engine?.world?.runCombatTransactionAttackCheck(actor, moveId, rolls, fault) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionAIWound: (creatureId: number, rolls: number[],
+            options: { modeId?: number; fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionAIWound(creatureId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },
