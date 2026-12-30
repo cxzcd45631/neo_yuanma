@@ -66,6 +66,35 @@ export type BarInfo = { label: string; fill: number; width: number; color: numbe
 
 export type TileScavengeState = { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] };
 
+// Full mutable world snapshot used by combat transaction rollback. It covers
+// every state category combat settlement may touch: date/time, player AP and
+// sleep/rest flags, conditions/vitals, full nested inventory, player wounds,
+// map AI creatures (including future wound/vitals placeholders), battle model
+// and battle bookkeeping, blocked encounters and trigger consumption.
+export type CombatWorldSnapshot = {
+    date: DateParts;
+    turns: number; movesLeft: number; reserveRemaining: number;
+    asleep: boolean; hoursSlept: number; lastSleepQualityUsed: number;
+    resting: boolean; detectionLevel: number; floatyText: string; lastRestStopReason: string;
+    autoTurnsAdvanced: number; sleepQualityOverride: number | null;
+    sleepQualityManual: { value: number; baseSum: number } | null;
+    weather: WeatherState | null; timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
+    conditions: [number, number][]; vitals: WorldHost['vitals'];
+    vitalsBase: { blood: number; immune: number; pain: number } | undefined;
+    alive: boolean; money: number; revealedHexes: string[]; mapLabels: [string, string][];
+    teleportTrail: { x: number; y: number }[];
+    inv: ReturnType<WorldHost['inv']['captureState']>;
+    wounds: ReturnType<WorldHost['wounds']['captureState']>;
+    ai: ReturnType<CreatureWorld['captureState']>;
+    battle: BattleState | null;
+    battleEntry: WorldSession['battleEntry'];
+    battleLastAttempt: WorldSession['battleLastAttempt'];
+    blocked: WorldSession['blocked']; pendingEncounters: number[];
+    remainingTriggers: TriggerRow[]; consumedTriggers: number[];
+    attackModeKey: string | null; knownAttackModeKeys: string[];
+    currentHex: { x: number; y: number }; mapVersion: number; lastMove: MoveResult | null;
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -412,6 +441,83 @@ export class WorldSession {
         return this.battle;
     }
 
+    captureCombatWorldSnapshot(): CombatWorldSnapshot {
+        const clone = <T>(value: T): T => value == null ? value : JSON.parse(JSON.stringify(value)) as T;
+        return {
+            date: { ...this.host.date },
+            turns: this.turns, movesLeft: this.movesLeft, reserveRemaining: this.reserveRemaining,
+            asleep: this.asleep, hoursSlept: this.hoursSlept, lastSleepQualityUsed: this.lastSleepQualityUsed,
+            resting: this.m_bResting, detectionLevel: this.detectionLevel, floatyText: this.floatyText,
+            lastRestStopReason: this.lastRestStopReason, autoTurnsAdvanced: this.autoTurnsAdvanced,
+            sleepQualityOverride: this.sleepQualityOverride,
+            sleepQualityManual: this.sleepQualityManual ? { ...this.sleepQualityManual } : null,
+            weather: clone(this.weather), timeOfDay: this.timeOfDay, sheetIndex: this.sheetIndex,
+            prevTimeOfDay: this.prevTimeOfDay,
+            conditions: [...this.host.conditions.entries()],
+            vitals: { ...this.host.vitals },
+            vitalsBase: this.host.vitalsBase ? { ...this.host.vitalsBase } : undefined,
+            alive: this.host.alive !== false, money: this.host.money,
+            revealedHexes: [...this.host.revealedHexes],
+            mapLabels: [...this.host.mapLabels.entries()],
+            teleportTrail: this.host.teleportTrail.map((p) => ({ ...p })),
+            inv: this.host.inv.captureState(),
+            wounds: this.host.wounds.captureState(),
+            ai: this.ai.captureState(),
+            battle: clone(this.battle), battleEntry: clone(this.battleEntry),
+            battleLastAttempt: clone(this.battleLastAttempt),
+            blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
+            remainingTriggers: [...this.remainingTriggers],
+            consumedTriggers: [...this.host.consumedTriggers],
+            attackModeKey: this.attackModeKey, knownAttackModeKeys: [...this.knownAttackModeKeys],
+            currentHex: { x: this.currentHex.col, y: this.currentHex.row },
+            mapVersion: this.mapVersion, lastMove: clone(this.lastMove),
+        };
+    }
+
+    restoreCombatWorldSnapshot(snap: CombatWorldSnapshot): void {
+        const clone = <T>(value: T): T => value == null ? value : JSON.parse(JSON.stringify(value)) as T;
+        this.host.inv.restoreState(snap.inv);
+        this.host.wounds.restoreState(snap.wounds);
+        this.host.conditions.clear();
+        for (const [id, count] of snap.conditions) this.host.conditions.set(id, count);
+        Object.assign(this.host.date, snap.date);
+        Object.assign(this.host.vitals, snap.vitals);
+        if (this.host.vitalsBase && snap.vitalsBase) Object.assign(this.host.vitalsBase, snap.vitalsBase);
+        this.host.alive = snap.alive;
+        this.host.money = snap.money;
+        this.host.revealedHexes.clear();
+        for (const key of snap.revealedHexes) this.host.revealedHexes.add(key);
+        this.host.mapLabels.clear();
+        for (const [key, label] of snap.mapLabels) this.host.mapLabels.set(key, label);
+        this.host.teleportTrail.length = 0;
+        for (const p of snap.teleportTrail) this.host.teleportTrail.push({ ...p });
+        this.turns = snap.turns; this.movesLeft = snap.movesLeft; this.reserveRemaining = snap.reserveRemaining;
+        this.asleep = snap.asleep; this.hoursSlept = snap.hoursSlept;
+        this.lastSleepQualityUsed = snap.lastSleepQualityUsed; this.m_bResting = snap.resting;
+        this.detectionLevel = snap.detectionLevel; this.floatyText = snap.floatyText;
+        this.lastRestStopReason = snap.lastRestStopReason; this.autoTurnsAdvanced = snap.autoTurnsAdvanced;
+        this.sleepQualityOverride = snap.sleepQualityOverride;
+        this.sleepQualityManual = snap.sleepQualityManual ? { ...snap.sleepQualityManual } : null;
+        this.weather = clone(snap.weather); this.timeOfDay = snap.timeOfDay;
+        this.sheetIndex = snap.sheetIndex; this.prevTimeOfDay = snap.prevTimeOfDay;
+        this.ai.restoreState(snap.ai);
+        this.battle = clone(snap.battle); this.battleEntry = clone(snap.battleEntry);
+        this.battleLastAttempt = clone(snap.battleLastAttempt);
+        this.blocked = clone(snap.blocked);
+        this.pendingEncounters = [...snap.pendingEncounters];
+        this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
+        this.host.consumedTriggers.clear();
+        for (const id of snap.consumedTriggers) this.host.consumedTriggers.add(id);
+        this.attackModeKey = snap.attackModeKey;
+        this.knownAttackModeKeys = [...snap.knownAttackModeKeys];
+        const tile = this.grid.getTile(snap.currentHex.x, snap.currentHex.y);
+        if (tile) this.currentHex = tile;
+        this.host.hex = { x: this.currentHex.col, y: this.currentHex.row };
+        this.mapVersion = snap.mapVersion;
+        this.lastMove = clone(snap.lastMove);
+        this.recomputeStats();
+    }
+
     private combatCoreFingerprint(): string {
         const conditions = [...this.host.conditions.entries()].filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0]);
         return JSON.stringify({
@@ -426,8 +532,11 @@ export class WorldSession {
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
                 lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
                 home: c.home, waypoints: c.waypoints })),
-            blocked: this.blocked, currentHex: { x: this.currentHex.col, y: this.currentHex.row },
-            weather: this.weather,
+            blocked: this.blocked, pendingEncounters: this.pendingEncounters,
+            currentHex: { x: this.currentHex.col, y: this.currentHex.row },
+            weather: this.weather, vitalsBase: this.host.vitalsBase,
+            consumedTriggers: [...this.host.consumedTriggers],
+            remainingTriggerIds: this.remainingTriggers.map((t) => t.id),
         });
     }
 
@@ -441,8 +550,8 @@ export class WorldSession {
     // atomically with the core-state fingerprint and RNG cursor restored.
     runCombatTransactionCreate(rolls: number[] = []): { record: CombatTransactionRecord; battle: BattleState | null; rngCursor: number } {
         const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
         const prevBattle = this.battle;
-        const prevEntry = this.battleEntry;
         const result = runCombatTransaction<{ existing: BattleState | null; occupants: number }>({
             kind: 'battle-create', action: 'create-battle', rng,
             capture: () => this.combatCoreFingerprint(),
@@ -473,7 +582,7 @@ export class WorldSession {
                 if (!b.pairs.every((p) => Number.isFinite(p.range))) return 'CombatPair 随机距离无效';
                 return null;
             },
-            restore: () => { this.battle = prevBattle; this.battleEntry = prevEntry; },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
             detail: (value) => ({
                 battle: this.battle ? {
                     pairs: this.battle.pairs.length, cover: this.battle.cover, ground: this.battle.ground,
@@ -494,6 +603,7 @@ export class WorldSession {
         record: CombatTransactionRecord; response: { ok: false; reason: string }; battleUnchanged: boolean;
     } {
         const rng = makeArrayRng([]);
+        const snapshot = this.captureCombatWorldSnapshot();
         const battleBefore = JSON.stringify(this.battle);
         let response: { ok: false; reason: string } = { ok: false, reason: '生物已不存在' };
         const result = runCombatTransaction<{ creatureId: number; templateId: number; moveId: string }>({
@@ -508,6 +618,7 @@ export class WorldSession {
                     response, battleUnchanged: JSON.stringify(this.battle) === battleBefore,
                 } };
             },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
             detail: () => ({ creatureId, moveId, response, battleUnchanged: JSON.stringify(this.battle) === battleBefore }),
         });
         this.recordCombatTransaction(result.record);
@@ -519,9 +630,11 @@ export class WorldSession {
         trip?: Parameters<typeof previewTripCheck>[0];
     }): { record: CombatTransactionRecord; result: { attack: AttackCheckPreview | null; trip: TripCheckPreview | null } } {
         const rng = makeArrayRng([]);
+        const snapshot = this.captureCombatWorldSnapshot();
         const result = runCombatTransaction<{ attack: AttackCheckPreview | null; trip: TripCheckPreview | null }>({
             kind: 'battle-formula', action: input.attack ? 'check-attack' : input.trip ? 'check-trip' : 'empty',
             rng, capture: () => this.combatCoreFingerprint(),
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
             preflight: () => ({ ok: true, value: {
                 attack: input.attack ? previewAttackCheck(input.attack) : null,
                 trip: input.trip ? previewTripCheck(input.trip) : null,
@@ -532,6 +645,115 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, result: result.value ?? { attack: null, trip: null } };
+    }
+
+    // Stage-1 audit hook: mutate every snapshot category inside a transaction
+    // boundary to prove commit/refusal/exception/validation rollback fidelity.
+    runCombatTransactionSnapshotAudit(mode: 'commit' | 'preflight-fail' | 'apply-throw' | 'validate-fail',
+        rolls: number[] = [0.11, 0.22, 0.33, 0.44]): {
+        record: CombatTransactionRecord; rngCursor: number; mutated: boolean;
+    } {
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const mutate = (txRng: () => number): void => {
+            this.host.date.hour = (this.host.date.hour + 1) % 24;
+            this.turns += 1;
+            this.movesLeft = Math.max(0, this.movesLeft - 1);
+            this.reserveRemaining += 1;
+            this.asleep = !this.asleep;
+            this.hoursSlept += 1;
+            this.m_bResting = !this.m_bResting;
+            this.sleepDebt += 1;
+            this.foodDebt += 1;
+            this.waterDebt += 1;
+            this.coreTemp += 1;
+            this.blood = Math.max(0.05, this.blood - 0.05);
+            this.immune = Math.max(0.05, this.immune - 0.05);
+            this.pain += 0.05;
+            this.host.conditions.set(999, (this.host.conditions.get(999) ?? 0) + 1);
+            for (const item of this.host.inv.items.values()) {
+                item.durability = Math.max(0, item.durability - 0.1);
+                item.desc += ' [audit]';
+            }
+            for (const wound of this.host.wounds.slots) {
+                wound.cut = Math.min(1, wound.cut + 0.01);
+                wound.blunt = Math.min(1, wound.blunt + 0.01);
+                wound.bleed = Math.min(1, wound.bleed + 0.01);
+                wound.conditions.set(999, 1);
+            }
+            for (const c of this.ai.creatures) {
+                c.movesLeft += 1;
+                c.sleepDebt += 1; c.foodDebt += 1; c.waterDebt += 1;
+                c.detectionLevel += 0.01;
+                c.vitals.blood = Math.max(0, c.vitals.blood - 0.01);
+                c.vitals.coreTemp += 1;
+                c.conditions.push(999);
+                c.wounds = c.wounds ? { ...c.wounds, audit: Number(c.wounds.audit ?? 0) + 1 } : { audit: 1 };
+                c.home.x += 1;
+                c.waypoints.push({ x: 0, y: 0, encounterId: 0 });
+                c.lastFail = { x: 1, y: 2 };
+                c.lastFailTimer += 1;
+            }
+            if (this.battle) {
+                this.battle.cover = (this.battle.cover + 0.1) % 1;
+                this.battle.roundsResolved += 1;
+                if (this.battle.pairs[0]) this.battle.pairs[0].range += 1;
+                if (this.battle.combatants[0]) this.battle.combatants[0].chargesLeft =
+                    (this.battle.combatants[0].chargesLeft ?? 0) + 1;
+            }
+            this.battleEntry = this.battleEntry
+                ? { ...this.battleEntry, reason: this.battleEntry.reason + ' [audit]' }
+                : { creatureId: -1, templateId: -1, at: { x: 0, y: 0 }, reason: 'audit' };
+            this.battleLastAttempt = this.battleLastAttempt
+                ? { ...this.battleLastAttempt, reason: this.battleLastAttempt.reason + ' [audit]' }
+                : { creatureId: -1, templateId: -1, action: 'audit', at: { x: 0, y: 0 }, reason: 'audit' };
+            this.blocked = this.blocked
+                ? { ...this.blocked, reason: (this.blocked.reason ?? '') + ' [audit]' }
+                : { triggerIds: [], encounterIds: [999], encounterId: 999, name: 'audit', triggerNames: [] };
+            this.pendingEncounters.push(999);
+            txRng();
+            txRng();
+        };
+        const result = runCombatTransaction<{ mode: string }>({
+            kind: 'snapshot-audit', action: `snapshot-audit:${mode}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: mode === 'commit',
+            preflight: (txRng) => {
+                if (mode === 'preflight-fail') {
+                    mutate(txRng);
+                    return { ok: false, reason: '审计预检失败：必须恢复完整快照与随机游标' };
+                }
+                return { ok: true, value: { mode } };
+            },
+            apply: (_value, txRng) => {
+                mutate(txRng);
+                if (mode === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: () => {
+                if (mode === 'validate-fail') return '审计校验失败：必须恢复完整快照与随机游标';
+                if (mode === 'commit') {
+                    if (!this.host.conditions.has(999)) return '审计提交未改变条件';
+                    if (!this.battleLastAttempt) return '审计提交未记录战斗尝试';
+                    if (!this.pendingEncounters.includes(999)) return '审计提交未记录待处理遭遇';
+                }
+                return null;
+            },
+            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            detail: () => ({
+                mode, rngCursor: rng.snapshot?.() ?? null,
+                date: { ...this.host.date }, turns: this.turns, movesLeft: this.movesLeft,
+                reserveRemaining: this.reserveRemaining, asleep: this.asleep, resting: this.m_bResting,
+                sleepDebt: this.sleepDebt, foodDebt: this.foodDebt, waterDebt: this.waterDebt,
+                vitals: { ...this.host.vitals }, conditions: [...this.host.conditions.entries()],
+                items: this.host.inv.items.size, wounds: this.host.wounds.snapshot().length,
+                creatures: this.ai.creatures.length, battle: this.battle != null,
+                battleEntry: this.battleEntry != null, battleLastAttempt: this.battleLastAttempt != null,
+                blocked: this.blocked != null, pendingEncounters: [...this.pendingEncounters],
+            }),
+            commitReason: '审计事务提交：完整快照世界变更与随机游标已保留',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, rngCursor: result.rngCursor, mutated: mode === 'commit' };
     }
 
     battleOptions(creatureId: number): MoveFilter[] {

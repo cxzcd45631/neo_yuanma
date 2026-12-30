@@ -1,4 +1,4 @@
-export type CombatTransactionKind = 'battle-create' | 'battle-move' | 'battle-formula';
+export type CombatTransactionKind = 'battle-create' | 'battle-move' | 'battle-formula' | 'snapshot-audit';
 export type CombatTransactionStatus = 'committed' | 'refused' | 'rolled-back' | 'read-only';
 
 export type CombatTransactionRng = (() => number) & {
@@ -40,6 +40,9 @@ export function runCombatTransaction<T>(input: {
     detail?: (value: T | null) => Record<string, unknown>;
     readOnlyReason?: string;
     commitReason?: string;
+    // Only verifiable settlement transactions may commit expected world-state
+    // mutations; model/read-only transactions keep the core-state guard.
+    allowStateChange?: boolean;
 }): { record: CombatTransactionRecord; value: T | null; rngCursor: number } {
     const sequence = ++transactionSequence;
     const before = input.capture();
@@ -61,7 +64,9 @@ export function runCombatTransaction<T>(input: {
     try {
         const pre = input.preflight(counted);
         if (!pre.ok) {
-            if (draws > 0) rollback();
+            // Refusals always restore the full snapshot and RNG cursor, even when
+            // preflight mutated state before deciding to refuse.
+            rollback();
             const unchanged = input.capture() === before;
             const status: CombatTransactionStatus = draws > 0 ? 'rolled-back' : 'refused';
             const record: CombatTransactionRecord = {
@@ -109,7 +114,7 @@ export function runCombatTransaction<T>(input: {
             return { record, value: null, rngCursor: record.rngCursor };
         }
         const after = input.capture();
-        if (after !== before) {
+        if (after !== before && !input.allowStateChange) {
             rollback();
             const record: CombatTransactionRecord = {
                 ...base, status: 'rolled-back', applied: false,
@@ -125,7 +130,7 @@ export function runCombatTransaction<T>(input: {
             ...base, status: 'committed', applied: true,
             reason: input.commitReason ?? '模型事务已提交',
             rngDraws: draws, rngCommitted: Math.max(0, finalCursor - rngBefore), rngCursor: finalCursor,
-            stateUnchanged: true, invariantChecked: true,
+            stateUnchanged: after === before, invariantChecked: true,
             detail: input.detail?.(pre.value) ?? {},
         };
         return { record, value: pre.value, rngCursor: finalCursor };

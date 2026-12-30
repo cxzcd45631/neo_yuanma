@@ -343,7 +343,9 @@ async function boot(): Promise<void> {
         debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; foodDebt?: number; waterDebt?: number;
             hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; headHomeLoot?: boolean; lastFailTimer?: number;
             lastFail?: { x: number; y: number } | null; conditions?: number[]; leader?: number;
-            waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number } }) => {
+            waypoints?: { x: number; y: number; encounterId: number }[]; home?: { x: number; y: number };
+            vitals?: { blood?: number; immune?: number; pain?: number; coreTemp?: number };
+            wounds?: Record<string, unknown> | null }) => {
             const w = engine?.world;
             const c = w?.ai.creatures.find((v) => v.id === id);
             if (!w || !c) return false;
@@ -362,6 +364,8 @@ async function boot(): Promise<void> {
             if (patch.leader != null) c.leader = patch.leader;
             if (patch.waypoints) c.waypoints = patch.waypoints.map((p) => ({ ...p }));
             if (patch.home) c.home = { ...patch.home };
+            if (patch.vitals) Object.assign(c.vitals, patch.vitals);
+            if (patch.wounds !== undefined) c.wounds = patch.wounds ? JSON.parse(JSON.stringify(patch.wounds)) : null;
             worldScreen?.sync();
             return true;
         },
@@ -434,6 +438,11 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactions: () => engine?.world?.combatTransactions.map((r) => ({ ...r })) ?? [],
+        debugCombatSnapshotAudit: (mode: 'commit' | 'preflight-fail' | 'apply-throw' | 'validate-fail', rolls: number[]) => {
+            const result = engine?.world?.runCombatTransactionSnapshotAudit(mode, rolls) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
         debugBattleFormula: (kind: 'hit' | 'retreat', input: Parameters<typeof attackHitChance>[0] | Parameters<typeof retreatChance>[0]) =>
             kind === 'hit' ? attackHitChance(input as Parameters<typeof attackHitChance>[0]) : retreatChance(input as Parameters<typeof retreatChance>[0]),
         debugBattleAttackCheck: (input: Parameters<typeof previewAttackCheck>[0]) => previewAttackCheck(input),

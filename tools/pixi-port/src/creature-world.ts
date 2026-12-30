@@ -34,6 +34,10 @@ export type MapCreature = {
     // AICreature.Initialize: CauseWound(RAND_LOW, RAND_LOW, 0, "", "") is only
     // recorded as an unresolved request; no wound slot/condition instance is created.
     initialWound: AIInitialWound | null;
+    // AI creature vitals and wound storage placeholders for transaction snapshots.
+    // Combat wound semantics are added only when AI WoundSystem settlement is enabled.
+    vitals: { blood: number; immune: number; pain: number; coreTemp: number };
+    wounds: Record<string, unknown> | null;
     // Starting treasure/equipment, medical, looting and combat are NOT resolved by this stage.
     equipmentUnresolved: boolean;
     startingTreasureUnresolved: boolean;
@@ -308,6 +312,7 @@ export class CreatureWorld {
             hoursSlept: 0, detectionLevel: detectionRoll ** 2, waypoints: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
             initialWound: null, headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
+            vitals: { blood: 1, immune: 1, pain: 1, coreTemp: 98.6 }, wounds: null,
             equipmentUnresolved: true, startingTreasureUnresolved: true,
         };
         if (conditions.includes(473)) {
@@ -334,6 +339,47 @@ export class CreatureWorld {
         this.creatures.push(creature);
         this.leaveScentFor(creature, tile);
         return creature;
+    }
+
+    // Full mutable map-AI snapshot used by combat transactions. Every field that
+    // combat/end-turn settlement may touch is deep-cloned, including future AI
+    // wound/vitals placeholders, so rollback restores exact preflight state.
+    captureState(): { creatures: MapCreature[]; forbidden: [string, number][]; nextId: number } {
+        return {
+            creatures: this.creatures.map((c) => ({
+                ...c,
+                home: { ...c.home },
+                conditions: [...c.conditions],
+                factionRep: new Map(c.factionRep),
+                waypoints: c.waypoints.map((p) => ({ ...p })),
+                lastFail: c.lastFail ? { ...c.lastFail } : null,
+                initialWound: c.initialWound ? { ...c.initialWound } : null,
+                vitals: { ...c.vitals },
+                wounds: c.wounds ? JSON.parse(JSON.stringify(c.wounds)) as Record<string, unknown> : null,
+            })),
+            forbidden: [...this.forbidden.entries()],
+            nextId: this.nextId,
+        };
+    }
+
+    restoreState(snap: ReturnType<CreatureWorld['captureState']>): void {
+        this.creatures.length = 0;
+        for (const c of snap.creatures) {
+            this.creatures.push({
+                ...c,
+                home: { ...c.home },
+                conditions: [...c.conditions],
+                factionRep: new Map(c.factionRep),
+                waypoints: c.waypoints.map((p) => ({ ...p })),
+                lastFail: c.lastFail ? { ...c.lastFail } : null,
+                initialWound: c.initialWound ? { ...c.initialWound } : null,
+                vitals: { ...c.vitals },
+                wounds: c.wounds ? JSON.parse(JSON.stringify(c.wounds)) as Record<string, unknown> : null,
+            });
+        }
+        this.forbidden.clear();
+        for (const [k, v] of snap.forbidden) this.forbidden.set(k, v);
+        this.nextId = snap.nextId;
     }
 
     spawnGroup(sourceId: number, tile: HexTile, rng: () => number = Math.random, tension = false): MapCreature[] {

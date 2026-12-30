@@ -30,3 +30,10 @@
 - **原子拒绝动作（`battle-move`）**：`debugCombatTransactionMove` 对 `90.33/90.41/90.44/90.10` 等动作仍调用既有 `tryBattleMove` 原子拒绝并写 `battleLastAttempt`；事务记录 `refused`、`rngDraws=0`、`rngCursor=0`、`stateUnchanged=true`、`battleUnchanged=true`，不推进日期/AP、不改物品/伤口/条件/睡眠/生物位置，也不产生伤害或死亡。
 - **只读公式事务（`battle-formula`）**：把 `CheckAttack`/`CheckTrip` 纯公式预览包进同一事务边界，状态 `read-only`、`applied=false`、零抽签、核心状态不变；睡眠自动命中/警觉抽签次数、`<=` 命中边界、绊倒条件 52/370 等与阶段五一致。
 - **仍未结算**：没有任何战斗动作被提交为真实世界效果；伤口、死亡、掉落、武器/弹药消耗、AI 行动、`Battle.AdvanceTurns` 与 `PlayState.HOURS_PER_COMBAT_TURN=0.01` 时间推进仍未执行。框架只保证“可验证的只读模型提交 + 不可验证分支原子回滚”，不把模型事务称为战斗结算。`Combat transactions commit only verifiable battle models and roll back refusals` 覆盖提交、无副作用重复创建、校验回滚、动作拒绝与公式只读事务。
+
+## 新阶段一：战斗状态和事务快照审计
+
+- **完整世界快照（`WorldSession.captureCombatWorldSnapshot/restoreCombatWorldSnapshot`）**：覆盖日期/时间、回合数、玩家 AP/预备移动力/睡眠与休息标志、全部条件与生命体征/基准值、完整嵌套背包（物品实例、槽位、容器内容、地面/营地容器、未放置、nextUid）、17 槽玩家伤口（含条件映射）、地图 AI 全部字段及新增的 `vitals`/`wounds` 占位存储、Battle/CombatPair/battleEntry/battleLastAttempt、blocked/pendingEncounters、剩余/已消耗触发器、当前格与战斗模式选择；`CreatureWorld.captureState/restoreState` 深拷贝生物与 `factionRep`/`forbidden`/`nextId`。
+- **事务回滚修正（`src/combat-transaction.ts`）**：预检拒绝无论是否已消耗随机数都调用完整快照恢复；`allowStateChange` 仅允许可验证的结算事务提交世界变更，模型事务仍保持核心状态不变校验；记录中 `stateUnchanged` 如实反映提交前后核心指纹。
+- **审计事务（调试 API `debugCombatSnapshotAudit`）**：在事务边界内同时修改日期、AP/预备、睡眠/休息、债务、体征、条件、嵌套/地面物品耐久与描述、玩家伤口、AI 生物（含 `vitals`/`wounds` 嵌套）、Battle/CombatPair、battleEntry/battleLastAttempt、blocked/pendingEncounters 并消耗随机数；`preflight-fail`/`apply-throw`/`validate-fail` 均验证 `rolled-back`、`rngDraws=2`、`rngCommitted=0`、`rngCursor=0`、`stateUnchanged=true`，世界快照（含嵌套物品、地面物品、AI 伤口占位与战场）完全恢复；`commit` 验证 `committed`、`rngCommitted=2`、`rngCursor=2` 且全部变更保留。
+- **测试**：`test/combat-snapshot.test.mjs` 单测试覆盖成功提交、预检失败、apply 抛错、validate 失败、RNG 游标恢复、嵌套物品/地面物品/玩家伤口/AI 字段与伤口占位/战场对象恢复。AI `wounds` 在本阶段仅为快照占位，**不宣称 AI 战斗伤口已结算**。
