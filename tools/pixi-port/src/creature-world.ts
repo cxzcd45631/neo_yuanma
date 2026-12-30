@@ -15,6 +15,7 @@ export type MapCreature = {
     movesLeft: number;
     reserveRemaining: number;
     conditions: number[];
+    conditionStartMs: Record<number, number>;
     factionRep: Map<number, number>;
     activity: string;
     activities: string[];
@@ -307,7 +308,7 @@ export class CreatureWorld {
             id: this.nextId++, templateId, sourceId, faction: def.faction,
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             reserveRemaining: 1 + initialStats.m_fMoveReserveRemainingMod,
-            conditions, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
+            conditions, conditionStartMs: {}, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
             activity: '', activities: [...def.activities], leader, asleep: false,
             hoursSlept: 0, detectionLevel: detectionRoll ** 2, waypoints: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
@@ -350,6 +351,7 @@ export class CreatureWorld {
                 ...c,
                 home: { ...c.home },
                 conditions: [...c.conditions],
+                conditionStartMs: { ...c.conditionStartMs },
                 factionRep: new Map(c.factionRep),
                 waypoints: c.waypoints.map((p) => ({ ...p })),
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
@@ -369,6 +371,7 @@ export class CreatureWorld {
                 ...c,
                 home: { ...c.home },
                 conditions: [...c.conditions],
+                conditionStartMs: { ...c.conditionStartMs },
                 factionRep: new Map(c.factionRep),
                 waypoints: c.waypoints.map((p) => ({ ...p })),
                 lastFail: c.lastFail ? { ...c.lastFail } : null,

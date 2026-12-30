@@ -332,7 +332,8 @@ export class EncounterEngine {
 
     gameNowMs(): number {
         const d = this.date;
-        return Date.UTC(d.year, d.month - 1, d.day, d.hour);
+        const wholeHour = Math.floor(d.hour);
+        return Date.UTC(d.year, d.month - 1, d.day, wholeHour) + (d.hour - wholeHour) * 3600000;
     }
 
     // Immediate non-stat Creature fields (stat modifiers are handled by computePlayerStats).
@@ -678,7 +679,7 @@ export class EncounterEngine {
     }
 
     // EndDMTurn lines 1456-1475: visible hexes' ground contents + m_vCampItems contents.
-    onEndDMTurnTimeDegrade(): void {
+    onEndDMTurnTimeDegrade(rng: () => number = Math.random): void {
         if (!this.world) return;
         const nowMs = this.gameNowMs();
         const uids: number[] = [];
@@ -698,9 +699,9 @@ export class EncounterEngine {
         for (const uid of uids) {
             const item = this.inv.items.get(uid);
             if (!item) continue;
-            this.timeDegradeTree(uid, nowMs, Math.random);
+            this.timeDegradeTree(uid, nowMs, rng);
             const after = this.inv.items.get(uid);
-            if (after && after.durability <= 0) this.replaceDegradedWorld(uid, 0, false, Math.random);
+            if (after && after.durability <= 0) this.replaceDegradedWorld(uid, 0, false, rng);
         }
         this.inv.syncPossessConditions();
         if (this.craftSession?.open) this.craftSession.checkRecipe();

@@ -84,11 +84,17 @@ export class AIWoundContext {
         const host: WoundHost = {
             addCondition: (id) => {
                 if (!Number.isFinite(id) || id <= 0) return;
-                if (!this.creature.conditions.includes(id)) this.creature.conditions.push(id);
+                if (!this.creature.conditions.includes(id)) {
+                    this.creature.conditions.push(id);
+                    const def = this.data.conditions.get(id);
+                    if (def && def.duration > 0)
+                        this.creature.conditionStartMs[id] = this.opts.nowMs?.() ?? 0;
+                }
             },
             removeCondition: (id) => {
                 const at = this.creature.conditions.indexOf(id);
                 if (at >= 0) this.creature.conditions.splice(at, 1);
+                delete this.creature.conditionStartMs[id];
             },
             hasCondition: (id) => this.creature.conditions.includes(id),
             getConditionDesc: (id) => this.data.conditions.get(id)?.desc ?? '',
@@ -168,6 +174,7 @@ export class AIWoundContext {
             }
             if (had18) {
                 this.creature.conditions = this.creature.conditions.filter((id) => id !== 18);
+                delete this.creature.conditionStartMs[18];
                 const template = this.data.creatures.templates.get(this.creature.templateId);
                 this.creature.movesLeft = (template?.movesPerTurn ?? this.creature.movesLeft) +
                     this.stats().fMovesPerTurnModifier;

@@ -100,6 +100,9 @@ export type CombatWorldSnapshot = {
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
     currentHex: { x: number; y: number }; mapVersion: number; lastMove: MoveResult | null;
+    visibleTiles: { x: number; y: number }[];
+    camera: { sprX: number; sprY: number; scrollX: number; scrollY: number };
+    tileScents: { index: number; scent: number; scentOwner: string | null }[];
 };
 
 export type BattleLastCheck = {
@@ -577,6 +580,10 @@ export class WorldSession {
             attackModeKey: this.attackModeKey, knownAttackModeKeys: [...this.knownAttackModeKeys],
             currentHex: { x: this.currentHex.col, y: this.currentHex.row },
             mapVersion: this.mapVersion, lastMove: clone(this.lastMove),
+            visibleTiles: this.visibleTiles.map((t) => ({ x: t.col, y: t.row })),
+            camera: { sprX: this.camera.sprX, sprY: this.camera.sprY, scrollX: this.camera.scrollX, scrollY: this.camera.scrollY },
+            tileScents: this.grid.tiles.filter((t) => t.scent !== 0 || t.scentOwner != null)
+                .map((t) => ({ index: t.index, scent: t.scent, scentOwner: t.scentOwner ?? null })),
         };
     }
 
@@ -624,6 +631,13 @@ export class WorldSession {
         this.host.hex = { x: this.currentHex.col, y: this.currentHex.row };
         this.mapVersion = snap.mapVersion;
         this.lastMove = clone(snap.lastMove);
+        this.visibleTiles = snap.visibleTiles.map((p) => this.grid.getTile(p.x, p.y)).filter((t): t is HexTile => !!t);
+        Object.assign(this.camera, snap.camera);
+        for (const t of this.grid.tiles) { t.scent = 0; t.scentOwner = null; }
+        for (const s of snap.tileScents) {
+            const t = this.grid.tiles[s.index];
+            if (t) { t.scent = s.scent; t.scentOwner = s.scentOwner; }
+        }
         this.recomputeStats();
     }
 
@@ -636,7 +650,7 @@ export class WorldSession {
             coreTemp: this.host.vitals.coreTemp, vitals: this.host.vitals,
             conditions, inventory: this.host.inv.snapshot(), wounds: this.host.wounds.snapshot(),
             creatures: this.ai.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row,
-                movesLeft: c.movesLeft, conditions: [...c.conditions], activity: c.activity,
+                movesLeft: c.movesLeft, conditions: [...c.conditions], conditionStartMs: { ...c.conditionStartMs }, activity: c.activity,
                 sleepDebt: c.sleepDebt, foodDebt: c.foodDebt, waterDebt: c.waterDebt, asleep: c.asleep,
                 vitals: c.vitals, wounds: c.wounds, initialWoundUnresolved: c.initialWoundUnresolved,
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
@@ -1545,6 +1559,304 @@ export class WorldSession {
             exchange: result.value?.exchange ?? null };
     }
 
+    private syncBattlePlayerActor(actor: BattleActor): void {
+        const ps = this.stats.stats;
+        actor.conditions = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+        actor.asleep = this.asleep;
+        actor.movesLeft = this.movesLeft;
+        actor.visibility = ps.m_fVisibility;
+        actor.light = ps.m_fLightLevel;
+        actor.minLight = ps.fMinLightLevel;
+        actor.detection = ps.m_fBaseDetectionLevel + this.detectionLevel;
+        actor.defense = ps.m_fDefense;
+        actor.sleepAwareness = ps.m_fSleepAwareness;
+        actor.morale = this.host.morale ?? 0;
+        actor.attDmgMult = ps.AttDmgMult;
+        actor.defDmgMult = ps.DefDmgMult;
+        actor.fatigueModifier = ps.m_fFatigueModifier;
+        actor.movesPerTurn = this.totalMovesPerTurn;
+    }
+
+    private syncBattleActorFromCreature(actor: BattleActor, c: MapCreature): void {
+        const stats = computePlayerStats(this.host.data,
+            new Map(c.conditions.map((id) => [id, 1]))).stats;
+        const template = this.host.data.creatures.templates.get(c.templateId);
+        actor.conditions = [...c.conditions];
+        actor.asleep = c.asleep;
+        actor.movesLeft = c.movesLeft;
+        actor.visibility = stats.m_fVisibility;
+        actor.light = stats.m_fLightLevel;
+        actor.minLight = stats.fMinLightLevel;
+        actor.detection = stats.m_fBaseDetectionLevel + c.detectionLevel;
+        actor.defense = stats.m_fDefense;
+        actor.sleepAwareness = stats.m_fSleepAwareness;
+        actor.morale = this.conditionFieldTotal(c.conditions, 'm_fMorale');
+        actor.attDmgMult = stats.AttDmgMult;
+        actor.defDmgMult = stats.DefDmgMult;
+        actor.fatigueModifier = stats.m_fFatigueModifier;
+        actor.movesPerTurn = (template?.movesPerTurn ?? c.movesLeft) + stats.fMovesPerTurnModifier;
+    }
+
+    private updateAICombatConditions(c: MapCreature, nowMs: number, rng: () => number): {
+        removed: number[]; added: number[]; draws: number;
+    } {
+        const defs = this.host.data.conditions;
+        const removed: number[] = [];
+        const added: number[] = [];
+        let draws = 0;
+        for (const id of [...c.conditions]) {
+            if (!c.conditions.includes(id)) continue;
+            const def = defs.get(id);
+            if (!def || def.duration <= 0) continue;
+            const start = c.conditionStartMs[id];
+            if (!Number.isFinite(start)) throw Error(`AI 定时条件 ${id} 缺少起始时间`);
+            if (nowMs - start < def.duration * 3600000) continue;
+            if (def.stackable) throw Error(`AI 可叠加定时条件 ${id} 未结算`);
+            if (def.effects.length > 0) throw Error(`AI 定时条件 ${id} 的效果移除未结算`);
+            const at = c.conditions.indexOf(id);
+            if (at >= 0) c.conditions.splice(at, 1);
+            delete c.conditionStartMs[id];
+            removed.push(id);
+            for (let i = 0; i < def.idNext.length; i++) {
+                const next = def.idNext[i];
+                if (!next) continue;
+                const chance = def.chanceNext[i] ?? 0;
+                const roll = rng();
+                draws++;
+                if (roll < chance) {
+                    if (next > 0) {
+                        if (!c.conditions.includes(next)) {
+                            c.conditions.push(next);
+                            const nd = defs.get(next);
+                            if (nd && nd.duration > 0) c.conditionStartMs[next] = nowMs;
+                            added.push(next);
+                        }
+                    } else {
+                        const rid = -next;
+                        const idx = c.conditions.indexOf(rid);
+                        if (idx >= 0) {
+                            c.conditions.splice(idx, 1);
+                            delete c.conditionStartMs[rid];
+                            removed.push(rid);
+                        }
+                    }
+                }
+            }
+        }
+        return { removed, added, draws };
+    }
+
+    private aiCombatantEndTurn(c: MapCreature, hours: number, rng: () => number, nowMs: number): {
+        conditionUpdate: { removed: number[]; added: number[]; draws: number };
+        wounds: { bloodLoss: number; immuneLoss: number; healed: number[] };
+        foodDebtBefore: number; waterDebtBefore: number; sleepDebtBefore: number;
+        bloodBefore: number; immuneBefore: number; unsupported: string[];
+    } {
+        const unsupported: string[] = [];
+        const ctx = new AIWoundContext(this.host.data, c, {
+            nowMs: () => nowMs,
+            onUnsupported: (text) => unsupported.push(text),
+        });
+        const conditionUpdate = this.updateAICombatConditions(c, nowMs, rng);
+        const bleedAt = c.conditions.indexOf(106);
+        if (bleedAt >= 0) {
+            c.conditions.splice(bleedAt, 1);
+            delete c.conditionStartMs[106];
+        }
+        const foodDebtBefore = c.foodDebt;
+        const waterDebtBefore = c.waterDebt;
+        const sleepDebtBefore = c.sleepDebt;
+        const bloodBefore = c.vitals.blood;
+        const immuneBefore = c.vitals.immune;
+        const wounds = ctx.endTurn(hours, rng, nowMs);
+        const stats = computePlayerStats(this.host.data,
+            new Map(c.conditions.map((id) => [id, 1]))).stats;
+        if (stats.fFoodConsumptionRate > 0) c.foodDebt += hours * stats.fFoodConsumptionRate;
+        if (stats.fWaterConsumptionRate > 0) c.waterDebt += hours * stats.fWaterConsumptionRate;
+        if (c.sleepDebt <= 0) c.sleepDebt = 0;
+        c.sleepDebt += hours;
+        c.hoursSlept = 0;
+        if (c.movesLeft < 0) c.movesLeft = 0;
+        c.detectionLevel = 0.25;
+        if (c.vitals.blood < 1) {
+            let factor = 10 - 10 * (1 - (1 - c.vitals.blood));
+            if (factor < 1) factor = 1;
+            c.vitals.blood += hours * stats.m_fBloodRestoreRate * factor;
+        }
+        if (c.vitals.immune < 1) c.vitals.immune += hours * stats.m_fImmuneRestoreRate;
+        if (c.vitals.blood > 1) c.vitals.blood = 1;
+        if (c.vitals.immune > 1) c.vitals.immune = 1;
+        if (c.foodDebt < 0) c.foodDebt = 0;
+        if (c.waterDebt < 0) c.waterDebt = 0;
+        c.lastFailTimer--;
+        return { conditionUpdate, wounds, foodDebtBefore, waterDebtBefore, sleepDebtBefore,
+            bloodBefore, immuneBefore, unsupported };
+    }
+
+    // Post-combat EndDMTurn subset (GUIInventory.ConfirmResponse TYPE_COMBAT ->
+    // PlayState.EndDMTurn(HOURS_PER_COMBAT_TURN,true,true)). EncounterCheck /
+    // NextEncounter / RestockShops / AI exposure and equipment degradation are
+    // deliberately left out or refused while unresolved.
+    runCombatTransactionEndDMTurn(rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        record: CombatTransactionRecord;
+        summary: {
+            hours: number; dateBefore: DateParts; dateAfter: DateParts; turnsBefore: number; turnsAfter: number;
+            playerSleepDebtBefore: number; playerSleepDebtAfter: number;
+            aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
+            aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
+            roundsBefore: number; roundsAfter: number;
+            rolls: number[];
+        } | null;
+    } {
+        const hours = 0.01;
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const messagesBefore = this.messages.length;
+        const coreBefore = this.combatCoreFingerprint();
+        type EndDmValue = {
+            summary: {
+                hours: number; dateBefore: DateParts; dateAfter: DateParts; turnsBefore: number; turnsAfter: number;
+                playerSleepDebtBefore: number; playerSleepDebtAfter: number;
+                aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
+                aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
+                roundsBefore: number; roundsAfter: number; rolls: number[];
+            };
+        };
+        const result = runCombatTransaction<EndDmValue>({
+            kind: 'battle-turn', action: 'end-dm-turn:combat', rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                if (!this.battle) return { ok: false, reason: '战场尚未创建，不能执行战斗回合 EndDMTurn' };
+                if (this.host.alive === false) return { ok: false, reason: '角色已死亡，不能执行战斗回合 EndDMTurn' };
+                if (this.asleep) return { ok: false, reason: '玩家睡眠中的战斗回合结算尚未启用' };
+                const data = this.host.data;
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return { ok: false, reason: `玩家已处于致命状态(${playerFatal.join(',')})，死亡结算尚未启用` };
+                const pair = this.battle.pairs.find((p) => p.us === 'player');
+                const them = pair ? this.battle.combatants.find((a) => a.id === pair.them) : null;
+                if (!pair || !them) return { ok: false, reason: '玩家战场配对或目标不存在' };
+                const c = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them);
+                if (!c || them.creatureId !== c.id) return { ok: false, reason: '目标不是真实同格 AI 生物' };
+                if (c.asleep) return { ok: false, reason: 'AI 睡眠中的战斗回合结算尚未启用' };
+                if (c.initialWoundUnresolved)
+                    return { ok: false, reason: '目标 AI 的初始伤口尚未结算，禁止战斗回合推进' };
+                if (c.wounds != null && !isAIWoundState(c.wounds))
+                    return { ok: false, reason: '目标 AI 伤口状态不是版本化结构' };
+                if (isAIWoundState(c.wounds) && c.wounds.slots.some((s) => s.cutArmor > 0 || s.bluntArmor > 0))
+                    return { ok: false, reason: '目标护甲减伤/装备耐久分支尚未结算' };
+                const equipIssue = checkSettledBlankEquipment(data, c.templateId);
+                if (equipIssue) return { ok: false, reason: equipIssue };
+                const fatal = c.conditions.filter((id) => data.conditions.get(id)?.fatal);
+                if (fatal.length > 0)
+                    return { ok: false, reason: `目标已处于致命状态(${fatal.join(',')})，死亡结算尚未启用` };
+                if (!(c.vitals.blood > 0))
+                    return { ok: false, reason: '目标生命体征异常，死亡结算尚未启用' };
+                for (const id of c.conditions) {
+                    const def = data.conditions.get(id);
+                    if (!def || def.duration <= 0) continue;
+                    if (!Number.isFinite(c.conditionStartMs[id]))
+                        return { ok: false, reason: `AI 定时条件 ${id} 缺少起始时间` };
+                    if (def.stackable)
+                        return { ok: false, reason: `AI 可叠加定时条件 ${id} 尚未结算` };
+                    if (def.effects.length > 0)
+                        return { ok: false, reason: `AI 定时条件 ${id} 的效果移除尚未结算` };
+                    for (const next of def.idNext) {
+                        if (next !== 0 && !data.conditions.has(Math.abs(next)))
+                            return { ok: false, reason: `AI 定时条件 ${id} 的后续条件 ${Math.abs(next)} 未定义` };
+                    }
+                }
+                return { ok: true, value: { summary: {
+                    hours, dateBefore: { ...this.host.date }, dateAfter: { ...this.host.date },
+                    turnsBefore: this.turns, turnsAfter: this.turns,
+                    playerSleepDebtBefore: this.sleepDebt, playerSleepDebtAfter: this.sleepDebt,
+                    aiConditionUpdate: null, aiWounds: null,
+                    roundsBefore: this.battle.roundsResolved, roundsAfter: this.battle.roundsResolved,
+                    rolls: [],
+                } } };
+            },
+            apply: (value, txRng) => {
+                const allRolls: number[] = [];
+                const draw = () => { const v = txRng(); allRolls.push(v); return v; };
+                const battle = this.battle!;
+                const pair = battle.pairs.find((p) => p.us === 'player')!;
+                const c = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them)!;
+                const dateBefore = { ...this.host.date };
+                const turnsBefore = this.turns;
+                const roundsBefore = battle.roundsResolved;
+                const playerSleepDebtBefore = this.sleepDebt;
+                const oldDay = this.host.date.day;
+                this.advanceDate(hours);
+                this.updateDate();
+                this.centerCameraOnHex(this.currentHex);
+                this.playerEndTurn(hours, this.weather, draw, { inBattle: true });
+                const playerActor = battle.combatants.find((a) => a.id === 'player');
+                if (playerActor) this.syncBattlePlayerActor(playerActor);
+                const nowMs = this.host.gameNowMs?.() ?? 0;
+                const aiResult = this.aiCombatantEndTurn(c, hours, draw, nowMs);
+                for (const text of aiResult.unsupported) {
+                    if (!this.unsupported.includes(text)) this.unsupported.push(text);
+                }
+                const aiActor = battle.combatants.find((a) => a.id === `ai:${c.id}`);
+                if (aiActor) this.syncBattleActorFromCreature(aiActor, c);
+                battle.roundsResolved += 1;
+                this.host.onEndDMTurnTimeDegrade?.(draw);
+                this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
+                if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
+                    this.rawAdd(COND_RESTOCK);
+                    this.recomputeStats();
+                    this.emit('跨日商店补货(RestockShops)未实现，仅记录条件 807');
+                }
+                this.turns += 1;
+                value.summary = {
+                    hours, dateBefore, dateAfter: { ...this.host.date },
+                    turnsBefore, turnsAfter: this.turns,
+                    playerSleepDebtBefore, playerSleepDebtAfter: this.sleepDebt,
+                    aiConditionUpdate: aiResult.conditionUpdate, aiWounds: aiResult.wounds,
+                    roundsBefore, roundsAfter: battle.roundsResolved, rolls: allRolls,
+                };
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                if (!value.summary) return '未记录战斗回合 EndDMTurn 结果';
+                if (this.host.alive === false) return '玩家在战斗回合中死亡，死亡结算尚未启用';
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return `玩家出现致命状态(${playerFatal.join(',')})，死亡结算尚未启用`;
+                if (this.turns !== value.summary.turnsBefore + 1) return '回合数未推进';
+                if (!this.battle || this.battle.roundsResolved !== value.summary.roundsBefore + 1)
+                    return 'battle.roundsResolved 未推进';
+                const pair = this.battle.pairs.find((p) => p.us === 'player');
+                const c = pair ? this.ai.creatures.find((v) => `ai:${v.id}` === pair.them) : null;
+                if (!pair || !c) return '目标 AI 不存在';
+                const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
+                if (fatal.length > 0)
+                    return `目标出现致命状态(${fatal.join(',')})，死亡结算尚未启用`;
+                if (!(c.vitals.blood > 0)) return '目标生命体征归零，死亡结算尚未启用';
+                const them = this.battle.combatants.find((a) => a.id === pair.them);
+                if (!them || JSON.stringify(them.conditions) !== JSON.stringify(c.conditions) ||
+                    them.asleep !== c.asleep) return '目标 BattleActor 未同步';
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            },
+            detail: (value) => ({
+                summary: value?.summary ?? null,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            commitReason: '提交战斗回合 EndDMTurn 子集：0.01h 时间/天气/可见性、玩家与 AI EndTurn 子集、AI 定时条件/伤口、地面时间磨损与气味衰减；遭遇检查/死亡/掉落延后',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, summary: result.value?.summary ?? null };
+    }
+
     battleOptions(creatureId: number): MoveFilter[] {
         const battle = this.battle;
         const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
@@ -2041,7 +2353,8 @@ export class WorldSession {
         );
     }
 
-    private playerEndTurn(hours: number, weather: WeatherState | null, rng: () => number = Math.random): void {
+    private playerEndTurn(hours: number, weather: WeatherState | null, rng: () => number = Math.random,
+        opts: { inBattle?: boolean } = {}): void {
         if (hours > 0) {
             // Creature.EndTurn: condition.Update loop runs BEFORE RemoveCondition(106) and wound EndTurn.
             this.host.onCreatureEndTurnConditions?.(hours, rng);
@@ -2070,8 +2383,10 @@ export class WorldSession {
                 if (this.sleepDebt <= 0) {
                     this.sleepDebt = 0;
                     this.setAsleep(false, rng);
+                } else if (opts.inBattle) {
+                    this.rawAdd(147);
+                    this.recomputeStats();
                 }
-                // m_tilCurrentHex.m_objBattle null in this port -> no condition 147 branch.
             } else {
                 if (this.sleepDebt <= 0) this.sleepDebt = 0;
                 this.sleepDebt += hours;
@@ -2091,7 +2406,7 @@ export class WorldSession {
                 this.immune += hours * this.stats.stats.m_fImmuneRestoreRate;
             }
             if (this.blood > baseBlood) this.blood = baseBlood;
-            if (!this.hasCondition(376)) {
+            if (!opts.inBattle && !this.hasCondition(376)) {
                 this.reserveRemaining += this.movesLeft;
                 this.reserveRemaining = Math.min(this.stats.stats.m_fMoveReserve, this.reserveRemaining);
                 this.movesLeft += ((this.movesPerTurn + this.stats.stats.fMovesPerTurnModifier) * hours) / HOURS_PER_TURN;

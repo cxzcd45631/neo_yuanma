@@ -360,7 +360,17 @@ async function boot(): Promise<void> {
             if (patch.headHomeLoot != null) c.headHomeLoot = patch.headHomeLoot;
             if (patch.lastFailTimer != null) c.lastFailTimer = patch.lastFailTimer;
             if (patch.lastFail !== undefined) c.lastFail = patch.lastFail ? { ...patch.lastFail } : null;
-            if (patch.conditions) c.conditions = [...patch.conditions];
+            if (patch.conditions) {
+                c.conditions = [...patch.conditions];
+                const wholeHour = engine ? Math.floor(engine.date.hour) : 0;
+                const nowMs = engine ? Date.UTC(engine.date.year, engine.date.month - 1, engine.date.day, wholeHour) + (engine.date.hour - wholeHour) * 3600000 : 0;
+                const nextTimers: Record<number, number> = {};
+                for (const id of c.conditions) {
+                    const def = engine?.data.conditions.get(id);
+                    if (def && def.duration > 0) nextTimers[id] = c.conditionStartMs[id] ?? nowMs;
+                }
+                c.conditionStartMs = nextTimers;
+            }
             if (patch.leader != null) c.leader = patch.leader;
             if (patch.waypoints) c.waypoints = patch.waypoints.map((p) => ({ ...p }));
             if (patch.home) c.home = { ...patch.home };
@@ -465,6 +475,12 @@ async function boot(): Promise<void> {
         debugCombatTransactionPlayerAttack: (actor: 'player' | number, moveId: string, rolls: number[],
             options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionPlayerAttack(actor, moveId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionEndDMTurn: (rolls: number[],
+            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionEndDMTurn(rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },

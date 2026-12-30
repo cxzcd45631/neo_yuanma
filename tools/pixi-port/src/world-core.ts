@@ -684,7 +684,7 @@ export type WorldHost = {
     worldRemoveCondition?(id: number, rng?: () => number): void;
     updateCampItems?(): void;
     onCreatureEquipAndTimeDegrade?(hours: number, nowMs: number, rng: () => number): void;
-    onEndDMTurnTimeDegrade?(): void;
+    onEndDMTurnTimeDegrade?(rng?: () => number): void;
     onMoveTimeDegrade?(): void;
     onHexMovedCraftClear?(): void;
     applyPointerConditionFields?(id: number, sign: number): void;
