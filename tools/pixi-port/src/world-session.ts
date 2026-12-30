@@ -54,7 +54,7 @@ import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-chec
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
 import { mapCreatureEquipmentReadOnly } from './creature-equipment';
-import { instantiateAIEquipment, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
+import { AI_INV_CATEGORY_ORDER, AI_WOUND_SLOT_ORDER, instantiateAIEquipment, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
 import { selectAIMove, validateAISelectionContext, type AISelectionDraw, type AISelectionOverrides, type AISelectionResult } from './ai-battle';
 import type { AttackModeDef } from './creature-data';
 import { FIELDS_ABSENT_ON_CREATURE, SUPPORTED_CREATURE_IMMEDIATE_FIELDS } from './medical';
@@ -106,6 +106,7 @@ export type CombatWorldSnapshot = {
     battleLastExit: WorldSession['battleLastExit'];
     battleLastOrderAudit: WorldSession['battleLastOrderAudit'];
     battleLastDeathAudit: WorldSession['battleLastDeathAudit'];
+    battleLastAIDeath: WorldSession['battleLastAIDeath'];
     battleLastAISelection: WorldSession['battleLastAISelection'];
     battleLastExchangeOrder: WorldSession['battleLastExchangeOrder'];
     battleLastResponse: WorldSession['battleLastResponse'];
@@ -459,6 +460,93 @@ export type CombatDeathAudit = {
     readOnly: true;
 };
 
+export type BattleAIDeathStep = {
+    step: 'death-state' | 'remove-ai' | 'generate-treasure' | 'drop-items' | 'capacity' | 'cleanup-battle' | 'update-world';
+    as3: string;
+    ok: true;
+    detail: string;
+    state: Record<string, unknown>;
+};
+
+export type BattleAIDeathDrop = {
+    uid: number;
+    defId: string;
+    source: 'corpse-treasure' | 'ai-item';
+    placedIn: 'ground' | 'camp';
+    containerUid: number;
+    containerDefId: string;
+    x: number;
+    y: number;
+};
+
+export type BattleAIDeathSettlement = {
+    creatureId: number;
+    templateId: number;
+    name: string;
+    corpseId: number;
+    deathState: {
+        alive: false;
+        removedFromBattle: true;
+        removedFromMap: true;
+        fatalConditions: number[];
+        blood: number;
+        conditionsBefore: number[];
+    };
+    steps: BattleAIDeathStep[];
+    battleBefore: { combatants: string[]; pairCount: number; roundsResolved: number };
+    battleAfter: { closed: true; combatants: string[]; pairCount: number };
+    corpseTreasure: {
+        tableId: number;
+        groups: number;
+        entries: number;
+        generatedUids: number[];
+        generated: { uid: number; defId: string; contents: number }[];
+    };
+    aiItems: {
+        rootUids: number[];
+        items: { uid: number; defId: string; contents: number; componentOf: number | null }[];
+    };
+    drops: BattleAIDeathDrop[];
+    capacity: {
+        groundContainerUid: number;
+        groundBefore: number;
+        groundAfter: number;
+        campCount: number;
+        campItemsMax: number;
+        campBefore: number;
+        campAfter: number;
+        campContentsBefore: number;
+        campContentsAfter: number;
+    };
+    postCombat: {
+        conditionsAfterDrops: number[];
+        condition376Added: boolean;
+        removedPostCombat: number[];
+        removed506: boolean;
+        playerConditionsAfter: number[];
+    };
+    messages: { text: string; color?: number }[];
+    rolls: number[];
+    draws: number;
+    rngCursor: number;
+};
+
+type AIDeathPreflightData = {
+    creatureId: number;
+    templateId: number;
+    name: string;
+    corpseId: number;
+    corpseGroups: number;
+    corpseEntries: number;
+    fatalConditions: number[];
+    blood: number;
+    conditionsBefore: number[];
+    aiRootUids: number[];
+    battleBefore: { combatants: string[]; pairCount: number; roundsResolved: number };
+    campContentsBefore: number;
+    playerConditionsBefore: number[];
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -509,6 +597,7 @@ export class WorldSession {
     battleLastExit: BattleLastExit | null = null;
     battleLastOrderAudit: BattleOrderAudit | null = null;
     battleLastDeathAudit: CombatDeathAudit | null = null;
+    battleLastAIDeath: BattleAIDeathSettlement | null = null;
     battleLastAISelection: AISelectionResult | null = null;
     battleLastExchangeOrder: BattleExchangeResult | null = null;
     battleLastResponse: BattleLastResponse | null = null;
@@ -898,6 +987,7 @@ export class WorldSession {
             battleLastExit: clone(this.battleLastExit),
             battleLastOrderAudit: clone(this.battleLastOrderAudit),
             battleLastDeathAudit: clone(this.battleLastDeathAudit),
+            battleLastAIDeath: clone(this.battleLastAIDeath),
             battleLastAISelection: clone(this.battleLastAISelection),
             battleLastExchangeOrder: clone(this.battleLastExchangeOrder),
             battleLastResponse: clone(this.battleLastResponse),
@@ -958,6 +1048,7 @@ export class WorldSession {
         this.battleLastExit = clone(snap.battleLastExit);
         this.battleLastOrderAudit = clone(snap.battleLastOrderAudit);
         this.battleLastDeathAudit = clone(snap.battleLastDeathAudit);
+        this.battleLastAIDeath = clone(snap.battleLastAIDeath);
         this.battleLastAISelection = clone(snap.battleLastAISelection);
         this.battleLastExchangeOrder = clone(snap.battleLastExchangeOrder);
         this.battleLastResponse = clone(snap.battleLastResponse);
@@ -3086,6 +3177,408 @@ export class WorldSession {
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
         return { record: result.record, exit: result.value?.exit ?? null };
+    }
+
+    private aiDeathPreflight(): { ok: true; value: AIDeathPreflightData } |
+        { ok: false; reason: string; detail?: Record<string, unknown> } {
+        const battle = this.battle;
+        if (!battle) return { ok: false, reason: '战场尚未创建，不能结算 AI 死亡' };
+        if (battle.combatants.length !== 2 || battle.pairs.length !== 2)
+            return { ok: false, reason: '阶段二十六仅支持单一 AI 与单一玩家的死亡结算' };
+        const player = battle.combatants.find((a) => a.id === 'player');
+        const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
+        if (!player || !ai || ai.creatureId == null)
+            return { ok: false, reason: 'AI 死亡结算的战斗者配对未解析' };
+        if (this.host.alive === false)
+            return { ok: false, reason: '玩家已死亡，阶段二十六仅支持玩家存活时的 AI 死亡' };
+        if (this.ai.creatures.length !== 1)
+            return { ok: false, reason: '地图存在其他 AI，阶段二十六仅支持单一 AI 死亡' };
+        const c = this.ai.creatures.find((v) => `ai:${v.id}` === ai.id);
+        if (!c || c.id !== ai.creatureId) return { ok: false, reason: '目标不是真实同格 AI 生物' };
+        if (this.currentHex.col !== battle.tile.x || this.currentHex.row !== battle.tile.y)
+            return { ok: false, reason: '战场地块与当前地块不一致' };
+        const data = this.host.data;
+        const playerConditions = [...this.host.conditions].filter(([, n]) => n > 0)
+            .map(([id]) => id).sort((a, b) => a - b);
+        const unknownPlayer = playerConditions.find((id) => !data.conditions.has(id));
+        if (unknownPlayer != null)
+            return { ok: false, reason: `玩家存在未定义条件 ${unknownPlayer}，不能结算 AI 死亡` };
+        const playerFatal = playerConditions.filter((id) => data.conditions.get(id)?.fatal);
+        if (playerFatal.length > 0)
+            return { ok: false, reason: `玩家处于致命状态(${playerFatal.join(',')})，不能结算 AI 死亡` };
+        if (!(this.host.vitals.blood > 0))
+            return { ok: false, reason: '玩家生命体征归零，不能结算 AI 死亡' };
+        const unknownAi = c.conditions.find((id) => !data.conditions.has(id));
+        if (unknownAi != null)
+            return { ok: false, reason: `AI 存在未定义条件 ${unknownAi}，不能结算 AI 死亡` };
+        const fatalConditions = c.conditions.filter((id) => data.conditions.get(id)?.fatal)
+            .sort((a, b) => a - b);
+        const blood = c.vitals.blood;
+        if (fatalConditions.length === 0 && blood > 0)
+            return { ok: false, reason: 'AI 尚未处于死亡状态（无致命条件且生命体征未归零），阶段二十六不推断死亡' };
+        const template = data.creatures.templates.get(c.templateId);
+        if (!template) return { ok: false, reason: `AI 模板 ${c.templateId} 未解析` };
+        const corpseId = template.corpseId;
+        const table = Number.isFinite(corpseId) && corpseId > 0 ? data.treasures.get(String(corpseId)) : undefined;
+        if (!table)
+            return { ok: false, reason: `AI 模板 ${c.templateId} 的尸体 treasure 表 ${corpseId} 不存在` };
+        if (!c.equipment || c.equipmentUnresolved || c.startingTreasureUnresolved)
+            return { ok: false, reason: 'AI 装备/初始 treasure 尚未实例化，不能结算死亡掉落' };
+        if (c.equipment.issues.length > 0)
+            return { ok: false, reason: `AI 装备存在未解决问题: ${c.equipment.issues[0].code}` };
+        const invErrors = validateAIInventoryPlain(c.equipment.inventory, data);
+        if (invErrors.length > 0)
+            return { ok: false, reason: `AI 装备库存结构不支持: ${invErrors[0]}` };
+        const plain = c.equipment.inventory;
+        const source = new Map(plain.items.map((s) => [s.uid, s]));
+        const slotMap = new Map(plain.slots.map(([slot, levels]) => [slot, levels]));
+        const rootUids: number[] = [];
+        const seen = new Set<number>();
+        for (const slot of [...AI_INV_CATEGORY_ORDER, ...AI_WOUND_SLOT_ORDER]) {
+            const levels = slotMap.get(slot) ?? [];
+            for (const level of levels) {
+                for (const uid of level) {
+                    if (seen.has(uid)) continue;
+                    seen.add(uid);
+                    rootUids.push(uid);
+                }
+            }
+        }
+        for (const uid of rootUids) {
+            const s = source.get(uid);
+            if (!s) return { ok: false, reason: `AI 装备槽位引用的物品 uid ${uid} 不存在` };
+            if (s.parentUid != null || s.componentOf != null)
+                return { ok: false, reason: `AI 槽位物品 uid ${uid} 不是顶层物品` };
+            const def = data.items.get(s.defId);
+            if (!def) return { ok: false, reason: `AI 物品 ${s.defId}(uid=${uid}) 定义缺失` };
+            if (def.group === 12 || s.defId === '93.4' || s.defId === '93.5')
+                return { ok: false, reason: `AI 携带未支持容器 ${s.defId}(uid=${uid})` };
+        }
+        const pendingBad = this.pendingEncounters.find((id) => id !== 236);
+        if (pendingBad != null)
+            return { ok: false, reason: `存在未实现遭遇 ${pendingBad}，阶段二十六不能结算 AI 死亡` };
+        const queueBad = this.combatEncounterQueue.find((id) => id !== 236);
+        if (queueBad != null)
+            return { ok: false, reason: `战斗遭遇队列包含未实现遭遇 ${queueBad}，阶段二十六不能结算 AI 死亡` };
+        const campUids = [...(this.host.inv.tileCamps.get(this.currentHex.index) ?? [])];
+        for (const campUid of campUids) {
+            if (!this.host.inv.items.has(campUid))
+                return { ok: false, reason: `营地容器 uid ${campUid} 不存在` };
+        }
+        const campContentsBefore = campUids.reduce((n, uid) =>
+            n + (this.host.inv.items.get(uid)?.contents.length ?? 0), 0);
+        return { ok: true, value: {
+            creatureId: c.id, templateId: c.templateId,
+            name: template.namePublic || template.namePrivate || `生物#${c.id}`,
+            corpseId, corpseGroups: table.groups.length,
+            corpseEntries: table.groups.reduce((n, group) => n + group.length, 0),
+            fatalConditions, blood, conditionsBefore: [...c.conditions],
+            aiRootUids: rootUids,
+            battleBefore: { combatants: battle.combatants.map((a) => a.id),
+                pairCount: battle.pairs.length, roundsResolved: battle.roundsResolved },
+            campContentsBefore, playerConditionsBefore: playerConditions,
+        } };
+    }
+
+    private applyAIDeathSettlement(value: AIDeathPreflightData,
+        draw: () => number): BattleAIDeathSettlement {
+        const data = this.host.data;
+        const inv = this.host.inv;
+        const battle = this.battle!;
+        const c = this.ai.creatures.find((v) => v.id === value.creatureId)!;
+        const steps: BattleAIDeathStep[] = [];
+        steps.push({
+            step: 'death-state', as3: 'src/Creature.as:761,2279; src/AICreature.as:1498', ok: true,
+            detail: '设置死亡状态 m_bAlive=false/m_bKillQueue=false/visible=false；端口通过死亡结算记录与移除体现。',
+            state: { creatureId: c.id, templateId: c.templateId, fatalConditions: value.fatalConditions,
+                blood: value.blood, conditionsBefore: value.conditionsBefore },
+        });
+        const battleBefore = { combatants: battle.combatants.map((a) => a.id),
+            pairCount: battle.pairs.length, roundsResolved: battle.roundsResolved };
+        const aiActorId = `ai:${c.id}`;
+        const aiIndex = battle.combatants.findIndex((a) => a.id === aiActorId);
+        if (aiIndex < 0) throw Error('AI 不在 Battle 战斗者列表');
+        battle.combatants.splice(aiIndex, 1);
+        const keptPairs = battle.pairs.filter((p) => p.us !== aiActorId && p.them !== aiActorId);
+        battle.pairs.splice(0, battle.pairs.length, ...keptPairs);
+        const creatureIndex = this.ai.creatures.findIndex((v) => v.id === c.id);
+        if (creatureIndex < 0) throw Error('AI 不在 CreatureWorld 列表');
+        this.ai.creatures.splice(creatureIndex, 1);
+        steps.push({
+            step: 'remove-ai', as3: 'src/Battle.as:77; src/Creature.as:761', ok: true,
+            detail: '从 Battle.RemoveCreature 移除并清理双向 CombatPair，再从 CreatureWorld 当前地块移除。',
+            state: { battleCombatants: battle.combatants.map((a) => a.id),
+                pairCount: battle.pairs.length, creatureCount: this.ai.creatures.length },
+        });
+        const rolls: number[] = [];
+        const roll = () => { const v = draw(); rolls.push(v); return v; };
+        const unsupported: string[] = [];
+        const unplacedBefore = inv.unplaced.length;
+        const loot = generateTreasureLoot(data, inv, value.corpseId, {
+            roll, inPlayState: true, onUnsupported: (message) => unsupported.push(message),
+        });
+        if (unsupported.length > 0)
+            throw Error(`尸体 treasure 生成包含未支持分支: ${unsupported.join('; ')}`);
+        if (inv.unplaced.length > unplacedBefore)
+            throw Error('尸体 treasure 生成产生未放置物品，无法完整掉落');
+        const generatedUids = [...loot.allTopUids];
+        const generated = generatedUids.map((uid) => {
+            const item = inv.items.get(uid);
+            if (!item) throw Error(`尸体 treasure 物品 uid ${uid} 丢失`);
+            return { uid, defId: item.defId, contents: item.contents.length };
+        });
+        steps.push({
+            step: 'generate-treasure', as3: 'src/AICreature.as:1502-1503; src/TreasureGroup.as:28', ok: true,
+            detail: 'DataHandler.GetTreasure(nCorpseID).GenerateTreasure() 生成尸体战利品，并准备 AI GetItems(true,true,false,true) 携带物。',
+            state: { corpseId: value.corpseId, generatedUids: generated.map((g) => g.uid), rolls: rolls.length },
+        });
+        const adopt = inv.adoptPlainItems(c.equipment!.inventory, (id) => data.items.get(id), value.aiRootUids);
+        if (!adopt.ok) throw Error(`AI 携带物品导入失败: ${adopt.reason}`);
+        const aiItems = adopt.adopted.map((uid) => {
+            const item = inv.items.get(uid)!;
+            return { uid, defId: item.defId, contents: item.contents.length, componentOf: item.componentOf };
+        });
+        const groundKey = `${this.currentHex.col},${this.currentHex.row}`;
+        const existingGround = inv.groundContainer(groundKey, false);
+        const groundBefore = existingGround?.contents.length ?? 0;
+        const ground = inv.groundContainer(groundKey, true);
+        if (!ground) throw Error('当前地块无法创建地面容器 93.4');
+        const campUids = [...(inv.tileCamps.get(this.currentHex.index) ?? [])];
+        const campBefore = campUids.reduce((n, uid) =>
+            n + (inv.items.get(uid)?.contents.length ?? 0), 0);
+        const drops: BattleAIDeathDrop[] = [];
+        const queue: { uid: number; source: 'corpse-treasure' | 'ai-item' }[] = [
+            ...generatedUids.map((uid) => ({ uid, source: 'corpse-treasure' as const })),
+            ...value.aiRootUids.map((uid) => ({ uid, source: 'ai-item' as const })),
+        ];
+        for (const entry of queue) {
+            const item = inv.items.get(entry.uid);
+            if (!item) throw Error(`掉落物品 uid ${entry.uid} 不存在`);
+            let placed: { containerUid: number; containerDefId: string; placedIn: 'ground' | 'camp';
+                x: number; y: number } | null = null;
+            const tryPlace = (containerUid: number, placedIn: 'ground' | 'camp'): boolean => {
+                const result = inv.moveToContainer(entry.uid, containerUid, { auto: true });
+                if (!result.ok) return false;
+                const moved = inv.items.get(entry.uid)!;
+                placed = { containerUid, containerDefId: inv.items.get(containerUid)?.defId ?? '',
+                    placedIn, x: moved.offsetX, y: moved.offsetY };
+                return true;
+            };
+            if (!tryPlace(ground.uid, 'ground')) {
+                for (const campUid of campUids) {
+                    if (!inv.items.has(campUid)) continue;
+                    if (tryPlace(campUid, 'camp')) break;
+                }
+            }
+            const finalPlaced = placed as { containerUid: number; containerDefId: string;
+                placedIn: 'ground' | 'camp'; x: number; y: number } | null;
+            if (!finalPlaced) throw Error(`AI 死亡掉落失败：地面与营地空间不足，无法放置 ${item.def.name}(${item.defId}, uid=${entry.uid})`);
+            drops.push({ uid: entry.uid, defId: item.defId, source: entry.source, ...finalPlaced });
+        }
+        const groundAfter = ground.contents.length;
+        const campAfter = campUids.reduce((n, uid) =>
+            n + (inv.items.get(uid)?.contents.length ?? 0), 0);
+        steps.push({
+            step: 'drop-items', as3: 'src/Creature.as:1937; src/AICreature.as:1505; src/GUIInventory.as:2031', ok: true,
+            detail: '按 GenerateTreasure.concat(GetItems) 顺序逐个 DropItem：先地面 GroundObject，再依次尝试每个 m_vCampItems。',
+            state: { dropCount: drops.length, groundBefore, groundAfter, campBefore, campAfter },
+        });
+        steps.push({
+            step: 'capacity', as3: 'src/GUIInventory.as:2031; src/AICreature.as:1505', ok: true,
+            detail: 'ground/camp 容量全部满足；任一物品无法放入时事务抛出并完整回滚，不保留半组掉落。',
+            state: { campCount: campUids.length, campItemsMax: this.currentHex.type.campItems ?? 0,
+                groundContainerUid: ground.uid },
+        });
+        const conditionsAfterDrops = [...this.host.conditions].filter(([, n]) => n > 0)
+            .map(([id]) => id).sort((a, b) => a - b);
+        const postCombatIds = [...data.conditions.values()]
+            .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
+        const playerActor = battle.combatants.find((a) => a.id === 'player') ?? null;
+        const removedPostCombat: number[] = [];
+        let condition376Added = false;
+        if (!this.hasCondition(376)) {
+            if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+            else this.rawAdd(376);
+            condition376Added = true;
+        }
+        for (const cid of postCombatIds) {
+            let guard = 0;
+            while (this.hasCondition(cid) && guard++ < 16) {
+                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                else this.rawRemove(cid);
+                removedPostCombat.push(cid);
+            }
+        }
+        this.recomputeStats();
+        if (playerActor) {
+            playerActor.exitBattle = 0;
+            playerActor.moveId = null;
+            playerActor.targetId = null;
+            playerActor.moveLastId = null;
+            playerActor.targetLastId = null;
+        }
+        battle.combatants.splice(0);
+        battle.pairs.splice(0);
+        this.battle = null;
+        if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
+        this.battleEntry = null;
+        const playerConditionsAfter = [...this.host.conditions].filter(([, n]) => n > 0)
+            .map(([id]) => id).sort((a, b) => a - b);
+        steps.push({
+            step: 'cleanup-battle', as3: 'src/Battle.as:200,322; src/Creature.as:1628', ok: true,
+            detail: 'ProcessRemoveQueue/CloseBattle：剩余玩家 ExitBattle=0、添加 376、移除 bRemovePostCombat 条件，清空战场与战斗阻断。',
+            state: { playerConditions: playerConditionsAfter, removedPostCombat },
+        });
+        const settlement: BattleAIDeathSettlement = {
+            creatureId: c.id, templateId: c.templateId, name: value.name, corpseId: value.corpseId,
+            deathState: { alive: false, removedFromBattle: true, removedFromMap: true,
+                fatalConditions: value.fatalConditions, blood: value.blood,
+                conditionsBefore: value.conditionsBefore },
+            steps, battleBefore, battleAfter: { closed: true, combatants: [], pairCount: 0 },
+            corpseTreasure: { tableId: value.corpseId, groups: value.corpseGroups,
+                entries: value.corpseEntries, generatedUids, generated },
+            aiItems: { rootUids: [...value.aiRootUids], items: aiItems },
+            drops,
+            capacity: { groundContainerUid: ground.uid, groundBefore, groundAfter,
+                campCount: campUids.length, campItemsMax: this.currentHex.type.campItems ?? 0,
+                campBefore, campAfter, campContentsBefore: value.campContentsBefore, campContentsAfter: campAfter },
+            postCombat: { conditionsAfterDrops, condition376Added, removedPostCombat,
+                removed506: false, playerConditionsAfter },
+            messages: [{ text: `${value.name} 死亡。`, color: COLORS.bad }],
+            rolls: [...rolls], draws: rolls.length, rngCursor: rolls.length,
+        };
+        steps.push({
+            step: 'update-world', as3: 'src/AICreature.as:1498; src/Creature.as:761; src/PlayState.as:1366', ok: true,
+            detail: '世界状态更新：AI 已从 CreatureWorld/Battle 移除，掉落进入地面/营地，玩家存活且战斗关闭。',
+            state: { creatureCount: this.ai.creatures.length, battlePresent: this.battle !== null,
+                dropCount: drops.length, playerAlive: this.host.alive !== false },
+        });
+        this.battleLastAIDeath = settlement;
+        return settlement;
+    }
+
+    runCombatTransactionAIDeath(rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean } = {}): {
+            record: CombatTransactionRecord; settlement: BattleAIDeathSettlement | null; rngCursor: number;
+        } {
+        type AIDeathValue = { pre: AIDeathPreflightData | null; settlement: BattleAIDeathSettlement | null };
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const coreBefore = this.combatCoreFingerprint();
+        const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
+        const txLogBefore = this.combatTransactions.length;
+        const dateBefore = JSON.stringify(this.host.date);
+        const turnsBefore = this.turns;
+        const movesLeftBefore = this.movesLeft;
+        const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const playerVitalsBefore = JSON.stringify({ blood: this.host.vitals.blood,
+            immune: this.host.vitals.immune, pain: this.host.vitals.pain,
+            coreTemp: this.host.vitals.coreTemp });
+        let settlementForDetail: BattleAIDeathSettlement | null = null;
+        const result = runCombatTransaction<AIDeathValue>({
+            kind: 'battle-ai-death', action: 'ai-death', rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const pre = this.aiDeathPreflight();
+                if (!pre.ok) return pre;
+                return { ok: true, value: { pre: pre.value, settlement: null } };
+            },
+            apply: (value, txRng) => {
+                if (!value.pre) throw Error('AI 死亡预检数据缺失');
+                const settlement = this.applyAIDeathSettlement(value.pre, txRng);
+                value.settlement = settlement;
+                settlementForDetail = settlement;
+                if (options.fault === 'apply-throw') throw Error('AI 死亡结算 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return 'AI 死亡结算校验失败';
+                const settlement = value.settlement;
+                if (!settlement) return 'AI 死亡未生成结算结果';
+                if (JSON.stringify(this.battleLastAIDeath) !== JSON.stringify(settlement))
+                    return 'battleLastAIDeath 未写入';
+                if (this.battle !== null) return 'AI 死亡后战场未关闭';
+                if (this.battleEntry !== null) return 'AI 死亡后 battleEntry 未清除';
+                if (this.ai.creatures.some((c) => c.id === settlement.creatureId))
+                    return 'AI 死亡后仍在地图 CreatureWorld';
+                if (settlement.deathState.alive !== false || !settlement.deathState.removedFromBattle ||
+                    !settlement.deathState.removedFromMap) return 'AI 死亡状态标记不完整';
+                const stepIds = settlement.steps.map((step) => step.step).join(',');
+                if (stepIds !== 'death-state,remove-ai,generate-treasure,drop-items,capacity,cleanup-battle,update-world')
+                    return 'AI 死亡步骤顺序不符合 AS3';
+                if (this.host.alive === false) return 'AI 死亡结算修改了玩家存活状态';
+                if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore)
+                    return 'AI 死亡结算修改了玩家伤口';
+                if (JSON.stringify({ blood: this.host.vitals.blood, immune: this.host.vitals.immune,
+                    pain: this.host.vitals.pain, coreTemp: this.host.vitals.coreTemp }) !== playerVitalsBefore)
+                    return 'AI 死亡结算修改了玩家生命体征';
+                if (JSON.stringify(this.host.date) !== dateBefore) return 'AI 死亡结算推进了日期';
+                if (this.turns !== turnsBefore || this.movesLeft !== movesLeftBefore)
+                    return 'AI 死亡结算推进了回合/AP';
+                if (this.combatTransactions.length !== txLogBefore)
+                    return 'AI 死亡结算产生重复事务记录';
+                if (settlement.draws !== settlement.rolls.length ||
+                    settlement.draws !== (rng.snapshot ? rng.snapshot() : 0))
+                    return 'AI 死亡抽签游标不一致';
+                if (settlement.corpseTreasure.generatedUids.length !==
+                    settlement.corpseTreasure.generated.length)
+                    return '尸体 treasure 生成记录不一致';
+                const dropByUid = new Map(settlement.drops.map((d) => [d.uid, d]));
+                for (const uid of settlement.corpseTreasure.generatedUids)
+                    if (!dropByUid.has(uid)) return `尸体 treasure uid ${uid} 未掉落`;
+                for (const uid of settlement.aiItems.rootUids)
+                    if (!dropByUid.has(uid)) return `AI 物品 uid ${uid} 未掉落`;
+                for (const drop of settlement.drops) {
+                    const item = this.host.inv.items.get(drop.uid);
+                    if (!item) return `掉落物 uid ${drop.uid} 丢失`;
+                    const container = this.host.inv.items.get(drop.containerUid);
+                    if (!container || !container.contents.includes(drop.uid))
+                        return `掉落物 uid ${drop.uid} 未进入容器 ${drop.containerUid}`;
+                    if (drop.placedIn === 'ground' && drop.containerDefId !== '93.4')
+                        return '地面掉落容器不是 93.4';
+                    if (drop.placedIn === 'camp' && !container.camp)
+                        return '营地掉落容器不是营地实例';
+                }
+                if (!this.hasCondition(376)) return 'AI 死亡后玩家缺少条件 376';
+                for (const cid of settlement.postCombat.removedPostCombat) {
+                    if (this.hasCondition(cid)) return `AI 死亡后玩家仍保留战后移除条件 ${cid}`;
+                }
+                const expectedConditions = [...new Set([...settlement.postCombat.conditionsAfterDrops, 376])]
+                    .filter((id) => !settlement.postCombat.removedPostCombat.includes(id))
+                    .sort((a, b) => a - b);
+                const actualConditions = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).sort((a, b) => a - b);
+                if (JSON.stringify(actualConditions) !== JSON.stringify(expectedConditions))
+                    return `AI 死亡后玩家条件与预期不一致: 实际 ${JSON.stringify(actualConditions)} 预期 ${JSON.stringify(expectedConditions)}`;
+                if (JSON.stringify(actualConditions) !== JSON.stringify(settlement.postCombat.playerConditionsAfter))
+                    return 'AI 死亡后玩家条件快照不一致';
+                if (actualConditions.some((id) => this.host.data.conditions.get(id)?.fatal))
+                    return 'AI 死亡结算后玩家出现致命条件';
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            },
+            detail: (value) => ({
+                settlement: value?.settlement ?? null,
+                battleClosed: this.battle === null,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+            }),
+            commitReason: '提交阶段二十六单一 AI 死亡最小闭环：按 AS3 顺序设置死亡状态→从 Battle/CreatureWorld 移除→生成 nCorpseID 尸体 treasure→DropItem 放置地面/营地→容量检查→清理玩家 376/战后条件并关闭战场→更新世界；任一步失败完整回滚',
+        });
+        if (!options.suppressRecord) this.recordCombatTransaction(result.record);
+        if (result.record.status === 'committed' && result.value?.settlement) {
+            for (const msg of result.value.settlement.messages)
+                this.emit(msg.text, msg.color ?? COLORS.default);
+        }
+        return {
+            record: result.record,
+            settlement: result.record.status === 'committed' ? result.value?.settlement ?? null : null,
+            rngCursor: result.rngCursor,
+        };
     }
 
     runCombatTransactionDeathAudit(fault?: 'validate-fail'): {

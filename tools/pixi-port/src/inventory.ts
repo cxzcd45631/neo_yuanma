@@ -778,6 +778,72 @@ export class InventorySystem {
         return null;
     }
 
+    // Import selected root items (plus their container contents/components) from a
+    // private AI PlainInventoryState into this world inventory for death drops.
+    // Root items become loose top-level instances ready for DropItem placement.
+    adoptPlainItems(snap: PlainInventoryState, resolveDef: (id: string) => ItemDef | undefined,
+        rootUids: number[]): { ok: true; adopted: number[] } | { ok: false; reason: string } {
+        const source = new Map(snap.items.map((s) => [s.uid, s]));
+        const included = new Set<number>();
+        const visit = (uid: number): string | null => {
+            if (included.has(uid)) return null;
+            const s = source.get(uid);
+            if (!s) return `AI 物品 uid ${uid} 不存在`;
+            const def = resolveDef(s.defId);
+            if (!def) return `AI 物品 ${s.defId}(uid=${uid}) 定义缺失`;
+            if (s.unplaced) return `AI 物品 ${s.defId}(uid=${uid}) 处于未放置状态`;
+            if (this.items.has(uid)) return `玩家库存已存在 uid ${uid}，无法导入 AI 物品`;
+            included.add(uid);
+            for (const child of s.contents) {
+                const error = visit(child);
+                if (error) return error;
+            }
+            for (const comp of s.components) {
+                const error = visit(comp);
+                if (error) return error;
+            }
+            return null;
+        };
+        for (const uid of rootUids) {
+            const error = visit(uid);
+            if (error) return { ok: false, reason: error };
+        }
+        const rootSet = new Set(rootUids);
+        for (const uid of included) {
+            const s = source.get(uid)!;
+            if (s.parentUid != null && !included.has(s.parentUid))
+                return { ok: false, reason: `AI 物品 uid ${uid} 的父容器 ${s.parentUid} 不在掉落集合` };
+            if (s.componentOf != null && !included.has(s.componentOf))
+                return { ok: false, reason: `AI 部件 uid ${uid} 所属物品 ${s.componentOf} 不在掉落集合` };
+            if (!rootSet.has(uid) && s.slotIndex != null)
+                return { ok: false, reason: `AI 内容物 uid ${uid} 仍绑定槽位 ${s.slotIndex}` };
+            if (rootSet.has(uid) && (s.parentUid != null || s.componentOf != null))
+                return { ok: false, reason: `AI 顶层物品 uid ${uid} 仍属于父容器/部件` };
+        }
+        for (const uid of included) {
+            const s = source.get(uid)!;
+            const def = resolveDef(s.defId)!;
+            const isRoot = rootSet.has(uid);
+            this.items.set(uid, {
+                uid: s.uid, defId: s.defId, def, durability: s.durability, desc: s.desc,
+                identified: s.identified, contents: [...s.contents], parentUid: s.parentUid,
+                offsetX: isRoot ? 0 : s.offsetX, offsetY: isRoot ? 0 : s.offsetY,
+                slotIndex: isRoot ? null : s.slotIndex, slotDepth: isRoot ? 0 : s.slotDepth,
+                rotations: s.rotations, equipped: isRoot ? false : s.equipped,
+                unplaced: false, components: [...s.components], componentOf: s.componentOf,
+                ...(s.hintRecipeId !== undefined ? { hintRecipeId: s.hintRecipeId } : {}),
+                ...(s.camp ? { camp: InventorySystem.cloneCamp(s.camp) } : {}),
+                ...(s.lastDegradeMs !== undefined ? { lastDegradeMs: s.lastDegradeMs } : {}),
+            });
+        }
+        if (included.size > 0) {
+            const minUid = Math.min(...included);
+            const maxUid = Math.max(...included);
+            if (this.nextUid > minUid) this.nextUid = Math.max(this.nextUid, maxUid + 1);
+        }
+        return { ok: true, adopted: [...included] };
+    }
+
     // ---- slot equipment condition helpers ----
     private applyEquipConditions(item: ItemInstance, slotIndex: number, add: boolean): void {
         for (const entry of item.def.equipConditions) {
