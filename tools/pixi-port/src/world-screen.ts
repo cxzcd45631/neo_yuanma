@@ -1609,6 +1609,7 @@ export class WorldMapScreen {
             battleLastExchange: w.battleLastExchange ? JSON.parse(JSON.stringify(w.battleLastExchange)) : null,
             battleLastAIAttack: w.battleLastAIAttack ? JSON.parse(JSON.stringify(w.battleLastAIAttack)) : null,
             battleLastMovement: w.battleLastMovement ? JSON.parse(JSON.stringify(w.battleLastMovement)) : null,
+            battleLastExit: w.battleLastExit ? JSON.parse(JSON.stringify(w.battleLastExit)) : null,
             pendingEncounters: [...w.pendingEncounters],
             creatures: w.ai.creatures.map((c) => ({ ...c, home: { ...c.home }, conditions: [...c.conditions],
                 factionRep: Object.fromEntries(c.factionRep), waypoints: c.waypoints.map((p) => ({ ...p })),

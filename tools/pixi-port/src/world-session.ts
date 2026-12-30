@@ -85,7 +85,7 @@ export type CombatWorldSnapshot = {
     autoTurnsAdvanced: number; sleepQualityOverride: number | null;
     sleepQualityManual: { value: number; baseSum: number } | null;
     weather: WeatherState | null; timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
-    conditions: [number, number][]; vitals: WorldHost['vitals'];
+    conditions: [number, number][]; conditionStartMs: [number, number][]; vitals: WorldHost['vitals'];
     vitalsBase: { blood: number; immune: number; pain: number } | undefined;
     alive: boolean; morale: number; money: number; revealedHexes: string[]; mapLabels: [string, string][];
     teleportTrail: { x: number; y: number }[];
@@ -99,6 +99,7 @@ export type CombatWorldSnapshot = {
     battleLastExchange: WorldSession['battleLastExchange'];
     battleLastAIAttack: WorldSession['battleLastAIAttack'];
     battleLastMovement: WorldSession['battleLastMovement'];
+    battleLastExit: WorldSession['battleLastExit'];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
@@ -236,6 +237,31 @@ export type BattleLastMovement = {
     unsupported: string[];
 };
 
+export type BattleExitConditionEffect = {
+    id: number; applied: boolean; effect: string; added: number[]; removed: number[];
+};
+
+export type BattleExitAction = {
+    actorId: string; exitBattleValue: number; removed: boolean;
+    condition376Added: boolean; removedPostCombat: number[]; removed506: boolean; teleported: boolean;
+};
+
+export type BattleLastExit = {
+    actorId: string; targetId: string; moveId: string; success: boolean; branch: string;
+    chanceType: [number, number, number]; chance: number | null;
+    checkRolls: number[]; rolls: number[]; draws: number;
+    usConditionsApplied: BattleExitConditionEffect[];
+    themConditionsApplied: BattleExitConditionEffect[];
+    pairConditionsDeferred: [number, number, number][];
+    exitTriggered: boolean; exitReason: string;
+    combatantsBefore: string[]; combatantsAfter: string[];
+    exitActions: BattleExitAction[];
+    battleClosed: boolean;
+    conditionsAfter: { player: number[]; ai: number[] };
+    messages: { text: string; color?: number }[];
+    unsupported: string[];
+};
+
 export class WorldSession {
     readonly grid: WorldGrid;
     stats: { stats: PlayerStats; ignoredFields: string[] };
@@ -283,6 +309,7 @@ export class WorldSession {
     battleLastExchange: BattleLastExchange | null = null;
     battleLastAIAttack: BattleLastAIAttack | null = null;
     battleLastMovement: BattleLastMovement | null = null;
+    battleLastExit: BattleLastExit | null = null;
     combatTransactions: CombatTransactionRecord[] = [];
     private attackModeKey: string | null = null;
     private knownAttackModeKeys: string[] = [];
@@ -639,6 +666,7 @@ export class WorldSession {
             weather: clone(this.weather), timeOfDay: this.timeOfDay, sheetIndex: this.sheetIndex,
             prevTimeOfDay: this.prevTimeOfDay,
             conditions: [...this.host.conditions.entries()],
+            conditionStartMs: this.host.conditionStartMs ? [...this.host.conditionStartMs.entries()] : [],
             vitals: { ...this.host.vitals },
             vitalsBase: this.host.vitalsBase ? { ...this.host.vitalsBase } : undefined,
             alive: this.host.alive !== false, morale: this.host.morale ?? 0, money: this.host.money,
@@ -654,6 +682,7 @@ export class WorldSession {
             battleLastExchange: clone(this.battleLastExchange),
             battleLastAIAttack: clone(this.battleLastAIAttack),
             battleLastMovement: clone(this.battleLastMovement),
+            battleLastExit: clone(this.battleLastExit),
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
             remainingTriggers: [...this.remainingTriggers],
             consumedTriggers: [...this.host.consumedTriggers],
@@ -673,6 +702,10 @@ export class WorldSession {
         this.host.wounds.restoreState(snap.wounds);
         this.host.conditions.clear();
         for (const [id, count] of snap.conditions) this.host.conditions.set(id, count);
+        if (this.host.conditionStartMs) {
+            this.host.conditionStartMs.clear();
+            for (const [id, start] of snap.conditionStartMs) this.host.conditionStartMs.set(id, start);
+        }
         Object.assign(this.host.date, snap.date);
         Object.assign(this.host.vitals, snap.vitals);
         if (this.host.vitalsBase && snap.vitalsBase) Object.assign(this.host.vitalsBase, snap.vitalsBase);
@@ -701,6 +734,7 @@ export class WorldSession {
         this.battleLastExchange = clone(snap.battleLastExchange);
         this.battleLastAIAttack = clone(snap.battleLastAIAttack);
         this.battleLastMovement = clone(snap.battleLastMovement);
+        this.battleLastExit = clone(snap.battleLastExit);
         this.blocked = clone(snap.blocked);
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
@@ -771,6 +805,8 @@ export class WorldSession {
                     return { ok: false, reason: '同格生物模板未解析，不能创建战斗事务' };
                 if (!this.battle && occupants.length > 1)
                     return { ok: false, reason: '同格存在多个真实 AI；当前战斗模型仅支持单个 AI 对手，禁止推断多人战斗顺序' };
+                if (this.hasCondition(500) || occupants.some((c) => c.conditions.includes(500)))
+                    return { ok: false, reason: '条件 500 退出战斗期间不能重新创建战场' };
                 return { ok: true, value: { existing: this.battle, occupants: occupants.length } };
             },
             apply: (value, txRng) => {
@@ -1442,6 +1478,370 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         return { record: result.record, movement: result.value?.movement ?? null };
+    }
+
+    runCombatTransactionBattleExit(actor: 'player' | number, moveId: string, rolls: number[] = [],
+        options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        record: CombatTransactionRecord; exit: BattleLastExit | null;
+    } {
+        type ExitValue = {
+            actorId: string; targetId: string; creatureId: number | null;
+            move: BattleMoveDef; pair: BattleState['pairs'][number];
+            us: BattleActor; them: BattleActor;
+            exit: BattleLastExit | null;
+            messages: { text: string; color?: number }[]; unsupported: string[];
+        };
+        const rng = makeArrayRng(rolls);
+        const snapshot = this.captureCombatWorldSnapshot();
+        const messagesBefore = this.messages.length;
+        const coreBefore = this.combatCoreFingerprint();
+        const inventoryBefore = JSON.stringify(this.host.inv.snapshot());
+        const woundsBefore = JSON.stringify(this.host.wounds.snapshot());
+        const aiBefore = JSON.stringify(this.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row,
+            wounds: c.wounds, vitals: c.vitals })));
+        const result = runCombatTransaction<ExitValue>({
+            kind: 'battle-exit', action: `${actor}:${moveId}`, rng,
+            capture: () => this.combatCoreFingerprint(),
+            allowStateChange: true,
+            preflight: () => {
+                const battle = this.battle;
+                if (!battle) return { ok: false, reason: '战场尚未创建，不能执行非致死战斗退出' };
+                const data = this.host.data;
+                const move = data.battleMoves.find((m) => m.id === moveId);
+                if (!move) return { ok: false, reason: '战斗行动 XML 未定义' };
+                if (moveId !== '90.104' && moveId !== '90.7')
+                    return { ok: false, reason: `阶段十三仅结算停战/交谈退出行动 90.104/90.7，行动 ${moveId} 未启用` };
+                if (move.groups.length === 0 || !move.groups.every((g) => g === 'passive'))
+                    return { ok: false, reason: '阶段十三仅结算被动交谈/停战行动（bPassive）' };
+                if (battle.combatants.length !== 2)
+                    return { ok: false, reason: '阶段十三仅支持单一对手的非致死退出' };
+                const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
+                const pair = battle.pairs.find((p) => p.us === actorId);
+                const us = battle.combatants.find((a) => a.id === actorId);
+                const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
+                if (!pair || !us || !them)
+                    return { ok: false, reason: '退出行动者与目标配对不存在' };
+                const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === pair.us);
+                if (!inverse) return { ok: false, reason: '退出配对缺少反向 CombatPair' };
+                if (pair.usSpotted == null || pair.themSpotted == null)
+                    return { ok: false, reason: 'CombatPair 视野标志未解析' };
+                if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，不能执行非致死退出' };
+                if (this.asleep) return { ok: false, reason: '玩家睡眠中不能执行非致死退出' };
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return { ok: false, reason: `玩家已处于致命状态(${playerFatal.join(',')})，不能执行非致死退出` };
+                if (!(this.host.vitals.blood > 0))
+                    return { ok: false, reason: '玩家生命体征异常，不能执行非致死退出' };
+                const aiId = actorId === 'player' ? pair.them : actorId;
+                const c = this.ai.creatures.find((v) => `ai:${v.id}` === aiId);
+                if (!c) return { ok: false, reason: '退出目标不是真实同格 AI 生物' };
+                if (c.asleep) return { ok: false, reason: 'AI 睡眠中不能执行非致死退出' };
+                const aiFatal = c.conditions.filter((id) => data.conditions.get(id)?.fatal);
+                if (aiFatal.length > 0)
+                    return { ok: false, reason: `AI 已处于致命状态(${aiFatal.join(',')})，不能执行非致死退出` };
+                if (!(c.vitals.blood > 0)) return { ok: false, reason: 'AI 生命体征异常，不能执行非致死退出' };
+                if (move.chanceType[1] !== 0)
+                    return { ok: false, reason: `阶段十三退出行动仅结算总是成功判定(${move.chanceType[1]})` };
+                const failVectors = [...move.consequences.vUsFailConditions,
+                    ...move.consequences.vThemFailConditions, ...move.consequences.vPairFailConditions];
+                if (failVectors.length > 0)
+                    return { ok: false, reason: '阶段十三退出行动不结算失败条件数组' };
+                const allVectors = [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
+                    ...move.consequences.vPairConditions];
+                for (const vec of allVectors) {
+                    if (!data.conditions.has(Math.abs(vec[0])))
+                        return { ok: false, reason: `行动引用的条件 ${Math.abs(vec[0])} 未定义` };
+                }
+                const usAllowed = new Set([137, 155, 499, 500]);
+                const themAllowed = new Set([499, 500]);
+                for (const vec of move.consequences.vUsConditions) {
+                    if (vec[1] !== 0 || !usAllowed.has(Math.abs(vec[0])))
+                        return { ok: false, reason: `阶段十三退出行动的自身条件 ${vec[0]}(${vec[1]}) 尚未结算` };
+                }
+                for (const vec of move.consequences.vThemConditions) {
+                    if (vec[1] !== 0 || !themAllowed.has(Math.abs(vec[0])))
+                        return { ok: false, reason: `阶段十三退出行动的对方条件 ${vec[0]}(${vec[1]}) 尚未结算` };
+                }
+                for (const vec of move.consequences.vPairConditions) {
+                    if (vec[0] !== 496 || vec[1] !== 0)
+                        return { ok: false, reason: `阶段十三退出行动的配对条件 ${vec[0]}(${vec[1]}) 尚未结算` };
+                }
+                const projected = (current: number[], vecs: [number, number, number][]): Set<number> => {
+                    const set = new Set(current);
+                    for (const vec of vecs) {
+                        if (vec[0] > 0) set.add(vec[0]);
+                        else if (vec[0] < 0) set.delete(-vec[0]);
+                    }
+                    return set;
+                };
+                const playerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                const aiConds = [...c.conditions];
+                const actorAfter = projected(actorId === 'player' ? playerConds : aiConds, move.consequences.vUsConditions);
+                const targetAfter = projected(actorId === 'player' ? aiConds : playerConds, move.consequences.vThemConditions);
+                if (!actorAfter.has(500) || !targetAfter.has(500))
+                    return { ok: false, reason: '阶段十三仅结算双方获得条件 500 的非致死退出行动' };
+                const syncClone = (source: BattleActor, clone: BattleActor): string | null => {
+                    if (clone.id === 'player') {
+                        this.syncBattlePlayerActor(clone);
+                        return null;
+                    }
+                    const cc = this.ai.creatures.find((v) => `ai:${v.id}` === clone.id);
+                    if (!cc) return 'AI 演员不存在';
+                    this.syncBattleActorFromCreature(clone, cc);
+                    return null;
+                };
+                const usClone: BattleActor = { ...us, conditions: [...us.conditions] };
+                const themClone: BattleActor = { ...them, conditions: [...them.conditions] };
+                const usErr = syncClone(us, usClone);
+                if (usErr) return { ok: false, reason: usErr };
+                const themErr = syncClone(them, themClone);
+                if (themErr) return { ok: false, reason: themErr };
+                const pairClone = { ...pair };
+                const availabilityBattle: BattleState = {
+                    ...battle,
+                    combatants: battle.combatants.map((a) => a.id === usClone.id ? usClone :
+                        a.id === themClone.id ? themClone : a),
+                    pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
+                };
+                const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
+                if (availability.status !== 'available')
+                    return { ok: false, reason: `退出行动不可用: ${availability.reason}`,
+                        detail: { availability } };
+                return { ok: true, value: {
+                    actorId, targetId: pair.them, creatureId: typeof actor === 'number' ? actor : null,
+                    move, pair, us, them, exit: null, messages: [], unsupported: [],
+                } };
+            },
+            apply: (value, txRng) => {
+                const battle = this.battle!;
+                const data = this.host.data;
+                const move = value.move;
+                const nowMs = this.host.gameNowMs?.() ?? 0;
+                const allRolls: number[] = [];
+                const draw = () => { const v = txRng(); allRolls.push(v); return v; };
+                const syncActor = (id: string): void => {
+                    const actor = battle.combatants.find((a) => a.id === id);
+                    if (!actor) return;
+                    if (id === 'player') this.syncBattlePlayerActor(actor);
+                    else {
+                        const cc = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                        if (cc) this.syncBattleActorFromCreature(actor, cc);
+                    }
+                };
+                syncActor(value.actorId);
+                syncActor(value.targetId);
+                const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
+                const outcome = evaluateBattleMoveSuccess({
+                    move, pair: value.pair, us: value.us, them: value.them, battle, tileLight,
+                    precip: this.weather?.bPrecip ?? false, rng: draw,
+                });
+                if (!outcome.supported) throw Error(outcome.reason);
+                if (!outcome.success) throw Error('非致死退出主判定失败');
+                const combatantsBefore = battle.combatants.map((a) => a.id);
+                const usApplied: BattleExitConditionEffect[] = [];
+                const themApplied: BattleExitConditionEffect[] = [];
+                const applyPlayerVec = (vec: [number, number, number]): BattleExitConditionEffect => {
+                    const raw = vec[0];
+                    const id = Math.abs(raw);
+                    if (raw > 0) {
+                        if (id === 155) {
+                            if (this.host.worldAddCondition) this.host.worldAddCondition(98);
+                            else this.rawAdd(98);
+                            this.recomputeStats();
+                            return { id, applied: true, effect: 'just-moved', added: [98], removed: [] };
+                        }
+                        if (this.host.worldAddCondition) this.host.worldAddCondition(id);
+                        else this.rawAdd(id);
+                        this.recomputeStats();
+                        return { id, applied: true, effect: 'add', added: [id], removed: [] };
+                    }
+                    const present = this.hasCondition(id);
+                    if (present) {
+                        if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id);
+                        else this.rawRemove(id);
+                        this.recomputeStats();
+                    }
+                    return { id, applied: true, effect: present ? 'remove' : 'remove-noop',
+                        added: [], removed: present ? [id] : [] };
+                };
+                const applyAiVec = (c: MapCreature, vec: [number, number, number]): BattleExitConditionEffect => {
+                    const raw = vec[0];
+                    const id = Math.abs(raw);
+                    const addOne = (cid: number): void => {
+                        if (!c.conditions.includes(cid)) {
+                            c.conditions.push(cid);
+                            const def = data.conditions.get(cid);
+                            if (def && def.duration > 0) c.conditionStartMs[cid] = nowMs;
+                        }
+                    };
+                    if (raw > 0) {
+                        if (id === 155) {
+                            addOne(98);
+                            return { id, applied: true, effect: 'just-moved', added: [98], removed: [] };
+                        }
+                        addOne(id);
+                        return { id, applied: true, effect: 'add', added: [id], removed: [] };
+                    }
+                    const removed: number[] = [];
+                    while (c.conditions.includes(id)) {
+                        c.conditions.splice(c.conditions.indexOf(id), 1);
+                        delete c.conditionStartMs[id];
+                        removed.push(id);
+                    }
+                    return { id, applied: true, effect: removed.length ? 'remove' : 'remove-noop',
+                        added: [], removed };
+                };
+                const actorCreature = value.actorId === 'player' ? null :
+                    this.ai.creatures.find((v) => `ai:${v.id}` === value.actorId)!;
+                const targetCreature = value.targetId === 'player' ? null :
+                    this.ai.creatures.find((v) => `ai:${v.id}` === value.targetId)!;
+                for (const vec of move.consequences.vUsConditions) {
+                    usApplied.push(value.actorId === 'player' ? applyPlayerVec(vec) : applyAiVec(actorCreature!, vec));
+                }
+                for (const vec of move.consequences.vThemConditions) {
+                    themApplied.push(value.targetId === 'player' ? applyPlayerVec(vec) : applyAiVec(targetCreature!, vec));
+                }
+                const hasCondition = (id: string, cid: number): boolean => id === 'player' ?
+                    this.hasCondition(cid) : (this.ai.creatures.find((v) => `ai:${v.id}` === id)?.conditions.includes(cid) ?? false);
+                if (!battle.combatants.every((a) => hasCondition(a.id, 500)))
+                    throw Error('条件 500 未覆盖所有活跃战斗者，非致死退出未触发');
+                const postCombatIds = [...data.conditions.values()]
+                    .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
+                const exitActions: BattleExitAction[] = [];
+                for (const id of combatantsBefore) {
+                    const removedPostCombat: number[] = [];
+                    let removed506 = false;
+                    if (id === 'player') {
+                        if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+                        else this.rawAdd(376);
+                        for (const cid of postCombatIds) {
+                            let guard = 0;
+                            while (this.hasCondition(cid) && guard++ < 16) {
+                                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                                else this.rawRemove(cid);
+                            }
+                            if (guard > 0) removedPostCombat.push(cid);
+                        }
+                        this.recomputeStats();
+                    } else {
+                        const c = this.ai.creatures.find((v) => `ai:${v.id}` === id)!;
+                        if (!c.conditions.includes(376)) {
+                            c.conditions.push(376);
+                            c.conditionStartMs[376] = nowMs;
+                        }
+                        for (const cid of postCombatIds) {
+                            if (c.conditions.includes(cid)) {
+                                while (c.conditions.includes(cid)) c.conditions.splice(c.conditions.indexOf(cid), 1);
+                                delete c.conditionStartMs[cid];
+                                removedPostCombat.push(cid);
+                            }
+                        }
+                        if (c.conditions.includes(506)) {
+                            while (c.conditions.includes(506)) c.conditions.splice(c.conditions.indexOf(506), 1);
+                            delete c.conditionStartMs[506];
+                            removed506 = true;
+                        }
+                    }
+                    const actor = battle.combatants.find((a) => a.id === id);
+                    if (actor) {
+                        actor.exitBattle = 0;
+                        actor.moveId = null;
+                        actor.targetId = null;
+                        actor.moveLastId = null;
+                        actor.targetLastId = null;
+                    }
+                    exitActions.push({ actorId: id, exitBattleValue: 0, removed: true,
+                        condition376Added: true, removedPostCombat, removed506, teleported: false });
+                }
+                battle.combatants.splice(0, battle.combatants.length);
+                battle.pairs.splice(0, battle.pairs.length);
+                this.battle = null;
+                if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
+                this.battleEntry = null;
+                const aiNow = targetCreature ?? actorCreature;
+                const exit: BattleLastExit = {
+                    actorId: value.actorId, targetId: value.targetId, moveId,
+                    success: outcome.success, branch: outcome.branch,
+                    chanceType: [...outcome.chanceType] as [number, number, number],
+                    chance: outcome.chance, checkRolls: [...outcome.rolls], rolls: allRolls,
+                    draws: allRolls.length,
+                    usConditionsApplied: usApplied, themConditionsApplied: themApplied,
+                    pairConditionsDeferred: move.consequences.vPairConditions.map((v) => [...v] as [number, number, number]),
+                    exitTriggered: true, exitReason: 'all-condition-500',
+                    combatantsBefore, combatantsAfter: [], exitActions, battleClosed: true,
+                    conditionsAfter: {
+                        player: [...this.host.conditions].filter(([, n]) => n > 0).map(([cid]) => cid),
+                        ai: aiNow ? [...aiNow.conditions] : [],
+                    },
+                    messages: [], unsupported: [],
+                };
+                exit.messages = this.messages.slice(messagesBefore).map((m) => ({ text: m.text, color: m.color }));
+                value.exit = exit;
+                this.battleLastExit = exit;
+                if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
+            },
+            validate: (value) => {
+                if (options.fault === 'validate-fail') return '审计校验失败';
+                if (!value.exit) return '未记录非致死退出结果';
+                const exit = value.exit;
+                if (this.battleLastExit !== exit) return 'battleLastExit 未写入';
+                if (this.battle !== null) return '非致死退出后战场未关闭';
+                if (this.blocked && this.blocked.kind === 'combat') return '非致死退出后战斗阻断未清除';
+                if (this.battleEntry !== null) return '非致死退出后 battleEntry 未清除';
+                if (this.host.alive === false) return '玩家在非致死退出中死亡';
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0) return `玩家出现致命状态(${playerFatal.join(',')})`;
+                if (!this.hasCondition(376)) return '玩家未获得退出战斗条件 376';
+                if (!this.hasCondition(500)) return '玩家缺少退出战斗条件 500';
+                for (const c of this.ai.creatures) {
+                    const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
+                    if (fatal.length > 0) return `AI 出现致命状态(${fatal.join(',')})`;
+                    if (!(c.vitals.blood > 0)) return 'AI 生命体征归零，死亡结算尚未启用';
+                    if (!c.conditions.includes(376)) return `AI ${c.id} 未获得退出战斗条件 376`;
+                    if (!c.conditions.includes(500)) return `AI ${c.id} 缺少退出战斗条件 500`;
+                    if (c.conditions.includes(506)) return `AI ${c.id} 未移除 506`;
+                }
+                const aiAfter = JSON.stringify(this.ai.creatures.map((c) => ({ id: c.id, col: c.col, row: c.row,
+                    wounds: c.wounds, vitals: c.vitals })));
+                if (aiAfter !== aiBefore) return '非致死退出修改了 AI 位置/伤口/生命体征';
+                if (JSON.stringify(this.host.inv.snapshot()) !== inventoryBefore) return '非致死退出修改了玩家背包';
+                if (JSON.stringify(this.host.wounds.snapshot()) !== woundsBefore) return '非致死退出修改了玩家伤口';
+                if (exit.exitActions.length !== 2 || exit.exitActions.some((a) => !a.removed))
+                    return '退出动作未覆盖全部战斗者';
+                if (exit.combatantsAfter.length !== 0) return '退出后仍有战斗者';
+                const expectedPlayer = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                if (JSON.stringify(exit.conditionsAfter.player) !== JSON.stringify(expectedPlayer))
+                    return '退出后玩家条件记录不一致';
+                for (const action of exit.exitActions) {
+                    if (action.actorId === 'player') {
+                        for (const cid of action.removedPostCombat) {
+                            if (this.hasCondition(cid)) return `玩家退出后仍保留战后移除条件 ${cid}`;
+                        }
+                    } else {
+                        const c = this.ai.creatures.find((v) => `ai:${v.id}` === action.actorId);
+                        if (!c) return '退出后 AI 不存在';
+                        for (const cid of action.removedPostCombat) {
+                            if (c.conditions.includes(cid)) return `AI 退出后仍保留战后移除条件 ${cid}`;
+                        }
+                    }
+                }
+                return null;
+            },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            },
+            detail: (value) => ({
+                exit: value?.exit ?? null,
+                coreUnchanged: this.combatCoreFingerprint() === coreBefore,
+                unsupported: value?.unsupported ?? [],
+            }),
+            commitReason: '提交非致死停战/交谈退出：应用双方条件 500/499/155→98/-137、ExitBattle=0 清理、条件 376 与战后条件移除、关闭战场并清除战斗阻断；496 声望延后，无死亡/掉落/传送',
+        });
+        this.recordCombatTransaction(result.record);
+        return { record: result.record, exit: result.value?.exit ?? null };
     }
 
     runCombatTransactionAttackCheck(actor: 'player' | number, moveId: string, rolls: number[] = [],

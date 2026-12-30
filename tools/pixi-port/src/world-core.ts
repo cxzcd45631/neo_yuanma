@@ -668,6 +668,7 @@ export type WorldMessage = { text: string; color: number; alpha: number };
 export type WorldHost = {
     data: GameData;
     conditions: Map<number, number>;
+    conditionStartMs?: Map<number, number>;
     date: DateParts;
     hex: { x: number; y: number };
     inv: InventorySystem;

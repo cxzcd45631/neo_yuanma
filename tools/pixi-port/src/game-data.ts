@@ -135,6 +135,7 @@ export type ConditionDef = {
     stackable: boolean;
     fatal: boolean;
     permanent: boolean;
+    removePostCombat: boolean;
     duration: number;
     display: boolean;
     displayOther: boolean;
@@ -477,6 +478,7 @@ export function buildGameData(dh: DataHandler): GameData {
             stackable: row.bStackable === '1',
             fatal: row.bFatal === '1',
             permanent: row.bPermanent === '1',
+            removePostCombat: row.bRemovePostCombat === '1',
             duration: Number(row.fDuration ?? 0) || 0,
             display: row.bDisplay === '1',
             displayOther: row.bDisplayOther === '1',
