@@ -1,7 +1,60 @@
 import assert from 'node:assert/strict';
-import { state } from './helpers.mjs';
+import { state, waitPhase } from './helpers.mjs';
 import { openWorldSeeded, clickWorldButton, clickBattlePanelButton } from './r3-helpers.mjs';
 import { worldCheckpoint } from './r4-helpers.mjs';
+
+
+export const NATURAL_VICTORY_SKILLS = ['91.3', '91.8', '91.9', '91.6'];
+export const NATURAL_VICTORY_FLAWS = ['96.1'];
+export const NATURAL_VICTORY_PRIORITY = ['90.33', '90.36', '90.40', '90.32', '90.34', '90.70', '90.50'];
+
+export async function openNaturalNewGameWorld(env, page, {
+    seed,
+    skills = NATURAL_VICTORY_SKILLS,
+    flaws = NATURAL_VICTORY_FLAWS,
+} = {}) {
+    await page.goto(env.baseUrl);
+    await waitPhase(page, 'menu');
+    await page.evaluate(() => window.__neoPort.clickButton('play'));
+    await waitPhase(page, 'newgame');
+    const click = async (x, y) => { await page.mouse.click(x, y); };
+    for (const id of [...skills, ...flaws]) {
+        const s = await state(page);
+        const box = s.newGame.boxes.availSkills.items.some((i) => i.id === id)
+            ? s.newGame.boxes.availSkills : s.newGame.boxes.availTraits;
+        const it = box.items.find((i) => i.id === id);
+        assert.ok(it, `skill/trait ${id} available`);
+        await click(it.x + it.width / 2, it.y + it.height / 2);
+    }
+    let s = await state(page), b = s.newGame.buttons.confirm;
+    await click(b.x + b.width / 2, b.y + b.height / 2);
+    s = await state(page);
+    if (s.phase === 'newgame') { b = s.newGame.buttons.confirm; await click(b.x + b.width / 2, b.y + b.height / 2); }
+    await waitPhase(page, 'encounter');
+    s = await state(page);
+    const skill = Object.values(s.encounter.boxes).flatMap((box) => box.items).find((i) => i.id === '90.1');
+    assert.ok(skill, 'newgame response 90.1 available');
+    await click(skill.x + skill.width / 2, skill.y + skill.height / 2);
+    await page.evaluate(() => {
+        window.__origRandom = Math.random;
+        window.__q = [0.5, 0.5, 0.5, 0.5, 0.5, 0.05, 0.9017619001679122];
+        Math.random = () => window.__q.shift() ?? 0.99;
+    });
+    for (const expected of [12, 2117, 2115, 'world']) {
+        s = await state(page); b = s.encounter.button;
+        await click(b.x + b.width / 2, b.y + b.height / 2);
+        if (expected === 'world') await waitPhase(page, 'world');
+        else await page.waitForFunction((id) => window.__neoPort.getState().encounter?.encounterId === id, expected);
+        if (expected === 12) await page.evaluate(() => { Math.random = window.__origRandom; });
+        if (expected === 2115) {
+            await page.evaluate((sd) => {
+                let v = sd >>> 0;
+                Math.random = () => { v = (Math.imul(v, 1664525) + 1013904223) >>> 0; return v / 4294967296; };
+            }, seed);
+        }
+    }
+    return (await state(page)).world;
+}
 
 export const hoursOf = (d) => d.year * 372 * 24 + d.month * 31 * 24 + d.day * 24 + d.hour;
 
@@ -182,9 +235,18 @@ export async function verifyVictoryLootSaveContinuation(env, page, opts) {
     const finalResp = finalResponse;
     assert.ok(finalResp);
     assert.ok(finalResp.endDmTurn.aiDeath || finalResp.exchange.actions.some((a) => a.aiDeath));
-    const knifeAfter = w.inventory.items.find((i) => i.uid === weaponUid);
-    assert.ok(knifeAfter);
-    assert.ok(knifeAfter.durability > 0 && knifeAfter.durability <= 1);
+    if (weaponUid != null) {
+        const knifeAfter = w.inventory.items.find((i) => i.uid === weaponUid);
+        assert.ok(knifeAfter);
+        assert.ok(knifeAfter.durability > 0 && knifeAfter.durability <= 1);
+    } else {
+        for (const defId of ['78.4', '88.0', '89.0']) {
+            assert.ok(w.inventory.items.some((i) => i.defId === defId && i.location.kind === 'slot'),
+                `natural starting equipment ${defId} remains equipped`);
+        }
+        assert.equal(w.inventory.items.some((i) => i.defId === '21.3'), false,
+            'no weapon fixture in natural victory inventory');
+    }
     assert.equal(w.creatures.some((c) => c.id === creatureId), false);
 
     if (w.battlePanel.open) {

@@ -1,15 +1,20 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, newPage, state, waitPhase } from './helpers.mjs';
+import { launch, newPage, state } from './helpers.mjs';
 import { clickWorldButton } from './r3-helpers.mjs';
-import { playPriorityVictoryBattle, verifyVictoryLootSaveContinuation, openItemsAndDoubleClick, closeInventoryPanel, groundItems } from './victory-helpers.mjs';
+import {
+    openNaturalNewGameWorld, playPriorityVictoryBattle, verifyVictoryLootSaveContinuation,
+    openItemsAndDoubleClick, closeInventoryPanel, groundItems,
+    NATURAL_VICTORY_SKILLS, NATURAL_VICTORY_FLAWS, NATURAL_VICTORY_PRIORITY,
+} from './victory-helpers.mjs';
 
 let env;
 before(async () => { env = await launch(); });
 after(async () => { await env.close(); });
 
-const PRIORITY = ['90.33', '90.36', '90.40', '90.32', '90.34', '90.70', '90.50'];
-const SKILLS = ['91.3', '91.8', '91.9', '91.5'];
+const SKILLS = NATURAL_VICTORY_SKILLS;
+const FLAWS = NATURAL_VICTORY_FLAWS;
+const PRIORITY = NATURAL_VICTORY_PRIORITY;
 const NATURAL_AI_CONDITIONS = [38, 50, 51, 52, 57, 60, 72, 81, 124, 149, 473, 492, 493, 577];
 const tilePos = (w, col, row) => ({
     screenX: col * 160 + (row % 2 !== 0 ? 80 : 0) - w.camera.scrollX,
@@ -27,77 +32,31 @@ function hexDistance(a, b) {
     return dx + dy;
 }
 
-async function openWorldWithSkills(page, seed, skills) {
-    await page.goto(env.baseUrl);
-    await waitPhase(page, 'menu');
-    await page.evaluate(() => window.__neoPort.clickButton('play'));
-    await waitPhase(page, 'newgame');
-    const click = async (x, y) => { await page.mouse.click(x, y); };
-    for (const id of skills) {
-        const s = await state(page);
-        const it = s.newGame.boxes.availSkills.items.find((i) => i.id === id);
-        assert.ok(it, `newgame skill ${id} available`);
-        await click(it.x + it.width / 2, it.y + it.height / 2);
-    }
-    let s = await state(page), b = s.newGame.buttons.confirm;
-    await click(b.x + b.width / 2, b.y + b.height / 2);
-    s = await state(page);
-    if (s.phase === 'newgame') { b = s.newGame.buttons.confirm; await click(b.x + b.width / 2, b.y + b.height / 2); }
-    await waitPhase(page, 'encounter');
-    s = await state(page);
-    const skill = Object.values(s.encounter.boxes).flatMap((box) => box.items).find((i) => i.id === '90.1');
-    await click(skill.x + skill.width / 2, skill.y + skill.height / 2);
-    await page.evaluate(() => {
-        window.__origRandom = Math.random;
-        window.__q = [0.5, 0.5, 0.5, 0.5, 0.5, 0.05, 0.9017619001679122];
-        Math.random = () => window.__q.shift() ?? 0.99;
-    });
-    for (const expected of [12, 2117, 2115, 'world']) {
-        s = await state(page); b = s.encounter.button;
-        await click(b.x + b.width / 2, b.y + b.height / 2);
-        if (expected === 'world') await waitPhase(page, 'world');
-        else await page.waitForFunction((id) => window.__neoPort.getState().encounter?.encounterId === id, expected);
-        if (expected === 12) await page.evaluate(() => { Math.random = window.__origRandom; });
-        if (expected === 2115) {
-            await page.evaluate((sd) => {
-                let v = sd >>> 0;
-                Math.random = () => { v = (Math.imul(v, 1664525) + 1013904223) >>> 0; return v / 4294967296; };
-            }, seed);
-        }
-    }
-    return (await state(page)).world;
-}
-
-test('normal-condition player victory: normal newgame skills + natural dogman AI + weapon-only fixture, real panel/item UI/pickup saves/refresh/map move', async () => {
+test('natural-condition player victory: natural newgame skills/flaw + natural starting gear + natural dogman AI, real panel/item UI/pickup saves/refresh/map move', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const seed = 2026;
-        let w = await openWorldWithSkills(page, seed, SKILLS);
+        let w = await openNaturalNewGameWorld(env, page, { seed });
         const meta = await page.evaluate(() => window.__neoPort.debugCharacterMetadata());
         assert.deepEqual(meta.skills, SKILLS, 'skills chosen through real newgame UI');
-        assert.deepEqual(meta.traits, [], 'no trait/condition injection');
+        assert.deepEqual(meta.traits, FLAWS, 'natural flaw chosen through real newgame UI');
         assert.ok(meta.activeConditionIds.includes(50) && meta.activeConditionIds.includes(60) &&
-            meta.activeConditionIds.includes(72) && meta.activeConditionIds.includes(51),
-            'normal skill conditions present');
+            meta.activeConditionIds.includes(72) && meta.activeConditionIds.includes(52) &&
+            meta.activeConditionIds.includes(58),
+            'natural skill/flaw conditions present');
         assert.equal(meta.activeConditionIds.includes(25), false, 'condition 25 not injected');
         const initialPlayerWounds = JSON.stringify(w.wounds);
         assert.equal(w.vitals.blood, 1);
         assert.equal(w.state.alive, true);
 
-        // Weapon-only fixture (cleaver 21.3 / mode 8); acquisition chain is not ported.
-        const weaponUid = (await page.evaluate(() => window.__neoPort.debugCreateItemForTest('21.3')))[0];
-        const equipped = await page.evaluate((u) => window.__neoPort.debugMoveItemToSlot(u, 20), weaponUid);
-        assert.equal(equipped.ok, true);
-        for (let i = 0; i < 5; i++) {
-            w = (await state(page)).world;
-            if (w.player.attackMode.id === 8) break;
-            await page.evaluate(() => window.__neoPort.clickWorldButton('amodeUp'));
-        }
-        w = (await state(page)).world;
-        assert.equal(w.player.attackMode.id, 8);
-        assert.equal(w.player.attackMode.name, '菜刀');
-        assert.equal(w.player.attackMode.itemUid, weaponUid);
-        assert.equal(w.player.attackMode.damageCut, 1.2);
+        assert.deepEqual(w.player.equipment.map((e) => e.id).sort(), ['78.4', '88.0', '89.0']);
+        assert.equal(w.inventory.items.some((i) => i.defId === '21.3'), false, 'no weapon fixture in natural inventory');
+        assert.equal(w.player.attackMode.id, 1, 'natural unarmed attack mode');
+        assert.equal(w.player.attackMode.name, '拳头');
+        assert.equal(w.player.attackMode.itemUid, null);
+        assert.equal(w.player.attackMode.range, 1);
+        assert.equal(w.player.attackMode.damageCut, 0);
+        assert.equal(w.player.attackMode.damageBlunt, 0.6);
 
         // Real map click into a naturally spawned template 1 dogman; no condition/health/wound/AI condition patching.
         const tile = w.ring1.find((t) => t.passable && !t.barterTile);
@@ -117,24 +76,25 @@ test('normal-condition player victory: normal newgame skills + natural dogman AI
         assert.equal(w.battlePanel.open, true);
         assert.ok(w.battle);
         assert.equal(w.creatures.find((c) => c.id === creature.id).equipment.equippedAttackMode.modeId, 7);
+        assert.equal(w.battle.combatants.find((a) => a.id === 'player').modeId, 1);
 
         const { rounds, finalResponse } = await playPriorityVictoryBattle(page, {
             creatureId: creature.id, priority: PRIORITY, maxRounds: 45,
         });
-        assert.equal(rounds.length, 20, 'seed 2026 normal-condition victory path takes 20 committed rounds');
+        assert.equal(rounds.length, 24, 'seed 2026 natural unarmed victory path takes 24 committed rounds');
         assert.equal(rounds.some((r) => r.attempts.some(([, status]) => status === 'rolled-back')), false,
             'no rolled-back battle blockers on the winning path');
         const death = (await state(page)).world.battleLastAIDeath;
         assert.ok(death);
-        assert.ok(death.deathState.fatalConditions.includes(196), 'AI died from timed condition 193 -> fatal 196 transition');
+        assert.ok(death.deathState.fatalConditions.includes(197), 'AI died from natural fatal condition 197');
         assert.deepEqual(pageErrors, []);
 
         const result = await verifyVictoryLootSaveContinuation(env, page, {
-            seed, creatureId: creature.id, rounds, finalResponse, weaponUid,
-            expectedEncounterId: 236, skipWait: true,
+            seed, creatureId: creature.id, rounds, finalResponse,
+            expectedEncounterId: 0, skipWait: true,
         });
         assert.ok(result.finalRound.aiDeath || result.finalRound.playerAttack?.wound);
-        assert.equal(result.death.deathState.fatalConditions.includes(196), true);
+        assert.equal(result.death.deathState.fatalConditions.includes(197), true);
 
         // Drop the heavy dogman corpse via real item UI double-click, then
         // perform a real map move after page refresh + load.

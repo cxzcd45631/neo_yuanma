@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50、第七轮与阶段 51 更新：当前完整测试清单为 **86 个测试文件 / 323 项**（`test-infra/run-shards.mjs` 预期 323）；`categories.json` unit/combat 增加阶段 51 的 2 个测试文件，`weights.json` 同步。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50、第七轮与阶段 51–54 更新：当前完整测试清单为 **90 个测试文件 / 334 项**（`test-infra/run-shards.mjs` 预期 334）；`categories.json`/`weights.json` 已同步阶段 51–54 新增测试。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`
@@ -226,4 +226,13 @@
 - `test-infra/run-shards.mjs` 默认期望 331→333；`categories.json` combat 增加 `combat-s53-natural-weapon-entry.test.mjs`；`weights.json` 权重 10000。
 - 阶段 53 定向证据：`npm run build` 成功；定向 11 文件 36/36 通过（59.8s）；新增 1 文件 2/2 通过。
 - 阶段 53 最终验证：`npm run test:full:fast` **333/333**（89 文件、0 失败、0 跳过，385.1s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s53-natural-weapon-entry.test.mjs` 2/2（10.8s）；`git diff --check -- tools/pixi-port` 无问题。
-- 已知限制：R7 正常胜利仍保留菜刀 `21.3` 武器夹具，自然武器取得链与自然条件胜利搜索待阶段 53–54。
+- 已知限制：R7 正常胜利菜刀 `21.3` 武器夹具依赖已由阶段 54 移除；自然武器取得链仍未移植。
+
+
+## 阶段 54（自然条件下的胜利搜索）
+
+- 当前完整套件：**90 文件 / 334 项**（新增 `combat-s54-natural-victory` 1；更新 `combat-r7-normal-victory` 1 为自然 build）。
+- `test-infra/run-shards.mjs` 默认期望 333→334；`categories.json` combat 增加 `combat-s54-natural-victory.test.mjs`；`weights.json` 权重 30000；新增固定种子完整日志 `test-infra/natural-victory-seed-2026.json`（不计入测试）。
+- 阶段 54 定向证据：`npm run build` 成功；`node --test test/combat-s54-natural-victory.test.mjs` 1/1（30.1s）；`node --test test/combat-r7-normal-victory.test.mjs` 1/1（17.3s）；`PIXI_TEST_LEGACY=1 node --test test/combat-s54-natural-victory.test.mjs test/combat-r7-normal-victory.test.mjs` 2/2（45.7s）。
+- 阶段 54 最终验证：`npm run test:full:fast` **334/334**（90 文件、0 失败、0 跳过，419.9s）；`npm run test:fast` **5/5**（6.5s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题。
+- 自然胜利边界：种子 2026 使用真实 newgame 技能 `91.3,91.8,91.9,91.6` + 自然缺陷 `96.1`、自然起始装备 `78.4/88.0/89.0`、自然模板 1 狗人条件不变，24 回合由 `90.33` 造成致命条件 197，尸体 396 掉落 `16.1` 一次；`R4-06` 仍为武器+双方条件夹具，`long-flow-r7` flow2 与 `stage-crippled` 的 `21.3` 亦为明确夹具，不冒充自然胜利。

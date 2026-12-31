@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { launch, newPage, state, waitPhase } from '../test/helpers.mjs';
 import { clickWorldButton, clickBattlePanelButton } from '../test/r3-helpers.mjs';
 
@@ -57,6 +58,38 @@ async function openWorldWithSkills(env, page, seed) {
     return (await state(page)).world;
 }
 
+function woundSummary(wounds) {
+    const list = Array.isArray(wounds) ? wounds
+        : Array.isArray(wounds?.slots) ? wounds.slots
+            : [];
+    return list.filter((s) => s.cut > 0 || s.blunt > 0 || s.bleed > 0)
+        .map((s) => [s.slotId ?? s.id ?? null, s.cut, s.blunt, s.bleed]);
+}
+
+function roundRecord(w, creatureId, round, committed, enabled, attempts) {
+    const resp = w.battleLastResponse;
+    const ex = resp?.exchange;
+    const ai = w.creatures.find((c) => c.id === creatureId);
+    return {
+        round, committed, enabled: [...enabled],
+        attempts: attempts.map(([id, status, reason]) => [id, status, reason]),
+        actions: (ex?.actions ?? []).map((a) => ({
+            actorId: a.actorId, moveId: a.moveId, kind: a.kind, status: a.status,
+            success: a.exchange?.success ?? a.aiAttack?.success ?? null,
+            wound: a.exchange?.attack?.wound ?? a.aiAttack?.attack?.wound ?? null,
+            aiDeath: !!a.aiDeath,
+        })),
+        aiMove: ex?.aiSelection?.moveId ?? ex?.aiMoveId ?? null,
+        range: w.battle?.pairs?.find((p) => p.us === 'player')?.range ?? null,
+        playerBlood: w.vitals?.blood ?? null,
+        aiBlood: ai?.vitals?.blood ?? null,
+        aiWounds: woundSummary(ai?.wounds),
+        playerWounds: woundSummary(w.playerWounds ?? w.wounds),
+        playerConditions: [...(w.state?.activeConditionIds ?? [])],
+        battleClosed: w.battle === null,
+    };
+}
+
 const env = await launch();
 const results = [];
 try {
@@ -65,7 +98,10 @@ try {
         try {
             let w = await openWorldWithSkills(env, page, seed);
             let weaponUid = null;
-            if (args.unarmed !== 'true') {
+            if (args.unarmed === 'true') {
+                assert.equal(w.player.attackMode.id, 1, 'unarmed natural attack mode');
+                assert.equal(w.player.attackMode.itemUid, null, 'unarmed has no item weapon');
+            } else {
                 weaponUid = (await page.evaluate((defId) => window.__neoPort.debugCreateItemForTest(defId), weapon))[0];
                 const equipped = await page.evaluate((uid) => window.__neoPort.debugMoveItemToSlot(uid, 20), weaponUid);
                 assert.equal(equipped.ok, true);
@@ -85,10 +121,15 @@ try {
             await clickWorldButton(page, 'encounter');
             await page.waitForFunction(() => window.__neoPort.getState().world?.battlePanel?.open === true, null, { timeout: 2000 });
             w = (await state(page)).world;
+            const meta = await page.evaluate(() => window.__neoPort.debugCharacterMetadata());
             const initial = {
-                skills: (await page.evaluate(() => window.__neoPort.debugCharacterMetadata())).skills,
+                skills: meta.skills,
+                traits: meta.traits,
                 playerConditions: w.state.activeConditionIds,
                 aiConditions: w.creatures.find((c) => c.id === creature.id)?.conditions,
+                playerEquipment: w.player.equipment,
+                playerAttackMode: w.player.attackMode,
+                playerWounds: woundSummary(w.playerWounds ?? w.wounds),
                 weapon: args.unarmed === 'true' ? 'unarmed' : { defId: weapon, uid: weaponUid, modeId: mode },
                 playerBlood: w.vitals.blood,
             };
@@ -98,6 +139,7 @@ try {
             let minAiBlood = 1;
             let maxAiWounds = 0;
             let death = null;
+            const actionLog = [];
             for (let round = 1; round <= maxRounds; round++) {
                 const st = await state(page);
                 if (!st.world) {
@@ -145,16 +187,14 @@ try {
                     end = st2.phase === 'gameover' ? 'gameover' : 'world-null';
                     death = await page.evaluate(() => window.__neoPort.debugGameOverAftermath()?.battleLastPlayerDeath?.deathState ?? null);
                     last = { round, committed, attempts };
+                    actionLog.push({ round, committed, enabled, attempts: attempts.map(([id, status, reason]) => [id, status, reason]),
+                        actions: [], aiMove: null, range: null, playerBlood: null, aiBlood: null,
+                        aiWounds: [], playerWounds: [], playerConditions: [], battleClosed: false, worldEnded: end });
                     break;
                 }
                 w = st2.world;
-                if (!w.battle) {
-                    if (w.battleLastAIDeath && !w.creatures.some((c) => c.id === creature.id) && w.state.alive) end = 'victory';
-                    else if (w.battleLastMovement?.exitBattle?.battleClosed && w.state.alive) end = 'retreat';
-                    else end = 'battle-closed';
-                    last = { round, committed, attempts };
-                    break;
-                }
+                const rec = roundRecord(w, creature.id, round, committed, enabled, attempts);
+                actionLog.push(rec);
                 const ai = w.creatures.find((c) => c.id === creature.id);
                 const aiBlood = ai?.vitals?.blood ?? 1;
                 const aiWoundCount = ai?.wounds?.slots?.filter((s) => s.cut > 0 || s.blunt > 0 || s.bleed > 0).length ?? 0;
@@ -162,21 +202,41 @@ try {
                 maxAiWounds = Math.max(maxAiWounds, aiWoundCount);
                 last = {
                     round, committed, attempts,
-                    aiMove: w.battleLastResponse?.exchange?.aiSelection?.moveId ?? null,
-                    range: w.battle?.pairs?.find((p) => p.us === 'player')?.range ?? null,
+                    aiMove: rec.aiMove,
+                    range: rec.range,
                     playerBlood: w.vitals.blood,
                     aiBlood,
                     aiWounds: aiWoundCount,
                     playerConditions: w.state.activeConditionIds.filter((id) => [143, 144, 145, 146, 147, 148].includes(id)),
                 };
+                if (!w.battle) {
+                    if (w.battleLastAIDeath && !w.creatures.some((c) => c.id === creature.id) && w.state.alive) end = 'victory';
+                    else if (w.battleLastMovement?.exitBattle?.battleClosed && w.state.alive) end = 'retreat';
+                    else end = 'battle-closed';
+                    break;
+                }
             }
-            results.push({ seed, end, rounds, initial, minAiBlood, maxAiWounds, last, death });
-            console.log('RESULT', JSON.stringify(results.at(-1)));
+            const finalDeath = w?.battleLastAIDeath ? {
+                creatureId: w.battleLastAIDeath.creatureId,
+                templateId: w.battleLastAIDeath.templateId,
+                corpseId: w.battleLastAIDeath.corpseId,
+                fatalConditions: w.battleLastAIDeath.deathState?.fatalConditions ?? [],
+                blood: w.battleLastAIDeath.deathState?.blood ?? null,
+                drops: (w.battleLastAIDeath.drops ?? []).map((d) => ({ uid: d.uid, defId: d.defId, placedIn: d.placedIn })),
+            } : null;
+            results.push({ seed, end, rounds, initial, minAiBlood, maxAiWounds, last, death, finalDeath, actionLog });
+            const { actionLog: _actionLog, ...summary } = results.at(-1);
+            console.log('RESULT', JSON.stringify({ ...summary, actionLogRounds: _actionLog.length }));
         } finally { await context.close(); }
     }
 } finally { await env.close(); }
+if (args.logFile) {
+    const payload = results.length === 1 ? results[0] : { results };
+    writeFileSync(args.logFile, JSON.stringify(payload, null, 2) + '\n');
+}
 console.log('SUMMARY', JSON.stringify(results.map((r) => ({
     seed: r.seed, end: r.end, rounds: r.rounds,
     minAiBlood: Number(r.minAiBlood.toFixed(4)), maxAiWounds: r.maxAiWounds,
     death: r.death?.deathReason ?? null,
+    fatal: r.finalDeath?.fatalConditions ?? null,
 }))));
