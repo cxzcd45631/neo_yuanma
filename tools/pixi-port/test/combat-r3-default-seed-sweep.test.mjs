@@ -150,6 +150,21 @@ async function runSeed(page, seed) {
         for (const id of ordered) {
             await clickBattlePanelButton(page, `move:${id}`);
             await clickBattlePanelButton(page, 'confirm');
+            try {
+                await page.waitForFunction((prev) => {
+                    const st = window.__neoPort.getState();
+                    if (!st.world) return true;
+                    return st.phase === 'gameover' ||
+                        (st.world.battleDebug.lastTransaction?.sequence ?? 0) > prev;
+                }, beforeRound.prevSeq, { timeout: 2000 });
+            } catch (error) {
+                const stTimedOut = await state(page);
+                failure = { at: `round ${round} action ${id}`, reason: 'confirm produced no transaction advance within 2000ms',
+                    scene: await sceneSummary(page, stTimedOut) };
+                attempts.push({ id, status: 'no-response', reason: failure.reason });
+                end = 'no-response';
+                break;
+            }
             const st2 = await state(page);
             if (!st2.world) {
                 if (st2.phase === 'gameover') {

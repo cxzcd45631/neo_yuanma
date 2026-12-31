@@ -56,6 +56,27 @@ async function saveRaw(page) {
 
 async function clickAt(page, x, y) { await page.mouse.click(x, y); }
 
+async function waitWorld(page, predicate, arg, label, timeout = 2000) {
+    try {
+        await page.waitForFunction(predicate, arg, { timeout });
+    } catch (error) {
+        const st = await state(page);
+        const w = st.world;
+        throw new Error(`${label}: timed out after ${timeout}ms; scene=${JSON.stringify({
+            phase: st.phase,
+            world: w ? {
+                hex: w.player.hex, lastMove: w.lastMove,
+                scavengeUI: w.scavengeUI ? {
+                    open: w.scavengeUI.open, type: w.scavengeUI.type,
+                    selected: w.scavengeUI.selectedItems?.length,
+                    sites: w.scavengeUI.siteItemUids?.length,
+                } : null,
+                messages: w.messages.slice(-6),
+            } : null,
+        })}`);
+    }
+}
+
 async function walkNeighbor(page, col, row) {
     const w = await worldState(page);
     if (w.player.hex.x === col && w.player.hex.y === row) return w;
@@ -156,11 +177,17 @@ test('scavenging before/after saves restores bScavenged, lastUpdateHour, siteUid
         assert.equal(w.canScavenge, true);
         await clickAt(page, w.buttons.scavenge.x + w.buttons.scavenge.width / 2,
             w.buttons.scavenge.y + w.buttons.scavenge.height / 2);
+        await waitWorld(page, () => window.__neoPort.getState().world?.scavengeUI?.open === true, null,
+            'scavenge panel open');
         w = await worldState(page);
         assert.equal(w.scavengeUI.open, true);
         const siteEntry = w.scavengeUI.boxes.available.items.find((i) => i.id.startsWith('103.'));
         assert.ok(siteEntry);
         await clickAt(page, siteEntry.x + siteEntry.width / 2, siteEntry.y + siteEntry.height / 2);
+        await waitWorld(page, () => {
+            const ui = window.__neoPort.getState().world?.scavengeUI;
+            return ui?.open === true && ui.selectedItems.length === 1;
+        }, null, 'scavenge item selected');
         w = await worldState(page);
         assert.equal(w.scavengeUI.selectedItems.length, 1);
         const clickScav = async () => {
@@ -170,14 +197,22 @@ test('scavenging before/after saves restores bScavenged, lastUpdateHour, siteUid
             await clickAt(page, b.x + 20, b.y + 15);
         };
         await clickScav();
+        await waitWorld(page, () => window.__neoPort.getState().world?.scavengeUI?.type === 1, null,
+            'scavenge first confirm');
         w = await worldState(page);
         assert.equal(w.scavengeUI.type, 1);
         const sitesBefore = [...w.scavengeUI.siteItemUids];
         await page.evaluate((ms) => window.__neoPort.debugScavengeSetNow(ms), w.scavengeUI.lastRewardMs + 100000000);
         await clickScav();
+        await waitWorld(page, (expected) => {
+            const ui = window.__neoPort.getState().world?.scavengeUI;
+            return ui?.open === true && ui.siteItemUids.length === expected;
+        }, sitesBefore.length - 1, 'scavenge site consumed');
         w = await worldState(page);
         assert.equal(w.scavengeUI.siteItemUids.length, sitesBefore.length - 1, 'one site consumed');
         await clickScav();
+        await waitWorld(page, () => window.__neoPort.getState().world?.scavengeUI?.open === false, null,
+            'scavenge panel closed');
         w = await worldState(page);
         assert.equal(w.scavengeUI.open, false);
         const afterScavengeAudit = await audit(page);

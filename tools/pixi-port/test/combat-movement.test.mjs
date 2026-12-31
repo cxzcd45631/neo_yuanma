@@ -289,9 +289,9 @@ test('movement refuses unresolved moves/conditions, faults with draws roll back 
             assert.equal(exitBattle.record.status, 'refused');
             assert.match(exitBattle.record.reason, /移动行动不可用: condition/);
             assert.equal(exitBattle.record.rngDraws, 0);
-            const mixed = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.42', []));
-            assert.equal(mixed.record.status, 'refused');
-            assert.match(mixed.record.reason, /阶段十二移动行动 90\.42 未启用/);
+            const unsupportedMove = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.109', []));
+            assert.equal(unsupportedMove.record.status, 'refused');
+            assert.match(unsupportedMove.record.reason, /阶段十二移动行动 90\.109 未启用/);
             const unknown = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '99.99', []));
             assert.equal(unknown.record.status, 'refused');
             assert.match(unknown.record.reason, /XML 未定义/);

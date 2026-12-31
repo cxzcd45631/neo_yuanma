@@ -91,18 +91,29 @@ test('R3-03 real-click retreat succeeds with zero, one and multiple non-combatan
             assert.deepEqual(w.player.hex, { x: moveTile.col, y: moveTile.row });
             assert.equal(w.battle, null);
             const turnsBefore = w.turns;
+            const dateBefore = w.date;
             const waitButton = w.buttons.wait;
             await page.mouse.click(waitButton.x + waitButton.width / 2, waitButton.y + waitButton.height / 2);
             w = (await state(page)).world;
-            assert.equal(w.turns, turnsBefore + 1);
-            if (w.battle) {
-                assert.equal(w.blocked?.kind, 'combat');
-                const ids = w.battle.combatants.map((a) => a.id);
-                assert.ok(ids.includes('player'));
-                assert.ok(ids.includes('ai:1'));
-                assert.ok(ids.length >= 2 && ids.length <= 3);
-            } else {
+            if (count === 1) {
+                assert.equal(w.turns, turnsBefore, 'multi-AI contact rolls back the turn');
+                assert.deepEqual(w.date, dateBefore);
+                assert.equal(w.battle, null);
                 assert.equal(w.blocked, null);
+                assert.match(w.messages.at(-1).text,
+                    new RegExp(`同格接触无法由当前正式战斗响应处理：目标格 \\(${moveTile.col},${moveTile.row}\\) 参与者 \\[player, ai:1, ai:2\\]`));
+                assert.match(w.messages.at(-1).text, /本次回合已完整回滚/);
+            } else {
+                assert.equal(w.turns, turnsBefore + 1);
+                if (w.battle) {
+                    assert.equal(w.blocked?.kind, 'combat');
+                    const ids = w.battle.combatants.map((a) => a.id);
+                    assert.ok(ids.includes('player'));
+                    assert.ok(ids.includes('ai:1'));
+                    assert.ok(ids.length >= 2 && ids.length <= 3);
+                } else {
+                    assert.equal(w.blocked, null);
+                }
             }
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }

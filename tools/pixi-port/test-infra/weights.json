@@ -66,5 +66,9 @@
   "combat-r4-02-pounce.test.mjs": 16000,
   "combat-r4-03-retreat-landing.test.mjs": 30000,
   "combat-r4-04-retreat-rng.test.mjs": 20000,
-  "combat-r4-06-victory-loot-save.test.mjs": 22000
+  "combat-r4-06-victory-loot-save.test.mjs": 22000,
+  "combat-r6-01-wound-rng.test.mjs": 42000,
+  "combat-r6-02-ai-moves.test.mjs": 30000,
+  "combat-r6-03-retreat-clock.test.mjs": 22000,
+  "combat-r6-04-double-ai-contact.test.mjs": 18000
 }
