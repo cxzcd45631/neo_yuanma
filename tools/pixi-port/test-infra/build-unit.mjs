@@ -10,6 +10,8 @@ const entries = {
     'battle-runtime': 'src/battle-runtime.ts',
     'combat-transaction': 'src/combat-transaction.ts',
     'starting-equipment': 'src/starting-equipment.ts',
+    'loot': 'src/loot.ts',
+    'rng': 'src/rng.ts',
     'inventory': 'src/inventory.ts',
 };
 await build({

@@ -48,6 +48,7 @@ import {
     type RefreshPoolState,
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
+import type { LootRollTrace } from './rng';
 import { INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance } from './inventory';
 import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
 import { CreatureWorld, canDetect, conditionCountMap, makeArrayRng, makeRngView, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
@@ -622,6 +623,7 @@ export type BattleAIDeathSettlement = {
         entries: number;
         generatedUids: number[];
         generated: { uid: number; defId: string; contents: number }[];
+        trace: LootRollTrace[];
     };
     aiItems: {
         rootUids: number[];
@@ -1627,7 +1629,7 @@ export class WorldSession {
     // and EquipBestWeapon, and commit only the serializable AI equipment state.
     runCombatTransactionAIEquipment(creatureId: number, rolls: number[] = [],
         options: { pairRange?: number | null; fault?: 'apply-throw' | 'validate-fail'; data?: GameData } = {}): {
-        record: CombatTransactionRecord; equipment: AIEquipmentState | null; rngCursor: number;
+        record: CombatTransactionRecord; equipment: AIEquipmentState | null; rngCursor: number; rollTrace: LootRollTrace[];
     } {
         const data = options.data ?? this.host.data;
         const rng = makeArrayRng(rolls);
@@ -1640,7 +1642,7 @@ export class WorldSession {
         const dateBefore = JSON.stringify(this.host.date);
         type EquipmentValue = {
             creatureId: number; templateId: number; equipment: AIEquipmentState | null;
-            rollsConsumed: number; issues: AIEquipmentIssue[];
+            rollsConsumed: number; issues: AIEquipmentIssue[]; rollTrace: LootRollTrace[];
         };
         const result = runCombatTransaction<EquipmentValue>({
             kind: 'battle-equipment', action: `ai-equipment:${creatureId}`, rng,
@@ -1661,7 +1663,7 @@ export class WorldSession {
                         detail: { creatureId, templateId: c.templateId, issues: validation.issues } };
                 }
                 return { ok: true, value: { creatureId, templateId: c.templateId,
-                    equipment: null, rollsConsumed: 0, issues: [] } };
+                    equipment: null, rollsConsumed: 0, issues: [], rollTrace: [] } };
             },
             apply: (value, txRng) => {
                 const c = this.ai.creatures.find((v) => v.id === creatureId)!;
@@ -1675,6 +1677,7 @@ export class WorldSession {
                 }
                 value.equipment = outcome.state;
                 value.rollsConsumed = outcome.rollsConsumed;
+                value.rollTrace = outcome.rollTrace;
                 value.issues = [];
                 c.equipment = outcome.state;
                 c.startingTreasureUnresolved = false;
@@ -1689,6 +1692,9 @@ export class WorldSession {
                 if (c.startingTreasureUnresolved || c.equipmentUnresolved)
                     return 'AI 装备未标记为已实例化';
                 if (!value.equipment) return '事务结果缺少 AI 装备状态';
+                if (value.rollTrace.length !== value.rollsConsumed ||
+                    value.rollTrace.some((entry, index) => entry.seq !== index))
+                    return 'AI 装备抽签 trace 数量/序号与事务 RNG 不一致';
                 const errors = validateAIInventoryPlain(value.equipment.inventory, data);
                 if (errors.length > 0) return `AI 私有库存不变量失败: ${errors.join('; ')}`;
                 if (value.equipment.attackModes.length === 0) return 'AI 攻击模式为空';
@@ -1710,6 +1716,7 @@ export class WorldSession {
                 creatureId,
                 templateId: value?.templateId ?? this.ai.creatures.find((v) => v.id === creatureId)?.templateId ?? null,
                 rollsConsumed: value?.rollsConsumed ?? null,
+                rollTrace: value?.rollTrace ?? [],
                 issues: value?.issues ?? [],
                 itemsCreated: value?.equipment ? value.equipment.inventory.items.length : 0,
                 currentAttackMode: value?.equipment?.equippedAttackMode ? {
@@ -1725,7 +1732,8 @@ export class WorldSession {
         });
         this.recordCombatTransaction(result.record);
         const c = this.ai.creatures.find((v) => v.id === creatureId);
-        return { record: result.record, equipment: c?.equipment ?? null, rngCursor: result.rngCursor };
+        const trace = (result.record.detail as { rollTrace?: LootRollTrace[] } | undefined)?.rollTrace ?? [];
+        return { record: result.record, equipment: c?.equipment ?? null, rngCursor: result.rngCursor, rollTrace: trace };
     }
 
     // Stage 20 AI GetBattleMove2 selection transaction: single AI / single player,
@@ -4657,11 +4665,13 @@ export class WorldSession {
                 pairCount: battle.pairs.length, creatureCount: this.ai.creatures.length },
         });
         const rolls: number[] = [];
+        const lootTrace: LootRollTrace[] = [];
         const roll = () => { const v = draw(); rolls.push(v); return v; };
         const unsupported: string[] = [];
         const unplacedBefore = inv.unplaced.length;
         const loot = generateTreasureLoot(data, inv, value.corpseId, {
             roll, inPlayState: true, onUnsupported: (message) => unsupported.push(message),
+            onRoll: (entry) => lootTrace.push(entry),
         });
         if (unsupported.length > 0)
             throw Error(`尸体 treasure 生成包含未支持分支: ${unsupported.join('; ')}`);
@@ -4792,7 +4802,7 @@ export class WorldSession {
                 ? { closed: false, combatants: remainingCombatants, pairCount: battle.pairs.length }
                 : { closed: true, combatants: [], pairCount: 0 },
             corpseTreasure: { tableId: value.corpseId, groups: value.corpseGroups,
-                entries: value.corpseEntries, generatedUids, generated },
+                entries: value.corpseEntries, generatedUids, generated, trace: lootTrace },
             aiItems: { rootUids: [...value.aiRootUids], items: aiItems },
             drops,
             capacity: { groundContainerUid: ground.uid, groundBefore, groundAfter,
@@ -4881,6 +4891,10 @@ export class WorldSession {
                 if (settlement.corpseTreasure.generatedUids.length !==
                     settlement.corpseTreasure.generated.length)
                     return '尸体 treasure 生成记录不一致';
+                if (settlement.corpseTreasure.trace.length > settlement.rolls.length ||
+                    settlement.corpseTreasure.trace.some((entry, index) =>
+                        entry.seq !== index || entry.raw !== settlement.rolls[index]))
+                    return '尸体 treasure 抽签 trace 与事务 RNG 游标不一致';
                 const dropByUid = new Map(settlement.drops.map((d) => [d.uid, d]));
                 for (const uid of settlement.corpseTreasure.generatedUids)
                     if (!dropByUid.has(uid)) return `尸体 treasure uid ${uid} 未掉落`;

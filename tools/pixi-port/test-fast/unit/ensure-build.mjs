@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const outDir = resolve(root, 'test-fast/unit/.build');
 const lockDir = resolve(root, 'test-fast/unit/.build.lock');
-const entries = ['battle-runtime', 'combat-check', 'combat-transaction', 'creature-equipment', 'game-data', 'starting-equipment', 'inventory'];
+const entries = ['battle-runtime', 'combat-check', 'combat-transaction', 'creature-equipment', 'game-data', 'starting-equipment', 'loot', 'rng', 'inventory'];
 
 function newestSourceMtime() {
     const srcDir = resolve(root, 'src');

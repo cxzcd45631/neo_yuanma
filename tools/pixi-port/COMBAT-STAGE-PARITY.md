@@ -1884,3 +1884,10 @@
 - **实现**：新增 `src/starting-equipment.ts`，按 `DM.as:150-164` 生成玩家起始装备 `78.4@11`、`88.0@23`、`89.0@5`，通过 `spawnFullItem`（`ItemInstance.as:1405-1449`、`DataHandler.as:2671-2696`）执行组件/内容物 treasure 抽签并校验槽位、耐久、UID 与父子关系；`EncounterEngine.initState` 接入，失败时恢复库存快照、`nextUid` 与条件快照。
 - **测试**：`unit-starting-equipment.test.mjs` 2 项、`combat-s51-starting-equipment.test.mjs` 2 项；定向 18/18 通过（41.8s）；`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` 5/5（6.1s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s51-starting-equipment` 2/2（14.4s）。首次全量有 3 项既有战斗测试因隐式 leader 随机值改变导致顺序断言失败，已在夹具中显式固定 leader 后复跑通过。
 - **边界**：R7 正常胜利仍使用菜刀 `21.3` 武器夹具，自然武器取得链与自然胜利在阶段 53–54 完成；AI 模板 1 自然装备无物品仅基础模式 7，模板 3+ 继续阻断。
+
+### 阶段 52 · 装备生成随机流 parity
+
+- **实现**：新增 `src/rng.ts`（`DM_RAND`/`dmRand` 对应 `DM.as:730-746`、`LootRollTrace`）；`loot.ts` 通过 `onRoll` 记录 treasure ticket/amount、nested、component/contents、headline、recipeSubgroup/recipeHint 重试、camp 5 项 modifier 与 wear durability，抽签顺序与原版一致；起始装备 6 抽带全局序号 trace 并暴露到审计与隔离事务；AI 死亡结算 `corpseTreasure.trace` 经 validate 校验为事务 rolls 前缀；AI 装备实例化/事务返回完整 trace 并校验 trace 长度与 `rollsConsumed` 一致；`creature-world.ts` 使用 `dmRand(RAND_LOW)` 保持 detection/sleep/food/water/伤口数值和抽签顺序。
+- **原版依据**：`src/TreasureGroup.as:28-110`、`src/ItemInstance.as:1405-1449`、`src/DataHandler.as:1740-1775`、`src/DM.as:730-746`、`src/ItemRecipeHint.as`。
+- **测试**：`unit-loot-rng.test.mjs` 4 项、`combat-s52-loot-rng.test.mjs` 4 项；定向 10 文件 35/35 通过（39.9s）；`npm run test:full:fast` **331/331**（88 文件、0 失败、0 跳过，374.2s）；`npm run test:fast` 5/5（6.2s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s52-loot-rng` 4/4（18.1s）。
+- **边界**：自然 AI 接触的世界审计字段尚未附带 AI 装备 trace（调试 AI 装备事务可审计完整 trace）；R7 正常胜利菜刀夹具依赖留待阶段 54。

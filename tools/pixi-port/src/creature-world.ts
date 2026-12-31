@@ -3,6 +3,7 @@ import type { AIEquipmentState } from './ai-equipment';
 import type { GameData, TriggerRow } from './game-data';
 import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, HOURS_PER_TURN, type HexTile, type WorldGrid } from './world-core';
 import { isProductionRng, markProductionRng } from './rng-production';
+import { DM_RAND, dmRand } from './rng';
 
 // The map AI is intentionally separate from Battle and inventory ownership. An unresolved
 // combat/encounter/loot transition must never be inferred from an AI map movement.
@@ -97,8 +98,8 @@ export function simulateAIInitialWound(conditions: number[], bluntRaw: number, c
     const slots = aircraft ? [AI_AIRCRAFT_WOUND_SLOT] : AI_WOUND_SLOTS;
     const cutSlots = sortedAIWounds(slots as typeof AI_WOUND_SLOTS, true);
     const bluntSlots = sortedAIWounds(slots as typeof AI_WOUND_SLOTS, false);
-    const bluntSeverity = bluntRaw * bluntRaw; // DM.Rand(RAND_LOW) arg 1
-    const cutSeverity = cutRaw * cutRaw; // DM.Rand(RAND_LOW) arg 2
+    const bluntSeverity = dmRand(DM_RAND.LOW, bluntRaw); // DM.Rand(RAND_LOW) arg 1
+    const cutSeverity = dmRand(DM_RAND.LOW, cutRaw); // DM.Rand(RAND_LOW) arg 2
     let draws = 0;
     const draw = () => {
         draws++;
@@ -370,7 +371,7 @@ export class CreatureWorld {
             reserveRemaining: 1 + initialStats.m_fMoveReserveRemainingMod,
             conditions, conditionStartMs: {}, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
             activity: '', activities: [...def.activities], leader, asleep: false,
-            hoursSlept: 0, detectionLevel: detectionRoll ** 2, waypoints: [],
+            hoursSlept: 0, detectionLevel: dmRand(DM_RAND.LOW, detectionRoll), waypoints: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
             initialWound: null, headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
             vitals: { blood: 1, immune: 1, pain: 1, coreTemp: 98.6 }, wounds: null,
@@ -382,9 +383,9 @@ export class CreatureWorld {
             // fFoodDebt = RAND_LOW * aHungerStates[2][0] (168/3=56),
             // fWaterDebt = RAND_LOW * aThirstStates[2][0] (72/3=24), then
             // Math.random() > 0.95 -> CauseWound(RAND_LOW, RAND_LOW, 0, "", "").
-            creature.sleepDebt = roll(rng) ** 2 * 96 * (conditions.includes(492) ? 2 : 1);
-            creature.foodDebt = roll(rng) ** 2 * 56;
-            creature.waterDebt = roll(rng) ** 2 * 24;
+            creature.sleepDebt = dmRand(DM_RAND.LOW, roll(rng)) * 96 * (conditions.includes(492) ? 2 : 1);
+            creature.foodDebt = dmRand(DM_RAND.LOW, roll(rng)) * 56;
+            creature.waterDebt = dmRand(DM_RAND.LOW, roll(rng)) * 24;
             if (roll(rng) > 0.95) {
                 const bluntRaw = roll(rng); // first DM.Rand(RAND_LOW) argument
                 const cutRaw = roll(rng); // second DM.Rand(RAND_LOW) argument

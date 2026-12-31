@@ -212,4 +212,11 @@
 - 实现：`src/starting-equipment.ts`（DM.StartGame 起始装备生成、6 次 treasure 抽签、槽位/耐久/UID/父子关系校验、预检与故障回滚）；`src/game-state.ts` 接入并增加 `debugStartingEquipmentAudit`/`debugStartingEquipmentTransactionForTest`。
 - 阶段 51 定向证据：`npm run build` 成功；定向 6 文件 18/18 通过（41.8s）；新增 2 文件 4/4 通过。
 - 阶段 51 最终验证：`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s51-starting-equipment.test.mjs` 2/2（14.4s）；`git diff --check -- tools/pixi-port` 无问题。首次全量有 3 项既有战斗测试因新增 6 次起始装备抽签改变隐式玩家 leader 导致顺序断言失败，三处夹具已显式固定 leader（保留原断言），复跑全量通过。
+
+## 阶段 52（装备生成随机流 parity）
+
+- 当前完整套件：**88 文件 / 331 项**（新增 `unit-loot-rng` 4、`combat-s52-loot-rng` 4）。
+- `test-infra/run-shards.mjs` 默认期望 323→331；`categories.json` unit 增加 `unit-loot-rng.test.mjs`、combat 增加 `combat-s52-loot-rng.test.mjs`；`weights.json` 权重 1000/18000。
+- 阶段 52 定向证据：`npm run build` 成功；定向 10 文件 35/35 通过（39.9s）；新增 2 文件 8/8 通过。
+- 阶段 52 最终验证：`npm run test:full:fast` **331/331**（88 文件、0 失败、0 跳过，374.2s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s52-loot-rng.test.mjs` 4/4（18.1s）；`git diff --check -- tools/pixi-port` 无问题。
 - 已知限制：R7 正常胜利仍保留菜刀 `21.3` 武器夹具，自然武器取得链与自然条件胜利搜索待阶段 53–54。

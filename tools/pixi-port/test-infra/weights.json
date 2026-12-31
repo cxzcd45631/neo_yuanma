@@ -84,5 +84,7 @@
   "save-persistence-audit.test.mjs": 12000,
   "long-flow-r7.test.mjs": 32000,
   "unit-starting-equipment.test.mjs": 800,
-  "combat-s51-starting-equipment.test.mjs": 12000
+  "combat-s51-starting-equipment.test.mjs": 12000,
+  "unit-loot-rng.test.mjs": 1000,
+  "combat-s52-loot-rng.test.mjs": 18000
 }

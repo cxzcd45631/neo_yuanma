@@ -3,6 +3,7 @@ import { mapCreatureEquipmentReadOnly, type CreatureEquipmentMapping } from './c
 import type { GameData, ItemDef } from './game-data';
 import { InventorySystem, type InventoryHost, type ItemInstance, type PlainInventoryState } from './inventory';
 import { chargeSupplyForInstance, generateTreasureLoot, isChargedProfiles } from './loot';
+import type { LootRollTrace } from './rng';
 import { WOUND_SLOT_IDS } from './wounds';
 
 export const AI_INV_CATEGORY_ORDER = [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 17, 20, 21, 22, 23];
@@ -78,8 +79,8 @@ export type AIEquipmentState = {
 };
 
 export type AIEquipmentResult =
-    | { ok: true; state: AIEquipmentState; rollsConsumed: number }
-    | { ok: false; reason: string; issues: AIEquipmentIssue[]; rollsConsumed: number };
+    | { ok: true; state: AIEquipmentState; rollsConsumed: number; rollTrace: LootRollTrace[] }
+    | { ok: false; reason: string; issues: AIEquipmentIssue[]; rollsConsumed: number; rollTrace: LootRollTrace[] };
 
 type HostLog = { messages: string[]; unsupported: string[]; conditionEvents: { condition: number; add: boolean }[] };
 
@@ -497,13 +498,15 @@ export type InstantiateAIEquipmentOptions = {
     conditions: number[];
     roll: () => number;
     pairRange?: number | null;
+    onRoll?: (draw: LootRollTrace) => void;
 };
 
 export function instantiateAIEquipment(data: GameData, opts: InstantiateAIEquipmentOptions): AIEquipmentResult {
     let draws = 0;
+    const rollTrace: LootRollTrace[] = [];
     const roll = () => { draws++; return opts.roll(); };
     const fail = (reason: string, issues: AIEquipmentIssue[] = []): AIEquipmentResult => ({
-        ok: false, reason, issues, rollsConsumed: draws,
+        ok: false, reason, issues, rollsConsumed: draws, rollTrace: [...rollTrace],
     });
     const validation = validateAIEquipmentTemplate(data, opts.templateId);
     if (!validation.ok || !validation.mapping) return fail(validation.reason, validation.issues);
@@ -547,6 +550,11 @@ export function instantiateAIEquipment(data: GameData, opts: InstantiateAIEquipm
         param3: false,
         inPlayState: true,
         onUnsupported: (message) => { log.unsupported.push(message); },
+        onRoll: (draw) => {
+            const entry = { ...draw, seq: rollTrace.length };
+            rollTrace.push(entry);
+            opts.onRoll?.(entry);
+        },
     });
     if (log.unsupported.length > 0) {
         return fail(`treasure 生成包含未支持分支: ${log.unsupported.join('; ')}`,
@@ -750,7 +758,7 @@ export function instantiateAIEquipment(data: GameData, opts: InstantiateAIEquipm
         return fail(`AI 私有库存不变量失败: ${invErrors.join('; ')}`,
             invErrors.map((detail) => ({ code: 'inventory-invariant', path: String(opts.templateId), detail })));
     }
-    return { ok: true, state, rollsConsumed: draws };
+    return { ok: true, state, rollsConsumed: draws, rollTrace: [...rollTrace] };
 }
 
 function modeIsLoadedForState(data: GameData, inv: InventorySystem, mode: AIAttackModeState): boolean {

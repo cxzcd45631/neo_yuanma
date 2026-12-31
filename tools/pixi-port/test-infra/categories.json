@@ -6,7 +6,8 @@
     "test/unit-combat-transaction.test.mjs",
     "test/unit-creature-equipment.test.mjs",
     "test/unit-game-data.test.mjs",
-    "test/unit-starting-equipment.test.mjs"
+    "test/unit-starting-equipment.test.mjs",
+    "test/unit-loot-rng.test.mjs"
   ],
   "combat": [
     "test/battle-stage.test.mjs",
@@ -64,7 +65,8 @@
     "test/combat-special-conditions.test.mjs",
     "test/combat-stress.test.mjs",
     "test/combat-ui.test.mjs",
-    "test/combat-s51-starting-equipment.test.mjs"
+    "test/combat-s51-starting-equipment.test.mjs",
+    "test/combat-s52-loot-rng.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs"

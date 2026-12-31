@@ -1,5 +1,6 @@
 import type { GameData, ItemDef } from './game-data';
 import { capacityPx, type InventorySystem, type ItemInstance } from './inventory';
+import { DM_RAND, dmRand, type LootRollTrace } from './rng';
 
 // DM.m_fRewardMult (src/DM.as:92)
 export const DM_REWARD_MULT = 1.5;
@@ -14,6 +15,7 @@ export type LootGenOptions = {
     param3?: boolean; // GenerateTreasure param3: force identify
     inPlayState?: boolean; // FlxG.state is PlayState in ItemInstance setter
     onUnsupported?: (message: string) => void;
+    onRoll?: (draw: LootRollTrace) => void;
 };
 
 export type LootBatchResult = {
@@ -40,7 +42,38 @@ type InternalCtx = {
     notedComponents: Set<number>;
     notedCamp: { value: boolean };
     notedRecipeHint: { value: boolean };
+    onRoll?: (draw: LootRollTrace) => void;
+    seq: number;
 };
+
+function makeCtx(data: GameData, inv: InventorySystem, opts: LootGenOptions): InternalCtx {
+    return {
+        data,
+        inv,
+        roll: opts.roll ?? Math.random,
+        onUnsupported: opts.onUnsupported ?? (() => {}),
+        inPlayState: opts.inPlayState ?? true,
+        unplacedInner: [],
+        notedComponents: new Set(),
+        notedCamp: { value: false },
+        notedRecipeHint: { value: false },
+        onRoll: opts.onRoll,
+        seq: 0,
+    };
+}
+
+function drawRoll(
+    ctx: InternalCtx,
+    site: string,
+    meta: Partial<Pick<LootRollTrace, 'tableId' | 'groupIndex' | 'entryId' | 'depth' | 'detail'>> = {},
+    kind: number = DM_RAND.FLAT,
+): number {
+    const raw = ctx.roll();
+    const value = dmRand(kind, raw);
+    ctx.onRoll?.({ seq: ctx.seq, site, kind, raw, value, ...meta });
+    ctx.seq += 1;
+    return value;
+}
 
 // Lightweight dry-run unit descriptor used by Recipe.Validate previews so no
 // temporary ItemInstances pollute InventorySystem.items. Carries exact
@@ -85,12 +118,12 @@ function setIdentifiedDeep(inv: InventorySystem, uid: number, value: boolean): v
 // hint substitution (missing hint -> 86.10). Returns the resolved ItemDef whose
 // id is the instance's IDString. Dynamic defs are memoized into data.items.
 export function resolveSpawnDef(ctx: InternalCtx, rawId: string): ItemDef | null {
-    const { data, roll } = ctx;
+    const { data } = ctx;
     const parts = rawId.split('.');
     const group = Number(parts[0]);
     let sub = Number(parts[1] ?? 0);
     if (group === 7) {
-        if (sub === 0) sub = Math.floor(roll() * data.headlines.length) + 1;
+        if (sub === 0) sub = Math.floor(drawRoll(ctx, 'item.headline', { entryId: rawId }) * data.headlines.length) + 1;
         const key = `7.${sub}`;
         const cached = data.items.get(key);
         if (cached && key !== '7.0') return cached;
@@ -110,7 +143,7 @@ export function resolveSpawnDef(ctx: InternalCtx, rawId: string): ItemDef | null
         return cloned;
     }
     if (group === 9) {
-        if (sub === 0) sub = Math.floor(roll() * data.nRecipesLoaded);
+        if (sub === 0) sub = Math.floor(drawRoll(ctx, 'item.recipeSubgroup', { entryId: rawId }) * data.nRecipesLoaded);
         if (!data.recipeHintIds.has(sub)) {
             return data.items.get('86.10') ?? null;
         }
@@ -144,14 +177,14 @@ function createUnit(
     opts: { suppressContents: boolean; wear: boolean; identifyGroup: boolean; identifyFlag: boolean; materialize: boolean },
     depth: number,
 ): { uid?: number; def: ItemDef | null; dry?: DryUnit } {
-    const { data, inv, roll } = ctx;
+    const { data, inv } = ctx;
     const def = resolveSpawnDef(ctx, rawId);
     if (!def) return { def: null };
 
     // m_vComponents = GetTreasure(m_nComponentID).GenerateTreasure() (default flags).
     // Materialized as real component children on the instance when materialize=true
     // (enables reverse dismantling, component transfer and component UseDegrade).
-    const compRes = runTreasure(ctx, def.componentId, { param1: false, param2: false, param3: false, materialize: opts.materialize }, depth + 1);
+    const compRes = runTreasure(ctx, def.componentId, { param1: false, param2: false, param3: false, materialize: opts.materialize }, depth + 1, `item.component:${def.id}`);
 
     // Setter contents generation: only when m_bContents (param4 = !m_bSuppress)
     // and FlxG.state is PlayState; inner GenerateTreasure uses default flags.
@@ -171,7 +204,7 @@ function createUnit(
         inst.identified = def.descAlt === '';
 
         if (generateContents) {
-            const inner = runTreasure(ctx, def.treasureId, { param1: false, param2: false, param3: false, materialize: true }, depth + 1);
+            const inner = runTreasure(ctx, def.treasureId, { param1: false, param2: false, param3: false, materialize: true }, depth + 1, `item.contents:${def.id}`);
             const placement = inv.placeManyAuto(parentUid, inner.allTopUids, { allowSub: false });
             for (const leftover of placement.unplaced) {
                 inv.markUnplaced(leftover);
@@ -186,7 +219,7 @@ function createUnit(
             }
         }
     } else if (generateContents) {
-        const innerDry = runTreasure(ctx, def.treasureId, { param1: false, param2: false, param3: false, materialize: false }, depth + 1);
+        const innerDry = runTreasure(ctx, def.treasureId, { param1: false, param2: false, param3: false, materialize: false }, depth + 1, `item.contents:${def.id}`);
         dryHasContents = (innerDry.dryStacks ?? []).length > 0;
     }
 
@@ -194,7 +227,8 @@ function createUnit(
     // each of its 5 modifiers by 0.5 * (1 + Math.random()). Contents and components
     // were already generated inside ItemInstance.set ItemDefinition above.
     if (def.group === 12) {
-        const r = [roll(), roll(), roll(), roll(), roll()];
+        const r = [0, 1, 2, 3, 4].map((index) =>
+            drawRoll(ctx, 'camp.modifier', { entryId: def.id, detail: `modifier-${index}` }));
         if (opts.materialize && parentUid != null) {
             const inst = inv.items.get(parentUid);
             if (inst) {
@@ -215,7 +249,7 @@ function createUnit(
         let found: unknown = recipeExists(ctx, loc4) ? true : undefined;
         let tries = 10;
         while (!found && tries > 0) {
-            const r = roll();
+            const r = drawRoll(ctx, 'item.recipeHint', { entryId: def.id, detail: `try-${tries}` });
             if (loc4 === 0) loc4 = Math.floor(r * data.nRecipesLoaded);
             if (loc4 === 0) loc4++;
             found = recipeExists(ctx, loc4) ? true : undefined;
@@ -237,7 +271,7 @@ function createUnit(
     let durability = def.durability;
     const isWorn = opts.wear && def.degrades;
     if (isWorn) {
-        durability = roll() * def.durability;
+        durability = drawRoll(ctx, 'item.durability', { entryId: def.id, detail: 'wear' }) * def.durability;
         if (Number.isNaN(durability)) durability = 1;
     }
 
@@ -259,7 +293,7 @@ function createUnit(
 type RunFlags = { param1: boolean; param2: boolean; param3: boolean; materialize: boolean };
 
 // TreasureGroup.GenerateTreasure(param1, param2, param3).
-function runTreasure(ctx: InternalCtx, tableId: number | string, flags: RunFlags, depth: number): LootBatchResult {
+function runTreasure(ctx: InternalCtx, tableId: number | string, flags: RunFlags, depth: number, origin = 'treasure'): LootBatchResult {
     const empty: LootBatchResult = { roots: [], stacks: [], allTopUids: [], allTopIds: [], topStackSizes: [], dryStacks: [], wornUids: [], rootSet: new Set() };
     if (depth > 16) {
         if (flags.materialize) ctx.onUnsupported(`宝物表嵌套深度超过 16，已中止表 ${tableId} 的递归`);
@@ -274,13 +308,16 @@ function runTreasure(ctx: InternalCtx, tableId: number | string, flags: RunFlags
     const dryStacks: DryUnit[][] = [];
     const wornUids: number[] = [];
 
-    for (const group of groupData.groups) {
-        const ticket = ctx.roll();
+    for (let groupIndex = 0; groupIndex < groupData.groups.length; groupIndex++) {
+        const group = groupData.groups[groupIndex];
+        const ticket = drawRoll(ctx, 'treasure.ticket', { tableId: String(tableId), groupIndex, depth, detail: origin });
         let cumulative = 0;
         for (const entry of group) {
             cumulative += flags.param2 && group.length === 1 ? DM_REWARD_MULT * entry.chance : entry.chance;
             if (ticket >= cumulative) continue;
-            const amount = entry.amountMin + Math.round(ctx.roll() * (entry.amountMax - entry.amountMin));
+            const amount = entry.amountMin + Math.round(drawRoll(ctx, 'treasure.amount', {
+                tableId: String(tableId), groupIndex, depth, entryId: entry.id, detail: origin,
+            }) * (entry.amountMax - entry.amountMin));
             let lastBatch: Stack | null = null;
             for (let i = 0; i < amount; i++) {
                 if (!entry.id.includes('.')) {
@@ -289,6 +326,7 @@ function runTreasure(ctx: InternalCtx, tableId: number | string, flags: RunFlags
                         Number(entry.id),
                         { param1: flags.param1, param2: flags.param2, param3: flags.param3 || groupData.bIdentify, materialize: flags.materialize },
                         depth + 1,
+                        'treasure.nested',
                     );
                     // Nested GenerateTreasure returns stack leaders (each may hold m_vStack);
                     // concat directly to _loc4_ (outer stack list), preserving nested stacks.
@@ -397,35 +435,15 @@ export function spawnFullItem(
     defId: string,
     opts: LootGenOptions = {},
 ): { uid?: number; def: ItemDef | null } {
-    const ctx: InternalCtx = {
-        data,
-        inv,
-        roll: opts.roll ?? Math.random,
-        onUnsupported: opts.onUnsupported ?? (() => {}),
-        inPlayState: opts.inPlayState ?? true,
-        unplacedInner: [],
-        notedComponents: new Set(),
-        notedCamp: { value: false },
-        notedRecipeHint: { value: false },
-    };
+    const ctx = makeCtx(data, inv, opts);
     return createUnit(ctx, defId, { suppressContents: false, wear: false, identifyGroup: false, identifyFlag: false, materialize: true }, 0);
 }
 
 // Public entry: GenerateTreasure for a treasure table id. Leftover inner
 // contents that could not fit their own container are reported once (never lost).
 export function generateTreasureLoot(data: GameData, inv: InventorySystem, tableId: number | string, opts: LootGenOptions = {}): LootBatchResult {
-    const onUnsupported = opts.onUnsupported ?? (() => {});
-    const ctx: InternalCtx = {
-        data,
-        inv,
-        roll: opts.roll ?? Math.random,
-        onUnsupported,
-        inPlayState: opts.inPlayState ?? true,
-        unplacedInner: [],
-        notedComponents: new Set(),
-        notedCamp: { value: false },
-        notedRecipeHint: { value: false },
-    };
+    const ctx = makeCtx(data, inv, opts);
+    const onUnsupported = ctx.onUnsupported;
     const result = runTreasure(
         ctx,
         tableId,
@@ -441,17 +459,7 @@ export function generateTreasureLoot(data: GameData, inv: InventorySystem, table
 // Dry-run GenerateTreasure: consumes the exact Math.random() sequence without
 // creating instances (used to verify RNG behavior and for component rolls).
 export function consumeTreasureRolls(data: GameData, inv: InventorySystem, tableId: number | string, opts: LootGenOptions = {}): void {
-    const ctx: InternalCtx = {
-        data,
-        inv,
-        roll: opts.roll ?? Math.random,
-        onUnsupported: () => {},
-        inPlayState: opts.inPlayState ?? true,
-        unplacedInner: [],
-        notedComponents: new Set(),
-        notedCamp: { value: false },
-        notedRecipeHint: { value: false },
-    };
+    const ctx = makeCtx(data, inv, { ...opts, onUnsupported: () => {} });
     runTreasure(ctx, tableId, { param1: opts.param1 ?? false, param2: opts.param2 ?? false, param3: opts.param3 ?? false, materialize: false }, 0);
 }
 
@@ -644,17 +652,7 @@ export function applyToolWearAndDischarge(
 }
 
 export function rollTreasureIds(data: GameData, inv: InventorySystem, tableId: number | string, opts: LootGenOptions = {}): string[] {
-    const ctx: InternalCtx = {
-        data,
-        inv,
-        roll: opts.roll ?? Math.random,
-        onUnsupported: opts.onUnsupported ?? (() => {}),
-        inPlayState: opts.inPlayState ?? true,
-        unplacedInner: [],
-        notedComponents: new Set(),
-        notedCamp: { value: false },
-        notedRecipeHint: { value: false },
-    };
+    const ctx = makeCtx(data, inv, opts);
     return runTreasure(ctx, tableId, { param1: opts.param1 ?? false, param2: opts.param2 ?? false, param3: opts.param3 ?? false, materialize: false }, 0).allTopIds;
 }
 
@@ -666,17 +664,7 @@ export function generateTreasureDry(
     tableId: number | string,
     opts: LootGenOptions = {},
 ): { stacks: DryUnit[][]; leaders: DryUnit[]; allTopIds: string[] } {
-    const ctx: InternalCtx = {
-        data,
-        inv,
-        roll: opts.roll ?? Math.random,
-        onUnsupported: opts.onUnsupported ?? (() => {}),
-        inPlayState: opts.inPlayState ?? true,
-        unplacedInner: [],
-        notedComponents: new Set(),
-        notedCamp: { value: false },
-        notedRecipeHint: { value: false },
-    };
+    const ctx = makeCtx(data, inv, opts);
     const res = runTreasure(ctx, tableId, { param1: opts.param1 ?? false, param2: opts.param2 ?? false, param3: opts.param3 ?? false, materialize: false }, 0);
     const stacks = res.dryStacks ?? [];
     return { stacks, leaders: stacks.map((s) => s[0]).filter((u): u is DryUnit => !!u), allTopIds: stacks.flat().map((u) => u.id) };

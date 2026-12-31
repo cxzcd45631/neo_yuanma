@@ -1175,6 +1175,7 @@ export class EncounterEngine {
         return {
             ...audit,
             rollsConsumed: this.startingEquipment?.rollsConsumed ?? null,
+            rollTrace: this.startingEquipment ? [...this.startingEquipment.rollTrace] : [],
             definitions: PLAYER_STARTING_EQUIPMENT.map((spec) => {
                 const def = this.data.items.get(spec.defId);
                 return {

@@ -26,7 +26,7 @@ npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
 npm test             # 传统完整门禁（原始命令不变）：73 个浏览器测试文件 + 5 个纯 Node 测试文件 = 78 文件 / 305 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 86 文件 / 323 项，开启 PNG 缓存传输与测试专用加速
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 88 文件 / 331 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -879,7 +879,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 
 ## 阶段 51–86 续作（当前有效边界）
 
-本轮按 `PIXIPORT-STAGES-51-86-NEXT.md` 开始实施阶段 51–86。当前完整套件更新为 **86 文件 / 323 项**（新增阶段 51 的 2 个测试文件 / 4 项：`unit-starting-equipment` 2、`combat-s51-starting-equipment` 2；`test-infra/run-shards.mjs` 预期 319→323，`categories.json` 与 `weights.json` 已同步）。
+本轮按 `PIXIPORT-STAGES-51-86-NEXT.md` 开始实施阶段 51–86。当前完整套件更新为 **88 文件 / 331 项**（阶段 51 新增 2 个测试文件 / 4 项：`unit-starting-equipment` 2、`combat-s51-starting-equipment` 2；阶段 52 新增 2 个测试文件 / 8 项：`unit-loot-rng` 4、`combat-s52-loot-rng` 4；`test-infra/run-shards.mjs` 预期 319→331，`categories.json` 与 `weights.json` 已同步）。
 
 ### 阶段 51 · 自然武器与起始装备来源
 
@@ -890,3 +890,11 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 - **测试与证据**：`test/unit-starting-equipment.test.mjs` 2 项、`test/combat-s51-starting-equipment.test.mjs` 2 项；定向组合 `unit-starting-equipment + combat-s51-starting-equipment + combat-ai-equipment + combat-r7-normal-victory + save-persistence-audit + stage1` 18/18 通过（41.8s）；`npm run build` 成功；`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s51-starting-equipment` 2/2（14.4s）；`git diff --check -- tools/pixi-port` 无问题。
 - **回归夹具修复**：新增起始装备 6 次原生抽签改变了隐式 `Math.random` 产生的玩家 leader，导致 `combat-multi-ai`、`combat-ai-death`、`combat-battle-exit` 的 player 在前顺序断言失败；三处夹具用正式 leader 调试 API 显式固定顺序，保留原断言强度，复跑全量通过。
 - **已知限制**：正常起始装备按原版无武器，R7 正常胜利仍保留菜刀 `21.3` 武器夹具；自然武器取得链与自然条件胜利搜索在阶段 53–54 完成并移除该夹具依赖。
+
+### 阶段 52 · 装备生成随机流 parity
+
+- **RNG 与抽签 trace**：新增 `src/rng.ts`，实现 `DM.Rand` 的 `RAND_FLAT`/`RAND_LOW`/`RAND_MID`/`RAND_HIGH` 公式（`src/DM.as:730-746`）与 `LootRollTrace` 类型；`src/loot.ts` 的 `LootGenOptions.onRoll` 按真实顺序记录每次抽签：每个逗号 group 的 `treasure.ticket`、命中条目的 `treasure.amount`、嵌套表 `treasure.nested`、组件 `item.component:<id>`、内容物 `item.contents:<id>`、`item.headline`、`item.recipeSubgroup`、`item.recipeHint`（`try-10`→`try-1` 失败重试）、`camp.modifier`（0–4）与 `item.durability`（wear 原始值 × 定义耐久）。
+- **事务日志**：`src/starting-equipment.ts` 汇总 3 件起始装备的 6 次全局序号 trace，经 `debugStartingEquipmentAudit().rollTrace` 与隔离事务结果暴露；`src/world-session.ts` 的 AI 死亡结算记录 `corpseTreasure.trace` 并在 validate 中校验序号与事务 rolls 前缀一致；`src/ai-equipment.ts` 与 AI 装备事务记录完整 `rollTrace`，并校验数量等于 `rollsConsumed`；`src/creature-world.ts` 的 detection/sleepDebt/foodDebt/waterDebt/初始伤口改用 `dmRand(DM_RAND.LOW, …)`，抽签顺序不变。
+- **原版依据**：`src/TreasureGroup.as:28-110`（group 顺序、ticket、amount、嵌套与 wear）、`src/ItemInstance.as:1405-1449`（组件先于内容物、camp/recipe hint 在 setter 后）、`src/DataHandler.as:1740-1775`（XML `aTreasures` 顺序与 `ptAmount` 转换）、`src/DM.as:730-746`（RAND 变换）、`src/ItemRecipeHint.as`（最多 10 次配方提示重试）。
+- **测试与证据**：`test/unit-loot-rng.test.mjs` 4 项（DM.Rand 公式；固定种子起始装备 6 抽 trace；真实表 454 XML 顺序/嵌套表/耐久与内容物父子关系；apply/validate 故障回滚后重试 trace/库存一致及 headline/camp/recipeHint 站点）；`test/combat-s52-loot-rng.test.mjs` 4 项（自然新游戏种子起始装备 trace；隔离事务显式 rolls 零全局 `Math.random` 调用与故障重试；AI 死亡事务尸体宝物 trace 与 rolls 前缀；模板 2 AI 装备事务 trace 与 `rngDraws`/`rollsConsumed` 一致）。定向 10 文件 35/35 通过（39.9s）；`npm run build` 成功；`npm run test:full:fast` **331/331 通过**（88 文件、0 失败、0 跳过，374.2s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s52-loot-rng` 4/4（18.1s）；`git diff --check -- tools/pixi-port` 无问题。
+- **已知限制**：自然 AI 接触时的 AI 装备实例化尚未把 trace 写入 `battleLast…` 世界审计字段（其抽签仍通过事务 RNG，调试 AI 装备事务已可审计完整 trace）；`RAND_HIGH` 已在 `dmRand` 与公式单元测试覆盖，当前装备/宝物生成路径没有直接使用 `RAND_HIGH` 的抽签；R7 正常胜利菜刀夹具依赖仍在，留待阶段 54 移除。

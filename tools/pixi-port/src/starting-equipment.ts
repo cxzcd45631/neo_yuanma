@@ -1,6 +1,7 @@
 import type { GameData } from './game-data';
 import { InventorySystem, type PlainInventoryState } from './inventory';
 import { spawnFullItem } from './loot';
+import type { LootRollTrace } from './rng';
 
 export type StartingEquipmentSpec = { defId: string; slot: number };
 
@@ -36,6 +37,7 @@ export type StartingEquipmentAudit = {
     items: StartingEquipmentItemAudit[];
     issues: StartingEquipmentIssue[];
     rollsConsumed: number | null;
+    rollTrace: LootRollTrace[];
 };
 
 export type StartingEquipmentOptions = {
@@ -132,6 +134,7 @@ export function auditPlayerStartingEquipment(
         items,
         issues: unique,
         rollsConsumed: null,
+        rollTrace: [],
     };
 }
 
@@ -147,6 +150,7 @@ export function applyPlayerStartingEquipment(
     const specs = options.items ?? PLAYER_STARTING_EQUIPMENT;
     const roll = options.roll ?? (() => Math.random());
     let draws = 0;
+    const rollTrace: LootRollTrace[] = [];
     const countedRoll = () => { draws++; return roll(); };
     const before = snapshotInventory(inv);
     const beforeUnplaced = new Set(inv.unplaced);
@@ -195,6 +199,7 @@ export function applyPlayerStartingEquipment(
             items: [],
             issues: unique,
             rollsConsumed: 0,
+            rollTrace: [],
             rolledBack: false,
         };
     }
@@ -213,6 +218,7 @@ export function applyPlayerStartingEquipment(
             items: [],
             issues: uniqueIssues([...issues, ...runtimeIssues]),
             rollsConsumed: draws,
+            rollTrace: [...rollTrace],
             rolledBack: true,
         };
     };
@@ -224,6 +230,7 @@ export function applyPlayerStartingEquipment(
             const spawned = spawnFullItem(data, inv, spec.defId, {
                 roll: countedRoll,
                 inPlayState: true,
+                onRoll: (draw) => { rollTrace.push({ ...draw, seq: rollTrace.length }); },
                 onUnsupported: (message) => { spawnIssues.push(message); },
             });
             if (spawned.uid == null || !spawned.def) {
@@ -302,6 +309,7 @@ export function applyPlayerStartingEquipment(
             items: auditItems,
             issues: [],
             rollsConsumed: draws,
+            rollTrace: [...rollTrace],
             rolledBack: false,
         };
     } catch (error) {
