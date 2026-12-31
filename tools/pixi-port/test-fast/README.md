@@ -7,8 +7,8 @@
   the existing read-only debug API. It is **not** a replacement for the full
   regression.
 - `npm run test:full:fast` — the equivalent full regression gate. It discovers
-  every `test/*.test.mjs` file (currently 54 files / 238 tests), shards them
-  across 6 workers, and requires all 238 tests to pass with 0 skipped, 0
+  every `test/*.test.mjs` file (currently 58 files / 249 tests), shards them
+  across 6 workers, and requires all 249 tests to pass with 0 skipped, 0
   failed, no duplicate or missing files, and no fixture errors. A mismatch or
   any failure returns a non-zero exit code.
 
@@ -135,7 +135,7 @@ its original behavior. Worker stdout/stderr is saved to a temporary log director
 
 The full fast runner reports files, workers, tests, passed, failed, skipped,
 total duration, per-worker timings, and per-file timings. It defaults to
-expecting 238 tests; override with `--expected-tests=N` only when intentionally
+expecting 249 tests; override with `--expected-tests=N` only when intentionally
 changing the suite.
 
 ## Categories
@@ -146,7 +146,7 @@ Category commands use the same worker fixture and sharding runner with
 | Command | Coverage |
 |---|---|
 | `npm run test:unit` | `http-security` + 5 pure Node suites (XML/GameData parsing, BattleMove/runtime formulas, CheckAttack/CheckTrip/retreat, combat transaction state machine/RNG rollback, creature equipment mapping/EquipBestWeapon read-only) — 6 files / 27 tests, no browser |
-| `npm run test:combat` | `battle-stage` and all `combat-*` browser suites — 28 files / 81 tests |
+| `npm run test:combat` | `battle-stage` and all `combat-*` browser suites — 38 files / 118 tests |
 | `npm run test:ai` | `creature-ai` — 1 file |
 | `npm run test:world` | `stage2`–`stage9`, `inventory-invariants`, `http-security` |
 | `npm run test:ui` | `stage1`–`stage9` real UI flows |
@@ -188,3 +188,5 @@ a shared worker.
 
 
 After the stages 19–30 audit fixes (issues 01–05), `npm run test:full:fast` passed 238/238 tests across 54 files in 200.6s (6 workers, 0 failures, 0 skipped); `npm test` passed 238/238 in 268.1s; `npm run test:fast` passed 5/5 in 11.2s; `npm run test:infra` passed all fixture checks. `PIXI_TEST_LEGACY=1 node --test --test-concurrency=3` over the 11 real-render files (combat-ui, combat-response, combat-ai-death, combat-player-death, combat-save plus the six new suites `combat-natural-contact`, `combat-production-rng`, `combat-lethal-attacks`, `save-restore-exploration`, `save-restore-metadata`, `combat-end-to-end`) passed 38/38 in 146.5s.
+
+After the stages 19–30 second-round audit fixes (R2-01–R2-05), the suite has 58 files / 249 tests; the four new files are `combat-r2-default-moves` (2), `combat-r2-contact` (6), `combat-r2-death` (2) and `save-restore-r2-validation` (1). Final measured results: `npm run test:full:fast` 249/249 (58 files, 0 failures, 0 skipped, ~214.9s); `npm test` 249/249 (294.6s); `npm run test:fast` 5/5 (6.2s).

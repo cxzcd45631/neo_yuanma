@@ -52,5 +52,9 @@
   "unit-battle-runtime.test.mjs": 500,
   "http-security.test.mjs": 400,
   "unit-creature-equipment.test.mjs": 400,
-  "unit-combat-transaction.test.mjs": 200
+  "unit-combat-transaction.test.mjs": 200,
+  "combat-r2-default-moves.test.mjs": 9000,
+  "combat-r2-contact.test.mjs": 16000,
+  "combat-r2-death.test.mjs": 10000,
+  "save-restore-r2-validation.test.mjs": 4000
 }

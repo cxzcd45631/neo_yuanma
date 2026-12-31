@@ -42,7 +42,10 @@
     "test/combat-snapshot.test.mjs",
     "test/combat-special-conditions.test.mjs",
     "test/combat-stress.test.mjs",
-    "test/combat-ui.test.mjs"
+    "test/combat-ui.test.mjs",
+    "test/combat-r2-default-moves.test.mjs",
+    "test/combat-r2-contact.test.mjs",
+    "test/combat-r2-death.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs"
@@ -59,7 +62,8 @@
     "test/stage6.test.mjs",
     "test/stage7.test.mjs",
     "test/stage8.test.mjs",
-    "test/stage9.test.mjs"
+    "test/stage9.test.mjs",
+    "test/save-restore-r2-validation.test.mjs"
   ],
   "ui": [
     "test/stage1.test.mjs",
