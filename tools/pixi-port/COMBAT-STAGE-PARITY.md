@@ -1578,7 +1578,7 @@
 - **读档恢复与幂等**：`load-game` 在活动战斗/战斗阻断/战斗遭遇队列存在时拒绝（避免覆盖未保存战斗状态）；缺失/损坏 JSON/缺少 `objSG`/版本不符/含非空 `Battle` 或 `battleEntry`/死亡或 GameOver 快照/结构不完整均原子拒绝且不改变世界。成功读档仅恢复序列化快照、消息、技能/缺陷/配方/起始格等元数据，不重放任何攻击、移动、条件、伤口、掉落或回合；因此不会重复扣弹药、重复写伤口、重复生成掉落或重复推进时间。`validate` 重新序列化当前世界与存档快照逐字段比较，确保读档结果精确一致；重复读档幂等且不改写存档槽。
 - **同固定种子一致性**：测试验证在战斗前保存，执行固定随机序列（创建战斗→玩家 90.41 响应→AI 致命→AI 死亡掉落）得到结果 A；读档后以同一固定随机序列重跑得到结果 B，`A===B`；再 `page.reload()` 重新进入世界并读档，世界快照恢复到保存点，同一固定序列重跑结果仍与 A 一致。存档槽在整个读档/重跑过程中保持不变。
 - **GameOver 存档清理**：端口存档含 `objSG`，因此阶段二十七玩家死亡事务的 `DeleteSave` 会删除 `nsSGv1`，同时保留其他 localStorage 键；死亡后读档以“未找到可读取的存档”原子拒绝。既有无 `objSG` 存档保留行为不变。
-- **测试**：新增 `test/combat-save.test.mjs`（4 项）覆盖战斗中存档阻断与零部分存档、退出后保存非战斗快照与三类保存故障恢复旧存档、战斗动作与 AI 死亡后保存/恢复精确状态及不重复扣弹药/写伤口/生成掉落/推进时间、同固定种子同页与页面刷新后保存/恢复结果一致、缺失/损坏/版本/活动战斗存档拒绝与 GameOver 清理。完整测试总数更新为 **54 文件 / 238 项**。
+- **测试**：新增 `test/combat-save.test.mjs`（4 项）覆盖战斗中存档阻断与零部分存档、退出后保存非战斗快照与三类保存故障恢复旧存档、战斗动作与 AI 死亡后保存/恢复精确状态及不重复扣弹药/写伤口/生成掉落/推进时间、同固定种子同页与页面刷新后保存/恢复结果一致、缺失/损坏/版本/活动战斗存档拒绝与 GameOver 清理。完整测试总数更新为 **58 文件 / 249 项**。
 
 ### 最终 parity 分类（阶段一至三十）
 
@@ -1591,7 +1591,7 @@
 
 ## 阶段十九至三十审核修复（问题 01–05，当前有效边界）
 
-本轮按 `COMBAT-STAGES-19-30-FIX.md` 修复 01–05；以下为当前权威边界，早期阶段摘要中“玩家 leader 未保存 / 接触一律阻断 / 死亡尚未启用 / 存档不含探索”等描述已被本节更新。完整测试总数更新为 **54 文件 / 238 项**（新增 6 个浏览器测试文件 / 17 项）。
+本轮按 `COMBAT-STAGES-19-30-FIX.md` 修复 01–05；以下为当前权威边界，早期阶段摘要中“玩家 leader 未保存 / 接触一律阻断 / 死亡尚未启用 / 存档不含探索”等描述已被本节更新。完整测试总数更新为 **58 文件 / 249 项**（第一轮新增 6 个文件 / 17 项，第二轮新增 4 个文件 / 11 项）。
 
 ### 01 · 自然接触进入战斗、玩家领导力与 AI 装备
 - **自然玩家接触**：玩家真实点击相邻可通行格并移动后，`movePlayer` 先完成真实移动、AP、疲劳、气味、状态与 `encounterCheck(target)`；`encounterCheck` 对同格真实生物先检查专属遭遇 `findNaturalExclusiveEncounter`（按 AS3 `Encounter.PreconditionsOK(player)` 核对玩家条件），再懒实例化 AI 装备 `ensureNaturalAIEquipment`（模板 1/2 受支持；成功一次后清 `equipmentUnresolved/startingTreasureUnresolved`，失败原子恢复并给出含 `EquipBestWeapon` 的原因），最后 `createBattleAtCurrentHex()` 创建真实 Battle。专属遭遇/装备失败/不可通行格保持原子阻断且不生成 Battle。
@@ -1630,3 +1630,37 @@
 - AI `90.40` 仅作为受支持移动结算（无配对条件、自身 `-143/155`）；玩家 90.40 仍不在 `supportedPlayerMoves`。自然对局中 AI 可随机追击；条件 500 到期后若 AI 与玩家同格，`EndDMTurn` 的 `encounterCheck` 可能合法地再次触发战斗。
 - 自然对局端到端测试使用条件夹具布置邻格模板 1 生物并固定世界种子；不写装备、leader、距离、行动结果或确认抽签数组，但并非从零随机遭遇开始的完整长局。
 - 生产随机流为可回放 `combatRng` 而非原版 Flash 的逐次全局 `Math.random` 序列；显式测试序列严格耗尽。
+
+## 阶段十九至三十第二轮审核修复（R2-01–R2-05，当前有效边界）
+
+本轮按 `COMBAT-STAGES-19-30-FIX-R2.md` 完成 R2-01–R2-05；保留上一轮生产随机流、玩家领导力、AI 装备、直接攻击死亡、探索/搜刮恢复与元数据回滚。完整测试总数更新为 **58 文件 / 249 项**（新增 4 个浏览器测试文件 / 11 项：`combat-r2-default-moves` 2、`combat-r2-contact` 6、`combat-r2-death` 2、`save-restore-r2-validation` 1）。
+
+### R2-01 · 默认条件战斗面板与四个动作
+- `src/battle-runtime.ts` 统一 `SUPPORTED_PLAYER_MOVE_IDS`、`SUPPORTED_AI_MOVE_IDS`、`isSupportedPlayerMove`、`isSupportedAIMove`、`isSupportedMovementMove`；`world-screen.ts` 面板过滤、`world-session.ts` 交换/移动预检与执行共用同一支持范围。补齐玩家 `90.70 等待`、`90.50 没有方向的撤退`、`90.34 寻找`、`90.32 寻找掩体`，并保留/接入已有 `90.36 沿着掩体前进`、`90.38 潜行撤退` 与 AI `90.22 潜行前进` 等受支持动作。
+- `90.70` 真实推进战斗回合（AI 抽签、EndDMTurn 0.01h、turns+1）；`90.32` 应用 `137/98/339/738` 且 137 持久、actor.cover 与 battle.cover 同步；`90.34` 应用 141；`90.50` 成功经 `CheckRetreat` 判定后 `142 ExitBattle=0` 清理退出者与剩余者（376、移除 `bRemovePostCombat`/506、清空动作、传送 ring1 可通行邻格并消耗 draw、关闭战场/清 blocked 与 battleEntry），失败保留战场并应用 `-137/147/155→98/737` 与 `209/138/159` 失败配对。条件 142 `bPermanent=1` 按 `PlayerCondition.ApplyConditionEffects` 不进入 `aCurrentStates`，由 `usConditionsApplied` 的 `effect:'exit-battle'` 记录验证。
+- 依据：`data/battlemoves.xml` 90.70/90.50/90.34/90.32/90.36/90.38/90.22，`src/Battle.as:230,335-461`、`src/CombatPair.as`、`src/AICreature.as:506`、`src/PlayerCondition.as:220-238`、`data/conditions.xml` 142。
+- 测试：`test/combat-r2-default-moves.test.mjs`（2 项）使用种子 2026/42、仅布置邻格模板 1 的默认条件真实点击面板，验证四动作、打开/切换/预览零 RNG 与只读、连续等待/掩体/搜索、可复现成功撤退后关闭面板地图移动与结束回合；另测 90.50 失败分支。`test/combat-r2-contact.test.mjs` 验证自然发现后四动作仍可操作。
+
+### R2-02 · 默认 AI 发现玩家不再阻断
+- `src/creature-world.ts` `planTurn` 按 `AICreature.as:876-1150` 实现 `DM.Rand(RAND_MID)` 抽签、同阵营/正负声望/敌对计数、目标评分（玩家士气或 AI 条件 151 下的玩家模式士气、玩家看不见 -1、距离修正）、`moraleSituHidden - targetScore >= 0` 决定接近/同格 engaging 或 flee（`stepToward` 反向，必要时随机邻格）；367/464 按 AS3 过滤其他 AI 并按玩家 136/461/睡眠条件决定特殊目标；删除“发现敌对玩家即阻断”和“可见玩家专属遭遇即阻断”。默认结束回合时 AI 真实走到玩家格并进入可操作战斗，时间/回合/AP/气味/装备/战场只结算一次。
+- 负向：未发现（高 detectionLevel 且无追踪条件）、464 忽略清醒玩家、不可通行邻格点击拒绝均不进入战斗、不留全局阻断。
+- 测试：`test/combat-r2-contact.test.mjs`（6 项含 R2-03）；旧 `test/creature-ai.test.mjs` 两处“发现即阻断/预检零状态变化”断言按 R2-02 更新为新行为并保留 AP/时间/装备/条件/睡眠覆盖；旧 `test/combat-preflight.test.mjs` 真实接触测试同步验证真实 Battle 与重复调用幂等。
+
+### R2-03 · 接触失败事务回滚
+- `WorldSession.encounterCheck` 接受可选 rng 并返回 `EncounterCheckOutcome.contactFailure`；专属遭遇、装备失败、战场创建失败都成为可恢复的接触失败。`movePlayer` 捕获完整世界快照/存档原始字节/消息/unsupported/RNG，移动后发现失败恢复位置、AP、疲劳、奔跑储备、气味、视野、探索、相机、条件、AI 坐标与装备、遭遇队列、战场、时间与随机游标，返回 `rejected`（`reason:'unsupported-contact'`）并保留诊断消息，不留下无入口 blocked。`endTurn`/`stepAutoTurnOnce` 对 AI 主动移动接触失败整回合回滚并恢复 RNG 游标。
+- 装备与战场距离/掩体/地面抽签使用传入 rng（不再直接 `Math.random`），固定生产种子与显式 rolls 均可回放。
+- 测试：`test/combat-r2-contact.test.mjs` 覆盖模板 3 装备拒绝、模板 2 专属遭遇 1328、3 个 AI 装备生成后战场创建失败、AI 主动移动进入玩家格失败与同 rolls 重放、种子回放装备/距离一致；旧 `test/combat-natural-contact.test.mjs` 两处失败场景断言改为 rejected/完整回滚并验证后续合法移动。
+
+### R2-04 · 回合末失血死亡完整响应
+- `BattleEndDmTurnSummary` 增加可选 `playerDeath/aiDeath`；`runCombatTransactionCombatResponse` 区分行动中直接死亡（hours=0、不推进）与 EndDMTurn 死亡（hours=0.01、turns+1、roundsAfter=null、已排队 236 但 `encounterApplied=null` 丢弃）；外层 validate 校验死亡标记、AI 移除/尸体/掉落唯一、战斗关闭、时间/回合与 236 队列，保留严格校验。玩家死亡只生成一次 GameStats/死因/GameOver/存档清理；AI 死亡只移除一次。
+- 回滚补强：`CombatWorldSnapshot` 新增 `weatherLast`（`WeatherSim.last`）与 `unsupportedWorld` 捕获/恢复；移除持久 `unmodeledFieldsNoted` 缓存，使故障重试与直接成功产生相同世界、诊断、存档字节与抽签。
+- 测试：`test/combat-r2-death.test.mjs`（2 项）使用伤口/初始血量条件夹具覆盖玩家与 AI 回合末失血完整响应、`save-delete-fail`/`drop-fail`/`validate-fail` 回滚世界与原始存档字节、GameOver/存档清理/掉落唯一、重试结果与独立直接成功逐字段一致。
+
+### R2-05 · 损坏存档读档前校验
+- `validateSnapshotRestoration` 校验 `visibleTiles` 索引集合与 `exploredState===0` 集合双向完全相等（拒绝重复、遗漏、越界）；`validateLoadMeta` 新增 `validateSkillTraitMeta`（创建列表存在性、组别、重复、冲突表 0/1/2/3/11↔4/7/8/9/6、点数预算）并校验元数据/快照一致；`validateInventoryRaw` 校验 UID 唯一与 `state.uid`、父子/组件双向、槽位与层级、unplaced、ground/site/availCamp 根容器、tileCamps/campHomeHex/campKnownIndices/campMarkers、循环、无归属、nextUid、possessApplied 与 scavenge `siteUids`。损坏数据在写入当前世界前拒绝并指出具体字段或 UID，原世界与原始存档字节不变。
+- 测试：`test/save-restore-r2-validation.test.mjs`（1 项 20 个独立坏档用例：R2 四例 + 不存在特质/技能类别互换/重复/冲突/预算 + 重复 UID/槽位/循环/组件/地面/站点/营地/unplaced/nextUid/搜刮引用），随后成功读取合法存档；保留 `test/save-restore-metadata.test.mjs` 跨角色与 apply/validate 回滚覆盖。
+
+### 验证与剩余限制
+- 完整验证：`npm run build` 成功；`npm run test:full:fast` 249/249 通过（58 文件、0 失败、0 跳过，约 214.9s）；`npm test` 249/249 通过（0 失败、0 跳过，294.6s）；`npm run test:fast` 5/5 通过（6.2s）；`npm run test:infra` 5/5 自检通过；`PIXI_TEST_LEGACY=1` 真实渲染关键路径（含本轮新增测试）28/28 通过（0 失败、0 跳过，132.4s）；`git diff --check -- tools/pixi-port` 无问题。
+- 证据区分：正常开局 + 仅邻格模板 1 布置证明默认接触与面板流程；90.50 失败分支、90.36/90.38、R2-04 伤口/血量、R2-05 坏档为显式条件/夹具测试；R2-03 失败场景使用明确失败接触（模板 3/模板 2/3 AI/不支持接触）并验证原子回滚；真实渲染结果来自关闭测试加速的 `PIXI_TEST_LEGACY=1` 重跑。
+- 剩余限制：仍不扩展多 AI 全角色 `HandleCombatResponse` 交换、复杂装备/护甲/容器、原版二进制存档兼容、原版 SWF 像素级战斗 UI 或菜单存读档 UI；`90.38` 仍受原版可见/前置条件约束，未满足时明确拒绝；AI 默认决策仅按当前受测规则结算，不强制追击或固定侦测；未支持动作/条件继续原子阻断并给出原因；自然流程未从零随机长局跑到终局，相关范围以固定种子/夹具如实标注。

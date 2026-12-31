@@ -88,7 +88,7 @@ npm --prefix tools/pixi-port test
 - **原子阻断**：AI 睡眠/条件 367/464/401、远程 AI 弹药/充能、复杂装备/护甲/容器、超过两个 AI、多 AI 全角色响应交换、未实现遭遇、活动战斗存档/读档、损坏/版本不符存档、AI 初始伤口/复杂搜刮存放等均原子拒绝/回滚，不伪造装备、掉落或死亡。
 - **尚未实现**：`AICreature.LootHex`/`DepositLoot`/商店买卖、AI 天气暴露与装备耐久全量、复杂护甲/装备条件效果/叠加、AI 复杂远程弹药/充能、`HandleEncounter` 真实遭遇、原版 `FlxSave` 字段兼容与菜单存档/读档 UI、原 SWF 像素级战斗 UI/角色造型。
 - **与 AS3 差异与未来风险**：端口多 AI 死亡/退出保持剩余战场（原版按统一 `ExitBattle` 清理）、同阵营声望交换只更新外层阵营键 1..14、`causeOfDeath` 合并致命描述、GameOver 角色造型未渲染、掉落溢出按原子回滚而非原版残留；端口存档为版本化 JSON 并阻断战斗内存档，跨版本迁移与 localStorage 容量未压测。完整分类矩阵见 `COMBAT-STAGE-PARITY.md`“新阶段三十”。
-- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 54 文件 / 238 项（见最终执行日志）。
+- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 58 文件 / 249 项（见最终执行日志）。
 
 
 ## 阶段十九至三十审核修复补充（当前有效边界）
@@ -98,3 +98,9 @@ npm --prefix tools/pixi-port test
 - **世界定时条件**：`CreatureWorld.endTurn` 对无 stackable/effects/idNext 的简单定时条件按 `gameNowMs` 到期移除（如战斗后 340），`planTurn` 不再因这类简单条件阻断整回合；复杂定时条件/睡眠/搜刮存放等仍阻断。
 - **死亡与存档**：致命攻击/回合效果自动接入既有 AI/玩家死亡结算；AI 死亡尸体/携带物掉落一次且失败完整回滚；存档恢复地图探索/搜刮与角色元数据，旧 v1 缺字段明确拒绝。
 - **仍阻断**：AI `LootHex`/`DepositLoot`/商店、复杂护甲/装备条件/叠加、多 AI 全角色响应交换、战斗中存读档、菜单存档 UI、原版 `FlxSave` 二进制兼容仍不在本次范围。
+
+## 第二轮审核修复补充（R2-02/R2-03，当前有效边界）
+
+- `planTurn` 按 `AICreature.as:876-1150` 接入 `RAND_MID`、同阵营/声望/敌对计数、目标士气评分与接近/同格 engaging/flee 分支；默认模板 1 发现玩家不再返回全局阻断，而是按规则移动并在同格通过 `EncounterCheck` 创建可操作 Battle；367/464 对玩家与其他 AI 的过滤按 AS3 语义处理。
+- 接触失败（装备拒绝、专属遭遇、Battle 创建失败、AI 主动移动失败）通过 `encounterCheck` 返回 `contactFailure`，由 `movePlayer`/`endTurn`/`stepAutoTurnOnce` 恢复完整世界快照、原始存档字节、消息/诊断与 RNG 游标；装备与距离抽签使用传入 rng 可回放。
+- 仍保持原版边界：未发现/忽略玩家/不可通行不进入战斗；复杂条件/睡眠/搜刮存放/多 AI 全角色交换等未支持分支继续原子阻断；自然长局不从零随机跑通，测试区分默认邻格布置与条件夹具。
