@@ -1858,3 +1858,8 @@
 - **阶段 46**：`src/GUIInventory.as:1050-1120,1225-1325,2760-2815`（地面槽买卖与 BARTER_SELL 限制）、`src/ItemInstance.as:260-300,390-420,613-642 GetTotalValue`、`src/Creature.as:2520-2560`；实现 `EncounterEngine.barterModeAtCurrentHex/itemTotalValue/sellItemToShop/buyItemFromShop` 与 `InventoryPanel` 真实拖拽/双击交易入口；金钱、库存、UID 与地面状态纳入回滚；测试 `test/stage-shop-barter.test.mjs` 3 项（价格/买卖/存读档、非法/模式/容量/故障回滚、真实库存面板拖拽买卖且不推进时间/不触发战斗）。说明：仓库无 `Shop.as`/`shops.xml`，实际 AS3 商店由 BarterHex + 库存面板地面槽实现。
 - **旧测试适配**：`test/combat-r4-03-retreat-landing.test.mjs` R5-02 原断言触发 12→遭遇 67 未支持并回滚；阶段 40 实现遭遇 67 后更新为提交、打开遭遇 67、触发器 12 消费与战后条件 376 应用（其余 R5 场景保留）。
 - **阶段 37/38/39/41/47/48–50 缺口**：阶段 37 正常条件胜利未达成（未用夹具冒充）；阶段 38/41/47 沿用既有覆盖，未新增专门测试；阶段 39 战斗后遭遇队列仍仅支持 236；阶段 48 长流程组合、阶段 49 逐项真实游玩/像素音效对照、阶段 50 真实渲染总验收未全部完成。
+
+### 阶段 31–50 本轮验证
+
+- `npm run build` 通过；`npm run test:full:fast` 305/305（78 文件，336.6s）；`npm test` 305/305（440.2s）；`npm run test:fast` 5/5；`npm run test:infra` 全部通过；`git diff --check -- tools/pixi-port` 无问题。
+- 首次 `test:full:fast` 仅 `combat-r4-03-retreat-landing.test.mjs` R5-02 旧断言失败（阶段 40 已使遭遇 67 受支持），已按新能力更新为提交/打开遭遇 67/触发器 12 消费/条件 376 应用并复跑全量通过。
