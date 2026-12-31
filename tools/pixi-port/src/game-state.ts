@@ -360,6 +360,11 @@ export class EncounterEngine {
         if (field === 'm_fMorale') { this.morale += delta; return true; }
         if (field === 'Threat') { this.morale += delta * (this.world?.currentAttackMode?.morale ?? 0); return true; }
         if (field === 'AddRecipe') { const rid = Math.trunc(delta); if (rid > 0) this.learnRecipe(rid); return true; }
+        if (field === 'KnockDown') {
+            this.addCondition(143);
+            this.addCondition(147);
+            return true;
+        }
         if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
         if (field === 'Crippled') {
             this.noteUnsupported('条件字段 Crippled 已用于手臂失能搜寻限制，但持物掉落与腿部移动力副作用未完整建模');

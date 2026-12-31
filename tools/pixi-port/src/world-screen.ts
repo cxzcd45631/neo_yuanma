@@ -646,7 +646,7 @@ export class WorldMapScreen {
         });
         const colW = 480;
         const rowH = 28;
-        const perCol = 6;
+        const perCol = Math.max(1, Math.ceil(buttons.length / 2));
         buttons.forEach((b, i) => {
             const col = i < perCol ? 0 : 1;
             const row = i < perCol ? i : i - perCol;

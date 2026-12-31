@@ -2,6 +2,7 @@ import type { CreatureData, CreatureTemplateDef, SourceCreatureDef } from './cre
 import type { AIEquipmentState } from './ai-equipment';
 import type { GameData, TriggerRow } from './game-data';
 import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, HOURS_PER_TURN, type HexTile, type WorldGrid } from './world-core';
+import { isProductionRng, markProductionRng } from './rng-production';
 
 // The map AI is intentionally separate from Battle and inventory ownership. An unresolved
 // combat/encounter/loot transition must never be inferred from an AI map movement.
@@ -179,6 +180,7 @@ export function makeTurnRng(source: () => number): TurnRng {
         tape.splice(0, cursor);
         cursor = 0;
     };
+    if (isProductionRng(source)) markProductionRng(fn);
     return fn;
 }
 
@@ -219,6 +221,7 @@ export function makeRngView(parent: TurnRng): TurnRng {
         ? parent.values(base + Math.max(0, start), base + Math.min(fn.snapshot(), end))
         : [];
     fn.drawCount = () => parent.drawCount ? parent.drawCount() : used;
+    if (isProductionRng(parent)) markProductionRng(fn);
     return fn;
 }
 export function makeRollRng(input: RollInput = []): TurnRng {

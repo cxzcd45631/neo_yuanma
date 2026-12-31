@@ -1,3 +1,5 @@
+import { isProductionRng, markProductionRng } from './rng-production';
+
 export type CombatTransactionKind = 'battle-create' | 'battle-move' | 'battle-move-audit' | 'battle-check' | 'battle-attack' | 'battle-ai-attack' | 'battle-turn' | 'battle-order' | 'battle-movement' | 'battle-exit' | 'battle-death-audit' | 'battle-ai-death' | 'battle-player-death' | 'battle-equipment' | 'battle-ai-selection' | 'battle-exchange' | 'battle-response' | 'battle-formula' | 'snapshot-audit' | 'save-game' | 'load-game';
 export type CombatTransactionStatus = 'committed' | 'refused' | 'rolled-back' | 'read-only';
 
@@ -56,6 +58,7 @@ export function runCombatTransaction<T>(input: {
         draws++;
         return rng();
     };
+    if (isProductionRng(rng)) markProductionRng(counted);
     const cursor = () => rng.snapshot ? rng.snapshot() : rngBefore;
     const effectiveDraws = () => Math.max(draws, rollbackDraws,
         Math.max(0, cursor() - rngBefore),

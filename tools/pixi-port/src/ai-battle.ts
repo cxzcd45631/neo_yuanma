@@ -82,11 +82,18 @@ export type AISelectionResult = {
         approach: boolean;
     };
     group: 'position' | 'retreat' | 'fallBack' | 'approach' | 'offense' | 'passive' | 'all';
-    moveId: string;
+    moveId: string | null;
     moveName: string;
     moveOrder: number;
     movePriority: number;
     moveChanceType: [number, number, number];
+    noAction?: {
+        reason: string;
+        conditions: number[];
+        targetConditions: number[];
+        availableMoves: string[];
+        unavailable: { moveId: string; reason: string; chanceRoll?: number }[];
+    };
     lastFailUpdated: boolean;
     options: AISelectionOptions;
     pairOptions: Record<string, AISelectionOptions>;
@@ -305,6 +312,9 @@ export function validateAISelectionContext(input: AISelectionContext): AISelecti
     if (movesEffective.length === 0) {
         return { ok: false, reason: '全部 BattleMove 不可用，AI 无法选招' };
     }
+    if (overrides?.disableAllMoves) {
+        return { ok: false, reason: '全部 BattleMove 不可用，AI 无法选招' };
+    }
     const potential: string[] = [];
     for (const entry of opponents) {
         for (const move of movesEffective) {
@@ -315,9 +325,6 @@ export function validateAISelectionContext(input: AISelectionContext): AISelecti
             }
             if (!potential.includes(move.id)) potential.push(move.id);
         }
-    }
-    if (potential.length === 0) {
-        return { ok: false, reason: '全部 BattleMove 不可用，AI 无法选招' };
     }
     return { ok: true, actor, opponent: opponents[0].opponent, pair: opponents[0].pair,
         inverse: opponents[0].inverse, opponents, potential };
@@ -368,7 +375,6 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         const pairSorted: Record<string, Record<keyof AISelectionOptions, BattleMoveDef[]>> = {};
         const pairAvailable: Record<string, BattleMoveDef[]> = {};
         let firstOptions: AISelectionOptions | undefined;
-        let anyAvailable = false;
         for (const entry of pre.opponents) {
             const themId = entry.opponent.id;
             const lists: Record<keyof AISelectionOptions, BattleMoveDef[]> = {
@@ -422,12 +428,8 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
             pairSorted[themId] = sorted;
             pairAvailable[themId] = available;
             if (!firstOptions) firstOptions = pairOpt;
-            if (available.length > 0) anyAvailable = true;
         }
         options = firstOptions;
-        if (!anyAvailable) {
-            return failDraws(draws, '全部 BattleMove 不可用，AI 无法选招', options);
-        }
 
         const ranges = battleOptionRanges(battle, actorId);
         const modeMorale = equipment.equippedAttackMode?.morale ?? actor.modeMorale ?? 0;
@@ -686,13 +688,19 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
                 selected = chooseFrom(allForSelection, 'all');
             }
         }
-        if (!selected) return failDraws(draws, '没有可用的 AI BattleMove（权重池为空）', options);
-        if (!Number.isFinite(selected.order)) return failDraws(draws, `BattleMove ${selected.id} 的 fOrder 无效`, options);
+        if (!selected && allForSelection.length > 0)
+            return failDraws(draws, '没有可用的 AI BattleMove（权重池为空）', options);
+        if (selected && !Number.isFinite(selected.order))
+            return failDraws(draws, `BattleMove ${selected.id} 的 fOrder 无效`, options);
         if (!Number.isFinite(moraleSituHidden) || !Number.isFinite(moraleSitu) || !Number.isFinite(loc11)) {
             return failDraws(draws, 'AI 士气或目标评分不是有限数值', options);
         }
         const selectedTarget = targets.find((t) => t.opponentId === finalOpponent.id);
         if (selectedTarget) selectedTarget.selected = true;
+        const availableForFinal = pairAvailable[finalOpponent.id]?.map((m) => m.id) ?? [];
+        const noActionReason = selected ? undefined : availableForFinal.length === 0
+            ? '全部 BattleMove 不可用，按原版 GetBattleMove2 保留 m_objMove=null'
+            : '可用 BattleMove 均为被动且未进入被动撤退，按原版保留 m_objMove=null';
         const selection: AISelectionResult = {
             creatureId: input.creature.id, actorId, targetId: finalOpponent.id,
             activity: '?', leaderFlag,
@@ -706,8 +714,17 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
             pairRange: selectedPair.range, effectiveRange: effectiveRange(selectedPair, actor),
             pairThemSpotted: Boolean(selectedPair.themSpotted), pairUsSpotted: Boolean(selectedPair.usSpotted),
             flags: { forward, hold, passiveLeaderRetreat, offense, position, retreat, approach },
-            group, moveId: selected.id, moveName: selected.name, moveOrder: selected.order,
-            movePriority: selected.priority, moveChanceType: [...selected.chanceType] as [number, number, number],
+            group, moveId: selected ? selected.id : null, moveName: selected ? selected.name : '无行动',
+            moveOrder: selected ? selected.order : 0.5,
+            movePriority: selected ? selected.priority : 0,
+            moveChanceType: selected ? [...selected.chanceType] as [number, number, number] : [0, 0, 0],
+            ...(selected ? {} : { noAction: {
+                reason: noActionReason!,
+                conditions: [...actor.conditions],
+                targetConditions: [...finalOpponent.conditions],
+                availableMoves: availableForFinal,
+                unavailable: [...unavailable],
+            } }),
             lastFailUpdated: forward, options: finalOptions ?? options!,
             pairOptions, targets, sameFactionExchanges, unavailable, draws: [...draws],
         };
