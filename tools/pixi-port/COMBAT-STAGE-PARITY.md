@@ -1758,7 +1758,7 @@
 - 证据区分（第四轮历史；第五轮已修正 R4-03 落点世界触发器与 R4-06 夹具性质）：种子扫描使用生产随机流与真实点击；R4-01/02/03/04 的隔离测试分别使用条件/固定抽签/故障/落点布置；R4-06 为仅邻格布置 + 武器及双方条件夹具（玩家条件 25、AI 条件 [25]）的真实面板胜利路径；真实渲染来自 `PIXI_TEST_LEGACY=1`。当前证据与计数见下文第五轮章节。
 - 仍有限制：不扩展多 AI 全角色响应交换、原版二进制存档兼容、菜单存读档 UI 或原 SWF 像素级 UI；落点世界触发器未验证（`skipWorldTriggers:true`）；`90.46` 仅补齐分派/基础支持；默认 10 种子固定策略均以玩家死亡结束，玩家胜利/撤退由独立场景覆盖。
 
-## 阶段十九至三十第五轮审核修复（R5-01–R5-04，当前有效边界）
+## 阶段十九至三十第五轮审核修复（R5-01–R5-04，第五轮历史边界；当前有效边界见第六轮）
 
 本轮按 `COMBAT-STAGES-19-30-FIX-R5.md` 完成 R5-01–R5-04，保留 R2/R3/R4 的默认条件战斗、同权重选招、同序行动交换、144 恢复空行动、90.39 扑倒、90.40 起身、严格种子检查、死亡结算与读档校验。完整套件更新为 **68 文件 / 277 项**（R4-03 由 3 项扩展为 8 项，净增 5 项；新增 `test/victory-helpers.mjs` 为公共测试辅助，不是新测试文件；`test-infra/run-shards.mjs` 预期项数 272→277；`weights.json` 更新 R4-03=30000、R4-04=20000、R4-06=22000；`categories.json` 无需改动）。本轮没有新增 R5-04 正常条件胜利测试文件，也未用条件夹具冒充正常条件路径。
 
@@ -1792,8 +1792,59 @@
   - **武器及双方条件夹具（已跑通，保留 R4-06）**：`test/combat-r4-06-victory-loot-save.test.mjs` 明确标为 `weapon+conditions fixture`，复用 `test/victory-helpers.mjs`；种子 2026、玩家条件 25、邻格模板 1 狗人条件 `[25]` 且强制清醒、菜刀 `21.3` 槽 20 模式 8，真实面板获胜 32 回合击杀狗人，尸体 `nCorpseID=396`/`16.1` 掉落一次，真实物品界面拾取、拾取前/后存读档、恢复前者再拾取、恢复后者重复读档、刷新后载入并继续结束回合均通过，无复制/复活/重复掉落/重复结算。
   - **仅武器夹具（未获胜）**：保留双方正常条件，仅额外通过 `debugCreateItemForTest('21.3')` 提供菜刀并切模式 8。种子 12 布置后/接触前证据：玩家正常条件 `[19,136,151,210,212,223,224,225,373,412,420,681,862]`、睡眠债 0、清醒、血量 1、左下臂切伤 0.1/流血 0.1、自然装备 78.4 槽 11、88.0 槽 23、89.0 槽 5；模板 1 狗人条件 `[38,50,51,52,57,60,72,81,124,149,473,492,493,577]`、清醒、血量 1、无伤口、接触前装备为 `null`（接触时自然实例化）。不修改阵营、领导力、能见度、距离、AI 选招、伤口、血量或死亡标志，生产随机流连续。
   - **正常取得链**：未移植完整取得/装备链，未宣称自然取得武器路径跑通。
-- **正常条件尝试范围与失败证据**：种子 `1..126`（含 26/92 复跑）默认优先动作真实面板均未获胜：多数为合法 GameOver；部分种子因 AI 选用尚未支持的招式（`90.46/90.42/90.108`）出现 `all-rollback`，归类为未实现分支而非正常战败。种子 12 最接近：33 回合均 `committed`，第 34 回合执行 `90.40` 后进入合法 GameOver；第 33 回合末玩家血量约 0.2583、AI 血量约 0.7867，属于持续战斗后玩家死亡而非实现错误。种子 2026 保留菜刀/原策略去掉条件补丁后复现第 17 回合 `90.40` 后 GameOver（与审核一致，不写成永久断言）。额外探索 seed 2026/12/3/5 的寻找掩体等待、扳手 `21.4` 模式 9、棍棒 `21.1` 模式 57、步枪 `60.1+10.0`、霰弹 `60.7+10.11` 均以 GameOver 或未支持招式回滚结束，未找到正常条件胜利种子。因此 R5-04 的“正常条件获胜+拾取+读档”未达成，按实际范围报告，不用条件夹具结果代替；没有强制命中、注入确认抽签、篡改平衡数据、按种子分支运行时或调用独立死亡接口。
+- **正常条件尝试范围与失败证据**：种子 `1..126`（含 26/92 复跑）默认优先动作真实面板均未获胜：多数为合法 GameOver；部分种子因 AI 选用 `90.42/90.108`（第五轮 AI 支持列表缺失）或 `90.46`（已分派，但条件 68 的合法伤口效果被旧校验误判为未命中修改伤口）出现 `all-rollback`；90.46 不是未支持招式，R6-01 已修复来源追踪与随机流，90.42/90.108 已由 R6-02 补齐正式响应。种子 12 最接近：33 回合均 `committed`，第 34 回合执行 `90.40` 后进入合法 GameOver；第 33 回合末玩家血量约 0.2583、AI 血量约 0.7867，属于持续战斗后玩家死亡而非实现错误。种子 2026 保留菜刀/原策略去掉条件补丁后复现第 17 回合 `90.40` 后 GameOver（与审核一致，不写成永久断言）。额外探索 seed 2026/12/3/5 的寻找掩体等待、扳手 `21.4` 模式 9、棍棒 `21.1` 模式 57、步枪 `60.1+10.0`、霰弹 `60.7+10.11` 均以 GameOver 或未支持招式回滚结束，未找到正常条件胜利种子。因此 R5-04 的“正常条件获胜+拾取+读档”未达成，按实际范围报告，不用条件夹具结果代替；没有强制命中、注入确认抽签、篡改平衡数据、按种子分支运行时或调用独立死亡接口。
 - **十种子回归**：`1,2,3,4,5,6,7,8,42,2026` 均合法 GameOver，完成回合分别为 **11、13、28、19、12、8、10、5、15、11**，无 `all-rollback`、无上限/丢失世界，与 R4 一致。
 - **验证**：`npm run build` 成功；`npm run test:full:fast` **277/277** 通过（68 文件、0 失败、0 跳过，285.0s）；`npm run test:fast` **5/5**（5.8s）；`npm run test:infra` 全部通过；`npm test` **277/277** 通过（0 失败、0 跳过，约 330.9s）；`PIXI_TEST_LEGACY=1` 真实渲染 R3/R4/R5 共 **10 文件 / 28 项**全部通过（0 失败、0 跳过，约 180.9s）；`git diff --check -- tools/pixi-port` 无问题。
 - **证据区分**：种子扫描与 A–E 使用正常开局、仅邻格模板 1 布置、真实地图/面板和生产随机流；隔离测试按需注入固定抽签、故障、伤口/条件/武器夹具或落点布置，均在上文分别列出；R4-06 是武器及双方条件夹具，不是正常条件胜利；真实渲染结果来自关闭测试加速的 `PIXI_TEST_LEGACY=1` 重跑。
 - **剩余限制**：仍不扩展多 AI 全角色行动交换（R5-01 改为整次回滚而非支持双 AI 交换）、原版二进制存档兼容、菜单存读档 UI 或原 SWF 像素级战斗 UI；落点普通世界遭遇（如触发器 12/遭遇 67）无法安全结算时回滚而非执行剧情引擎；R5-04 正常条件胜利路径未跑通。
+
+## 阶段十九至三十第六轮审核修复（R6-01–R6-06，当前有效边界）
+
+本轮按 `COMBAT-STAGES-19-30-FIX-R6.md` 完成 R6-01–R6-06，保留 R2–R5 的严格子集、90.39/90.40/90.46/90.47、撤退 A–E、十种子终态、存读档与死亡/胜利夹具。完整套件更新为 **72 文件 / 289 项**（新增 4 个浏览器测试文件 / 12 项：`combat-r6-01-wound-rng` 3、`combat-r6-02-ai-moves` 3、`combat-r6-03-retreat-clock` 3、`combat-r6-04-double-ai-contact` 3；`test-infra/run-shards.mjs` 277→289，`categories.json` 加 4 个 combat 文件，`weights.json` 加权重；`test-infra/search-victory-r6.mjs` 为手动搜索脚本，不计入套件）。第五轮将 `90.46` 与 `90.42/90.108` 并称“未支持招式”已纠正：`90.46` 已分派，实际是条件 68 伤口效果被旧校验误判；`90.42/90.108` 才是支持列表缺失。
+
+### R6-01 · 90.46 拽倒、条件伤口和事务随机流
+
+- **依据**：`data/battlemoves.xml:608-646`（90.46 成功目标 68/152，失败目标空；自身 155/737，配对 491）、`data/conditions.xml:1580-1585`（68 WoundBruise 修正 0.1）、`src/Battle.as:230`、`src/BattleMove.as:167-235,262-295`、`src/Creature.as:1662-1666,1815-1818`、`src/wounds.ts`、`src/game-state.ts`。
+- **修复**：`WoundHost` 回调与条件/伤口选位/装备磨损/递归效果链全部接受并透传事务 rng（`wounds.ts`、`game-state.ts`、`medical.ts`、`ai-wounds.ts`、`world-session.ts`）；条件应用记录 `targetId` 与 `woundEffects`（`CombatWoundValueSnapshot` 前后 cut/blunt/bleed/infection/pain/staunched/splinted/healed/cutArmor/bluntArmor/conditions 与 `CombatWoundChange`），AI 攻击校验按来源集合认可直接攻击 `woundChanges` 与条件 `woundEffects`，拒绝无来源/未记录槽位变更（`玩家伤口出现无来源变更: <slot>`）及有来源但无实际伤口变化；保留 90.46 分派，不伪造直接命中。测试故障 `unrelated-wound` 篡改槽 100 验证校验有效。
+- **实测**：隔离夹具成功分支（槽 116 68 伤口 `blunt 0→0.1/pain 0→0.1/healed true→false`、152→143/147、155→98/737、491 -5、疲劳、20 抽签、全局 Math.random 0）；失败分支（玩家条件 153、chance 0.6175、roll 0.99、目标无条件/伤口）；视野不足（玩家 90.33 被 sight 拒绝、90.70 下 AI 90.46 unspotted 自动命中并带来源）；超距 range=2（90.46 pair-range 拒绝、正式交换选 90.40 无攻击）；已有伤口槽 116（0.02/0.05/0.01 → 0.02/0.15/0.01）；无关伤口故障回滚。三组同开局对照（直接、apply-throw 一次、连续两次）显式抽签下均 57 抽签、故障后状态逐字段恢复、重试与直接成功的伤口/条件/日志/资源/回合日志及下一回合结果一致、全局 Math.random 0。种子 14 第 10 回合后 90.33/90.36/90.70 三候选均提交且 AI 90.46 成功（68 伤口效果、152 击倒 143/147、155/737、491/疲劳，生产抽签增量等于记录 draws）；90.33 组继续 `90.40`（自然 AI 90.42）、`90.33`、`90.33` 于第 14 回合进入合法 GameOver（致命条件 196、battle 关闭、AI 376/清理、GameOver 步骤）。
+- **测试**：`test/combat-r6-01-wound-rng.test.mjs` 3 项通过。
+
+### R6-02 · 90.42 与 90.108 的 AI 响应
+
+- **依据**：`data/battlemoves.xml:565-605,2255-2295`、`src/AICreature.as:506`、`src/BattleMove.as:14-28,167-235,262-295`、`src/CombatPair.as`（CheckRetreat/ChangeRangeAll）。
+- **修复**：`battle-runtime.ts` 支持列表加入 `90.42`（AI/玩家/移动）与 `90.108`（AI）；`world-session.ts` movement 预检 `positionalMoves` 加入 `90.42`；复用移动事务的 209 类型 7 CheckRetreat、类型 0 change-range-all、自身 152/153/155/737 与 98/339、疲劳、双向距离、顺序与完整回滚；未支持动作负向覆盖改为 `90.109`。
+- **实测**：自然种子 14 第 12 回合 AI 90.42（group all、主判定 always）配对 209 chance -0.1、roll≈0.531 失败、双向距离保持 [1,1]；自身 152（+152/147）、153、155→98、737 与疲劳 1.5 应用，下回合选招合法。隔离同状态 CheckRetreat 通过（chance 1、roll 0.5、success/applied true、双向距离 [1,1]→[2,2]）；长距夹具有限概率 chance 0.4（roll 0.01 通过 25→26、roll 0.99 失败 25→25）；second-action-fail 整轮回滚；缺 143 拒绝 condition。90.108 隔离合法状态（143+158、factionRep[0]=5、显式抽签）从 fallBack 选中并正式提交：主判定 always、零抽签、自身 98/339、配对 209 类型 0 双向距离 [0,0]→[1,1]、疲劳 0.5、98 到期而 339 保留、下回合选招合法；second-action-fail 回滚；缺 143/带 144 拒绝 condition。自然 90.108 未在默认十种子与种子 14 优先策略中捕获，保留合法状态/抽签隔离测试并报告缺口。
+- **测试**：`test/combat-r6-02-ai-moves.test.mjs` 3 项通过。
+
+### R6-03 · 超过 60 秒撤退失败重试与计时器
+
+- **依据**：`src/DM.as:90,146,235-310,609-611`、`src/creature-world.ts:485`、`src/world-session.ts` encounterCheck/createTensionNow。
+- **修复**：`CombatWorldSnapshot` 纳入 `lastTensionMs` 并随事务 capture/restore；新增可控单调时钟 `monotonicNow`/`debugSetMonotonicNowForTest`/`debugTensionClockState`，保持严格 `> 60_000`；`serializeCombatSnapshot` 不持久化 `lastTensionMs`，反序列化以当前 `monotonicNow()` 恢复；只有实际生成成功才更新 `lastTensionMs`。
+- **实测**：种子 9 三回合后，59999/60000ms 均不生成（41 抽签、lastTensionMs 保持 100000、快照相同）；60001ms 生成模板 26 ID 2 @(21,160)（62 抽签、lastTensionMs=160001、elapsed=0）；validate-fail 一次/两次均 rolled-back（62 抽签、检查点/存档字节/生成生物回滚、计时恢复），面板重试后的存档快照/原始字节/世界与生物/地面/库存/日志/触发器与直接成功逐字段一致；重试后立即再查不重复生成；存档无 lastTensionMs，500000ms 读档后恢复为当前单调时钟；66 生物上限下 elapsed=60001ms 但生成 0 时 lastTensionMs 不变。真实渲染 61 秒端到端对照（`PIXI_TEST_LEGACY=1`，两组并行实际等待 61 秒）：直接组与 validate-fail 重试组均生成 ID 2 模板 26 生物 @(21,160)、committed 62 抽签、turns=4、battle/blocked null、无页面错误；故障组先 rolled-back（62 抽签，仅保留原 AI）并恢复计时，重试后存档快照与原始字节和直接组完全一致（equalSnapshot/equalRaw true），总墙钟 70.4s。
+- **测试**：`test/combat-r6-03-retreat-clock.test.mjs` 3 项通过。
+
+### R6-04 · 普通地图接触双 AI 的入口保护
+
+- **依据**：`src/world-session.ts` encounterCheck/blockCreature/movePlayer/endTurn/autoTurn 路径；`battleExchangeCapabilityIssue`。
+- **修复**：`encounterCheck` 建场后检查正式响应能力，不支持时清空 battle/battleEntry/blocked/pending 并返回 contactFailure，movePlayer 整次回滚；新增 `multiAIContactIssue`，blockCreature 对同格多 AI 接触按回滚语义输出诊断且不创建三战斗者战场、不设置 blocked，结束回合/睡眠休息/自动回合路径返回 `unsupported-contact` 并保持可继续操作；调试建模入口语义不变。
+- **实测**：种子 42 双 AI `(20,161)` 普通移动 rejected/unsupported-contact，诊断含目标格/参与者 `[ai:1, ai:2, player]`/能力原因/完整回滚；battle/battleEntry/blocked null，世界与 UID/存档不变，仅追加诊断；连续尝试无副作用，之后 B 单 AI 战斗正常；0/1/2 次失败后 B 战场与首回合逐字段一致；玩家格双 AI 结束回合回滚且不 blocked、可移动另一格；单 AI 正常接触、三 AI、专属 1328、模板 3 装备失败仍原子拒绝/回滚。
+- **回归冲突修复**：首次全量发现 `combat-r4-03-retreat-landing.test.mjs` R5-01 C 组缺少 `撤退落点 (20,159)` 前缀，源码在撤退落点对能力拒绝补回 `撤退落点 (x,y) 遭遇未结算: ...`；`combat-r3-retreat-bystanders.test.mjs` 种子 30 count=1 结束回合自然出现两只 AI 同格，按 R6-04 新边界改为回滚断言（回合/日期不变、无 battle/blocked、含完整诊断），0/2 场景保留；定向 13/13 通过。
+- **测试**：`test/combat-r6-04-double-ai-contact.test.mjs` 3 项通过。
+
+### R6-05 · 偶发失败与真实界面状态同步
+
+- **根因与修复**：`world-screen.ts` `syncButtons` 不再在 ticker 帧重置当前按下按钮（仅重置 `down` 且非 `pressedButton`），修复 pointerdown/up 间帧导致真实点击丢失（搜刮面板偶发不打开）；`main.ts` `getState` 在 sync/snapshot 前先检查 `gameOver.active` 并 `openGameOver()`，修复死亡当帧读到 world 快照/回合未推进。
+- **测试改造**：`save-restore-exploration.test.mjs` 与 `combat-r3-default-seed-sweep.test.mjs` 改为有限 2000ms 可观测条件等待并输出失败现场（搜刮面板/选择/次数/关闭；事务序号前进或 GameOver 切换），保留严格推进一次/真实死亡核验，不无条件长延时或重复点击。
+- **复测**：两文件单跑各 3 次独立重复均通过（搜刮存档 3/3×3 约 12.4s；十种子 2/2×3 约 68.8/70.1/66.0s）；并发与真实渲染复测：`test:full:fast` 289/289（72 文件，340.2s）、`npm test` 289/289（403.6s）、真实渲染 15 文件 43/43（317.9s，含两文件）均通过。
+- **测试**：保留两个既有文件，不新增 R6-05 测试文件。
+
+### R6-06 · 正常条件获胜、拾取、读档与继续
+
+- **夹具分层**：R4-06 保留并明确为武器及双方条件夹具（玩家条件 25、AI 条件 [25]、菜刀 21.3 模式 8）；正常取得链未移植。
+- **正常条件搜索**：`test-infra/search-victory-r6.mjs`（真实地图/面板、生产随机流、优先动作 `90.33 → 90.36 → 90.40 → 90.32 → 90.34 → 90.70 → 90.50`）；菜刀 21.3 模式 8 种子 `2026,1..40`（41）全部合法 GameOver；扳手 21.4 模式 9 种子 `2026,1..20`（21）全部合法 GameOver；无自然胜利/撤退/未完成。最接近正常条件样本（真实面板逐回合）：种子 2 持续 41 回合，AI 最低血量 0.3766、最多 7 处伤口，玩家第 41 回合死于致命条件 197（急性肺出血）；种子 21/12/37 分别为 35/34/34 回合且全部合法 GameOver。可重复命令：`node test-infra/search-victory-r6.mjs --seeds=2026,1,2,3,4,5,6,7,8,9,10 --weapon=21.3 --mode=8`。
+- **结论**：R6-01/R6-02 修复后正常条件不再卡死，但玩家在狗人死亡前因致命伤口/失血死亡；正常条件获胜+拾取+读档仍未达成，未用夹具冒充、未改平衡/命中/随机顺序。
+- **测试**：R4-06 保留并继续通过；无新增正常条件胜利测试。
+
+### R6 最终验证
+
+- `npm run build` 成功；`npm run test:full:fast` 首次 287/289（两处回归见 R6-04 回归冲突修复），修复重建后 **289/289 通过**（72 文件、0 失败、0 跳过，340.2s）；`npm test` **289/289 通过**（0 失败、0 跳过，403.6s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 15 个 r3–r6 文件 + `save-restore-exploration` **43/43 通过**（0 失败、0 跳过，317.9s）；`git diff --check -- tools/pixi-port` 无问题。

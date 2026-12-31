@@ -183,4 +183,11 @@
 
 - 当前完整套件为 **68 文件 / 277 项**（R4-03 由 3 项扩展为 8 项，净增 5 项；新增 `test/victory-helpers.mjs` 为测试辅助，不是新测试文件；`test-infra/run-shards.mjs` 默认期望 277 项，`weights.json` 更新 R4-03=30000、R4-04=20000、R4-06=22000，`categories.json` 无需改动）。
 - R5 实测：`npm run build` 成功；`npm run test:full:fast` **277/277**（68 文件、0 失败、0 跳过，285.0s）；`npm test` **277/277**（0 失败、0 跳过，约 330.9s）；`npm run test:fast` **5/5**（5.8s）；`npm run test:infra` 全部通过；`PIXI_TEST_LEGACY=1` 真实渲染 r3/r4/r5 10 个文件 **28/28**（0 失败、0 跳过，约 180.9s）；`git diff --check -- tools/pixi-port` 无问题。
-- R5-04 正常条件胜利路径未跑通：仅武器保留双方正常条件的种子 1..126 扫描无获胜（多数合法 GameOver，部分 AI 未支持招式回滚），最接近种子 12 完成 33 回合、第 34 回合 `90.40` 后 GameOver；R4-06 继续作为武器及双方条件夹具保留，不冒充正常条件路径。
+- R5-04 正常条件胜利路径未跑通：仅武器保留双方正常条件的种子 1..126 扫描无获胜（多数合法 GameOver；`90.46` 已分派但旧校验误判条件 68 伤口，不是未支持招式；`90.42/90.108` 当时未在 AI 支持列表，R6 已修复），最接近种子 12 完成 33 回合、第 34 回合 `90.40` 后 GameOver；R4-06 继续作为武器及双方条件夹具保留，不冒充正常条件路径。
+
+## 第六轮审核修复（R6-01–R6-06）
+
+- 当前完整套件为 **72 文件 / 289 项**（新增 4 个浏览器测试文件 / 12 项：`combat-r6-01-wound-rng` 3、`combat-r6-02-ai-moves` 3、`combat-r6-03-retreat-clock` 3、`combat-r6-04-double-ai-contact` 3；`test-infra/run-shards.mjs` 默认期望 277→289，`categories.json` 加 4 个 combat 文件，`weights.json` 加 `combat-r6-01-wound-rng=42000`、`combat-r6-02-ai-moves=30000`、`combat-r6-03-retreat-clock=22000`、`combat-r6-04-double-ai-contact=18000`；`test-infra/search-victory-r6.mjs` 为手动搜索脚本，不是测试文件）。
+- 测试等待改造：`save-restore-exploration.test.mjs` 搜刮打开/选择/确认/关闭与 `combat-r3-default-seed-sweep.test.mjs` 每次确认改为有限 2000ms 可观测条件等待并输出失败现场；保留严格回合/日期/日志/rounds 推进一次与真实死亡核验；无新增无条件长延时或重复点击。
+- R6 实测：单跑 `save-restore-exploration` 3/3 次通过（每次 3 项约 12.4s）；`combat-r3-default-seed-sweep` 3/3 次通过（每次 2 项约 68.8/70.1/66.0s）；新增 R6-01/02/03/04 定向分别 3/3、3/3、3/3、3/3 通过；`npm run test:full:fast` 首次 72 文件 287/289（失败 `combat-r3-retreat-bystanders` 与 `combat-r4-03-retreat-landing`；源码补回撤退落点能力拒绝前缀，R3-03 count=1 结束回合多 AI 按 R6-04 改为回滚断言，0/2 保留），修复重建后复跑 **289/289 通过**（72 文件、0 失败、0 跳过，340.2s）；`npm test` **289/289 通过**（0 失败、0 跳过，403.6s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 15 个 r3–r6 文件 + `save-restore-exploration` **43/43 通过**（0 失败、0 跳过，317.9s）；`npm run build` 成功；`git diff --check -- tools/pixi-port` 无问题。真实 61 秒端到端对照：两组并行实际等待 61 秒后均生成 ID 2 模板 26 生物 @(21,160)、committed 62 抽签；故障组先 rolled-back（62 抽签，仅保留原 AI）并恢复计时，重试后与直接组存档快照/原始字节完全一致，总墙钟 70.4s。
+- R6-06 正常条件路径仍未达成：R4-06 为武器及双方条件夹具；仅武器正常条件菜刀 21.3 种子 2026,1..40 与扳手 21.4 种子 2026,1..20 全部合法 GameOver，无自然胜利；最接近种子/策略与可重复命令见 README 第六轮章节；未用夹具冒充，未改平衡/随机顺序。
