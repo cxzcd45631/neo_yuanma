@@ -26,7 +26,7 @@ export const SAVE_GAME_KEY = 'nsSGv1';
 
 // World-map story encounters with verified XML rows and supported response
 // targets. Trigger 12 -> encounter 67 ("第一片废墟") is the first supported one.
-export const SUPPORTED_WORLD_ENCOUNTER_IDS = new Set<number>([67]);
+export const SUPPORTED_WORLD_ENCOUNTER_IDS = new Set<number>([67, 23, 134, 1399, 2215]);
 
 export type PoolEntry = {
     key: string;
@@ -954,15 +954,21 @@ export class EncounterEngine {
         action: (rollback: (reason: string, message: string) => T) => T,
         options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {},
     ): T {
+        const worldBefore = this.world ? this.world.captureCombatWorldSnapshot() : null;
         const invBefore = this.inv.captureState();
         const moneyBefore = this.money;
         const tile = this.world?.currentHex;
         const barterBefore = tile?.barterTile ?? 0;
+        const messagesBefore = this.messages.map((m) => ({ ...m }));
         let committed = false;
         const rollback = (reason: string, message: string): T => {
-            this.inv.restoreState(invBefore);
-            this.money = moneyBefore;
+            if (worldBefore && this.world) this.world.restoreCombatWorldSnapshot(worldBefore);
+            else {
+                this.inv.restoreState(invBefore);
+                this.money = moneyBefore;
+            }
             if (tile) tile.barterTile = barterBefore;
+            this.messages.splice(0, this.messages.length, ...messagesBefore.map((m) => ({ ...m })));
             committed = false;
             return { ok: false, reason, message, price: 0 } as T;
         };
@@ -1593,20 +1599,42 @@ export class EncounterEngine {
                 onUnsupported: (m) => this.noteWorldUnsupported(m),
             });
             if (loot.allTopUids.length > 0) {
-                const ground = this.inv.groundContainer(groundKey, true)!;
-                const placedRes = this.inv.placeManyAuto(ground.uid, loot.allTopUids, { allowSub: true });
+                const nonCampUids: number[] = [];
                 const byId = new Map<string, number>();
-                for (const uid of placedRes.placed) {
+                const addReward = (uid: number) => {
                     const defId = this.inv.items.get(uid)?.defId;
                     if (defId) byId.set(defId, (byId.get(defId) ?? 0) + 1);
+                };
+                for (const uid of loot.allTopUids) {
+                    const inst = this.inv.items.get(uid);
+                    if (!inst) continue;
+                    if (inst.def.group === 12 && this.world) {
+                        if (!this.campService.tryPlaceFoundCamp(uid)) {
+                            throw Error(`遭遇奖励露营地 ${inst.def.name}(uid=${uid}) 无法放入当前地块营地（nCampItems 已达上限），已完整回滚`);
+                        }
+                        addReward(uid);
+                    } else {
+                        nonCampUids.push(uid);
+                    }
+                }
+                if (nonCampUids.length > 0) {
+                    const ground = this.inv.groundContainer(groundKey, true)!;
+                    const placedRes = this.inv.placeManyAuto(ground.uid, nonCampUids, { allowSub: true });
+                    for (const uid of placedRes.placed) addReward(uid);
+                    if (placedRes.unplaced.length > 0) {
+                        if (this.world) {
+                            const names = placedRes.unplaced.map((uid) => this.inv.items.get(uid)?.def.name ?? String(uid)).join('、');
+                            throw Error(`遭遇奖励 ${names} 地面容量不足，已完整回滚`);
+                        }
+                        for (const uid of placedRes.unplaced) {
+                            this.inv.markUnplaced(uid);
+                            const name = this.inv.items.get(uid)?.def.name ?? '';
+                            this.noteWorldUnsupported(`遭遇奖励 ${name}(uid=${uid}) 地面容量不足，已保留在未放置列表`);
+                            this.message(`地面没有足够空间放置 ${name}。`, 0xffc600);
+                        }
+                    }
                 }
                 for (const [id, count] of byId) rewards.push({ id, count });
-                for (const uid of placedRes.unplaced) {
-                    this.inv.markUnplaced(uid);
-                    const name = this.inv.items.get(uid)?.def.name ?? '';
-                    this.noteWorldUnsupported(`遭遇奖励 ${name}(uid=${uid}) 地面容量不足，已保留在未放置列表`);
-                    this.message(`地面没有足够空间放置 ${name}。`, 0xffc600);
-                }
             }
         }
 
@@ -1702,6 +1730,12 @@ export class EncounterEngine {
 
     // Read-only support check for a world-map story encounter (DM.EncounterCheck
     // -> NextEncounter -> GUIInventory.ApplyEncounter subset).
+    encounterKind(id: number): 'missing' | 'story' | 'scavenge' | 'combat' | 'other' {
+        const enc = this.data.encounters.get(id);
+        if (!enc) return 'missing';
+        return enc.type === 0 ? 'story' : enc.type === 1 ? 'scavenge' : enc.type === 2 ? 'combat' : 'other';
+    }
+
     worldEncounterIssue(id: number): string | null {
         if (!SUPPORTED_WORLD_ENCOUNTER_IDS.has(id)) return `世界遭遇 #${id} 尚未移植`;
         const enc = this.data.encounters.get(id);
@@ -1739,6 +1773,7 @@ export class EncounterEngine {
             leftFacility: this.leftFacility,
             responsePool: [...this.responsePool],
             availableOptions: [...this.availableOptions],
+            messages: this.messages.map((m) => ({ ...m })),
         };
     }
 
@@ -1751,6 +1786,7 @@ export class EncounterEngine {
         this.leftFacility = snap.leftFacility;
         this.responsePool = [...snap.responsePool];
         this.availableOptions = [...snap.availableOptions];
+        this.messages.splice(0, this.messages.length, ...snap.messages.map((m) => ({ ...m })));
     }
 
     // DM.NextEncounter -> ApplyEncounter for a supported world story encounter.

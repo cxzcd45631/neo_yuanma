@@ -76,5 +76,11 @@
   "world-story-encounter.test.mjs": 8000,
   "medical-fixation.test.mjs": 12000,
   "stage-restock-shops.test.mjs": 15000,
-  "stage-shop-barter.test.mjs": 15000
+  "stage-shop-barter.test.mjs": 15000,
+  "combat-r7-death-audit-consistency.test.mjs": 8000,
+  "world-encounter-queue.test.mjs": 18000,
+  "combat-r7-rewards-camps.test.mjs": 22000,
+  "combat-r7-normal-victory.test.mjs": 18000,
+  "save-persistence-audit.test.mjs": 12000,
+  "long-flow-r7.test.mjs": 32000
 }

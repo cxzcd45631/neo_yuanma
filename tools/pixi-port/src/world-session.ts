@@ -116,7 +116,9 @@ export type CombatWorldSnapshot = {
     weather: WeatherState | null; weatherLast: WeatherState | null;
     timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
     conditions: [number, number][]; conditionStartMs: [number, number][]; vitals: WorldHost['vitals'];
-    crippled: number[];
+    crippled: number[]; immunities: number[];
+    visited: number[]; visits: unknown[]; transitions: unknown[]; leftFacility: boolean;
+    randTriggerAreas: { id: number; name: string; x: number; y: number }[];
     vitalsBase: { blood: number; immune: number; pain: number } | undefined;
     alive: boolean; deathReason: string; startDate: DateParts;
     gameStats: PlayerGameStats | null; gameOver: PlayerGameOverState | null;
@@ -1323,6 +1325,12 @@ export class WorldSession {
             conditions: [...this.host.conditions.entries()],
             conditionStartMs: this.host.conditionStartMs ? [...this.host.conditionStartMs.entries()] : [],
             crippled: [...(this.host.crippled ?? [])].sort((a, b) => a - b),
+            immunities: [...(this.host.immunities ?? [])].sort((a, b) => a - b),
+            visited: [...(this.host.visited ?? [])],
+            visits: clone(this.host.visits ?? []),
+            transitions: clone(this.host.transitions ?? []),
+            leftFacility: this.host.leftFacility ?? false,
+            randTriggerAreas: this.randTriggerAreas.map((a) => ({ ...a })),
             vitals: { ...this.host.vitals },
             vitalsBase: this.host.vitalsBase ? { ...this.host.vitalsBase } : undefined,
             alive: this.host.alive !== false, deathReason: this.host.deathReason ?? '',
@@ -1397,6 +1405,19 @@ export class WorldSession {
             this.host.crippled.clear();
             for (const code of snap.crippled ?? []) this.host.crippled.add(code);
         }
+        if (this.host.immunities) {
+            this.host.immunities.clear();
+            for (const id of snap.immunities ?? []) this.host.immunities.add(id);
+        }
+        if (this.host.visited && Array.isArray(snap.visited))
+            this.host.visited.splice(0, this.host.visited.length, ...snap.visited);
+        if (this.host.visits && Array.isArray(snap.visits))
+            this.host.visits.splice(0, this.host.visits.length, ...clone(snap.visits));
+        if (this.host.transitions && Array.isArray(snap.transitions))
+            this.host.transitions.splice(0, this.host.transitions.length, ...clone(snap.transitions));
+        if (snap.leftFacility !== undefined) this.host.leftFacility = snap.leftFacility;
+        this.randTriggerAreas.splice(0, this.randTriggerAreas.length,
+            ...(snap.randTriggerAreas ?? []).map((a) => ({ ...a })));
         Object.assign(this.host.date, snap.date);
         this.lastTensionMs = Number.isFinite(snap.lastTensionMs) ? snap.lastTensionMs : this.monotonicNow();
         Object.assign(this.host.vitals, snap.vitals);
@@ -2638,6 +2659,13 @@ export class WorldSession {
             return { record: result.record, response: null, rngCursor: result.rngCursor };
         }
         this.recordCombatTransaction(result.record);
+        if (result.record.status === 'committed' && result.value?.response) {
+            const resp = result.value.response;
+            for (const msg of [...(resp.endDmTurn.aiDeath?.messages ?? []),
+                ...(resp.endDmTurn.playerDeath?.messages ?? [])]) {
+                this.emit(msg.text, msg.color ?? COLORS.default);
+            }
+        }
         return {
             record: result.record,
             response: result.record.status === 'committed' ? result.value?.response ?? null : null,
@@ -4568,6 +4596,8 @@ export class WorldSession {
             if (def.group === 12 || s.defId === '93.4' || s.defId === '93.5')
                 return { ok: false, reason: `AI 携带未支持容器 ${s.defId}(uid=${uid})` };
         }
+        if (this.pendingWorldEncounter)
+            return { ok: false, reason: '存在待处理遭遇队列，阶段二十六不能结算 AI 死亡' };
         const pendingBad = this.pendingEncounters.find((id) => id !== 236);
         if (pendingBad != null)
             return { ok: false, reason: `存在未实现遭遇 ${pendingBad}，阶段二十六不能结算 AI 死亡` };
@@ -5052,6 +5082,108 @@ export class WorldSession {
                 seenUids.add(uid as number);
                 if (!itemUids.has(uid as number))
                     return `存档搜刮站点 UID ${String(uid)} 引用的物品不存在`;
+            }
+        }
+        if (!Array.isArray(snapRaw.immunities) ||
+            !snapRaw.immunities.every((id) => Number.isInteger(id) && id > 0))
+            return '存档免疫状态列表非法';
+        if (new Set(snapRaw.immunities).size !== snapRaw.immunities.length)
+            return '存档免疫状态列表存在重复';
+        if (!Array.isArray(snapRaw.visited) ||
+            !snapRaw.visited.every((id) => Number.isInteger(id) && this.host.data.encounters.has(id)))
+            return '存档事件访问历史非法';
+        if (!Array.isArray(snapRaw.visits) ||
+            !snapRaw.visits.every((v) => v && typeof v === 'object' && !Array.isArray(v)))
+            return '存档事件访问日志非法';
+        if (!Array.isArray(snapRaw.transitions) ||
+            !snapRaw.transitions.every((v) => v && typeof v === 'object' && !Array.isArray(v)))
+            return '存档事件转移日志非法';
+        if (typeof snapRaw.leftFacility !== 'boolean')
+            return '存档离院标记非法';
+        const triggerIds = new Set(this.host.data.triggers.map((t) => t.id));
+        if (!Array.isArray(snapRaw.remainingTriggers))
+            return '存档剩余触发器列表非法';
+        const remainingIds = new Set<number>();
+        for (const raw of snapRaw.remainingTriggers as unknown[]) {
+            const t = raw as { id?: unknown } | null;
+            if (!t || typeof t !== 'object' || !Number.isInteger(t.id) || !triggerIds.has(t.id as number))
+                return `存档剩余触发器 ID 非法: ${String((t as { id?: unknown } | null)?.id)}`;
+            if (remainingIds.has(t.id as number))
+                return `存档剩余触发器 ID 重复: ${String(t.id)}`;
+            remainingIds.add(t.id as number);
+        }
+        if (!Array.isArray(snapRaw.consumedTriggers) ||
+            !snapRaw.consumedTriggers.every((id) => Number.isInteger(id) && triggerIds.has(id)))
+            return '存档已消费触发器列表非法';
+        const consumedSet = new Set<number>();
+        for (const id of snapRaw.consumedTriggers as number[]) {
+            if (consumedSet.has(id)) return `存档已消费触发器 ID 重复: ${id}`;
+            consumedSet.add(id);
+            if (remainingIds.has(id))
+                return `存档触发器 ${id} 同时出现在剩余与已消费列表`;
+        }
+        if (!Array.isArray(snapRaw.randTriggerAreas))
+            return '存档随机触发器区域列表非法';
+        const areaIds = new Set<number>();
+        for (const raw of snapRaw.randTriggerAreas as unknown[]) {
+            const a = raw as { id?: unknown; name?: unknown; x?: unknown; y?: unknown } | null;
+            if (!a || typeof a !== 'object' || !Number.isInteger(a.id) || !triggerIds.has(a.id as number) ||
+                typeof a.name !== 'string' || !Number.isInteger(a.x) || !Number.isInteger(a.y) ||
+                !this.grid.getTile(a.x as number, a.y as number))
+                return '存档随机触发器区域条目非法';
+            if (areaIds.has(a.id as number)) return `存档随机触发器区域 ID 重复: ${String(a.id)}`;
+            areaIds.add(a.id as number);
+        }
+        if (!Array.isArray(snapRaw.pendingEncounters) ||
+            !snapRaw.pendingEncounters.every((id) => Number.isInteger(id)))
+            return '存档待处理遭遇列表非法';
+        if (!Array.isArray(snapRaw.combatEncounterQueue) ||
+            !snapRaw.combatEncounterQueue.every((id) => Number.isInteger(id)))
+            return '存档战斗遭遇队列非法';
+        if (!Array.isArray(snapRaw.battleRoundLog))
+            return '存档战斗日志非法';
+        const aiRaw = snapRaw.ai as {
+            creatures?: unknown; forbidden?: unknown; nextId?: unknown;
+        } | null;
+        if (!aiRaw || typeof aiRaw !== 'object' || !Array.isArray(aiRaw.creatures) ||
+            !Array.isArray(aiRaw.forbidden) || !Number.isInteger(aiRaw.nextId))
+            return '存档 AI 状态结构非法';
+        const creatureIds = new Set<number>();
+        for (const raw of aiRaw.creatures as unknown[]) {
+            const c = raw as Record<string, unknown> | null;
+            if (!c || typeof c !== 'object' || !Number.isInteger(c.id) || (c.id as number) < 1)
+                return '存档 AI 生物 UID 非法';
+            if (creatureIds.has(c.id as number)) return `存档 AI 生物 UID 重复: ${String(c.id)}`;
+            creatureIds.add(c.id as number);
+            if (!Number.isInteger(c.templateId) ||
+                !this.host.data.creatures.templates.has(c.templateId as number))
+                return `存档 AI 生物 ${String(c.id)} 模板非法`;
+            if (!Number.isInteger(c.col) || !Number.isInteger(c.row) ||
+                !this.grid.getTile(c.col as number, c.row as number))
+                return `存档 AI 生物 ${String(c.id)} 坐标非法`;
+            if (!Array.isArray(c.conditions) ||
+                !c.conditions.every((id) => Number.isInteger(id) && id > 0))
+                return `存档 AI 生物 ${String(c.id)} 条件列表非法`;
+            if (!Array.isArray(c.factionRep) ||
+                !c.factionRep.every((entry) => Array.isArray(entry) && entry.length === 2 &&
+                    Number.isInteger(entry[0]) && Number.isFinite(entry[1])))
+                return `存档 AI 生物 ${String(c.id)} 阵营声望列表非法`;
+            if (!Array.isArray(c.waypoints))
+                return `存档 AI 生物 ${String(c.id)} 路径点列表非法`;
+            if (c.equipment != null) {
+                const eq = c.equipment as Record<string, unknown>;
+                if (typeof eq !== 'object' || Array.isArray(eq) || !eq.inventory ||
+                    typeof eq.inventory !== 'object' ||
+                    !Array.isArray((eq.inventory as { items?: unknown }).items) ||
+                    !Array.isArray((eq.inventory as { slots?: unknown }).slots) ||
+                    !Array.isArray((eq.inventory as { unplaced?: unknown }).unplaced))
+                    return `存档 AI 生物 ${String(c.id)} 装备状态结构非法`;
+                if (eq.templateId !== c.templateId)
+                    return `存档 AI 生物 ${String(c.id)} 装备模板不一致`;
+                const invErrors = validateAIInventoryPlain(
+                    eq.inventory as Parameters<typeof validateAIInventoryPlain>[0], this.host.data);
+                if (invErrors.length > 0)
+                    return `存档 AI 生物 ${String(c.id)} 装备库存非法: ${invErrors[0]}`;
             }
         }
         return null;
@@ -5656,6 +5788,13 @@ export class WorldSession {
                 const snapRaw = data.snapshot;
                 if (snapRaw.battle !== null || snapRaw.battleEntry !== null)
                     return { ok: false, reason: '存档包含未支持的 Battle/CombatPair 状态，不能恢复' };
+                if (snapRaw.blocked != null)
+                    return { ok: false, reason: '存档包含未结算世界事件，未支持恢复' };
+                if (snapRaw.pendingWorldEncounter != null)
+                    return { ok: false, reason: '存档包含未结算世界遭遇队列，未支持恢复' };
+                if ((Array.isArray(snapRaw.pendingEncounters) && snapRaw.pendingEncounters.length > 0) ||
+                    (Array.isArray(snapRaw.combatEncounterQueue) && snapRaw.combatEncounterQueue.length > 0))
+                    return { ok: false, reason: '存档包含未结算遭遇队列，未支持恢复' };
                 if (snapRaw.alive === false || snapRaw.gameOver != null)
                     return { ok: false, reason: '存档为死亡/GameOver 状态，未支持恢复' };
                 if (!snapRaw.inv || !Array.isArray((snapRaw.inv as { items?: unknown }).items) ||
@@ -5829,6 +5968,8 @@ export class WorldSession {
         } else {
             battleBefore = { present: false, combatants: [], pairCount: 0, roundsResolved: 0, aiId: null, aiConditionsBefore: [] };
         }
+        if (this.pendingWorldEncounter)
+            return { ok: false, reason: '存在待处理遭遇队列，阶段二十七不能结算玩家死亡' };
         const pendingBad = this.pendingEncounters.find((id) => id !== 236);
         if (pendingBad != null) {
             return { ok: false, reason: `存在未实现遭遇 ${pendingBad}，阶段二十七不能结算玩家死亡` };
@@ -6675,13 +6816,13 @@ export class WorldSession {
                 const blockerSnapshots: CombatDeathBlockerSnapshot[] = [
                     {
                         id: 'death-settlement-disabled', active: true, status: 'disabled',
-                        detail: 'death audit 事务硬禁用死亡结算，只读返回审计结果。',
+                        detail: 'death audit 事务本身保持只读、不执行死亡结算；真实死亡入口为 runCombatTransactionAIDeath / runCombatTransactionPlayerDeath（由 combat-r7-death-queue 等测试证明）。',
                         snapshot: { deathSettlementEnabled: false, settlementBlocked: true, readOnly: true },
                     },
                     {
                         id: 'player-killcreature-endgame-unresolved', active: playerUnresolved > 0,
                         status: playerUnresolved > 0 ? 'unresolved' : 'resolved',
-                        detail: '玩家死亡链 Player.KillCreature/CheckPlayerDeath/EndGame/GameOverState 尚未实现。',
+                        detail: '历史只读审计未执行 Player.KillCreature/CheckPlayerDeath/EndGame/GameOverState；真实事务 runCombatTransactionPlayerDeath 已实现死亡队列、GameOver 与存档删除，审计步骤保留只读标记。',
                         snapshot: {
                             playerWouldDie: playerTriggers.length > 0, aliveFlag: playerAlive,
                             fatalConditions: playerFatal, triggers: playerTriggers,
@@ -6691,7 +6832,7 @@ export class WorldSession {
                     {
                         id: 'ai-killcreature-corpse-loot-unresolved', active: aiUnresolved > 0,
                         status: aiUnresolved > 0 ? 'unresolved' : 'resolved',
-                        detail: 'AI 死亡链 AICreature.KillCreature/GetItems/RemoveCreature 尚未实现。',
+                        detail: '历史只读审计未执行 AICreature.KillCreature/GetItems/RemoveCreature；真实事务 runCombatTransactionAIDeath 已实现死亡移除、尸体 treasure 与 DropItem 地面/营地放置；LootHex/DepositLoot 等 AI 搜刮仍未实现。',
                         snapshot: {
                             aiId: pair.them, aiWouldDie: aiTriggers.length > 0,
                             fatalConditions: aiFatal, triggers: aiTriggers,
@@ -6702,7 +6843,7 @@ export class WorldSession {
                     {
                         id: 'corpse-treasure-drop-unresolved', active: corpseLootUnresolved > 0,
                         status: corpseLootUnresolved > 0 ? 'unresolved' : 'resolved',
-                        detail: 'nCorpseID treasure 生成与 DropItem/LootHex/DepositLoot ground-camp 容量尚未实现。',
+                        detail: '历史只读审计未生成 nCorpseID treasure 或执行 DropItem；真实事务已实现 ground→camp 容量与失败回滚；LootHex/DepositLoot 仍未实现。',
                         snapshot: {
                             corpseId, corpseTreasureTableExists: !!corpseTreasure,
                             corpseTreasureGroups: corpseTreasure?.groups.length ?? 0,
@@ -6716,7 +6857,7 @@ export class WorldSession {
                     {
                         id: 'post-death-condition-cleanup-unresolved', active: postDeathUnresolved > 0,
                         status: postDeathUnresolved > 0 ? 'unresolved' : 'resolved',
-                        detail: '死亡后的条件队列、kill/despawn 队列与条件清理尚未实现。',
+                        detail: '历史只读审计未建模条件队列/kill/despawn 队列；真实玩家死亡已实现 conditionQueue/killQueue（ProcessConditionQueue 提前返回），despawn 队列仍未实现。',
                         snapshot: {
                             playerConditions, aiConditions,
                             conditionQueueModeled: false, killQueueModeled: false,
@@ -6726,7 +6867,7 @@ export class WorldSession {
                     {
                         id: 'battle-remove-queue-close-unresolved', active: battleCloseUnresolved > 0,
                         status: battleCloseUnresolved > 0 ? 'unresolved' : 'resolved',
-                        detail: 'Battle.ProcessRemoveQueue/CloseBattle 死亡关闭路径尚未实现。',
+                        detail: '历史只读审计未建模 Battle.ProcessRemoveQueue/CloseBattle；真实 AI/玩家死亡事务已实现移除配对、关闭战场、376 与战后条件清理，审计步骤保留只读标记。',
                         snapshot: {
                             battlePresent: true, combatantIds: battle.combatants.map((actor) => actor.id),
                             pairCount: battle.pairs.length, roundsResolved: battle.roundsResolved,
@@ -8255,7 +8396,6 @@ export class WorldSession {
             if (!Number.isFinite(start)) throw Error(`AI 定时条件 ${id} 缺少起始时间`);
             if (nowMs - start < def.duration * 3600000) continue;
             if (def.effects.length > 0) throw Error(`AI 定时条件 ${id} 的效果移除未结算`);
-            if (def.idNext.some((next) => next !== 0)) throw Error(`AI 定时条件 ${id} 的后续条件未结算`);
             if (def.stackable) {
                 while (c.conditions.includes(id)) c.conditions.splice(c.conditions.indexOf(id), 1);
             } else {
@@ -8578,6 +8718,12 @@ export class WorldSession {
             commitReason: '提交战斗回合 EndDMTurn 子集：0.01h 时间/天气/可见性、玩家与 AI EndTurn 子集、AI 定时条件/伤口、地面时间磨损与气味衰减；遭遇检查/死亡/掉落延后',
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
+        if (!options.suppressRecord && result.record.status === 'committed') {
+            for (const msg of [...(result.value?.aiDeath?.messages ?? []),
+                ...(result.value?.playerDeath?.messages ?? [])]) {
+                this.emit(msg.text, msg.color ?? COLORS.default);
+            }
+        }
         return { record: result.record, summary: result.value?.summary ?? null,
             playerDeath: result.value?.playerDeath ?? null, aiDeath: result.value?.aiDeath ?? null };
     }
@@ -8715,7 +8861,10 @@ export class WorldSession {
             const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
             if (active.length > 0) {
                 const exclusive = this.findNaturalExclusiveEncounter(active);
-                if (exclusive) {
+                const exclusiveIssue = exclusive
+                    ? (this.host.worldEncounterIssue ? this.host.worldEncounterIssue(exclusive.encounterId) : `世界遭遇 #${exclusive.encounterId} 尚未移植`)
+                    : null;
+                if (exclusive && exclusiveIssue != null) {
                     const enc = this.host.data.encounters.get(exclusive.encounterId);
                     this.pendingEncounters = [exclusive.encounterId];
                     this.blocked = {
@@ -8766,6 +8915,16 @@ export class WorldSession {
                         encounterIds: [...(def?.encounterIds ?? [])], triggerIds: [], triggerNames: [], name,
                     };
                     this.pendingEncounters = [];
+                    if (exclusive && exclusiveIssue == null) {
+                        const exEnc = this.host.data.encounters.get(exclusive.encounterId);
+                        this.pendingWorldEncounter = {
+                            encounterIds: [236, exclusive.encounterId],
+                            triggerIds: [], triggerNames: [],
+                            name: exEnc?.name ?? '',
+                            currentId: exclusive.encounterId,
+                        };
+                        this.emit(`遭遇 #${exclusive.encounterId}「${exEnc?.name ?? ''}」`, COLORS.important);
+                    }
                     this.emit(`遭遇战斗: ${name} (#${first.id})`, COLORS.bad);
                     return { contactFailure: false };
                 }
@@ -8889,6 +9048,24 @@ export class WorldSession {
         const pending = this.pendingWorldEncounter;
         if (!pending) return { done: true, nextId: null };
         const idx = pending.encounterIds.lastIndexOf(pending.currentId);
+        if (idx >= 0) pending.encounterIds.splice(idx, 1);
+        if (pending.encounterIds.length > 0) {
+            const nextId = pending.encounterIds[pending.encounterIds.length - 1];
+            pending.currentId = nextId;
+            const enc = this.host.data.encounters.get(nextId);
+            pending.name = enc?.name ?? pending.name;
+            return { done: false, nextId };
+        }
+        this.pendingWorldEncounter = null;
+        return { done: true, nextId: null };
+    }
+
+    // DM.NextEncounter for Encounter 236 (combat): remove the queued combat
+    // entry once its battle already exists instead of opening a story panel.
+    consumePendingCombatEncounter(): { done: boolean; nextId: number | null } {
+        const pending = this.pendingWorldEncounter;
+        if (!pending || pending.currentId !== 236) return { done: !pending, nextId: pending?.currentId ?? null };
+        const idx = pending.encounterIds.lastIndexOf(236);
         if (idx >= 0) pending.encounterIds.splice(idx, 1);
         if (pending.encounterIds.length > 0) {
             const nextId = pending.encounterIds[pending.encounterIds.length - 1];

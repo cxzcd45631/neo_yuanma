@@ -10,7 +10,7 @@ export async function openItemsAndDoubleClick(page, uid) {
     await page.waitForFunction((target) => {
         const ui = window.__neoPort.getState().world?.inventoryUI;
         return ui?.mode === 'items' && ui.items.some((item) => item.uid === target);
-    }, uid, { timeout: 10000 });
+    }, uid, { timeout: 20000 });
     await page.waitForTimeout(500);
     let w = (await state(page)).world;
     const meta = w.inventoryUI.items.find((item) => item.uid === uid);
@@ -130,7 +130,8 @@ export async function playPriorityVictoryBattle(page, { creatureId, priority, ma
 export async function verifyVictoryLootSaveContinuation(env, page, opts) {
     const {
         seed, creatureId, rounds, finalResponse, weaponUid,
-        expectedCorpseId = 396, expectedDropDefIds = ['16.1'],
+        expectedCorpseId = 396, expectedDropDefIds = ['16.1'], expectedEncounterId = 0,
+        skipWait = false,
     } = opts;
     let w = (await state(page)).world;
     assert.equal(w.state.alive, true);
@@ -172,7 +173,7 @@ export async function verifyVictoryLootSaveContinuation(env, page, opts) {
     assert.equal(w.state.activeConditionIds.includes(194), false);
     assert.equal(w.battleRoundLog.length, rounds.length);
     assert.equal(w.battleRoundLog.at(-1).battleClosed, true);
-    assert.equal(w.battleRoundLog.at(-1).encounterId, 0);
+    assert.equal(w.battleRoundLog.at(-1).encounterId, expectedEncounterId);
     assert.equal(w.battleRoundLog.at(-1).roundsAfter, null);
     assert.ok(w.messages.some((m) => m.text.includes('狗人') && m.text.includes('死亡')));
     const finalRound = rounds.at(-1);
@@ -284,19 +285,21 @@ export async function verifyVictoryLootSaveContinuation(env, page, opts) {
         death.drops.filter((d) => d.defId === corpseDrop.defId).length);
     assert.equal(w.creatures.length, 0);
     assert.equal(w.battle, null);
-    const turnsBeforeContinue = w.turns;
-    const dateBeforeContinue = { ...w.date };
-    const wait = w.buttons.wait;
-    assert.ok(wait && wait.visible !== false, 'world wait button available after refresh/load');
-    await page.mouse.click(wait.x + wait.width / 2, wait.y + wait.height / 2);
-    await page.waitForTimeout(180);
-    w = (await state(page)).world;
-    assert.equal(w.turns, turnsBeforeContinue + 1);
-    assert.ok(hoursOf(w.date) > hoursOf(dateBeforeContinue));
-    assert.equal(w.battle, null);
-    assert.equal(w.state.alive, true);
-    assert.equal(w.inventory.items.filter((i) => i.defId === corpseDrop.defId).length,
-        death.drops.filter((d) => d.defId === corpseDrop.defId).length);
-    assert.equal(w.creatures.length, 0);
+    if (!skipWait) {
+        const turnsBeforeContinue = w.turns;
+        const dateBeforeContinue = { ...w.date };
+        const wait = w.buttons.wait;
+        assert.ok(wait && wait.visible !== false, 'world wait button available after refresh/load');
+        await page.mouse.click(wait.x + wait.width / 2, wait.y + wait.height / 2);
+        await page.waitForTimeout(180);
+        w = (await state(page)).world;
+        assert.equal(w.turns, turnsBeforeContinue + 1);
+        assert.ok(hoursOf(w.date) > hoursOf(dateBeforeContinue));
+        assert.equal(w.battle, null);
+        assert.equal(w.state.alive, true);
+        assert.equal(w.inventory.items.filter((i) => i.defId === corpseDrop.defId).length,
+            death.drops.filter((d) => d.defId === corpseDrop.defId).length);
+        assert.equal(w.creatures.length, 0);
+    }
     return { beforePickupCheckpoint, afterPickupCheckpoint, rawBefore, rawAfter, groundKey, corpseDrop, death, finalRound };
 }

@@ -702,6 +702,11 @@ export type WorldHost = {
     conditions: Map<number, number>;
     conditionStartMs?: Map<number, number>;
     crippled?: Set<number>;
+    immunities?: Set<number>;
+    visited?: number[];
+    visits?: unknown[];
+    transitions?: unknown[];
+    leftFacility?: boolean;
     date: DateParts;
     hex: { x: number; y: number };
     inv: InventorySystem;

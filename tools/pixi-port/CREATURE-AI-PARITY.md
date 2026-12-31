@@ -138,3 +138,14 @@ npm --prefix tools/pixi-port test
 - **R6-05 界面状态同步**：`syncButtons` 不再在 ticker 帧重置当前按下按钮，修复搜刮面板偶发点击丢失；`getState` 在 sync/snapshot 前切换 GameOver，修复死亡帧间 world 快照；两测试有限 2000ms 可观测等待与失败现场，单跑 3 次重复均通过，并发/真实渲染复测：`test:full:fast` 289/289、`npm test` 289/289、真实渲染 15 文件 43/43 均通过。
 - **R6-06 范围**：R4-06 武器及双方条件夹具保留；正常条件仅武器夹具菜刀 21.3 种子 2026,1..40、扳手 21.4 种子 2026,1..20 全部合法 GameOver，无自然胜利；正常条件获胜/拾取/读档缺口如实记录；`test-infra/search-victory-r6.mjs` 为可重复搜索脚本。
 - **计数与验证**：72 文件 / 289 项；`run-shards.mjs` 预期 289，`categories.json`/`weights.json` 已同步；最终 `npm run build`、`test:full:fast` 289/289（首次 287/289，修复两处回归后复跑）、`npm test` 289/289、`test:fast` 5/5、`test:infra` 5 项、真实渲染 15 文件 43/43、`git diff --check` 全部通过。
+
+
+## 第七轮续作补充（R7-01–R7-06，当前有效边界）
+
+- **R7-01 死亡审计**：只读死亡审计文案与真实 AI/玩家死亡事务、尸体 treasure/DropItem 对齐，保留 LootHex/DepositLoot、多 AI 死亡等阻断；`combat-r7-death-audit-consistency.test.mjs` 2 项。
+- **R7-02 遭遇队列**：AI 专属 1399 等受支持世界遭遇按 XML 顺序入队，与战斗 236、剧情 67、搜寻/其他非战斗分流；未支持类型原子阻断；`world-encounter-queue.test.mjs` 4 项。
+- **R7-03 奖励**：2215 营地 group 12/地面奖励与容量回滚；`combat-r7-rewards-camps.test.mjs` 3 项。
+- **R7-04 AI 定时条件与正常胜利**：AI 定时条件 `idNext` 转移已实现（193→196 死亡结算）；正常 newgame 技能 + 自然狗人 + 仅武器夹具菜刀 21.3 模式 8 种子 2026 真实面板 20 回合玩家胜利；`combat-r7-normal-victory.test.mjs` 1 项。
+- **R7-05 AI 持久化审计**：快照持久化/恢复免疫、事件历史、随机触发器区域；校验 AI 生物模板/坐标/条件/阵营声望/路径点/装备模板与 AI 装备库存父子关系（`validateAIInventoryPlain`）；`save-persistence-audit.test.mjs` 2 项（活人存档 GameOver 保持 null，GameOver 存档按契约拒绝，真实 GameOver/存档删除由既有 `combat-player-death` 覆盖）。
+- **R7-06 长流程**：世界剧情/搜寻/营地/存档刷新继续移动与夹具战斗/AI 死亡/尸体/医疗/商店/存档刷新继续移动两条长流程；交易故障回滚修复（完整世界快照 + 消息）；`long-flow-r7.test.mjs` 2 项。
+- **套件与最终验证**：新增 6 文件 / 14 项，完整 **84 文件 / 319 项**；`search-victory-r7.mjs` 为手动搜索脚本。`npm run build` 成功；`npm run test:full:fast` **319/319**（370.9s）；`npm test` **319/319**（450.1s）；`npm run test:fast` **5/5**；`npm run test:infra` 5 项通过；完整 `PIXI_TEST_LEGACY=1` 真实渲染模式 **319/319**（593.7s）；`git diff --check` 无问题。证据边界：正常条件胜利仅限 R7-04（自然狗人 + 仅武器夹具菜刀 21.3），R7-06 flow2 使用 R4-06 武器/双方条件夹具与医疗夹具。

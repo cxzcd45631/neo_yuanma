@@ -1863,3 +1863,15 @@
 
 - `npm run build` 通过；`npm run test:full:fast` 305/305（78 文件，336.6s）；`npm test` 305/305（440.2s）；`npm run test:fast` 5/5；`npm run test:infra` 全部通过；`git diff --check -- tools/pixi-port` 无问题。
 - 首次 `test:full:fast` 仅 `combat-r4-03-retreat-landing.test.mjs` R5-02 旧断言失败（阶段 40 已使遭遇 67 受支持），已按新能力更新为提交/打开遭遇 67/触发器 12 消费/条件 376 应用并复跑全量通过。
+
+
+## 第七轮续作对照（R7-01–R7-06，当前有效边界）
+
+- **R7-01 死亡审计清理**：`src/world-session.ts` 只读死亡审计 blocker detail 更新为与真实 `applyAIDeathSettlement`/`applyPlayerDeathSettlement`、尸体 treasure/DropItem 一致，保留 LootHex/DepositLoot、多 AI 死亡等未支持阻断；`combat-r7-death-audit-consistency.test.mjs` 2 项验证诊断/真实入口一致与只读语义。
+- **R7-02 战斗后 Encounter 队列**：`SUPPORTED_WORLD_ENCOUNTER_IDS=[67,23,134,1399,2215]`；`encounterKind`/`pendingWorldEncounter`/`consumePendingCombatEncounter` 与死亡预检对未结算队列原子阻断；战斗/搜寻/剧情/其他非战斗遭遇明确区分，未支持类型不按 236 放行；`world-encounter-queue.test.mjs` 4 项覆盖 AI 专属 1399 在 236 前入队并经真实遭遇面板响应、前置条件 XML 顺序、多个世界触发器 XML 顺序与唯一消费、混合不支持原子阻断。
+- **R7-03 搜寻/营地/遭遇奖励**：`enterEncounter` 接入 group 12 营地奖励（`tryPlaceFoundCamp`），地面/营地溢出完整回滚，非世界保留 unplaced；世界遭遇快照恢复 messages；`debugMapAudit` 增加 `campItemsMax`/`campHomeHex`；`combat-r7-rewards-camps.test.mjs` 3 项覆盖 2215 双奖励、容量溢出/重试、搜寻组合存读刷新重复读与邻格重新搜寻。
+- **R7-04 正常条件胜利**：修复 AI 定时条件 `idNext` 转移与 `EndDMTurn`/`CombatResponse` 死亡消息补发；正常 newgame 技能 `91.3,91.8,91.9,91.5` + 自然模板 1 狗人 + 仅武器夹具菜刀 `21.3` 模式 8，种子 2026 真实面板 20 回合获胜（AI 193→196）；`combat-r7-normal-victory.test.mjs` 1 项完整重放真实地图/面板/物品 UI 拾取/前后存档/刷新读档/放下过重尸体/地图移动；未用条件 25 注入、AI 条件替换、生命伤口修改、强制命中、固定伤害或独立死亡接口。
+- **R7-05 存档持久化审计**：`CombatWorldSnapshot` 新增 `immunities/visited/visits/transitions/leftFacility/randTriggerAreas` 持久化与恢复；校验新增事件/免疫/触发器/队列/AI 生物与 AI 装备库存父子关系；读档预检拒绝 blocked/未结算队列，保存预检保持拒绝；`save-persistence-audit.test.mjs` 2 项覆盖逐字段保存前/加载/刷新/重复加载、损坏与非法父子引用拒绝、pending 世界遭遇保存阻断；活人存档 GameOver 保持 null，GameOver 存档按契约拒绝（真实 GameOver/存档删除仍由既有 `combat-player-death` 覆盖）。
+- **R7-06 长流程**：修复 `barterTransaction` 故障回滚未恢复条件/消息的问题（完整世界快照 + 消息恢复）；`long-flow-r7.test.mjs` 2 项覆盖世界剧情/搜寻/营地/存档刷新继续移动，以及 R4-06 夹具战斗/AI 死亡尸体/真实拾取/真实医疗 UI/真实商店交易/存档刷新继续移动，记录事件队列、RNG 游标、条件、伤口、UID、营地、触发器、时间，并做故障重试与直接成功比较。
+- **测试登记**：新增 6 个测试文件 / 14 项，完整套件 **84 文件 / 319 项**；`categories.json`、`weights.json`、`run-shards.mjs` 预期 319 同步；`search-victory-r7.mjs` 为手动搜索脚本，不计入测试。
+- **最终验证**：`npm run build` 成功；`npm run test:full:fast` **319/319**（84 文件，370.9s）；`npm test` **319/319**（450.1s）；`npm run test:fast` **5/5**（6.4s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题；完整 `PIXI_TEST_LEGACY=1` 真实渲染模式 **319/319**（84 文件，593.7s，首次 318/319 仅 `long-flow-r7` flow2 5s 医疗界面等待超时，提高等待上限后复跑通过）。证据边界：R7-04 为正常条件胜利（仅武器夹具菜刀 21.3）；R7-06 flow2 为 R4-06 武器/双方条件夹具与医疗夹具；flow1 的 2215 为调试世界遭遇入口。

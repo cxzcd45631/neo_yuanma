@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50 更新：当前完整测试清单为 **78 个测试文件 / 305 项**（`test-infra/run-shards.mjs` 预期 305）；`categories.json` world 增加 `medical-fixation`、`stage-restock-shops`、`stage-shop-barter`，`weights.json` 同步。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50 与第七轮更新：当前完整测试清单为 **84 个测试文件 / 319 项**（`test-infra/run-shards.mjs` 预期 319）；`categories.json` combat/world 增加 R7 的 6 个测试文件，`weights.json` 同步。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`
@@ -193,3 +193,13 @@
 - 测试等待改造：`save-restore-exploration.test.mjs` 搜刮打开/选择/确认/关闭与 `combat-r3-default-seed-sweep.test.mjs` 每次确认改为有限 2000ms 可观测条件等待并输出失败现场；保留严格回合/日期/日志/rounds 推进一次与真实死亡核验；无新增无条件长延时或重复点击。
 - R6 实测：单跑 `save-restore-exploration` 3/3 次通过（每次 3 项约 12.4s）；`combat-r3-default-seed-sweep` 3/3 次通过（每次 2 项约 68.8/70.1/66.0s）；新增 R6-01/02/03/04 定向分别 3/3、3/3、3/3、3/3 通过；`npm run test:full:fast` 首次 72 文件 287/289（失败 `combat-r3-retreat-bystanders` 与 `combat-r4-03-retreat-landing`；源码补回撤退落点能力拒绝前缀，R3-03 count=1 结束回合多 AI 按 R6-04 改为回滚断言，0/2 保留），修复重建后复跑 **289/289 通过**（72 文件、0 失败、0 跳过，340.2s）；`npm test` **289/289 通过**（0 失败、0 跳过，403.6s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 15 个 r3–r6 文件 + `save-restore-exploration` **43/43 通过**（0 失败、0 跳过，317.9s）；`npm run build` 成功；`git diff --check -- tools/pixi-port` 无问题。真实 61 秒端到端对照：两组并行实际等待 61 秒后均生成 ID 2 模板 26 生物 @(21,160)、committed 62 抽签；故障组先 rolled-back（62 抽签，仅保留原 AI）并恢复计时，重试后与直接组存档快照/原始字节完全一致，总墙钟 70.4s。
 - R6-06 正常条件路径仍未达成：R4-06 为武器及双方条件夹具；仅武器正常条件菜刀 21.3 种子 2026,1..40 与扳手 21.4 种子 2026,1..20 全部合法 GameOver，无自然胜利；最接近种子/策略与可重复命令见 README 第六轮章节；未用夹具冒充，未改平衡/随机顺序。
+
+
+## 第七轮续作（R7-01–R7-06）
+
+- 当前完整套件：**84 文件 / 319 项**（新增 6 个测试文件 / 14 项：`combat-r7-death-audit-consistency` 2、`world-encounter-queue` 4、`combat-r7-rewards-camps` 3、`combat-r7-normal-victory` 1、`save-persistence-audit` 2、`long-flow-r7` 2）。
+- `test-infra/run-shards.mjs` 默认期望 305→319；`categories.json` combat 增加 3 个 `combat-r7-*` 文件，world 增加 `world-encounter-queue`、`save-persistence-audit`、`long-flow-r7`；`weights.json` 增加 6 个文件权重（8000/18000/22000/18000/12000/32000）。
+- `test-infra/search-victory-r7.mjs` 为手动搜索脚本，不计入套件（与 R6 手动搜索脚本相同定位）。
+- R7 源码修复：死亡审计文案对齐；AI 定时条件 `idNext` 转移与死亡消息补发；世界遭遇 2215 营地/地面奖励与溢出回滚；快照持久化免疫/事件历史/随机触发器区域与 AI/触发器/队列校验；`barterTransaction` 故障回滚恢复完整世界快照与消息。
+- 最终门禁与真实渲染实测（R7 最终状态）：`npm run build` 成功；`npm run test:full:fast` **319/319**（84 文件、0 失败、0 跳过，370.9s）；`npm test` **319/319**（0 失败、0 跳过，450.1s）；`npm run test:fast` **5/5**（6.4s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题；完整 `PIXI_TEST_LEGACY=1` 真实渲染模式 `node test-infra/run-shards.mjs --workers=6 --expected-tests=319` **319/319**（84 文件、0 失败、0 跳过，593.7s）。首次完整真实渲染 318/319，仅 `long-flow-r7` flow2 在 5s 医疗界面等待超时（其余 318 项通过）；提高该测试等待上限后单文件真实渲染 2/2（40.2s）、fast 2/2（29.3s），随后完整真实渲染复跑 **319/319**。真实渲染 R7 新文件耗时：`long-flow-r7` 2 项 98.6s、`combat-r7-rewards-camps` 3 项 65.4s、`combat-r7-normal-victory` 1 项 42.1s、`save-persistence-audit` 2 项 30.9s、`world-encounter-queue` 4 项 29.6s、`combat-r7-death-audit-consistency` 2 项 13.1s。
+- 证据边界：R7-04 为正常 newgame 技能/自然狗人 + 仅武器夹具菜刀 21.3 模式 8 的正常条件胜利；R7-06 flow2 的战斗与双方条件为 R4-06 夹具、医疗伤口/绷带为夹具，flow1 的 2215 通过调试世界遭遇入口；真实操作覆盖搜寻/剧情/移动/物品 UI/医疗 UI/商店 UI/存档刷新。

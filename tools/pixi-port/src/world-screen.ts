@@ -1837,6 +1837,8 @@ export class WorldMapScreen {
                 passable: t.type.passable, barterTile: t.barterTile ?? 0 })),
             tileScavenge,
             campUids: [...(inv.tileCamps.get(w.currentHex.index) ?? [])],
+            campItemsMax: w.currentHex.type.campItems ?? 0,
+            campHomeHex: [...inv.campHomeHex.entries()],
         };
     }
 

@@ -52,7 +52,10 @@
     "test/combat-r6-02-ai-moves.test.mjs",
     "test/combat-r6-03-retreat-clock.test.mjs",
     "test/combat-r6-04-double-ai-contact.test.mjs",
+    "test/combat-r7-death-audit-consistency.test.mjs",
     "test/combat-r7-death-queue.test.mjs",
+    "test/combat-r7-normal-victory.test.mjs",
+    "test/combat-r7-rewards-camps.test.mjs",
     "test/combat-response.test.mjs",
     "test/combat-round-loop.test.mjs",
     "test/combat-save.test.mjs",
@@ -67,7 +70,9 @@
   "world": [
     "test/http-security.test.mjs",
     "test/inventory-invariants.test.mjs",
+    "test/long-flow-r7.test.mjs",
     "test/medical-fixation.test.mjs",
+    "test/save-persistence-audit.test.mjs",
     "test/save-restore-exploration.test.mjs",
     "test/save-restore-metadata.test.mjs",
     "test/save-restore-r2-validation.test.mjs",
@@ -83,6 +88,7 @@
     "test/stage7.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
+    "test/world-encounter-queue.test.mjs",
     "test/world-story-encounter.test.mjs"
   ],
   "ui": [

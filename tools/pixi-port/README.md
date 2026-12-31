@@ -827,3 +827,51 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 - **本轮验证结果**：`npm run build` 通过；`npm run test:full:fast` **305/305**（78 文件，0 失败/0 跳过，约 336.6s）；`npm test` **305/305**（0 失败/0 跳过，约 440.2s）；`npm run test:fast` **5/5**；`npm run test:infra` 全部通过；`git diff --check -- tools/pixi-port` 无问题。真实渲染（`PIXI_TEST_LEGACY=1`）阶段 31–50 总体验收尚未完整执行。
 - **旧测试适配**：阶段 40 使触发器 12 → 遭遇 67 成为受支持剧情遭遇，`test/combat-r4-03-retreat-landing.test.mjs` R5-02 从“撤退落点未结算阻断并回滚”更新为“撤退提交、打开遭遇 67、unique 触发器 12 消费、战后条件 376 应用”，其余 7 项保留。
 - **本轮测试登记**：`test-infra/categories.json`（world 增加 `medical-fixation`、`stage-restock-shops`、`stage-shop-barter`）、`weights.json` 与 `run-shards.mjs` 预期项数 305；`test-fast/README.md` 与 README 轮询间隔已改为每 10 秒。
+
+
+## 第七轮续作（R7-01–R7-06，当前有效边界）
+
+本轮按 `COMBAT-STAGES-37-39-41-47-50-CONTINUE.md` 完成 R7-01–R7-06。完整套件更新为 **84 文件 / 319 项**（新增 6 个测试文件 / 14 项：`combat-r7-death-audit-consistency` 2、`world-encounter-queue` 4、`combat-r7-rewards-camps` 3、`combat-r7-normal-victory` 1、`save-persistence-audit` 2、`long-flow-r7` 2；`test-infra/run-shards.mjs` 预期项数 305→319，`categories.json` 与 `weights.json` 已同步；`test-infra/search-victory-r7.mjs` 为手动搜索脚本，不计入测试套件）。
+
+### R7-01 · 清理死亡审计与当前实现的矛盾
+
+- `src/world-session.ts` 的只读死亡审计 blocker 文案已更新为当前真实能力：`death audit 事务硬禁用死亡结算` 保留只读说明；`AI 死亡链尚未实现`、`尸体 treasure 尚未实现` 等改为指向真实 `applyAIDeathSettlement`/`applyPlayerDeathSettlement` 与尸体 treasure/DropItem 已实现，同时继续保留 LootHex/DepositLoot、多 AI 死亡等未支持分支的阻断；审计仍保持只读，不执行死亡结算。
+- 测试：`test/combat-r7-death-audit-consistency.test.mjs`（2 项）验证诊断文案与真实死亡入口/只读语义一致，并确认真实玩家死亡仍由独立事务结算、未支持多死亡继续拒绝。
+
+### R7-02 · 战斗后 Encounter 队列
+
+- `src/game-state.ts` 的 `SUPPORTED_WORLD_ENCOUNTER_IDS` 扩展为 `[67, 23, 134, 1399, 2215]`，并区分战斗、搜寻、剧情和其他非战斗遭遇：`encounterKind`、`pendingWorldEncounter`、`consumePendingCombatEncounter` 与 AI/玩家死亡预检对未结算 pending 队列保持原子阻断；未支持类型不会被当作 Encounter 236 放行。
+- `src/main.ts` 处理战斗后 236 队列并暴露只读 `debugEncounterKind`/`debugWorldEncounterIssue`。保留 236 既有回归。
+- 测试：`test/world-encounter-queue.test.mjs`（4 项）覆盖 AI 专属遭遇 1399 排在战斗 236 前并通过真实遭遇面板响应、前置条件/XML 顺序阻断、多个世界触发器按 XML 顺序入队且唯一触发器只消费一次、混合支持与不支持触发器原子阻断且不消费唯一触发器。
+
+### R7-03 · 搜寻、营地和遭遇奖励组合
+
+- `src/game-state.ts` 的 `enterEncounter` 奖励放置按 AS3 `UpdateEncounterItems` 接入 group 12 营地路径（`campService.tryPlaceFoundCamp`）；世界模式地面/营地容量不足均抛错触发 `beginWorldEncounter`/`confirmWorldEncounter` 完整回滚，非世界模式保留原 unplaced 行为；`captureWorldEncounterState`/`restoreWorldEncounterState` 增加 `messages` 快照恢复。
+- `src/world-screen.ts` 的 `debugMapAudit` 增加 `campItemsMax` 与 `campHomeHex`；`src/camps.ts` 复用 `tryPlaceFoundCamp`/`removeCampByDefId`。
+- 测试：`test/combat-r7-rewards-camps.test.mjs`（3 项）覆盖 2215 的营地 `12.11` + 地面 `26.16` 奖励、`nCampItems`、存/读/刷新/重复读、地面与营地容量溢出完整回滚及释放后重试、搜寻与营地奖励组合在存/读/刷新/重复读及邻格重新搜寻下不复制/不丢失且不消耗触发器。保留 `save-restore-exploration` 与商店测试。
+
+### R7-04 · 正常条件玩家胜利
+
+- **修复的新阻断**：`src/world-session.ts` 的 `updateAICombatConditions` 允许 AI 定时条件 `idNext` 转移（按玩家条件引擎同序 roll/chanceNext/添加或移除；193 心跳骤停→196 心跳骤停而死进入既有 AI 死亡结算）；`EndDMTurn`/`CombatResponse` 提交后补发 `aiDeath.messages`/`playerDeath.messages`。
+- **正常胜利路径（已重放）**：新游戏通过真实 newgame UI 选择技能 `91.3,91.8,91.9,91.5`（正常获得条件 50/51/60/72；未注入条件 25，未修改玩家生命/伤口），AI 使用自然模板 1 狗人（自然条件 `[38,50,51,52,57,60,72,81,124,149,473,492,493,577]` 与自然装备）；仅使用**武器夹具**菜刀 `21.3` 模式 8（`debugCreateItemForTest` + 槽 20，单独标记，正常取得链未移植）。种子 2026 经真实地图点击接触、真实战斗面板按 `90.33,90.36,90.40,90.32,90.34,90.70,90.50` 20 回合获胜，AI 死于定时条件 193→196。
+- **完整重放**：`test/combat-r7-normal-victory.test.mjs`（1 项）覆盖真实地图点击接触、真实战斗面板、死亡断言、真实物品界面拾取狗人尸体 `16.1`、拾取前/后存读档、重复加载、页面刷新后读档、通过真实物品界面双击放下过重尸体（清除条件 56）并执行真实地图移动。未强制命中/固定伤害、未替换 AI 条件、未改生命/伤口、未调用独立死亡接口、未按种子改变运行时逻辑；`test-infra/search-victory-r7.mjs` 记录正常条件搜索方法（不计入套件）。
+
+### R7-05 · 存档持久化审计
+
+- **持久化补齐**：`CombatWorldSnapshot` 增加并序列化/恢复 `immunities`、`visited`、`visits`、`transitions`、`leftFacility`、`randTriggerAreas`；修复刷新到不同随机世界后随机触发器区域与事件历史/免疫状态丢失的问题。
+- **校验加固**：`validateSnapshotRestoration` 增加免疫、事件历史/转移、触发器剩余/已消费/随机区域、待处理/战斗遭遇队列、战斗日志与 AI 生物/模板/坐标/条件/阵营声望/路径点/装备库存父子关系校验（复用 `validateAIInventoryPlain`）；读档预检拒绝含未结算 `blocked`、`pendingWorldEncounter`、`pendingEncounters` 或 `combatEncounterQueue` 的存档。既有保存预检继续拒绝在未结算队列/战斗中写入部分存档，损坏/非法引用原子拒绝且不污染当前世界或原存档字节。
+- 测试：`test/save-persistence-audit.test.mjs`（2 项）逐字段比较保存前/加载后/刷新后/重复加载后的 AI 生物/装备/伤口/条件/死亡状态/UID、地面/营地/尸体/拾取物/容器父子关系、触发器/队列、医疗固定物/商店库存/金钱/已知配方、战斗关闭记录/最后行动日志与事件历史；活人存档的 GameOver 保持 null，含 GameOver/未结算队列的存档按契约拒绝（真实 GameOver 与存档删除由既有 `combat-player-death` 覆盖），并覆盖损坏存档、AI/玩家非法父子引用、未结算队列拒绝及真实 pending 世界遭遇保存阻断。
+
+### R7-06 · 长流程与最终验收
+
+- **故障注入发现并修复**：`src/game-state.ts` 的 `barterTransaction` 在失败回滚时原先只恢复库存/金钱/barter 地块，会残留出售触发的条件（过重 56→轻便 102）与消息；现改为保存并恢复完整世界快照 + 消息，使交易故障重试与直接成功一致。
+- 测试：`test/long-flow-r7.test.mjs`（2 项）：
+  1. 真实移动 → 真实触发器 12/遭遇 67 面板响应 → 真实搜寻面板 + 2215 营地/地面奖励（调试世界遭遇入口）→ 故障确认/故障存档重试 → 刷新/读档 → 真实地图继续移动；记录事件队列、搜寻随机抽签游标、条件、伤口、物品 UID、营地、触发器、时间与事件历史。
+  2. 接触战斗（明确使用 R4-06 武器及双方条件夹具；正常条件胜利由 R7-04 独立覆盖）→ AI 死亡/尸体掉落 → 真实物品界面拾取 → 真实医疗界面（伤口与绷带为测试夹具）包扎 → 故障交易回滚后真实物品界面商店出售 → 故障存档/读档刷新 → 继续移动；记录战斗事务 RNG 游标/抽签、事件队列、条件、伤口、物品 UID、营地、触发器与时间。
+- 两条流程均对主要事务做一次故障注入并与直接成功比较（故障存档回滚后重试与直接成功存档字节完全一致；故障交易/确认回滚后世界检查点不变）。
+
+### R7 最终验证
+
+- `npm run build` 成功；`npm run test:full:fast` **319/319**（84 文件、0 失败、0 跳过，370.9s）；`npm test` **319/319**（0 失败、0 跳过，450.1s）；`npm run test:fast` **5/5**（6.4s）；`npm run test:infra` 5 项自检全部通过；`git diff --check -- tools/pixi-port` 无问题。
+- 完整 `PIXI_TEST_LEGACY=1` 真实渲染模式全量套件 **319/319**（84 文件、0 失败、0 跳过，593.7s，6 workers），覆盖路线指定的 `combat-r7-death-queue`、`world-story-encounter`、`medical-fixation`、`stage-crippled`、`stage-restock-shops`、`stage-shop-barter`、新增队列/持久化/奖励/长流程/正常胜利测试及全套其余文件。首次完整真实渲染 318/319，仅 `long-flow-r7` flow2 在 5s 医疗界面等待超时；提高该测试等待上限后单文件真实渲染 2/2（40.2s）、fast 2/2（29.3s），随后完整真实渲染复跑 **319/319**。
+- 证据边界：R7-04 是正常 newgame 技能/自然狗人 + 仅武器夹具菜刀 `21.3` 模式 8 的真实面板正常条件胜利；R7-06 flow2 的战斗与双方条件使用 R4-06 夹具、医疗伤口/绷带为夹具，flow1 的 2215 通过调试世界遭遇入口，搜寻/剧情/移动/物品 UI/医疗 UI/商店 UI/存档刷新为真实操作。

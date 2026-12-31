@@ -142,6 +142,13 @@ async function boot(): Promise<void> {
         const step = engine.world?.advancePendingWorldEncounter() ?? { done: true, nextId: null };
         if (step.done || step.nextId == null) {
             worldScreen?.setInputBlocked(false);
+            worldScreen?.sync();
+            return;
+        }
+        if (step.nextId === 236) {
+            engine.world?.consumePendingCombatEncounter();
+            worldScreen?.setInputBlocked(false);
+            worldScreen?.sync();
             return;
         }
         const begun = engine.beginWorldEncounter(step.nextId);
@@ -157,6 +164,12 @@ async function boot(): Promise<void> {
         if (phase !== 'world' || !engine || !selection || !worldScreen || encounter) return;
         const pending = engine.world?.pendingWorldEncounter;
         if (!pending) return;
+        if (pending.currentId === 236) {
+            engine.world?.consumePendingCombatEncounter();
+            worldScreen.setInputBlocked(false);
+            worldScreen.sync();
+            return;
+        }
         const begun = engine.beginWorldEncounter(pending.currentId);
         if (!begun.ok) {
             engine.world?.failPendingWorldEncounter(begun.reason ?? '未知原因');
@@ -297,6 +310,8 @@ async function boot(): Promise<void> {
             (engine ? engine.buyItemFromShop(uid, dest, options) : null),
         debugRestockShops: (rolls: number[] = [], options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
             (engine ? engine.debugRestockShopsForTest(rolls, options) : null),
+        debugEncounterKind: (id: number) => (engine ? engine.encounterKind(id) : null),
+        debugWorldEncounterIssue: (id: number) => (engine ? engine.worldEncounterIssue(id) : null),
         debugWorldEncounterBegin: (id: number, options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
             engine ? engine.beginWorldEncounter(id, options) : null,
         debugWorldEncounterConfirm: (selected: { id: string; desc: string; uid?: number }[], options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
