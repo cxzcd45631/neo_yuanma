@@ -1812,6 +1812,18 @@ export class EncounterEngine {
         return enc.type === 0 ? 'story' : enc.type === 1 ? 'scavenge' : enc.type === 2 ? 'combat' : 'other';
     }
 
+    encounterQueueKind(id: number): 'story' | 'scavenge' | 'combat' | 'ai-exclusive' | 'unsupported' {
+        const enc = this.data.encounters.get(id);
+        if (!enc) return 'unsupported';
+        if (enc.type === 1) return 'scavenge';
+        if (enc.type === 2) return 'combat';
+        if (enc.type !== 0) return 'unsupported';
+        const aiExclusive = [...this.data.creatures.templates.values()]
+            .some((template) => template.encounterIds.includes(id));
+        if (aiExclusive) return 'ai-exclusive';
+        return this.worldEncounterIssue(id) == null ? 'story' : 'unsupported';
+    }
+
     worldEncounterIssue(id: number): string | null {
         if (!SUPPORTED_WORLD_ENCOUNTER_IDS.has(id)) return `世界遭遇 #${id} 尚未移植`;
         const enc = this.data.encounters.get(id);

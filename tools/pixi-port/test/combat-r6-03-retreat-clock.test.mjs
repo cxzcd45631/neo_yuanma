@@ -198,7 +198,7 @@ test('R6-03 elapsed >60s but createTension returns 0 keeps lastTensionMs unchang
             return window.__neoPort.debugTensionClockState();
         });
         assert.deepEqual(clock, { nowMs: 160001, lastTensionMs: 100000, elapsedMs: 60001 });
-        await page.evaluate(() => window.__neoPort.debugCreatureStep(Array(400).fill(0.99)));
+        await page.evaluate(() => window.__neoPort.debugCreatureStep(Array(410).fill(0.99)));
         const w = (await state(page)).world;
         assert.equal(w.turns, 1);
         assert.equal(w.creatures.length, 66, 'no tension creature generated at cap');

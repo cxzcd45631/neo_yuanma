@@ -2460,8 +2460,11 @@ export class WorldSession {
                 } else {
                     if (options.fault === 'end-turn-fail' || options.fault === 'end-dm-turn-fail')
                         throw Error('EndDMTurn apply 异常（故障注入）');
+                    const landingChecked = exchange.result.actions.some((a) =>
+                        a.movement?.exitBattle?.landingEncounter != null);
                     const end = this.runCombatTransactionEndDMTurn(rng,
                         { suppressRecord: true, allowWithoutBattle: true,
+                            managedCombatQueue: true, skipEncounterCheck: landingChecked,
                             fault: options.fault === 'drop-fail' ? 'drop-fail' :
                                 options.fault === 'save-delete-fail' ? 'save-delete-fail' : undefined });
                     if (end.record.status !== 'committed' || !end.summary)
@@ -4867,6 +4870,20 @@ export class WorldSession {
                 value.settlement = settlement;
                 settlementForDetail = settlement;
                 if (options.fault === 'apply-throw') throw Error('AI 死亡结算 apply 异常');
+                if (!this.battle && this.host.alive !== false) {
+                    const routeRoll = () => {
+                        const v = txRng();
+                        settlement.rolls.push(v);
+                        settlement.draws = settlement.rolls.length;
+                        settlement.rngCursor = settlement.rolls.length;
+                        return v;
+                    };
+                    const outcome = this.encounterCheck(this.currentHex, false, true, routeRoll);
+                    if (outcome.contactFailure)
+                        throw Error(`AI 死亡后遭遇未结算: ${outcome.reason ?? '未知原因'}`);
+                    const lastId = this.combatEncounterQueue[this.combatEncounterQueue.length - 1];
+                    if (lastId === 236) this.combatEncounterQueue.pop();
+                }
             },
             validate: (value) => {
                 if (options.fault === 'validate-fail') return 'AI 死亡结算校验失败';
@@ -8564,7 +8581,8 @@ export class WorldSession {
     // deliberately left out or refused while unresolved.
     runCombatTransactionEndDMTurn(rolls: RollInput = [],
         options: { fault?: string; suppressRecord?: boolean;
-            allowWithoutBattle?: boolean } = {}): {
+            allowWithoutBattle?: boolean; skipEncounterCheck?: boolean;
+            managedCombatQueue?: boolean } = {}): {
         record: CombatTransactionRecord;
         summary: {
             hours: number; dateBefore: DateParts; dateAfter: DateParts; turnsBefore: number; turnsAfter: number;
@@ -8721,6 +8739,17 @@ export class WorldSession {
                     }
                 }
                 this.turns += 1;
+                if (!value.playerDeath && this.host.alive !== false && !options.skipEncounterCheck) {
+                    const outcome = this.encounterCheck(this.currentHex, false, true, draw);
+                    if (outcome.contactFailure)
+                        throw Error(`战斗后遭遇未结算: ${outcome.reason ?? '未知原因'}`);
+                    if (this.battle && !options.managedCombatQueue) {
+                        // DM.NextEncounter applies combat 236 while the battle is
+                        // already open; consume the transient entry once.
+                        const lastId = this.combatEncounterQueue[this.combatEncounterQueue.length - 1];
+                        if (lastId === 236) this.combatEncounterQueue.pop();
+                    }
+                }
                 value.summary = {
                     hours, dateBefore, dateAfter: { ...this.host.date },
                     turnsBefore, turnsAfter: this.turns,
@@ -8793,7 +8822,7 @@ export class WorldSession {
                 summary: value?.summary ?? null,
                 coreUnchanged: this.combatCoreFingerprint() === coreBefore,
             }),
-            commitReason: '提交战斗回合 EndDMTurn 子集：0.01h 时间/天气/可见性、玩家与 AI EndTurn 子集、AI 定时条件/伤口、地面时间磨损与气味衰减；遭遇检查/死亡/掉落延后',
+            commitReason: '提交战斗回合 EndDMTurn：0.01h 时间/天气/可见性、玩家与 AI EndTurn 子集、AI 定时条件/伤口、死亡/掉落、地面时间磨损与气味衰减、战斗后 EncounterCheck 遭遇分流与 236 队列去重消费',
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
         if (!options.suppressRecord && result.record.status === 'committed') {
@@ -8928,13 +8957,35 @@ export class WorldSession {
         return conditionsSatisfiedBy(enc, this.host.conditions, this.host.money);
     }
 
+    private worldEncounterQueueKind(id: number): 'story' | 'scavenge' | 'combat' | 'ai-exclusive' | 'unsupported' {
+        const enc = this.host.data.encounters.get(id);
+        if (!enc) return 'unsupported';
+        if (enc.type === 1) return 'scavenge';
+        if (enc.type === 2) return 'combat';
+        if (enc.type !== 0) return 'unsupported';
+        const aiExclusive = [...this.host.data.creatures.templates.values()]
+            .some((template) => template.encounterIds.includes(id));
+        if (aiExclusive) return 'ai-exclusive';
+        return this.host.worldEncounterIssue && this.host.worldEncounterIssue(id) != null
+            ? 'unsupported' : 'story';
+    }
+
     // EncounterTrigger.Triggered for every remaining trigger + DM.EncounterCheck.
     encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true,
         rng: () => number = Math.random, options: { skipWorldTriggers?: boolean } = {}): EncounterCheckOutcome {
         if (!hex) return { contactFailure: false };
         if (this.pendingWorldEncounter) return { contactFailure: false };
-        const triggerRng = this.isProductionRoll(rng) ? rng : Math.random;
-        if (!this.battle && this.host.alive !== false && hex === this.currentHex) {
+        if (this.host.alive === false) return { contactFailure: false };
+        const triggerRng = rng;
+        if (this.battle) {
+            // DM.EncounterCheck: when a battle is still active and the tail of
+            // the encounter queue is not TYPE_COMBAT, append encounter 236.
+            const lastId = this.combatEncounterQueue[this.combatEncounterQueue.length - 1];
+            const lastType = lastId != null ? this.host.data.encounters.get(lastId)?.type : undefined;
+            if (lastType !== 2) this.combatEncounterQueue.push(236);
+            return { contactFailure: false };
+        }
+        if (hex === this.currentHex) {
             const occupants = this.ai.at(hex);
             const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
             if (active.length > 0) {
@@ -9051,10 +9102,16 @@ export class WorldSession {
         }
         if (triggered.length > 0) {
             const issues = triggered
-                .map((id) => ({
-                    id,
-                    issue: this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : `世界遭遇 #${id} 尚未移植`,
-                }))
+                .map((id) => {
+                    const kind = this.worldEncounterQueueKind(id);
+                    if (kind === 'scavenge')
+                        return { id, issue: `遭遇 #${id} 类型 1（搜寻）尚未接入世界遭遇队列` };
+                    if (kind === 'combat')
+                        return { id, issue: `遭遇 #${id} 类型 2（战斗）尚未接入世界遭遇队列` };
+                    if (kind === 'unsupported')
+                        return { id, issue: this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : `世界遭遇 #${id} 尚未移植` };
+                    return { id, issue: this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : null };
+                })
                 .filter((entry) => entry.issue != null);
             if (issues.length === 0) {
                 // Supported story encounter(s): queue them for the real encounter

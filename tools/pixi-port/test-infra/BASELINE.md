@@ -236,3 +236,12 @@
 - 阶段 54 定向证据：`npm run build` 成功；`node --test test/combat-s54-natural-victory.test.mjs` 1/1（30.1s）；`node --test test/combat-r7-normal-victory.test.mjs` 1/1（17.3s）；`PIXI_TEST_LEGACY=1 node --test test/combat-s54-natural-victory.test.mjs test/combat-r7-normal-victory.test.mjs` 2/2（45.7s）。
 - 阶段 54 最终验证：`npm run test:full:fast` **334/334**（90 文件、0 失败、0 跳过，419.9s）；`npm run test:fast` **5/5**（6.5s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题。
 - 自然胜利边界：种子 2026 使用真实 newgame 技能 `91.3,91.8,91.9,91.6` + 自然缺陷 `96.1`、自然起始装备 `78.4/88.0/89.0`、自然模板 1 狗人条件不变，24 回合由 `90.33` 造成致命条件 197，尸体 396 掉落 `16.1` 一次；`R4-06` 仍为武器+双方条件夹具，`long-flow-r7` flow2 与 `stage-crippled` 的 `21.3` 亦为明确夹具，不冒充自然胜利。
+
+
+## 阶段 55（战斗后遭遇完整分流）
+
+- 当前完整套件：**91 文件 / 342 项**（新增 `combat-s55-post-combat-encounters` 8）。
+- `test-infra/run-shards.mjs` 默认期望 334→342；`categories.json` combat 增加 `combat-s55-post-combat-encounters.test.mjs`；`weights.json` 权重 12000。
+- 阶段 55 定向证据：`npm run build` 成功；新增 `node --test test/combat-s55-post-combat-encounters.test.mjs` 8/8（23.6s）；定向回归 53/53（88.8s）与 24/24（84.8s）通过；`test/combat-r6-03-retreat-clock.test.mjs` 一处显式 rolls 夹具 400→410（断言不变，匹配 encounterCheck 事务 RNG 抽签）；`test/creature-ai.test.mjs` 两处用例 4 个 `rngCursor` 断言计入 6 次 EncounterCheck 触发器抽签（断言保持严格等值）。
+- 阶段 55 最终验证：`npm run test:full:fast` **342/342**（91 文件、0 失败、0 跳过，414.1s）；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s55-post-combat-encounters.test.mjs` 8/8；`git diff --check -- tools/pixi-port` 无问题。
+- 边界：搜寻 45/战斗类型 2 世界触发器未接入；AI 专属 1399 仍沿用现有剧情面板（分类为 `ai-exclusive`）；睡眠 1542/伏击 13 未扩展；阶段 55 胜利/受伤/死亡/AI 死亡测试使用明确调试夹具验证入口分流，不冒充阶段 54 自然胜利。

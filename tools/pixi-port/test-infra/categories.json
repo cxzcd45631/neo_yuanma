@@ -68,7 +68,8 @@
     "test/combat-s51-starting-equipment.test.mjs",
     "test/combat-s52-loot-rng.test.mjs",
     "test/combat-s53-natural-weapon-entry.test.mjs",
-    "test/combat-s54-natural-victory.test.mjs"
+    "test/combat-s54-natural-victory.test.mjs",
+    "test/combat-s55-post-combat-encounters.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs"

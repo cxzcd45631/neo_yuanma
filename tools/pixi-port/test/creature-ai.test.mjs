@@ -1073,7 +1073,7 @@ test('AICreature.Move TimeToSleep draw gate and random target order follow AS3',
         // activity, RAND_MID, TimeToSleep (96..144 always draws even at hour-6 chance 0), random target
         const s1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4, 0.5]));
         assert.equal(s1.blocked, null);
-        assert.equal(s1.rngCursor, 4, 'TimeToSleep draws in the 96..144 band');
+        assert.equal(s1.rngCursor, 10, '4 AI draws (TimeToSleep in the 96..144 band) + 6 EncounterCheck trigger draws');
         const snap1 = (await state(page)).world.creatures.find((v) => v.id === c1.id);
         assert.ok(snap1.sleepDebt >= 101);
 
@@ -1086,7 +1086,7 @@ test('AICreature.Move TimeToSleep draw gate and random target order follow AS3',
         // activity, RAND_MID, random target (debt < 96 never calls TimeToSleep)
         const s2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4]));
         assert.equal(s2.blocked, null);
-        assert.equal(s2.rngCursor, 3, 'debt < 96 skips TimeToSleep without a draw');
+        assert.equal(s2.rngCursor, 9, '3 AI draws (debt < 96 skips TimeToSleep) + 6 EncounterCheck trigger draws');
 
         // debt > 144: TimeToSleep true without a draw; move toward a different home tile.
         const cur = (await state(page)).world.creatures.find((v) => v.id === c2.id);
@@ -1110,7 +1110,7 @@ test('AICreature.Move TimeToSleep draw gate and random target order follow AS3',
         }, { id: c2.id, idle: c1.id, home: home2 });
         const s3 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3]));
         assert.equal(s3.blocked, null);
-        assert.equal(s3.rngCursor, 2, 'debt > 144 returns true without TimeToSleep draw; home target is deterministic');
+        assert.equal(s3.rngCursor, 8, '2 AI draws (debt > 144 returns true without TimeToSleep draw; home target deterministic) + 6 EncounterCheck trigger draws');
         const snap3 = (await state(page)).world.creatures.find((v) => v.id === c2.id);
         assert.equal(snap3.headHomeSleep, true);
         assert.deepEqual([snap3.col, snap3.row], [home2.x, home2.y]);
@@ -1136,7 +1136,7 @@ test('Creature.EndTurn safe subset: consumption rates, sleep debt, move refill a
         }), c.id);
         const tick = await page.evaluate(() => window.__neoPort.debugCreatureStep([]));
         assert.equal(tick.blocked, null);
-        assert.equal(tick.rngCursor, 0);
+        assert.equal(tick.rngCursor, 6, 'AI EndTurn makes 0 draws; world EncounterCheck consumes 6 transaction trigger draws');
         let snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
         const foodRate = 1 + statMod([7], 'fFoodConsumptionRate');
         const waterRate = 1 + statMod([7], 'fWaterConsumptionRate');

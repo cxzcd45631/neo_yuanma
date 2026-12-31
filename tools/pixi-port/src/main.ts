@@ -311,6 +311,7 @@ async function boot(): Promise<void> {
         debugRestockShops: (rolls: number[] = [], options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
             (engine ? engine.debugRestockShopsForTest(rolls, options) : null),
         debugEncounterKind: (id: number) => (engine ? engine.encounterKind(id) : null),
+        debugEncounterQueueKind: (id: number) => (engine ? engine.encounterQueueKind(id) : null),
         debugWorldEncounterIssue: (id: number) => (engine ? engine.worldEncounterIssue(id) : null),
         debugWorldEncounterBegin: (id: number, options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
             engine ? engine.beginWorldEncounter(id, options) : null,
@@ -764,6 +765,14 @@ async function boot(): Promise<void> {
                 wounds: engine.wounds.snapshot(),
                 battleLastPlayerDeath: w?.battleLastPlayerDeath
                     ? JSON.parse(JSON.stringify(w.battleLastPlayerDeath)) : null,
+                pendingWorldEncounter: w?.pendingWorldEncounter
+                    ? JSON.parse(JSON.stringify(w.pendingWorldEncounter)) : null,
+                pendingEncounters: w ? [...w.pendingEncounters] : [],
+                combatEncounterQueue: w ? [...w.combatEncounterQueue] : [],
+                consumedTriggers: [...engine.consumedTriggers],
+                remainingTriggerCount: w ? w.remainingTriggers.length : null,
+                battleLastResponse: w?.battleLastResponse
+                    ? JSON.parse(JSON.stringify(w.battleLastResponse)) : null,
             };
         },
         debugBattleSetAllLeaders: (leaders: number[] | Record<string, number>) => {
