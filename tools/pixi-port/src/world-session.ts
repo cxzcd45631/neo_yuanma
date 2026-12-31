@@ -1813,46 +1813,56 @@ export class WorldSession {
     // and both actions inside one transaction with one RNG stream. Inner action
     // transactions run with suppressed records and restore their own snapshot on
     // failure; the outer transaction owns the single commit/rollback boundary.
+    // Read-only capability check shared by real response preflight and retreat
+    // landing validation: distinguishes battle modeling from exchange support.
+    private battleExchangeCapabilityIssue(battle: BattleState | null): string | null {
+        if (!battle) return '战场尚未创建，不能执行行动交换';
+        if (battle.combatants.length !== 2 || battle.pairs.length !== 2)
+            return '阶段二十一仅支持单一 AI 与单一玩家的行动交换';
+        const player = battle.combatants.find((a) => a.id === 'player');
+        const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
+        if (!player || !ai || ai.creatureId == null)
+            return '行动交换的战斗者配对未解析';
+        if (!battle.orderVerified || player.leader == null || ai.leader == null)
+            return 'leader 未确认（leader-unverified），不能执行行动交换';
+        if (this.host.alive === false) return '玩家已死亡，行动交换尚未支持';
+        if (this.asleep) return '玩家睡眠中，行动交换尚未支持';
+        const c = this.ai.creatures.find((v) => v.id === ai.creatureId);
+        if (!c) return 'AI 生物不存在';
+        if (c.equipment == null || c.equipmentUnresolved || c.startingTreasureUnresolved)
+            return 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化';
+        const unknownPlayer = [...this.host.conditions].filter(([, n]) => n > 0)
+            .map(([id]) => id).find((id) => !this.host.data.conditions.has(id));
+        if (unknownPlayer != null) return `玩家存在未定义条件 ${unknownPlayer}，战斗交换尚未支持`;
+        const unknownAi = c.conditions.find((id) => !this.host.data.conditions.has(id));
+        if (unknownAi != null) return `AI 存在未定义条件 ${unknownAi}，战斗交换尚未支持`;
+        const pair = battle.pairs.find((p) => p.us === 'player' && p.them === ai.id);
+        const inverse = battle.pairs.find((p) => p.us === ai.id && p.them === 'player');
+        if (!pair || !inverse) return '玩家与 AI 的双向 CombatPair 不存在';
+        if (pair.usSpotted == null || pair.themSpotted == null)
+            return 'CombatPair 视野标志未解析';
+        return null;
+    }
+
     private combatExchangePreflight(playerMoveId: string, overrides: AISelectionOverrides | undefined,
         rngFn: () => number): { ok: true } | { ok: false; reason: string; detail?: Record<string, unknown> } {
         const battle = this.battle;
         if (!battle) return { ok: false, reason: '战场尚未创建，不能执行行动交换' };
-        if (battle.combatants.length !== 2 || battle.pairs.length !== 2)
-            return { ok: false, reason: '阶段二十一仅支持单一 AI 与单一玩家的行动交换' };
-        const player = battle.combatants.find((a) => a.id === 'player');
-        const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
-        if (!player || !ai || ai.creatureId == null)
-            return { ok: false, reason: '行动交换的战斗者配对未解析' };
-        if (!battle.orderVerified || player.leader == null || ai.leader == null)
-            return { ok: false, reason: 'leader 未确认（leader-unverified），不能执行行动交换' };
-        if (this.host.alive === false) return { ok: false, reason: '玩家已死亡，行动交换尚未支持' };
-        if (this.asleep) return { ok: false, reason: '玩家睡眠中，行动交换尚未支持' };
-        const c = this.ai.creatures.find((v) => v.id === ai.creatureId);
-        if (!c) return { ok: false, reason: 'AI 生物不存在' };
-        if (c.equipment == null || c.equipmentUnresolved || c.startingTreasureUnresolved)
-            return { ok: false, reason: 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化' };
-        const unknownPlayer = [...this.host.conditions].filter(([, n]) => n > 0)
-            .map(([id]) => id).find((id) => !this.host.data.conditions.has(id));
-        if (unknownPlayer != null)
-            return { ok: false, reason: `玩家存在未定义条件 ${unknownPlayer}，战斗交换尚未支持` };
-        const unknownAi = c.conditions.find((id) => !this.host.data.conditions.has(id));
-        if (unknownAi != null)
-            return { ok: false, reason: `AI 存在未定义条件 ${unknownAi}，战斗交换尚未支持` };
+        const capability = this.battleExchangeCapabilityIssue(battle);
+        if (capability) return { ok: false, reason: capability };
+        const player = battle.combatants.find((a) => a.id === 'player')!;
+        const ai = battle.combatants.find((a) => a.id.startsWith('ai:'))!;
+        const c = this.ai.creatures.find((v) => v.id === ai.creatureId)!;
         const move = this.host.data.battleMoves.find((m) => m.id === playerMoveId);
         if (!move) return { ok: false, reason: '玩家行动 XML 未定义' };
         if (!isSupportedPlayerMove(playerMoveId))
             return { ok: false, reason: `阶段二十一交换仅结算玩家行动 ${SUPPORTED_PLAYER_MOVE_IDS.join('/')}，行动 ${playerMoveId} 未启用` };
         if (!Number.isFinite(move.order))
             return { ok: false, reason: `玩家行动 ${playerMoveId} 的 fOrder 无效` };
-        const pair = battle.pairs.find((p) => p.us === 'player' && p.them === ai.id);
-        const inverse = battle.pairs.find((p) => p.us === ai.id && p.them === 'player');
-        if (!pair || !inverse) return { ok: false, reason: '玩家与 AI 的双向 CombatPair 不存在' };
-        if (pair.usSpotted == null || pair.themSpotted == null)
-            return { ok: false, reason: 'CombatPair 视野标志未解析' };
         const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
         const effectivePair = effectiveBattle.pairs.find((p) => p.us === 'player' && p.them === ai.id)!;
         const aiContext = {
-            data: this.host.data, battle: effectiveBattle, actorId: `ai:${c.id}`, creature: c, equipment: c.equipment,
+            data: this.host.data, battle: effectiveBattle, actorId: `ai:${c.id}`, creature: c, equipment: c.equipment!,
             factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
             tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
             moves: this.host.data.battleMoves, overrides, rng: rngFn,
@@ -3606,15 +3616,25 @@ export class WorldSession {
                     let landingEncounter: NonNullable<NonNullable<BattleLastMovement['exitBattle']>['landingEncounter']> | null = null;
                     const playerTeleport = actions.find((a) => a.actorId === 'player' && a.teleportedTo != null);
                     if (oldBattleClosed && playerTeleport) {
-                        const landing = this.encounterCheck(this.currentHex, false, true, draw,
-                            { skipWorldTriggers: true });
+                        const landing = this.encounterCheck(this.currentHex, false, true, draw);
                         if (landing.contactFailure) {
                             throw Error(`撤退落点遭遇未结算: ${landing.reason ?? '未知原因'}`);
                         }
                         const newBattle = this.battle !== null && this.battle !== battle ? this.battle : null;
+                        if (newBattle) {
+                            const capability = this.battleExchangeCapabilityIssue(newBattle);
+                            if (capability) {
+                                const actors = newBattle.combatants.map((a) => a.id).join(', ');
+                                throw Error(`撤退落点 (${this.currentHex.col},${this.currentHex.row}) 新战斗无法由当前正式战斗响应处理：参与者 [${actors}]；${capability}`);
+                            }
+                        }
                         if (this.blocked && !(this.blocked.kind === 'combat' && newBattle)) {
-                            const reason = this.blocked.reason ?? this.blocked.name ?? '未结算阻断';
-                            throw Error(`撤退落点触发未结算阻断: ${reason}`);
+                            const b = this.blocked;
+                            const enc = b.encounterId ? this.host.data.encounters.get(b.encounterId) : undefined;
+                            const triggerIds = (b.triggerIds ?? []).join(',') || '无';
+                            const encounterIds = (b.encounterIds ?? []).join(',') || '无';
+                            const name = b.name || enc?.name || '';
+                            throw Error(`撤退落点触发未结算阻断: 落点 (${this.currentHex.col},${this.currentHex.row}) 触发器 #${triggerIds} 遭遇 #${b.encounterId ?? 0} [${encounterIds}]「${name}」；原因: ${b.reason ?? (name || '未结算阻断')}`);
                         }
                         landingEncounter = {
                             contactFailure: false,

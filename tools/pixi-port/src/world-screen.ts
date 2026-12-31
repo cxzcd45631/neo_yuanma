@@ -143,6 +143,7 @@ export class WorldMapScreen {
     private battlePanelOpen = false;
     private battleSelectedMoveId: string | null = null;
     private battleSelectedTargetId: number | null = null;
+    private battleSelectionKey: string | null = null;
     private battlePanelData: {
         selectedTargetId: number | null;
         sides: { actorId: string; name: string; faction: number; leader: number | null; mode: string;
@@ -618,8 +619,41 @@ export class WorldMapScreen {
         this.battleUiRolls = rolls == null ? null : [...rolls];
     }
 
+    private battlePanelTargetId(battle: WorldSession['battle'], entry: WorldSession['battleEntry']): number | null {
+        const entryCreatureId = entry?.creatureId ?? null;
+        if (!battle) return this.battleSelectedTargetId ?? entryCreatureId;
+        const aiActors = battle.combatants.filter((a) => a.id.startsWith('ai:'));
+        const target = aiActors.find((a) => a.creatureId === this.battleSelectedTargetId)?.creatureId
+            ?? (entryCreatureId != null && aiActors.some((a) => a.creatureId === entryCreatureId)
+                ? entryCreatureId : aiActors[0]?.creatureId ?? null);
+        this.battleSelectedTargetId = target;
+        return target;
+    }
+
+    private battlePanelOptionsFor(creatureId: number | null): ReturnType<WorldSession['battleOptions']> {
+        if (!this.world.battle || creatureId == null) return [];
+        return this.world.battleOptions(creatureId).filter((o) => isSupportedPlayerMove(o.move.id));
+    }
+
+    private battleIdentityKey(battle: WorldSession['battle'], entry: WorldSession['battleEntry']): string | null {
+        if (!battle) return null;
+        return `${battle.tile.x},${battle.tile.y}|${battle.combatants.map((a) => a.id).join(',')}|${entry?.creatureId ?? ''}`;
+    }
+
+    private currentBattleConfirmMove(): string | null {
+        const battle = this.world.battle;
+        if (!battle || !this.battleSelectedMoveId) return null;
+        const entry = this.world.battleEntry;
+        const targetCreatureId = this.battlePanelTargetId(battle, entry);
+        const identityKey = this.battleIdentityKey(battle, entry);
+        if (!identityKey || identityKey !== this.battleSelectionKey) return null;
+        const option = this.battlePanelOptionsFor(targetCreatureId)
+            .find((o) => o.move.id === this.battleSelectedMoveId);
+        return option && option.status === 'available' ? this.battleSelectedMoveId : null;
+    }
+
     private rebuildBattlePanelButtons(options: ReturnType<WorldSession['battleOptions']>,
-        targets: { creatureId: number; name: string }[] = []): void {
+        targets: { creatureId: number; name: string }[] = [], confirmEnabled = false): void {
         this.battlePanelButtonsLayer.removeChildren();
         this.battlePanelButtonsSnapshot = [];
         const buttons: { key: string; moveId?: string; label: string; enabled: boolean; selected: boolean }[] = [];
@@ -641,8 +675,8 @@ export class WorldMapScreen {
             });
         }
         buttons.push({
-            key: 'confirm', label: this.battleSelectedMoveId ? `确认响应 ${this.battleSelectedMoveId}` : '确认响应（未选择）',
-            enabled: this.battleSelectedMoveId != null, selected: false,
+            key: 'confirm', label: this.battleSelectedMoveId && confirmEnabled ? `确认响应 ${this.battleSelectedMoveId}` : '确认响应（未选择）',
+            enabled: confirmEnabled, selected: false,
         });
         const colW = 480;
         const rowH = 28;
@@ -688,11 +722,12 @@ export class WorldMapScreen {
             return;
         }
         if (key === 'confirm') {
-            if (!this.battleSelectedMoveId) return;
+            const moveId = this.currentBattleConfirmMove();
+            if (!moveId) return;
             const rolls = this.battleUiRolls;
             this.battleUiRolls = null;
-            if (rolls === null) this.world.confirmBattleResponse(this.battleSelectedMoveId);
-            else this.world.confirmBattleResponse(this.battleSelectedMoveId, [...rolls]);
+            if (rolls === null) this.world.confirmBattleResponse(moveId);
+            else this.world.confirmBattleResponse(moveId, [...rolls]);
             this.sync();
         }
     }
@@ -708,25 +743,24 @@ export class WorldMapScreen {
         };
         const aiActors = battle ? battle.combatants.filter((a) => a.id.startsWith('ai:')) : [];
         const entryCreatureId = entry?.creatureId ?? null;
-        let targetCreatureId: number | null;
-        if (battle) {
-            targetCreatureId = aiActors.find((a) => a.creatureId === this.battleSelectedTargetId)?.creatureId
-                ?? (entryCreatureId != null && aiActors.some((a) => a.creatureId === entryCreatureId)
-                    ? entryCreatureId : aiActors[0]?.creatureId ?? null);
-            this.battleSelectedTargetId = targetCreatureId;
-        } else {
-            targetCreatureId = this.battleSelectedTargetId ?? entryCreatureId;
+        const previousTargetId = this.battleSelectedTargetId;
+        const targetCreatureId = this.battlePanelTargetId(battle, entry);
+        const identityKey = this.battleIdentityKey(battle, entry);
+        if (identityKey !== this.battleSelectionKey || targetCreatureId !== previousTargetId) {
+            this.battleSelectedMoveId = null;
+            this.battleUiRolls = null;
         }
+        this.battleSelectionKey = identityKey;
         const creatureId = targetCreatureId ?? entryCreatureId;
         const target = entry && data.creatures.templates.get(entry.templateId);
         const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
-        const options = battle && creatureId != null
-            ? this.world.battleOptions(creatureId).filter((o) => isSupportedPlayerMove(o.move.id)) : [];
-        if (!battle || (this.battleSelectedMoveId && !options.some((o) => o.move.id === this.battleSelectedMoveId))) {
-            this.battleSelectedMoveId = null;
-        }
-        const selected = this.battleSelectedMoveId
+        const options = this.battlePanelOptionsFor(creatureId);
+        let selected = this.battleSelectedMoveId
             ? options.find((o) => o.move.id === this.battleSelectedMoveId) ?? null : null;
+        if (this.battleSelectedMoveId && (!selected || selected.status !== 'available')) {
+            this.battleSelectedMoveId = null;
+            selected = null;
+        }
         const fmt = (apps: { id: number; applied?: boolean }[] | undefined): string =>
             (apps ?? []).map((a) => `${a.id}${a.applied === false ? '(未)' : ''}`).join(',') || '无';
         const playerWounds = this.engine.woundsSnapshot();
@@ -877,7 +911,8 @@ export class WorldMapScreen {
         const targets = aiActors.filter((a) => a.creatureId != null).map((a) => ({
             creatureId: a.creatureId!, name: templateName(a.templateId),
         }));
-        this.rebuildBattlePanelButtons(options, targets);
+        this.rebuildBattlePanelButtons(options, targets,
+            !!selected && selected.status === 'available');
     }
 
     private combatDebugSummary(): Record<string, unknown> {
