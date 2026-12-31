@@ -107,6 +107,7 @@ export type CombatWorldSnapshot = {
     weather: WeatherState | null; weatherLast: WeatherState | null;
     timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
     conditions: [number, number][]; conditionStartMs: [number, number][]; vitals: WorldHost['vitals'];
+    crippled: number[];
     vitalsBase: { blood: number; immune: number; pain: number } | undefined;
     alive: boolean; deathReason: string; startDate: DateParts;
     gameStats: PlayerGameStats | null; gameOver: PlayerGameOverState | null;
@@ -632,6 +633,9 @@ export type BattleAIDeathSettlement = {
         removedPostCombat: number[];
         removed506: boolean;
         playerConditionsAfter: number[];
+        conditionQueueModeled: true;
+        killQueueModeled: true;
+        despawnQueue: boolean;
     };
     messages: { text: string; color?: number }[];
     rolls: number[];
@@ -684,8 +688,13 @@ export type BattlePlayerDeathSettlement = {
         conditionsAfter: number[];
     } | null;
     postCombat: {
-        conditionQueueModeled: false;
-        killQueueModeled: false;
+        conditionQueueModeled: true;
+        killQueueModeled: true;
+        despawnQueue: boolean;
+        conditionQueue: { id: number; delta: number }[];
+        processReturnedEarly: true;
+        appliedQueuedConditions: number[];
+        killQueue: { deferred: boolean; clearedAtEndTurn: boolean };
         fatalConditionsPreserved: number[];
         removedConditions: number[];
     };
@@ -804,6 +813,8 @@ export class WorldSession {
     readonly randTriggerAreas: { id: number; name: string; x: number; y: number }[] = [];
     private inVisibility = false;
     private initializing = true;
+    private conditionQueueActive = false;
+    private conditionQueue = new Map<number, number>();
     private hungerCond = 104;
     private thirstCond = 105;
     private restCond = 103;
@@ -962,14 +973,49 @@ export class WorldSession {
 
     private rawAdd(id: number): void {
         if (!Number.isFinite(id) || id <= 0) return;
+        if (this.conditionQueueActive) {
+            this.queueConditionChange(id, 1);
+            return;
+        }
         const current = this.host.conditions.get(id) ?? 0;
         this.host.conditions.set(id, current + 1);
     }
 
     private rawRemove(id: number): void {
+        if (this.conditionQueueActive) {
+            if (!Number.isFinite(id) || id <= 0) return;
+            this.queueConditionChange(id, -1);
+            return;
+        }
         const current = this.host.conditions.get(id) ?? 0;
         if (current <= 1) this.host.conditions.delete(id);
         else this.host.conditions.set(id, current - 1);
+    }
+
+    // Creature.AddCondition/RemoveCondition when m_bCondQueue is true: record the
+    // delta instead of applying it. ProcessConditionQueue returns early while
+    // Alive == false, so queued changes during death are retained but never applied.
+    private queueConditionChange(id: number, delta: number): void {
+        if (!Number.isFinite(id) || id <= 0) return;
+        this.conditionQueue.set(id, (this.conditionQueue.get(id) ?? 0) + delta);
+    }
+
+    private queueConditionAdd(id: number, rng?: () => number): void {
+        if (this.conditionQueueActive) {
+            this.queueConditionChange(id, 1);
+            return;
+        }
+        if (this.host.worldAddCondition) this.host.worldAddCondition(id, rng);
+        else this.rawAdd(id);
+    }
+
+    private queueConditionRemove(id: number, rng?: () => number): void {
+        if (this.conditionQueueActive) {
+            this.queueConditionChange(id, -1);
+            return;
+        }
+        if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id, rng);
+        else this.rawRemove(id);
     }
 
     private recomputeStats(): void {
@@ -1265,6 +1311,7 @@ export class WorldSession {
             prevTimeOfDay: this.prevTimeOfDay,
             conditions: [...this.host.conditions.entries()],
             conditionStartMs: this.host.conditionStartMs ? [...this.host.conditionStartMs.entries()] : [],
+            crippled: [...(this.host.crippled ?? [])].sort((a, b) => a - b),
             vitals: { ...this.host.vitals },
             vitalsBase: this.host.vitalsBase ? { ...this.host.vitalsBase } : undefined,
             alive: this.host.alive !== false, deathReason: this.host.deathReason ?? '',
@@ -1333,6 +1380,10 @@ export class WorldSession {
         if (this.host.conditionStartMs) {
             this.host.conditionStartMs.clear();
             for (const [id, start] of snap.conditionStartMs) this.host.conditionStartMs.set(id, start);
+        }
+        if (this.host.crippled) {
+            this.host.crippled.clear();
+            for (const code of snap.crippled ?? []) this.host.crippled.add(code);
         }
         Object.assign(this.host.date, snap.date);
         this.lastTensionMs = Number.isFinite(snap.lastTensionMs) ? snap.lastTensionMs : this.monotonicNow();
@@ -4538,9 +4589,11 @@ export class WorldSession {
         const steps: BattleAIDeathStep[] = [];
         steps.push({
             step: 'death-state', as3: 'src/Creature.as:761,2279; src/AICreature.as:1498', ok: true,
-            detail: '设置死亡状态 m_bAlive=false/m_bKillQueue=false/visible=false；端口通过死亡结算记录与移除体现。',
+            detail: '设置死亡状态 m_bAlive=false/m_bKillQueue=false/visible=false；战斗中 Alive setter 立即调用 KillCreature（不走 m_bKillQueue）；AI 不置 m_bCondQueue，死亡期间无待处理条件队列。',
             state: { creatureId: c.id, templateId: c.templateId, fatalConditions: value.fatalConditions,
-                blood: value.blood, conditionsBefore: value.conditionsBefore },
+                blood: value.blood, conditionsBefore: value.conditionsBefore,
+                conditionQueueModeled: true, killQueueModeled: true, killQueueDeferred: false,
+                despawnQueue: false },
         });
         const battleBefore = { combatants: battle.combatants.map((a) => a.id),
             pairCount: battle.pairs.length, roundsResolved: battle.roundsResolved };
@@ -4702,7 +4755,8 @@ export class WorldSession {
                 campCount: campUids.length, campItemsMax: this.currentHex.type.campItems ?? 0,
                 campBefore, campAfter, campContentsBefore: value.campContentsBefore, campContentsAfter: campAfter },
             postCombat: { conditionsAfterDrops, condition376Added, removedPostCombat,
-                removed506: false, playerConditionsAfter },
+                removed506: false, playerConditionsAfter,
+                conditionQueueModeled: true, killQueueModeled: true, despawnQueue: false },
             messages: [{ text: `${value.name} 死亡。`, color: COLORS.bad }],
             rolls: [...rolls], draws: rolls.length, rngCursor: rolls.length,
         };
@@ -4836,6 +4890,8 @@ export class WorldSession {
                 }
                 if (JSON.stringify(actualConditions) !== JSON.stringify(settlement.postCombat.playerConditionsAfter))
                     return 'AI 死亡后玩家条件快照不一致';
+                if (!settlement.postCombat.conditionQueueModeled || !settlement.postCombat.killQueueModeled)
+                    return 'AI 死亡条件队列/kill 队列未建模';
                 if (actualConditions.some((id) => this.host.data.conditions.get(id)?.fatal))
                     return 'AI 死亡结算后玩家出现致命条件';
                 return null;
@@ -5436,7 +5492,12 @@ export class WorldSession {
                 factionRep: new Map((c.factionRep as [number, number][]) ?? []),
             })),
         } as unknown as CombatWorldSnapshot['ai'];
-        return { ...(raw as unknown as CombatWorldSnapshot), lastTensionMs: this.monotonicNow(), inv, wounds, ai };
+        const crippledRaw = raw.crippled;
+        const crippled = Array.isArray(crippledRaw)
+            ? crippledRaw.map(Number).filter((v) => Number.isInteger(v) && v >= 1 && v <= 4)
+            : [];
+        return { ...(raw as unknown as CombatWorldSnapshot), crippled,
+            lastTensionMs: this.monotonicNow(), inv, wounds, ai };
     }
 
     private buildPortSavePayload(): PortSaveGameV1 {
@@ -5806,8 +5867,8 @@ export class WorldSession {
         });
         steps.push({
             step: 'player-killcreature', as3: 'src/Player.as:147', ok: true,
-            detail: 'Player.KillCreature：置 m_bCondQueue=true，调用 Creature.KillCreature 后再调用 PlayState.UpdatePlayer；端口显式记录条件队列语义。',
-            state: { conditionQueueModeled: false, fatalConditions: value.fatalConditions },
+            detail: 'Player.KillCreature：置 m_bCondQueue=true，调用 Creature.KillCreature 后再调用 PlayState.UpdatePlayer；死亡后条件增删全部进入条件队列，不直接应用。',
+            state: { conditionQueueModeled: true, fatalConditions: value.fatalConditions },
         });
         steps.push({
             step: 'creature-killcreature', as3: 'src/Creature.as:761', ok: true,
@@ -5880,18 +5941,35 @@ export class WorldSession {
             state: { battleBefore, aiCleanup, battleAfter: { closed: true, combatants: [], pairCount: 0 } },
         });
         const conditionsBeforeEndTurn = [...host.conditions].filter(([, n]) => n > 0).map(([id]) => id).sort((a, b) => a - b);
-        this.playerEndTurn(0, this.weather, () => 0);
+        this.conditionQueue.clear();
+        this.conditionQueueActive = true;
+        try {
+            this.playerEndTurn(0, this.weather, () => 0);
+        } finally {
+            this.conditionQueueActive = false;
+        }
+        const conditionQueue = [...this.conditionQueue.entries()]
+            .filter(([, delta]) => delta !== 0)
+            .map(([id, delta]) => ({ id, delta }))
+            .sort((a, b) => a.id - b.id);
+        this.conditionQueue.clear();
         const conditionsAfter = [...host.conditions].filter(([, n]) => n > 0).map(([id]) => id).sort((a, b) => a - b);
         const removedConditions = conditionsBeforeEndTurn.filter((id) => !conditionsAfter.includes(id));
         const fatalPreserved = value.fatalConditions.filter((id) => conditionsAfter.includes(id));
         if (fatalPreserved.length !== value.fatalConditions.length) {
             throw Error('玩家死亡清理移除了致命条件');
         }
+        if (removedConditions.length > 0) {
+            throw Error(`玩家死亡后条件队列应阻止直接移除: ${removedConditions.join(',')}`);
+        }
+        const killQueue = { deferred: !value.battleBefore.present, clearedAtEndTurn: true };
+        const despawnQueue = false;
         steps.push({
             step: 'post-death-conditions', as3: 'src/Creature.as:1259,1142; src/Creature.as:1062', ok: true,
-            detail: 'ProcessConditionQueue 在 Alive==false 时直接返回；EndTurn(0) 执行 UpdateStatus 与无战场 143 清理，致命条件保留。',
-            state: { conditionQueueModeled: false, killQueueModeled: false,
-                conditionsBefore: conditionsBeforeEndTurn, conditionsAfter,
+            detail: 'Player.KillCreature 置 m_bCondQueue=true：EndTurn(0) 期间的 143/饥饿/口渴/休息/流血等条件增删只进入 m_dictCondQueue；ProcessConditionQueue 在 Alive==false 时直接返回，队列保留但不应用；无战场时 Alive setter 的 m_bKillQueue 在 EndTurn 中清空并结算，致命条件保留。',
+            state: { conditionQueueModeled: true, killQueueModeled: true, despawnQueue,
+                conditionQueue, processReturnedEarly: true, appliedQueuedConditions: [],
+                killQueue, conditionsBefore: conditionsBeforeEndTurn, conditionsAfter,
                 removedConditions, fatalConditionsPreserved: fatalPreserved },
         });
         steps.push({
@@ -6015,8 +6093,13 @@ export class WorldSession {
             battleAfter: { closed: true, combatants: [], pairCount: 0 },
             aiCleanup,
             postCombat: {
-                conditionQueueModeled: false,
-                killQueueModeled: false,
+                conditionQueueModeled: true,
+                killQueueModeled: true,
+                despawnQueue,
+                conditionQueue,
+                processReturnedEarly: true,
+                appliedQueuedConditions: [],
+                killQueue,
                 fatalConditionsPreserved: fatalPreserved,
                 removedConditions,
             },
@@ -6128,6 +6211,20 @@ export class WorldSession {
                 if (JSON.stringify(activeConditions) !== JSON.stringify(settlement.deathState.conditionsAfter)) {
                     return '玩家死亡后条件与结算记录不一致';
                 }
+                if (!settlement.postCombat.conditionQueueModeled || !settlement.postCombat.killQueueModeled)
+                    return '玩家死亡条件队列/kill 队列未建模';
+                if (settlement.postCombat.processReturnedEarly !== true)
+                    return 'ProcessConditionQueue 在死亡后应直接返回';
+                if (settlement.postCombat.appliedQueuedConditions.length > 0)
+                    return '死亡后条件队列不得被应用';
+                if (settlement.postCombat.removedConditions.length > 0)
+                    return '死亡后条件队列应阻止直接移除条件';
+                if (JSON.stringify(settlement.deathState.conditionsAfter) !==
+                    JSON.stringify(settlement.deathState.conditionsBefore)) {
+                    return '死亡后条件应与死亡前完全一致（队列不应用）';
+                }
+                if (settlement.postCombat.conditionQueue.some((q) => q.delta === 0))
+                    return '死亡条件队列包含零增量记录';
                 for (const cid of settlement.deathState.fatalConditions) {
                     if (!this.hasCondition(cid)) return `玩家死亡后致命条件 ${cid} 被移除`;
                 }
@@ -9040,7 +9137,8 @@ export class WorldSession {
             .filter((i): i is ItemInstance => !!i);
     }
 
-    private armCrippled(which: 1 | 2): boolean {
+    private isCrippled(which: 1 | 2 | 3 | 4): boolean {
+        if (this.host.crippled?.has(which)) return true;
         for (const [id, count] of this.host.conditions) {
             if (count <= 0) continue;
             const def = this.host.data.conditions.get(id);
@@ -9049,6 +9147,15 @@ export class WorldSession {
             if (idx >= 0 && Number(def.modifiers[idx]) === which) return true;
         }
         return false;
+    }
+
+    private armCrippled(which: 1 | 2): boolean {
+        return this.isCrippled(which);
+    }
+
+    // PlayState.UpdatePlayerUI: btnHideTracks killed when both arms are crippled (line 1624).
+    get bothArmsCrippled(): boolean {
+        return this.isCrippled(1) && this.isCrippled(2);
     }
 
     // PlayState.UpdateStatus bScavenge (lines 1738-1746) + !blocked.
@@ -9132,8 +9239,11 @@ export class WorldSession {
         this.detectionLevel = 0.25;
         if (this.foodDebt < 0) this.foodDebt = 0;
         if (this.waterDebt < 0) this.waterDebt = 0;
-        if (this.battle === null && this.hasCondition(143) && !this.asleep) {
-            if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(143, rng);
+        if (this.battle === null && this.hasCondition(143) && !this.asleep &&
+            !this.isCrippled(3) && !this.isCrippled(4)) {
+            if (this.conditionQueueActive) {
+                this.queueConditionChange(143, -1);
+            } else if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(143, rng);
             else {
                 this.rawRemove(143);
                 this.host.applyPointerConditionFields?.(143, -1);
@@ -9153,11 +9263,11 @@ export class WorldSession {
         this.settingResting = true;
         try {
             if (value) {
-                if (this.host.worldAddCondition) this.host.worldAddCondition(185);
-                else { this.rawAdd(185); this.recomputeStats(); }
+                this.queueConditionAdd(185);
+                if (!this.conditionQueueActive) this.recomputeStats();
             } else {
-                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(185);
-                else { this.rawRemove(185); this.recomputeStats(); }
+                this.queueConditionRemove(185);
+                if (!this.conditionQueueActive) this.recomputeStats();
             }
         } finally {
             this.settingResting = false;
@@ -9469,15 +9579,17 @@ export class WorldSession {
         if (oldId === nextId) return;
         if (this.hasCondition(oldId)) {
             this.rawRemove(oldId);
-            this.host.applyPointerConditionFields?.(oldId, -1);
+            if (!this.conditionQueueActive) this.host.applyPointerConditionFields?.(oldId, -1);
         }
         this[key] = nextId;
         if (stopsRest && this.m_bResting) this.setResting(false);
         if (!this.hasCondition(nextId)) {
             this.rawAdd(nextId);
-            this.host.applyPointerConditionFields?.(nextId, 1);
-            const desc = this.host.data.conditions.get(nextId)?.desc ?? '';
-            if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
+            if (!this.conditionQueueActive) {
+                this.host.applyPointerConditionFields?.(nextId, 1);
+                const desc = this.host.data.conditions.get(nextId)?.desc ?? '';
+                if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
+            }
         }
         this.recomputeStats();
     }

@@ -1656,7 +1656,7 @@ export class WorldMapScreen {
             if (menu) menu.visible = true;
         }
         setVis('run', w.movesLeft > 0 && w.reserveRemaining > 0 && w.stats.stats.m_fMoveReserve > 0);
-        setVis('hideTracks', w.movesLeft > 0);
+        setVis('hideTracks', w.movesLeft > 0 && !w.bothArmsCrippled);
         setVis('spy', w.movesLeft > 0);
         setVis('hide', w.movesLeft > 0 || w.hasCondition(120) || w.hasCondition(121));
         setVis('wait', true);

@@ -701,6 +701,7 @@ export type WorldHost = {
     data: GameData;
     conditions: Map<number, number>;
     conditionStartMs?: Map<number, number>;
+    crippled?: Set<number>;
     date: DateParts;
     hex: { x: number; y: number };
     inv: InventorySystem;

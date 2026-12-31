@@ -52,6 +52,7 @@
     "test/combat-r6-02-ai-moves.test.mjs",
     "test/combat-r6-03-retreat-clock.test.mjs",
     "test/combat-r6-04-double-ai-contact.test.mjs",
+    "test/combat-r7-death-queue.test.mjs",
     "test/combat-response.test.mjs",
     "test/combat-round-loop.test.mjs",
     "test/combat-save.test.mjs",
@@ -77,7 +78,8 @@
     "test/stage6.test.mjs",
     "test/stage7.test.mjs",
     "test/stage8.test.mjs",
-    "test/stage9.test.mjs"
+    "test/stage9.test.mjs",
+    "test/stage-crippled.test.mjs"
   ],
   "ui": [
     "test/stage1.test.mjs",

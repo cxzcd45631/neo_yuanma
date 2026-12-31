@@ -16,7 +16,7 @@ export const SUPPORTED_CREATURE_IMMEDIATE_FIELDS = new Set([
     'm_fBloodLeft', 'm_fImmuneLeft', 'm_fPainLeft',
     'fFoodDebt', 'fWaterDebt', 'fSleepDebt', 'fCoreTemp',
     'm_fBloodLeftBase', 'm_fImmuneLeftBase', 'm_fPainLeftBase',
-    'm_fMovesLeft', 'Money',
+    'm_fMovesLeft', 'Money', 'Crippled', 'KnockDown',
 ]);
 
 // XML aFieldNames entries that are NOT properties on AS3 Creature/Player

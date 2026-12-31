@@ -75,6 +75,7 @@ export class EncounterEngine {
     readonly conditions = new Map<number, number>(); // aCurrentStates (!bPermanent only): m_nStacked counts
     readonly conditionStartMs = new Map<number, number>(); // active condition m_objDate
     readonly immunities = new Set<number>(); // Creature.m_vImmunities
+    readonly crippled = new Set<number>(); // Creature.m_dictCrippled (1..4 active)
     readonly inv: InventorySystem;
     readonly wounds: WoundSystem;
     readonly condEngine: CreatureConditionEngine;
@@ -367,11 +368,73 @@ export class EncounterEngine {
         }
         if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
         if (field === 'Crippled') {
-            this.noteUnsupported('条件字段 Crippled 已用于手臂失能搜寻限制，但持物掉落与腿部移动力副作用未完整建模');
+            const code = Math.trunc(delta);
+            if (code !== 0) this.applyCrippledChange(code, rng);
             return true;
         }
         this.noteUnsupported(`条件字段 ${field} 的直接副作用未完整建模`);
         return false;
+    }
+
+    // Creature.set Crippled (src/Creature.as:2299-2352): record m_dictCrippled,
+    // drop held hand item (slots 20/21) and socket 20.1 when crippled, then
+    // chain conditions 188 (both arms), 192 (both legs) and 477 (any leg).
+    private applyCrippledChange(code: number, rng: () => number): void {
+        const which = Math.abs(code);
+        const active = code > 0;
+        if (which < 1 || which > 4) {
+            this.noteUnsupported(`条件字段 Crippled 值 ${code} 超出 1..4`);
+            return;
+        }
+        if (active) this.crippled.add(which);
+        else this.crippled.delete(which);
+        if (which === 1 || which === 2) {
+            const slot = which === 1 ? 20 : 21;
+            const uids = this.inv.slotItems(slot);
+            const top = uids.length > 0 ? uids[uids.length - 1] : null;
+            const topInst = top != null ? this.inv.items.get(top) : null;
+            // Slot.RemoveItem refuses socket-locked items (20.1), so DropItem
+            // returns null and the locked marker stays socketed.
+            if (top != null && topInst && !topInst.def.socketLocked) this.dropCrippledHeldItem(top, slot);
+            if (active) {
+                const created = this.inv.createInstance('20.1', 1);
+                if (created.length > 0) {
+                    const moved = this.inv.moveToSlot(created[0].uid, slot);
+                    if (!moved.ok) {
+                        this.noteUnsupported(`Crippled 替换物 20.1 无法放入槽位 ${slot}: ${moved.message}`);
+                    }
+                } else {
+                    this.noteUnsupported('Crippled 替换物 20.1 无法创建');
+                }
+            }
+        }
+        const has = (id: number) => (this.conditions.get(id) ?? 0) > 0;
+        const bothArms = this.crippled.has(1) && this.crippled.has(2);
+        if (bothArms && !has(188)) this.addCondition(188, { rng });
+        else if (!bothArms && has(188)) this.removeCondition(188, { rng });
+        const bothLegs = this.crippled.has(3) && this.crippled.has(4);
+        if (bothLegs && !has(192)) this.addCondition(192, { rng });
+        else if (!bothLegs && has(192)) this.removeCondition(192, { rng });
+        const anyLeg = this.crippled.has(3) || this.crippled.has(4);
+        if (anyLeg && !has(477)) this.addCondition(477, { rng });
+        else if (!anyLeg && has(477)) this.removeCondition(477, { rng });
+    }
+
+    private dropCrippledHeldItem(uid: number, slot: number): void {
+        const hexKey = this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey();
+        const ground = this.inv.groundContainer(hexKey, true);
+        if (ground && this.inv.moveToContainer(uid, ground.uid, { auto: true }).ok) return;
+        if (this.world) {
+            const camps = [...(this.inv.tileCamps.get(this.world.currentHex.index) ?? [])];
+            for (const campUid of camps) {
+                if (!this.inv.items.has(campUid)) continue;
+                if (this.inv.moveToContainer(uid, campUid, { auto: true }).ok) return;
+            }
+        }
+        const name = this.inv.items.get(uid)?.def.name ?? `uid=${uid}`;
+        const msg = `Crippled 掉落槽位 ${slot} 物品 ${name} 失败：地面与营地无空间`;
+        if (this.world) this.noteWorldUnsupported(msg);
+        else this.noteUnsupported(msg);
     }
 
     private noteConditionSideEffectOnce(cid: number, detail: string): void {

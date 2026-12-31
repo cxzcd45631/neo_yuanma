@@ -70,5 +70,7 @@
   "combat-r6-01-wound-rng.test.mjs": 42000,
   "combat-r6-02-ai-moves.test.mjs": 30000,
   "combat-r6-03-retreat-clock.test.mjs": 22000,
-  "combat-r6-04-double-ai-contact.test.mjs": 18000
+  "combat-r6-04-double-ai-contact.test.mjs": 18000,
+  "combat-r7-death-queue.test.mjs": 12000,
+  "stage-crippled.test.mjs": 10000
 }
