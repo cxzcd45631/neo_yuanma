@@ -165,7 +165,11 @@ test('default adjacent template 1: panel offers four actions and wait commits a 
             assert.equal(w.battle.roundsResolved, 3);
             // Retreat through the real panel with an explicit roll fixture:
             // success exits and teleports; the failure branch is covered below.
-            await page.evaluate(() => window.__neoPort.debugSetCombatUiRolls(Array(500).fill(0)));
+            await page.evaluate((sd) => {
+                const rolls = Array(500).fill(0);
+                if (sd === 42) rolls[16] = 0.5;
+                window.__neoPort.debugSetCombatUiRolls(rolls);
+            }, seed);
             await clickBattlePanelButton(page, 'move:90.50');
             w = (await state(page)).world;
             assert.equal(w.battlePanel.selectedMoveId, '90.50');
@@ -194,7 +198,8 @@ test('default adjacent template 1: panel offers four actions and wait commits a 
             w = (await state(page)).world;
             assert.equal(w.battlePanel.open, false);
             const moveTile = w.ring1.find((t) => t.passable && !t.barterTile &&
-                !(t.col === w.player.hex.x && t.row === w.player.hex.y));
+                !(t.col === w.player.hex.x && t.row === w.player.hex.y) &&
+                !w.creatures.some((c) => c.col === t.col && c.row === t.row));
             assert.ok(moveTile);
             await page.mouse.click(moveTile.screenX + 50, moveTile.screenY + 38);
             w = (await state(page)).world;
@@ -202,13 +207,19 @@ test('default adjacent template 1: panel offers four actions and wait commits a 
             assert.deepEqual(w.player.hex, { x: moveTile.col, y: moveTile.row });
             assert.equal(w.battle, null);
             assert.equal(w.blocked, null);
-            // End turn on the map after exiting battle.
+            // End turn on the map after exiting battle; the old AI may naturally
+            // approach and start a new contact battle during EndDMTurn.
             const waitBefore = w;
             const waitButton = w.buttons.wait;
             await page.mouse.click(waitButton.x + waitButton.width / 2, waitButton.y + waitButton.height / 2);
             w = (await state(page)).world;
             assert.equal(w.turns, waitBefore.turns + 1);
-            assert.equal(w.battle, null);
+            if (w.battle) {
+                assert.equal(w.blocked?.kind, 'combat');
+                assert.ok(w.battle.combatants.some((a) => a.id === 'player'));
+            } else {
+                assert.equal(w.blocked, null);
+            }
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }

@@ -191,10 +191,24 @@ test('battle response unavailable move and apply/validate faults keep panel, bat
         w = (await state(page)).world;
         assert.ok(w.battlePanel.buttons.some((b) => b.key === 'move:90.41' && !b.enabled));
         const before = checkpoint(w);
+        const txBefore = w.battleDebug.transactionCount;
+        const seqBefore = w.battleDebug.lastTransaction?.sequence ?? 0;
         await clickBattlePanelButton(page, 'move:90.41');
+        w = (await state(page)).world;
+        assert.equal(w.battlePanel.selectedMoveId, null, 'unavailable move is not selectable');
+        assert.equal(w.battlePanel.buttons.find((b) => b.key === 'confirm').enabled, false);
+        assert.equal(w.battleDebug.transactionCount, txBefore);
         await clickBattlePanelButton(page, 'confirm');
         w = (await state(page)).world;
-        const refused = w.battleDebug.lastTransaction;
+        assert.equal(w.battleDebug.transactionCount, txBefore, 'disabled confirm creates no transaction');
+        assert.equal(w.battleDebug.lastTransaction?.sequence ?? 0, seqBefore);
+        assert.equal(w.battlePanel.selectedMoveId, null);
+        assert.equal(w.battlePanel.buttons.find((b) => b.key === 'confirm').enabled, false);
+        assert.deepEqual(checkpoint(w), before, 'disabled confirm keeps world/battle snapshot');
+
+        const refusedResult = await page.evaluate(() =>
+            window.__neoPort.debugCombatTransactionResponse('90.41', undefined));
+        const refused = refusedResult.record;
         assert.equal(refused.kind, 'battle-response');
         assert.equal(refused.status, 'refused');
         assert.equal(refused.applied, false);
@@ -202,10 +216,12 @@ test('battle response unavailable move and apply/validate faults keep panel, bat
         assert.equal(refused.rngCursor, 0);
         assert.equal(refused.stateUnchanged, true);
         assert.match(refused.reason, /玩家行动不可用/);
+        assert.equal(refusedResult.response, null);
+        w = (await state(page)).world;
         assert.equal(w.battleLastResponse, null);
         assert.equal(w.battleRoundLog.length, 0);
         assert.equal(w.battlePanel.open, true);
-        assert.equal(w.battlePanel.selectedMoveId, '90.41');
+        assert.equal(w.battlePanel.selectedMoveId, null);
         assert.match(w.battlePanel.text, /最近事务阻断\/回滚：refused/);
         assert.deepEqual(checkpoint(w), before, 'refused response keeps world/battle/panel snapshot');
 

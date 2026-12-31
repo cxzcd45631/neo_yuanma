@@ -228,7 +228,12 @@ test('multi-AI panel lists all combatants and switches target by real click with
         assert.equal(await randCalls(page), 0, 'target switch consumes no RNG');
         assert.deepEqual(checkpoint(w), before, 'target switch changes no world state');
         assert.equal(w.battleDebug.transactionCount, txBefore);
-        await clickBattlePanelButton(page, 'move:90.107');
+        const enabledMove = w.battlePanel.buttons.find((b) => b.key.startsWith('move:') && b.enabled);
+        assert.ok(enabledMove, 'target has an available move');
+        await clickBattlePanelButton(page, enabledMove.key);
+        w = (await state(page)).world;
+        assert.equal(w.battlePanel.selectedMoveId, enabledMove.key.slice(5));
+        assert.equal(w.battlePanel.buttons.find((b) => b.key === 'confirm').enabled, true);
         await page.evaluate((r) => window.__neoPort.debugSetCombatUiRolls(r), highRolls());
         await clickBattlePanelButton(page, 'confirm');
         w = (await state(page)).world;
@@ -246,13 +251,12 @@ test('real click exit battle 90.104 and non-lethal talk 90.7 are offered by the 
     ]) {
         const { page, context, pageErrors } = await newPage(env);
         try {
-            const { creatures } = await setupBattle(page, { range: 0, leaders: [0.5, 0.9] });
+            const { creatures } = await setupBattle(page, {
+                playerConditions: playerConds,
+                creatures: [{ templateId: 1, faction: 1, conditions: aiConds }],
+                range: 0, leaders: [0.5, 0.9],
+            });
             const creature = creatures[0];
-            await page.evaluate((ids) => {
-                for (const id of ids) window.__neoPort.debugWorldAddCondition(id);
-            }, playerConds);
-            await page.evaluate(([id, conds]) => window.__neoPort.debugCreaturePatch(id, { conditions: conds, asleep: false }),
-                [creature.id, aiConds]);
             let w = (await state(page)).world;
             await clickButton(page, w, 'encounter');
             w = (await state(page)).world;

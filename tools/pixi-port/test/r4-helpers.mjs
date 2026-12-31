@@ -26,6 +26,8 @@ export const worldCheckpoint = (w) => ({
     battleLastAIAttack: w.battleLastAIAttack, battleRoundLog: w.battleRoundLog,
     combatEncounterQueue: w.combatEncounterQueue, messages: w.messages,
     unsupported: w.unsupported, playerFactionRep: w.playerFactionRep,
+    battleLastExit: w.battleLastExit, randTriggerAreas: w.randTriggerAreas,
+    remainingTriggerCount: w.remainingTriggerCount, consumedTriggers: w.consumedTriggers,
 });
 
 export async function setupBattleFixture(env, page, opts = {}) {
@@ -74,8 +76,8 @@ export async function closePanelIfOpen(page) {
     }
 }
 
-export async function prepareSeed42Battle(env, page, extras = []) {
-    const w0 = await openWorldSeeded(env, page, 42);
+export async function prepareBattle(env, page, seed, extras = []) {
+    const w0 = await openWorldSeeded(env, page, seed);
     const tile = w0.ring1.find((t) => t.passable && !t.barterTile);
     assert.ok(tile);
     const main = await page.evaluate(([t]) => window.__neoPort.debugCreatureSpawn(1, t.col, t.row, []), [tile]);
@@ -93,4 +95,12 @@ export async function prepareSeed42Battle(env, page, extras = []) {
     await page.waitForFunction(() => window.__neoPort.getState().world.buttons.encounter.visible === true);
     await clickWorldButton(page, 'encounter');
     return { w0, tile, main, landing };
+}
+
+export async function prepareSeed42Battle(env, page, extras = []) {
+    return prepareBattle(env, page, 42, extras);
+}
+
+export async function prepareSeed9Battle(env, page, extras = []) {
+    return prepareBattle(env, page, 9, extras);
 }

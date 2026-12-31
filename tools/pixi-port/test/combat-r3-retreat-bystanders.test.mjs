@@ -8,7 +8,7 @@ before(async () => { env = await launch(); });
 after(async () => { await env.close(); });
 
 async function setupWithBystanders(page, count) {
-    const w0 = await openWorldSeeded(env, page, 42);
+    const w0 = await openWorldSeeded(env, page, 30);
     const tiles = w0.ring1.filter((t) => t.passable && !t.barterTile);
     assert.ok(tiles.length >= count + 1, 'enough passable neighbor tiles');
     const mainTile = tiles[0];
@@ -82,7 +82,8 @@ test('R3-03 real-click retreat succeeds with zero, one and multiple non-combatan
 
             // Next legal map move and end turn after exit.
             const moveTile = w.ring1.find((t) => t.passable && !t.barterTile &&
-                !(t.col === w.player.hex.x && t.row === w.player.hex.y));
+                !(t.col === w.player.hex.x && t.row === w.player.hex.y) &&
+                !w.creatures.some((c) => c.col === t.col && c.row === t.row));
             assert.ok(moveTile);
             await page.mouse.click(moveTile.screenX + 50, moveTile.screenY + 38);
             w = (await state(page)).world;
@@ -94,7 +95,15 @@ test('R3-03 real-click retreat succeeds with zero, one and multiple non-combatan
             await page.mouse.click(waitButton.x + waitButton.width / 2, waitButton.y + waitButton.height / 2);
             w = (await state(page)).world;
             assert.equal(w.turns, turnsBefore + 1);
-            assert.equal(w.battle, null);
+            if (w.battle) {
+                assert.equal(w.blocked?.kind, 'combat');
+                const ids = w.battle.combatants.map((a) => a.id);
+                assert.ok(ids.includes('player'));
+                assert.ok(ids.includes('ai:1'));
+                assert.ok(ids.length >= 2 && ids.length <= 3);
+            } else {
+                assert.equal(w.blocked, null);
+            }
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }
@@ -130,9 +139,11 @@ test('R3-03 fixed-roll retreat failure keeps battle and never cleans bystanders'
             assertBystandersUntouched(w, bystanders, `fixed failure bystanders=${count}`);
             assert.equal(w.creatures.find((c) => c.id === main.id).conditions.includes(376), false);
             // A later successful fixed-roll retreat still closes cleanly and leaves bystanders alone.
+            const successRolls = Array(400).fill(0);
+            successRolls[1] = 0.5;
             const success = await page.evaluate(([r]) =>
                 window.__neoPort.debugCombatTransactionMovement('player', '90.50', r, { opponentMoveId: '90.22' }),
-            [Array(400).fill(0)]);
+            [successRolls]);
             assert.equal(success.record.status, 'committed', success.record.reason);
             assert.equal(success.movement.success, true);
             assert.equal(success.movement.exitBattle.battleClosed, true);

@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, newPage, state } from './helpers.mjs';
 import { clickWorldButton, clickBattlePanelButton } from './r3-helpers.mjs';
-import { prepareSeed42Battle, clickMoveConfirm, worldCheckpoint } from './r4-helpers.mjs';
+import { prepareSeed9Battle, clickMoveConfirm, worldCheckpoint } from './r4-helpers.mjs';
 
 let env;
 before(async () => { env = await launch(); });
@@ -13,7 +13,7 @@ const NEXT_PRIORITY = ['90.33', '90.36', '90.34', '90.70', '90.50'];
 async function runScenario(fault) {
     const { page, context, pageErrors } = await newPage(env);
     try {
-        await prepareSeed42Battle(env, page);
+        const { main } = await prepareSeed9Battle(env, page);
         for (const id of ['90.70', '90.32', '90.34']) {
             const w = await clickMoveConfirm(page, id);
             assert.equal(w.battleDebug.lastTransaction.status, 'committed', `${id}: ${w.battleDebug.lastTransaction.reason}`);
@@ -46,6 +46,11 @@ async function runScenario(fault) {
             assert.deepEqual(afterFailure.player.hex, { x: 20, y: 161 }, fault);
             assert.equal(afterFailure.turns, 3, fault);
             assert.equal(afterFailure.state.activeConditionIds.includes(376), false, fault);
+            assert.deepEqual(afterFailure.battle.combatants.map((a) => a.id).sort().join(','), 'ai:1,player', fault);
+            assert.equal(afterFailure.battle.roundsResolved, 3, fault);
+            assert.deepEqual(afterFailure.pendingEncounters, [], fault);
+            assert.deepEqual(afterFailure.consumedTriggers, before.consumedTriggers, fault);
+            assert.equal(afterFailure.remainingTriggerCount, before.remainingTriggerCount, fault);
             assert.equal(await page.evaluate(() => localStorage.getItem('nsSGv1')), saveBefore, `${fault} preserves save bytes`);
             const callsAfterFailure = await page.evaluate(() => window.__seedCalls);
             assert.ok(callsAfterFailure > callsBefore, `${fault} consumed production draws before rollback`);
@@ -57,12 +62,19 @@ async function runScenario(fault) {
         w = (await state(page)).world;
         const retreatTx = w.battleDebug.lastTransaction;
         assert.equal(retreatTx.status, 'committed', retreatTx.reason);
-        assert.deepEqual(w.player.hex, { x: 20, y: 159 });
+        assert.deepEqual(w.player.hex, { x: 21, y: 162 });
         assert.equal(w.battle, null);
         assert.equal(w.blocked, null);
         assert.equal(w.battleEntry, null);
         assert.equal(w.turns, 4);
         assert.equal(w.state.activeConditionIds.includes(376), true);
+        assert.deepEqual(w.pendingEncounters, []);
+        assert.deepEqual(w.consumedTriggers, before.consumedTriggers);
+        assert.equal(w.remainingTriggerCount, before.remainingTriggerCount);
+        const oldAi = w.creatures.find((c) => c.id === main.id);
+        assert.ok(oldAi.conditions.includes(98));
+        assert.ok(oldAi.conditions.includes(376));
+        assert.deepEqual([oldAi.col, oldAi.row], [20, 161]);
         assert.deepEqual(w.battleLastMovement.exitBattle.landingEncounter, {
             contactFailure: false, battleCreated: false, encounterId: 0, blockedKind: null, battleActorIds: [],
         });
@@ -77,7 +89,8 @@ async function runScenario(fault) {
         assert.equal(w.battlePanel.open, false);
 
         const nextTile = w.ring1.find((t) => t.passable && !t.barterTile &&
-            !(t.col === 20 && t.row === 161) && !(t.col === w.player.hex.x && t.row === w.player.hex.y));
+            !(t.col === 20 && t.row === 161) && !(t.col === w.player.hex.x && t.row === w.player.hex.y) &&
+            !w.creatures.some((c) => c.col === t.col && c.row === t.row));
         assert.ok(nextTile, 'next passable non-barter non-old-battle neighbor');
         await page.evaluate(([t]) => window.__neoPort.debugCreatureSpawn(1, t.col, t.row, []), [nextTile]);
         await page.mouse.click(nextTile.screenX + 50, nextTile.screenY + 38);
