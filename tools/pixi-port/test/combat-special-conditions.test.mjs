@@ -68,7 +68,7 @@ const checkpoint = (w) => ({ date: w.date, turns: w.turns, player: w.player, vit
     battleLastAttempt: w.battleLastAttempt, blocked: w.blocked, pendingEncounters: w.pendingEncounters,
     messages: w.messages });
 
-test('90.22 Trip applies KnockDown 143/147 on success, fails without knockdown, and timed 143/147 expire over EndDMTurn', async () => {
+test('90.22 Trip applies KnockDown 143/147 on success, fails without knockdown, and timed 147 expires over EndDMTurn while in-battle 143 persists', async () => {
     {
         const { page, context, pageErrors } = await newPage(env);
         try {
@@ -124,7 +124,7 @@ test('90.22 Trip applies KnockDown 143/147 on success, fails without knockdown, 
             assert.equal(turn1.record.status, 'committed', turn1.record.reason);
             w = (await state(page)).world;
             let idsAfter1 = w.state.conditions.filter((c) => c.count > 0).map((c) => c.id);
-            assert.ok(!idsAfter1.includes(143), '143 removed by player end turn when awake');
+            assert.ok(idsAfter1.includes(143), 'in-battle 143 persists until stand-up or battle exit');
             assert.ok(idsAfter1.includes(147), '147 duration .011h survives one 0.01h turn');
             assert.equal(w.creatures.find((c) => c.id === creature.id).conditions.includes(143), false);
 
@@ -132,6 +132,7 @@ test('90.22 Trip applies KnockDown 143/147 on success, fails without knockdown, 
             assert.equal(turn2.record.status, 'committed', turn2.record.reason);
             w = (await state(page)).world;
             idsAfter1 = w.state.conditions.filter((c) => c.count > 0).map((c) => c.id);
+            assert.ok(idsAfter1.includes(143), 'in-battle 143 still present after two 0.01h turns');
             assert.ok(!idsAfter1.includes(147), '147 expires after two 0.01h turns');
             assert.ok(!w.battle.combatants.find((a) => a.id === 'player').conditions.includes(147));
             assert.ok(Math.abs(w.player.stats.m_fDefense - defenseBefore) < 1e-9, '147 defense modifier removed');

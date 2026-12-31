@@ -99,7 +99,7 @@ const checkpoint = (w) => ({
 async function runThreeRounds(page, seed, rifleUid) {
     const rolls = roundRolls(seed);
     const results = [];
-    for (const [idx, move] of ['90.41', '90.88', '90.41'].entries()) {
+    for (const [idx, move] of ['90.41', '90.40', '90.41'].entries()) {
         if (idx === 2) await reloadRifle(page, rifleUid);
         const res = await page.evaluate(([m, r]) => window.__neoPort.debugCombatTransactionResponse(m, r), [move, rolls]);
         results.push(res);
@@ -123,10 +123,10 @@ test('ten fixed seeds complete a three-round non-lethal loop with AI movement/at
             assert.equal(w.combatEncounterQueue.length, 0);
             assert.equal(w.battleRoundLog[0].aiMoveId, '90.28');
             assert.equal(w.battleRoundLog[1].aiMoveId, '90.33');
-            assert.equal(w.battleRoundLog[2].aiMoveId, '90.28');
+            assert.equal(w.battleRoundLog[2].aiMoveId, '90.33');
             assert.equal(w.battleRoundLog[0].firstActorId, `ai:${creature.id}`);
             assert.equal(w.battleRoundLog[1].firstActorId, 'player');
-            assert.equal(w.battleRoundLog[2].firstActorId, `ai:${creature.id}`);
+            assert.equal(w.battleRoundLog[2].firstActorId, 'player');
             assert.deepEqual(w.battleRoundLog.map((r) => r.turnsAfter), [1, 2, 3]);
             assert.deepEqual(w.battleRoundLog.map((r) => r.roundsAfter), [1, 2, 3]);
             assert.equal(w.battleRoundLog.reduce((sum, r) => sum + r.draws, 0),
@@ -204,7 +204,7 @@ test('each multi-round step fault rolls back, ammo shortage and unknown conditio
         let w = (await state(page)).world;
         const beforeRound2 = checkpoint(w);
         for (const fault of ['apply-throw', 'validate-fail']) {
-            const failed = await page.evaluate(([r, f]) => window.__neoPort.debugCombatTransactionResponse('90.88', r, { fault: f }), [rolls, fault]);
+            const failed = await page.evaluate(([r, f]) => window.__neoPort.debugCombatTransactionResponse('90.40', r, { fault: f }), [rolls, fault]);
             assert.equal(failed.record.status, 'rolled-back', fault);
             assert.equal(failed.record.applied, false, fault);
             assert.ok(failed.record.rngDraws > 0, fault);
@@ -216,7 +216,7 @@ test('each multi-round step fault rolls back, ammo shortage and unknown conditio
             assert.deepEqual(checkpoint(after), beforeRound2, fault + ' restores full snapshot/RNG/round log');
             assert.equal(after.battleRoundLog.length, 1);
         }
-        const r2 = await page.evaluate(([m, r]) => window.__neoPort.debugCombatTransactionResponse(m, r), ['90.88', rolls]);
+        const r2 = await page.evaluate(([m, r]) => window.__neoPort.debugCombatTransactionResponse(m, r), ['90.40', rolls]);
         assert.equal(r2.record.status, 'committed', r2.record.reason);
         w = (await state(page)).world;
         assert.equal(w.battleRoundLog.length, 2);

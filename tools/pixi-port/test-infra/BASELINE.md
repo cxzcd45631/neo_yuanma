@@ -172,3 +172,9 @@
 
 - 当前完整套件为 **58 文件 / 249 项**（第二轮 R2-01–R2-05 新增 4 个浏览器测试文件 / 11 项：`combat-r2-default-moves` 2、`combat-r2-contact` 6、`combat-r2-death` 2、`save-restore-r2-validation` 1）；`test-infra/run-shards.mjs` 默认期望 249 项，`categories.json` 已纳入新增战斗/存读档测试，`weights.json` 已补新文件权重。
 - 第二轮 `npm run test:full:fast` 实测：**249/249 通过、0 失败、0 跳过、58 文件、约 214.9s（6 workers）**；`npm test` 249/249（294.6s）、`npm run test:fast` 5/5（6.2s）、`npm run test:infra` 全部通过、`PIXI_TEST_LEGACY=1` 真实渲染关键路径 28/28（132.4s）。
+
+
+## 第四轮审核修复（R4-01–R4-06）
+
+- 当前完整套件为 **68 文件 / 272 项**（R4 新增 5 个浏览器测试文件 / 12 项：`combat-r4-01-no-action` 3、`combat-r4-02-pounce` 4、`combat-r4-03-retreat-landing` 3、`combat-r4-04-retreat-rng` 1、`combat-r4-06-victory-loot-save` 1；`combat-r3-default-seed-sweep` 由 1 项扩展为 2 项）；`test-infra/run-shards.mjs` 默认期望 272 项，`categories.json` 与 `weights.json` 已同步。
+- R4 实测：`npm run build` 成功；`npm run test:full:fast` **272/272**（68 文件、0 失败、0 跳过，281.1s）；`npm test` **272/272**（0 失败、0 跳过，约 328.4s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 全部通过；`PIXI_TEST_LEGACY=1` 真实渲染 r3/r4 10 个文件 **23/23**（0 失败、0 跳过，约 169.1s）。
