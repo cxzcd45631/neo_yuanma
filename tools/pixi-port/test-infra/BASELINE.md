@@ -178,3 +178,9 @@
 
 - 当前完整套件为 **68 文件 / 272 项**（R4 新增 5 个浏览器测试文件 / 12 项：`combat-r4-01-no-action` 3、`combat-r4-02-pounce` 4、`combat-r4-03-retreat-landing` 3、`combat-r4-04-retreat-rng` 1、`combat-r4-06-victory-loot-save` 1；`combat-r3-default-seed-sweep` 由 1 项扩展为 2 项）；`test-infra/run-shards.mjs` 默认期望 272 项，`categories.json` 与 `weights.json` 已同步。
 - R4 实测：`npm run build` 成功；`npm run test:full:fast` **272/272**（68 文件、0 失败、0 跳过，281.1s）；`npm test` **272/272**（0 失败、0 跳过，约 328.4s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 全部通过；`PIXI_TEST_LEGACY=1` 真实渲染 r3/r4 10 个文件 **23/23**（0 失败、0 跳过，约 169.1s）。
+
+## 第五轮审核修复（R5-01–R5-04）
+
+- 当前完整套件为 **68 文件 / 277 项**（R4-03 由 3 项扩展为 8 项，净增 5 项；新增 `test/victory-helpers.mjs` 为测试辅助，不是新测试文件；`test-infra/run-shards.mjs` 默认期望 277 项，`weights.json` 更新 R4-03=30000、R4-04=20000、R4-06=22000，`categories.json` 无需改动）。
+- R5 实测：`npm run build` 成功；`npm run test:full:fast` **277/277**（68 文件、0 失败、0 跳过，285.0s）；`npm test` **277/277**（0 失败、0 跳过，约 330.9s）；`npm run test:fast` **5/5**（5.8s）；`npm run test:infra` 全部通过；`PIXI_TEST_LEGACY=1` 真实渲染 r3/r4/r5 10 个文件 **28/28**（0 失败、0 跳过，约 180.9s）；`git diff --check -- tools/pixi-port` 无问题。
+- R5-04 正常条件胜利路径未跑通：仅武器保留双方正常条件的种子 1..126 扫描无获胜（多数合法 GameOver，部分 AI 未支持招式回滚），最接近种子 12 完成 33 回合、第 34 回合 `90.40` 后 GameOver；R4-06 继续作为武器及双方条件夹具保留，不冒充正常条件路径。
