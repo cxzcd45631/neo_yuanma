@@ -1664,3 +1664,56 @@
 - 完整验证：`npm run build` 成功；`npm run test:full:fast` 249/249 通过（58 文件、0 失败、0 跳过，约 214.9s）；`npm test` 249/249 通过（0 失败、0 跳过，294.6s）；`npm run test:fast` 5/5 通过（6.2s）；`npm run test:infra` 5/5 自检通过；`PIXI_TEST_LEGACY=1` 真实渲染关键路径（含本轮新增测试）28/28 通过（0 失败、0 跳过，132.4s）；`git diff --check -- tools/pixi-port` 无问题。
 - 证据区分：正常开局 + 仅邻格模板 1 布置证明默认接触与面板流程；90.50 失败分支、90.36/90.38、R2-04 伤口/血量、R2-05 坏档为显式条件/夹具测试；R2-03 失败场景使用明确失败接触（模板 3/模板 2/3 AI/不支持接触）并验证原子回滚；真实渲染结果来自关闭测试加速的 `PIXI_TEST_LEGACY=1` 重跑。
 - 剩余限制：仍不扩展多 AI 全角色 `HandleCombatResponse` 交换、复杂装备/护甲/容器、原版二进制存档兼容、原版 SWF 像素级战斗 UI 或菜单存读档 UI；`90.38` 仍受原版可见/前置条件约束，未满足时明确拒绝；AI 默认决策仅按当前受测规则结算，不强制追击或固定侦测；未支持动作/条件继续原子阻断并给出原因；自然流程未从零随机长局跑到终局，相关范围以固定种子/夹具如实标注。
+
+
+## 阶段十九至三十第三轮审核修复（R3-01–R3-05，当前有效边界）
+
+本轮按 `COMBAT-STAGES-19-30-FIX-R3.md` 修复 R3-01–R3-05；以下为当前权威边界，早期阶段摘要中“同权重选招阻断 / 寻找后配对视野不同步 / 旁观者参与撤退清理 / 失败接触消耗生产随机数 / 重复归属坏档可提交”等描述已被本节更新。完整测试总数更新为 **63 文件 / 259 项**（新增 5 个浏览器测试文件 / 10 项：`combat-r3-search-sight` 3、`combat-r3-retreat-bystanders` 2、`combat-r3-production-rng` 2、`combat-r3-default-seed-sweep` 1、`save-restore-r3-validation` 2；另更新 `combat-ai-selection` 与 `combat-exchange-order` 各 1 项旧断言）。
+
+### R3-01 · AI 同权重选招与同序行动交换
+- **修复前**：`chooseFrom` 将重复优先级视为错误，`approach/offense 候选池存在相同优先级 0.4，排序不确定` 使种子 1/3/8 首回合或接近后的玩家动作全部回滚；同 `fOrder` 双方行动直接回滚。
+- **修复后**：`src/ai-battle.ts` 保留每个合法候选及权重，按排序后累计权重和一次 `RAND_HIGH` 选招，允许同权重候选；零总权重、全部不可用仍原子拒绝。`src/world-session.ts` 将候选 `m_fPriority` 与执行顺序 `m_fOrder` 分离；同 `fOrder` 按 `battle.combatants`（leader 降序）稳定执行并记录 `orderTie.resolvedBy='combatant-order'`，保留 `runCombatTransactionOrderAudit` 的平手诊断与未确认领导力抽签前拒绝。
+- **AS3/XML 依据**：`src/Battle.as:478-490`（`SortMoves`）、`src/AICreature.as:506,852-874`（`GetBattleMove2/GetRandomMove`）、`src/Battle.as:230-282`（排序/移除队列）、`data/battlemoves.xml`。
+- **差异**：同值 `fOrder` 的最终运行时顺序无法从源码完全确定，端口采用可重复的 `battle.combatants` 顺序并显式记录，仍待原版运行验证；不假定玩家永远先手。
+- **测试**：`test/combat-ai-selection.test.mjs`（同权重两个候选均可被选中、不同权重边界、零总权重/全不可用）；`test/combat-exchange-order.test.mjs`（双方 `fOrder=0.75` 提交、`orderTie`/首动作/双方动作、未确认领导力拒绝）。
+
+### R3-02 · 寻找、双向视野、AI 条件 141 与 90.47 多段攻击
+- **修复前**：种子 2026 两次寻找后 `debugCreatureDetect=true`，但战斗配对 `themSpotted/usSpotted` 仍为 `false`，距离 1 时 `90.33/90.41` 以 `sight` 拒绝；种子 6 AI 寻找后条件 141 阻断回合。
+- **修复后**：`WorldSession` 新增只读 `actorCanSeeActor/effectivePairSight/cloneBattleWithEffectiveSight`，打开/切换/预览面板不写世界、不抽随机；`syncBattlePairSight` 在可回滚结算内缓存视野；`resetUsSpottedForActor` 按 `CombatPair.ResetUsSpotted` 语义重置 `UsSpotted`。按 AS3 `CombatPair` getter 语义，未发现时重算、发现后保持到显式重置，正反配对一致且保留单向发现可能。缓存写入忽略瞬时移动可见性条件 `[98,737,738,739]`，避免在 `EndDMTurn` 前错误锁存 `true`。条件 141 每层 -0.125、持续 0.05h、支持叠加/刷新计时/到期/属性重算/退出清理；`conditionCountMap` 保留重复层数，AI 141 不再阻断回合。为让进入射程后的种子继续结算，支持 AI `90.47` 多段结果（`BattleAIAttackHit`/`attacks`、pair 140 的 1–3 次攻击概率、重复 Discharge 允许），由种子 1/3/6 的实际 90.47 交换覆盖。
+- **AS3/XML 依据**：`src/CombatPair.as:439-468,509-520`、`src/Creature.as:1542`、`src/PlayerCondition.as:141-189,220-248`、`data/conditions.xml:3259-3280`、`data/battlemoves.xml` 90.47；新增 `debugResetUsSpotted` 测试/诊断接口。
+- **测试**：`test/combat-r3-search-sight.test.mjs` 3 项覆盖种子 2026 两次寻找后实际侦测与双方配对同步、攻击仍受武器/范围限制；141 叠加/刷新/到期/视野重置与失败重试；种子 6 AI 寻找应用可叠加 141 且 0.05h 后到期。
+
+### R3-03 · 撤退只校验本场参战者
+- **修复前**：撤退退出清理遍历整个 `this.ai.creatures`，未参战旁观者被要求获得条件 376，导致“撤退退出后 AI 2 未获得条件 376”回滚。
+- **修复后**：按 AS3 `src/Battle.as:200-229,322-334`、`src/Creature.as:1628-1654`、`src/DM.as:474-506`，只对本场战斗退出前成员和实际清理记录验证/清理；旁观者不获得 376/506、不改位置和条件。
+- **测试**：`test/combat-r3-retreat-bystanders.test.mjs` 2 项覆盖 0/1/2 个旁观者时真实点击撤退成功、关闭战场/面板、玩家落点、下一合法地图移动与结束回合；固定抽签失败分支保留战场且不清理旁观者，随后固定抽签成功仍正确收尾。
+
+### R3-04 · 失败接触不改变后续生产随机结果
+- **修复前**：每次地图/自动回合操作把 `Math.random` 包装成临时 `TurnRng` 后丢弃；失败的 A 格接触虽回滚状态却消耗生产随机数，使 B 格战斗的装备、距离、掩体、地面和首回合结果随 A 失败次数变化；`updateCampItems`、`onMoveTimeDegrade`、触发器和可见性搜寻抽签还直接使用 `Math.random`。
+- **修复后**：按 `src/creature-world.ts:160-219` 与现有战斗随机流，`WorldSession` 使用共享可回放 `productionTape` 与 `makeRngView`，生产操作（地图移动、AI 主动接触、自动回合、触发器、装备/战场初始化、营地更新、时间衰减、可见性搜寻）共享同一有效序列；成功提交调用 `commit` 丢弃已提交前缀，失败保留缓存供重试复用；显式测试随机流保持隔离并保留 `makeArrayRng` 耗尽检查。修复 `updateCampItems` 的 rng 传递链（`world-session.ts`→`world-core.ts`→`game-state.ts`→`camps.ts`）。
+- **测试**：`test/combat-r3-production-rng.test.mjs` 2 项覆盖 A 格被拒 0/1/2 次后 B 格战场状态与首回合逐字段一致（诊断消息单独比较）；模板 3 先实际抽签后失败，重试复用已抽结果并与无失败基线一致；`test/creature-ai.test.mjs` 与 `test/combat-r2-contact.test.mjs` 继续通过显式随机流断言。
+
+### R3-05 · 物品重复归属和混合循环
+- **修复前**：损坏存档可同时声明已装备槽位与 `unplaced`，或让 `parentUid/contents` 与 `componentOf/components` 形成混合循环，读档仍返回 `committed`。
+- **修复后**：`validateInventoryRaw` 按 `src/inventory.ts` 真实库存规则，将槽位、父容器、组件宿主、未放置状态和合法根节点放入统一归属关系，按 `componentOf` 优先否则 `parentUid` 的同一 owner 边检查循环与可达性；在应用前拒绝重复归属和混合循环并指出冲突 UID/字段，同时保留合法营地、地面、站点、嵌套容器与组件结构。保留 R2 坏档校验；`inventory.ts checkInvariants` 未改动。
+- **测试**：`test/save-restore-r3-validation.test.mjs` 2 项覆盖已装备+`unplaced` 冲突、两件与三件混合父容器/组件循环在应用前拒绝并比较世界/角色/库存/原始存档字节不变，随后正常加载有效存档并验证合法嵌套容器与组件保存/恢复往返。
+
+### 种子连续操作复测（真实地图接触 + 真实面板确认，20 回合上限）
+
+| 种子 | 完成回合 | 实际攻防与结束原因 |
+| ---: | ---: | --- |
+| 1 | 3 | 距离 2→1；第 3 回合玩家 `90.33` 与 AI `90.47` 真实攻防；第 4 回合全部 `BattleMove` 不可用、AI 无法选招，`all-rollback` |
+| 2 | 13 | 第 9 回合距离 1，第 10–13 回合真实攻防（AI/玩家 `90.33`）；GameOver |
+| 3 | 6 | 第 5 回合距离 0，第 6 回合玩家 `90.33` 与 AI `90.47` 真实攻防；第 7 回合 AI 无法选招，`all-rollback` |
+| 4 | 14 | 第 14 回合距离 1；第 15 回合 AI 选招 `90.39` 尚未结算，事务回滚 |
+| 5 | 12 | 第 9 回合距离 1，第 10–12 回合真实攻防；GameOver |
+| 6 | 4 | 第 3 回合距离 1，第 4 回合玩家 `90.34` 与 AI `90.47` 真实攻防；第 5 回合 AI 无法选招，`all-rollback` |
+| 7 | 10 | 第 8 回合距离 0，第 9 回合玩家/AI `90.33` 攻防，第 10 回合 AI `90.33` 攻击；GameOver |
+| 8 | 5 | 第 3 回合距离 0，第 4–5 回合真实攻防；GameOver |
+| 42 | 15 | 第 12 回合距离 0，第 13–15 回合真实攻防；GameOver |
+| 2026 | 11 | 第 11 回合距离 0；该记录未出现 `attack` 字段，随后进入 GameOver |
+
+### 验证与剩余限制
+- 完整验证：`npm run build` 成功；`npm run test:full:fast` **259/259** 通过（63 文件、0 失败、0 跳过，约 245.4s）；`npm test` **259/259** 通过（0 失败、0 跳过，288.8s）；`npm run test:fast` **5/5** 通过（6.5s）；`npm run test:infra` **5/5** 自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 15 个文件 **44/44** 通过（含 5 个 R3 新文件、4 个 R2 关键文件和 6 个战斗关键路径，0 失败、0 跳过，254.5s）；`git diff --check -- tools/pixi-port` 无问题。
+- 证据区分：种子复测使用正常开局、仅布置邻格模板 1 生物和真实地图/面板点击；R3-01 同权重/不同权重选招、R3-02 条件 141/失败重试、R3-03 固定抽签失败、R3-04 模板 3 抽签后失败、R3-05 坏档为显式条件/故障/夹具测试；真实渲染结果来自 `PIXI_TEST_LEGACY=1` 关闭测试加速后的重跑。
+- 剩余限制：种子 1/3/6 在 AI 使用 `90.47` 后，下一回合因 AI 条件 `144`（恢复中，0.011h）使全部 `BattleMove` 不可用，而当前交换未实现“AI 无可用动作时仅玩家行动/跳过”分支，故以 `全部 BattleMove 不可用，AI 无法选招` 停止；种子 4 在第 15 回合因 AI 选择 `90.39` 尚未结算而回滚；`90.39` 等其他特殊 AI 招式仍明确阻断；`combatExchangePreflight` 仍只支持单 AI 交换；同值 `fOrder` 的运行时顺序仍待原版验证；`syncBattlePairSight` 对瞬时移动条件 `[98,737,738,739]` 的忽略是明确差异；本轮不扩展多 AI 全行动交换或原版存档格式。
