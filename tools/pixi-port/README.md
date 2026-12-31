@@ -824,4 +824,5 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
   - 阶段 38/41/47 主要依赖既有实现与既有测试（`combat-ai-equipment`、`save-restore-exploration`、`stage9` 等），本轮未新增专门覆盖或完成全部剩余持久化项。
   - 阶段 39 战斗后遭遇队列仍仅支持 Encounter 236，AI 专属遭遇/多命中世界触发器/非战斗分流未推广。
   - 阶段 48–50 的长流程组合测试、逐项 AS3 对照与真实渲染总体验收未全部完成；已执行的门禁见下方本轮验证。
+- **旧测试适配**：阶段 40 使触发器 12 → 遭遇 67 成为受支持剧情遭遇，`test/combat-r4-03-retreat-landing.test.mjs` R5-02 从“撤退落点未结算阻断并回滚”更新为“撤退提交、打开遭遇 67、unique 触发器 12 消费、战后条件 376 应用”，其余 7 项保留。
 - **本轮测试登记**：`test-infra/categories.json`（world 增加 `medical-fixation`、`stage-restock-shops`、`stage-shop-barter`）、`weights.json` 与 `run-shards.mjs` 预期项数 305；`test-fast/README.md` 与 README 轮询间隔已改为每 10 秒。

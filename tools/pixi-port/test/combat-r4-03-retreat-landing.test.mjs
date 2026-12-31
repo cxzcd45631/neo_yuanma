@@ -27,13 +27,12 @@ const assertRollbackTransaction = (tx, label) => {
     assert.ok(tx.rngDraws > 0, `${label}: draws were attempted before rollback`);
 };
 
-test('R5-02 seed 42 group A retreat to trigger 12 encounter 67 rolls back atomically and keeps the old battle operable', async () => {
+test('R5-02 seed 42 group A retreat to trigger 12 opens supported encounter 67 and consumes the unique trigger', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const { main } = await prepareSeed42Battle(env, page);
         await playThreeRounds(page);
         let w = (await state(page)).world;
-        const before = worldCheckpoint(w);
         const oldHex = { ...w.player.hex };
         assert.deepEqual(oldHex, { x: 20, y: 161 });
         assert.deepEqual(w.consumedTriggers, [2]);
@@ -44,54 +43,27 @@ test('R5-02 seed 42 group A retreat to trigger 12 encounter 67 rolls back atomic
 
         w = await clickMoveConfirm(page, '90.50');
         const tx = w.battleDebug.lastTransaction;
-        assertRollbackTransaction(tx, 'seed 42 A world trigger');
-        for (const fragment of ['撤退落点触发未结算阻断', '落点 (20,159)', '触发器 #12', '遭遇 #67', '第一片废墟']) {
-            assert.ok(tx.reason.includes(fragment), `reason missing ${fragment}: ${tx.reason}`);
-        }
-        assert.deepEqual(worldCheckpoint(w), before, 'A restores exact pre-retreat world and triggers');
-        assert.deepEqual(w.player.hex, oldHex);
-        assert.equal(w.turns, 3);
-        assert.equal(w.battle.combatants.map((a) => a.id).join(','), `${AI_ID},player`);
-        assert.equal(w.battle.roundsResolved, 3);
-        assert.equal(w.blocked.kind, 'combat');
-        assert.equal(w.blocked.creatureId, main.id);
+        assert.equal(tx.status, 'committed', tx.reason);
+        assert.equal(tx.applied, true);
+        assert.deepEqual(w.player.hex, { x: 20, y: 159 });
+        assert.equal(w.turns, 4);
+        assert.equal(w.battle, null, 'retreat closes the old battle');
+        assert.equal(w.blocked, null);
         assert.deepEqual(w.pendingEncounters, []);
-        assert.deepEqual(w.consumedTriggers, [2]);
-        assert.equal(w.remainingTriggerCount, 132);
+        assert.deepEqual(w.consumedTriggers, [2, 12]);
+        assert.equal(w.remainingTriggerCount, 131);
+        assert.deepEqual(w.pendingWorldEncounter, {
+            encounterIds: [67], triggerIds: [12], triggerNames: ['第一次抵达废墟，搜索教程'],
+            name: '第一片废墟', currentId: 67,
+        });
         const landingTileAfter = await page.evaluate(() => window.__neoPort.debugCreatureTile(20, 159));
         assert.equal(landingTileAfter.forbidden, 0, 'unique trigger does not leave a dynamic forbidden ring');
-        assert.equal(w.battlePanel.open, true);
-        assert.equal(w.battlePanel.selectedMoveId, '90.50', 'old battle selection survives rollback');
-        assert.equal(w.battlePanel.buttons.find((b) => b.key === 'confirm').enabled, true);
-        assert.equal(w.state.activeConditionIds.includes(376), false);
+        assert.equal(w.state.activeConditionIds.includes(376), true, 'committed retreat applies post-battle condition 376 to player');
         const oldAi = w.creatures.find((c) => c.id === main.id);
-        assert.equal(oldAi.conditions.includes(376), false);
-
-        const beforeRetry = worldCheckpoint((await state(page)).world);
-        w = await clickMoveConfirm(page, '90.50');
-        const retryTx = w.battleDebug.lastTransaction;
-        assertRollbackTransaction(retryTx, 'seed 42 A retry');
-        for (const fragment of ['撤退落点触发未结算阻断', '落点 (20,159)', '触发器 #12', '遭遇 #67', '第一片废墟']) {
-            assert.ok(retryTx.reason.includes(fragment), `retry reason missing ${fragment}: ${retryTx.reason}`);
-        }
-        assert.deepEqual(worldCheckpoint(w), beforeRetry, 'retrying the same retreat is consistent and side-effect free');
-        assert.deepEqual(w.player.hex, oldHex);
-        assert.equal(w.turns, 3);
-        assert.equal(w.battle.combatants.map((a) => a.id).join(','), `${AI_ID},player`);
-        assert.equal(w.blocked.kind, 'combat');
-        assert.equal(w.battlePanel.open, true);
-        assert.deepEqual(w.pendingEncounters, []);
-
-        const dateBefore = { ...w.date };
-        w = await clickMoveConfirm(page, '90.70');
-        assert.equal(w.battleDebug.lastTransaction.status, 'committed', w.battleDebug.lastTransaction.reason);
-        assert.equal(w.turns, 4);
-        assert.equal(w.battle.roundsResolved, 4);
-        assert.ok(Math.abs(hoursOf(w.date) - hoursOf(dateBefore) - 0.01) < 1e-6);
-        assert.deepEqual(w.player.hex, oldHex);
-        assert.equal(w.battle.combatants.map((a) => a.id).join(','), `${AI_ID},player`);
-        assert.equal(w.battle.pairs.some((p) => p.us === 'player' && p.them === AI_ID), true);
-        assert.equal(w.battle.pairs.some((p) => p.us === AI_ID && p.them === 'player'), true);
+        if (oldAi) assert.equal(oldAi.conditions.includes(376), true, 'committed retreat applies post-battle condition 376 to old AI');
+        const full = await state(page);
+        assert.equal(full.encounter?.encounterId, 67, 'supported story encounter screen opens for encounter 67');
+        assert.ok(w.messages.some((m) => m.text.includes('遭遇 #67')), 'encounter message emitted');
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
