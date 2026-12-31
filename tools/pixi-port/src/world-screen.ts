@@ -778,7 +778,8 @@ export class WorldMapScreen {
             return active.map((s) => `${s.name ?? s.slotName ?? '伤口'}(切${(s.cut ?? 0).toFixed(1)} 钝${(s.blunt ?? 0).toFixed(1)} 出${(s.bleed ?? 0).toFixed(1)} 染${(s.infection ?? 0).toFixed(1)})`).join('；') || '无';
         };
         const sides: { actorId: string; name: string; faction: number; leader: number | null; mode: string;
-            ammo: string; conditions: number[]; wounds: string; cover: number; morale: number }[] = [];
+            ammo: string; conditions: number[]; wounds: string; cover: number; morale: number;
+            armorCut: number; armorBlunt: number; armorResolution: 'known' | 'unresolved'; encumberance: number | null }[] = [];
         if (battle) {
             for (const a of battle.combatants) {
                 const isPlayer = a.id === 'player';
@@ -797,6 +798,8 @@ export class WorldMapScreen {
                     conditions: [...a.conditions],
                     wounds: isPlayer ? playerWoundText : aiWoundSummary(c?.wounds),
                     cover: a.cover, morale: a.morale,
+                    armorCut: a.armorCut ?? 0, armorBlunt: a.armorBlunt ?? 0,
+                    armorResolution: a.armorResolution ?? 'unresolved', encumberance: a.encumberance ?? null,
                 });
             }
         }
@@ -826,7 +829,7 @@ export class WorldMapScreen {
             '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。'];
         if (sides.length > 0) {
             lines.push('战斗者列表：' + sides.map((s) =>
-                `${s.actorId} ${s.name} 阵营${s.faction} 领导${s.leader ?? '未定'} 模式${s.mode} 弹药/充能${s.ammo} 条件[${s.conditions.join(',')}] 伤口[${s.wounds}] 掩体${s.cover.toFixed(2)} 士气${s.morale.toFixed(2)}`).join(' | '));
+                `${s.actorId} ${s.name} 阵营${s.faction} 领导${s.leader ?? '未定'} 模式${s.mode} 弹药/充能${s.ammo} 护甲切${s.armorCut.toFixed(2)}/钝${s.armorBlunt.toFixed(2)}${s.armorResolution === 'unresolved' ? '(未解析)' : ''} 负重${s.encumberance == null ? '未解析' : `${s.encumberance.toFixed(3)}kg`} 条件[${s.conditions.join(',')}] 伤口[${s.wounds}] 掩体${s.cover.toFixed(2)} 士气${s.morale.toFixed(2)}`).join(' | '));
         }
         if (battle) {
             const playerActor = battle.combatants.find((a) => a.id === 'player');
@@ -844,6 +847,8 @@ export class WorldMapScreen {
             lines.push(`配对距离：${pairRanges.join('；') || '无'}`);
             const modeParts = sides.map((s) => `${s.actorId} ${s.mode} 弹药/充能${s.ammo}`);
             lines.push(`模式与弹药：${modeParts.join('；')}`);
+            lines.push(`近战距离：配对 ${playerHitPreview?.pairRange ?? pair?.range ?? '?'}；玩家有效 ${playerHitPreview?.effectiveRange ?? '?'}；玩家模式射程 ${playerActor?.modeRange ?? '?'}；AI模式射程 ${aiActor?.modeRange ?? '?'}`);
+            lines.push(`护甲/负重：${sides.map((s) => `${s.actorId} 护甲切${s.armorCut.toFixed(2)}/钝${s.armorBlunt.toFixed(2)}${s.armorResolution === 'unresolved' ? '(未解析)' : ''} 负重${s.encumberance == null ? '未解析' : `${s.encumberance.toFixed(3)}kg`}`).join('；')}`);
             const avail = options.filter((o) => o.status === 'available').map((o) => o.move.id);
             const blocked = options.filter((o) => o.status !== 'available')
                 .map((o) => `${o.move.id}:${o.status}:${o.reason}`);

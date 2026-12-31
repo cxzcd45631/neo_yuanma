@@ -1891,3 +1891,9 @@
 - **原版依据**：`src/TreasureGroup.as:28-110`、`src/ItemInstance.as:1405-1449`、`src/DataHandler.as:1740-1775`、`src/DM.as:730-746`、`src/ItemRecipeHint.as`。
 - **测试**：`unit-loot-rng.test.mjs` 4 项、`combat-s52-loot-rng.test.mjs` 4 项；定向 10 文件 35/35 通过（39.9s）；`npm run test:full:fast` **331/331**（88 文件、0 失败、0 跳过，374.2s）；`npm run test:fast` 5/5（6.2s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s52-loot-rng` 4/4（18.1s）。
 - **边界**：自然 AI 接触的世界审计字段尚未附带 AI 装备 trace（调试 AI 装备事务可审计完整 trace）；R7 正常胜利菜刀夹具依赖留待阶段 54。
+
+### 阶段 53 · 自然武器战斗入口
+
+- **实现**：`BattleActor` 增加自然装备派生的负重与护甲字段（`encumberance`/`armorCut`/`armorBlunt`/`armorResolution`），创建战场与同步玩家/AI 演员时从真实起始装备/伤口槽护甲（条件 19 `ArmorWound`）和 AI 私有装备库存计算；战斗面板 `sides` 与文本新增近战/有效距离及护甲/负重行，自然玩家基础 `拳头(1/0/1)`、模板 1 狗人 `爪子(7/0/1)`、无充能/弹药正确显示，未支持行动保持正式阻断。
+- **测试**：`combat-s53-natural-weapon-entry.test.mjs` 2 项（无武器夹具自然新游戏+自然狗人接触/面板预检/首回合响应事务；多 AI 与模板 3 失败接触保持地图与存档不变）；定向 11 文件 36/36 通过（59.8s）；`npm run test:full:fast` **333/333**（89 文件、0 失败、0 跳过，385.1s）；`npm run test:fast` 5/5（6.2s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s53-natural-weapon-entry` 2/2（10.8s）。
+- **边界**：R7 正常胜利菜刀夹具依赖仍留待阶段 54 移除；模板 2+ 复杂装备/护甲继续原子阻断。

@@ -15,6 +15,12 @@ export type BattleActor = {
     defense: number; sleepAwareness: number; morale: number;
     attDmgMult: number; defDmgMult: number; fatigueModifier: number;
     movesPerTurn: number; movesLeft: number;
+    // Natural equipment state mirrored for battle entry/panel parity:
+    // player carried weight, wound-slot armor totals and AI private inventory weight.
+    encumberance?: number | null;
+    armorCut?: number;
+    armorBlunt?: number;
+    armorResolution?: 'known' | 'unresolved';
     // Battle bookkeeping fields mirrored from Creature/Battle.
     cover: number; order: number; alive: boolean; exitBattle: number;
     moveId: string | null; targetId: string | null;

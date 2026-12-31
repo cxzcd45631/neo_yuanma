@@ -219,4 +219,11 @@
 - `test-infra/run-shards.mjs` 默认期望 323→331；`categories.json` unit 增加 `unit-loot-rng.test.mjs`、combat 增加 `combat-s52-loot-rng.test.mjs`；`weights.json` 权重 1000/18000。
 - 阶段 52 定向证据：`npm run build` 成功；定向 10 文件 35/35 通过（39.9s）；新增 2 文件 8/8 通过。
 - 阶段 52 最终验证：`npm run test:full:fast` **331/331**（88 文件、0 失败、0 跳过，374.2s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s52-loot-rng.test.mjs` 4/4（18.1s）；`git diff --check -- tools/pixi-port` 无问题。
+
+## 阶段 53（自然武器战斗入口）
+
+- 当前完整套件：**89 文件 / 333 项**（新增 `combat-s53-natural-weapon-entry` 2）。
+- `test-infra/run-shards.mjs` 默认期望 331→333；`categories.json` combat 增加 `combat-s53-natural-weapon-entry.test.mjs`；`weights.json` 权重 10000。
+- 阶段 53 定向证据：`npm run build` 成功；定向 11 文件 36/36 通过（59.8s）；新增 1 文件 2/2 通过。
+- 阶段 53 最终验证：`npm run test:full:fast` **333/333**（89 文件、0 失败、0 跳过，385.1s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s53-natural-weapon-entry.test.mjs` 2/2（10.8s）；`git diff --check -- tools/pixi-port` 无问题。
 - 已知限制：R7 正常胜利仍保留菜刀 `21.3` 武器夹具，自然武器取得链与自然条件胜利搜索待阶段 53–54。

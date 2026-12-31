@@ -1205,6 +1205,7 @@ export class WorldSession {
         if (occupants.some((c) => !this.host.data.creatures.templates.has(c.templateId))) return null;
         const playerMode = this.currentAttackMode;
         const ps = this.stats.stats;
+        const playerArmor = this.playerArmorTotals();
         const aiStats = new Map<number, ReturnType<typeof computePlayerStats>['stats']>();
         const actors: BattleActor[] = [{ id: 'player', creatureId: null, templateId: 23, faction: 0,
             leader: this.playerLeader, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
@@ -1218,6 +1219,8 @@ export class WorldSession {
             sleepAwareness: ps.m_fSleepAwareness, morale: this.host.morale ?? 0,
             attDmgMult: ps.AttDmgMult, defDmgMult: ps.DefDmgMult, fatigueModifier: ps.m_fFatigueModifier,
             movesPerTurn: this.totalMovesPerTurn, movesLeft: this.movesLeft,
+            encumberance: this.encumberance, armorCut: playerArmor.cut, armorBlunt: playerArmor.blunt,
+            armorResolution: playerArmor.resolution,
             cover: 0, order: 0.5, alive: true, exitBattle: 0,
             moveId: null, targetId: null, moveLastId: null, targetLastId: null }];
         for (const c of occupants) {
@@ -1227,6 +1230,8 @@ export class WorldSession {
             const template = this.host.data.creatures.templates.get(c.templateId);
             const aiEquipment = c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved ? c.equipment : null;
             const aiMode = aiEquipment?.equippedAttackMode ?? null;
+            const aiArmor = this.aiArmorTotals(c);
+            const aiWeight = this.aiEquipmentEncumberance(aiEquipment);
             actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
                 faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
                 modeId: aiMode?.modeId ?? null, modeType: aiMode?.type ?? null, modeRange: aiMode?.range ?? null,
@@ -1242,6 +1247,8 @@ export class WorldSession {
                 fatigueModifier: stats.m_fFatigueModifier,
                 movesPerTurn: (template?.movesPerTurn ?? c.movesLeft) + stats.fMovesPerTurnModifier,
                 movesLeft: c.movesLeft,
+                encumberance: aiWeight, armorCut: aiArmor.cut, armorBlunt: aiArmor.blunt,
+                armorResolution: aiArmor.resolution,
                 cover: 0, order: 0.5, alive: true, exitBattle: 0,
                 moveId: null, targetId: null, moveLastId: null, targetLastId: null });
         }
@@ -8255,6 +8262,53 @@ export class WorldSession {
             playerDeath: result.value?.playerDeath ?? null };
     }
 
+    private playerArmorTotals(): { cut: number; blunt: number; resolution: 'known' | 'unresolved' } {
+        let cut = 0;
+        let blunt = 0;
+        for (const w of this.host.wounds.snapshot()) {
+            cut += w.cutArmor;
+            blunt += w.bluntArmor;
+        }
+        return { cut, blunt, resolution: 'known' };
+    }
+
+    private aiArmorTotals(c: MapCreature): { cut: number; blunt: number; resolution: 'known' | 'unresolved' } {
+        if (c.initialWoundUnresolved) return { cut: 0, blunt: 0, resolution: 'unresolved' };
+        if (isAIWoundState(c.wounds)) {
+            let cut = 0;
+            let blunt = 0;
+            for (const slot of c.wounds.slots) {
+                cut += slot.cutArmor;
+                blunt += slot.bluntArmor;
+            }
+            return { cut, blunt, resolution: 'known' };
+        }
+        const equipped = !!(c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved);
+        const conditionArmorUnresolved = equipped && c.equipment!.inventory.items.length > 0 &&
+            c.equipment!.unresolved.conditionEffects;
+        return { cut: 0, blunt: 0, resolution: equipped && !conditionArmorUnresolved ? 'known' : 'unresolved' };
+    }
+
+    private aiEquipmentEncumberance(equipment: AIEquipmentState | null): number | null {
+        if (!equipment) return null;
+        const byUid = new Map(equipment.inventory.items.map((item) => [item.uid, item]));
+        const weightPlusContents = (uid: number): number => {
+            const item = byUid.get(uid);
+            if (!item) return 0;
+            let total = this.host.data.items.get(item.defId)?.weight ?? 0;
+            for (const childUid of item.contents) total += weightPlusContents(childUid);
+            return total;
+        };
+        let total = 0;
+        for (const [slot, levels] of equipment.inventory.slots) {
+            if (slot < 100 && !SLOT_DEFS[slot]?.carried) continue;
+            for (const level of levels) {
+                for (const uid of level) total += weightPlusContents(uid);
+            }
+        }
+        return total;
+    }
+
     private syncBattlePlayerActor(actor: BattleActor): void {
         const ps = this.stats.stats;
         actor.conditions = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
@@ -8281,6 +8335,11 @@ export class WorldSession {
         actor.modeItemUid = mode?.itemUid ?? null;
         actor.modeMorale = mode?.morale ?? 0;
         actor.modeChargeProfiles = mode?.chargeProfileIds.length ?? 0;
+        const armor = this.playerArmorTotals();
+        actor.encumberance = this.encumberance;
+        actor.armorCut = armor.cut;
+        actor.armorBlunt = armor.blunt;
+        actor.armorResolution = armor.resolution;
     }
 
     private syncBattleActorFromCreature(actor: BattleActor, c: MapCreature): void {
@@ -8310,6 +8369,11 @@ export class WorldSession {
             actor.modeMorale = aiMode.morale;
             actor.modeChargeProfiles = aiMode.chargeProfileIds.length;
         }
+        const aiArmor = this.aiArmorTotals(c);
+        actor.encumberance = this.aiEquipmentEncumberance(aiEquipment);
+        actor.armorCut = aiArmor.cut;
+        actor.armorBlunt = aiArmor.blunt;
+        actor.armorResolution = aiArmor.resolution;
         actor.attDmgMult = stats.AttDmgMult;
         actor.defDmgMult = stats.DefDmgMult;
         actor.fatigueModifier = stats.m_fFatigueModifier;

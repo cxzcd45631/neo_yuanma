@@ -26,7 +26,7 @@ npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
 npm test             # 传统完整门禁（原始命令不变）：73 个浏览器测试文件 + 5 个纯 Node 测试文件 = 78 文件 / 305 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 88 文件 / 331 项，开启 PNG 缓存传输与测试专用加速
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 89 文件 / 333 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -879,7 +879,7 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 
 ## 阶段 51–86 续作（当前有效边界）
 
-本轮按 `PIXIPORT-STAGES-51-86-NEXT.md` 开始实施阶段 51–86。当前完整套件更新为 **88 文件 / 331 项**（阶段 51 新增 2 个测试文件 / 4 项：`unit-starting-equipment` 2、`combat-s51-starting-equipment` 2；阶段 52 新增 2 个测试文件 / 8 项：`unit-loot-rng` 4、`combat-s52-loot-rng` 4；`test-infra/run-shards.mjs` 预期 319→331，`categories.json` 与 `weights.json` 已同步）。
+本轮按 `PIXIPORT-STAGES-51-86-NEXT.md` 开始实施阶段 51–86。当前完整套件更新为 **89 文件 / 333 项**（阶段 51 新增 2 个测试文件 / 4 项：`unit-starting-equipment` 2、`combat-s51-starting-equipment` 2；阶段 52 新增 2 个测试文件 / 8 项：`unit-loot-rng` 4、`combat-s52-loot-rng` 4；阶段 53 新增 1 个测试文件 / 2 项：`combat-s53-natural-weapon-entry` 2；`test-infra/run-shards.mjs` 预期 319→333，`categories.json` 与 `weights.json` 已同步）。
 
 ### 阶段 51 · 自然武器与起始装备来源
 
@@ -898,3 +898,10 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 - **原版依据**：`src/TreasureGroup.as:28-110`（group 顺序、ticket、amount、嵌套与 wear）、`src/ItemInstance.as:1405-1449`（组件先于内容物、camp/recipe hint 在 setter 后）、`src/DataHandler.as:1740-1775`（XML `aTreasures` 顺序与 `ptAmount` 转换）、`src/DM.as:730-746`（RAND 变换）、`src/ItemRecipeHint.as`（最多 10 次配方提示重试）。
 - **测试与证据**：`test/unit-loot-rng.test.mjs` 4 项（DM.Rand 公式；固定种子起始装备 6 抽 trace；真实表 454 XML 顺序/嵌套表/耐久与内容物父子关系；apply/validate 故障回滚后重试 trace/库存一致及 headline/camp/recipeHint 站点）；`test/combat-s52-loot-rng.test.mjs` 4 项（自然新游戏种子起始装备 trace；隔离事务显式 rolls 零全局 `Math.random` 调用与故障重试；AI 死亡事务尸体宝物 trace 与 rolls 前缀；模板 2 AI 装备事务 trace 与 `rngDraws`/`rollsConsumed` 一致）。定向 10 文件 35/35 通过（39.9s）；`npm run build` 成功；`npm run test:full:fast` **331/331 通过**（88 文件、0 失败、0 跳过，374.2s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s52-loot-rng` 4/4（18.1s）；`git diff --check -- tools/pixi-port` 无问题。
 - **已知限制**：自然 AI 接触时的 AI 装备实例化尚未把 trace 写入 `battleLast…` 世界审计字段（其抽签仍通过事务 RNG，调试 AI 装备事务已可审计完整 trace）；`RAND_HIGH` 已在 `dmRand` 与公式单元测试覆盖，当前装备/宝物生成路径没有直接使用 `RAND_HIGH` 的抽签；R7 正常胜利菜刀夹具依赖仍在，留待阶段 54 移除。
+
+### 阶段 53 · 自然武器战斗入口
+
+- **自然战斗状态**：`BattleActor` 增加自然装备派生的 `encumberance`、`armorCut`/`armorBlunt`、`armorResolution`；`createBattleAtCurrentHex` 与 `syncBattlePlayerActor`/`syncBattleActorFromCreature` 从真实玩家背包负重（起始 3 件 0.165kg）、玩家伤口槽护甲（条件 19 衣服的 `ArmorWound` 合计切 0.12/钝 0.06）与 AI 私有装备库存负重/护甲（模板 1 为 0、已知）同步，未解析 AI 装备/条件保持 `unresolved` 阻断。
+- **面板与预检**：战斗面板 `sides` 暴露 `armorCut`/`armorBlunt`/`armorResolution`/`encumberance`，文本新增 `近战距离：配对/玩家有效/双方模式射程` 与 `护甲/负重：` 行；自然玩家基础模式 `拳头(1/0/1)`、AI 模板 1 自然模式 `爪子(7/0/1)`、无充能配置/弹药均正确显示，`90.33` 在自然配对距离未进入近战射程时保持阻断，未支持行动（如 `90.35`）不提供并保持原子拒绝。
+- **测试与证据**：`test/combat-s53-natural-weapon-entry.test.mjs` 2 项（自然新游戏技能 + 自然狗人接触，无任何武器/条件夹具：自然模式/弹药/近战距离/护甲/负重、面板只读预检、未支持行动拒绝、真实点击首回合 `90.70` 响应事务提交；多 AI 接触与模板 3 未支持装备失败保持地图/世界/存档不变，随后有效接触仍可建立自然战斗）；定向 11 文件 36/36 通过（59.8s）；`npm run build` 成功；`npm run test:full:fast` **333/333 通过**（89 文件、0 失败、0 跳过，385.1s）；`npm run test:fast` **5/5**（6.2s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s53-natural-weapon-entry` 2/2（10.8s）；`git diff --check -- tools/pixi-port` 无问题。
+- **已知限制**：自然开局按原版无武器，R7 正常胜利仍保留菜刀 `21.3` 夹具，阶段 54 将用自然技能/自然装备搜索并固定自然胜利种子后移除；模板 2+ 复杂装备/护甲继续由 `checkSettledBlankEquipment` 与 `armorResolution` 正式阻断。
