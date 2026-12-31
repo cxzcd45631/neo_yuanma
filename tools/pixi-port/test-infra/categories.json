@@ -79,7 +79,8 @@
     "test/stage7.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
-    "test/stage-crippled.test.mjs"
+    "test/stage-crippled.test.mjs",
+    "test/world-story-encounter.test.mjs"
   ],
   "ui": [
     "test/stage1.test.mjs",

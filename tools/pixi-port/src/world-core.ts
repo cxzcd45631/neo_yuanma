@@ -727,6 +727,7 @@ export type WorldHost = {
     activeCampExtraMods?(): { field: string; value: number }[];
     worldAddCondition?(id: number, rng?: () => number): void;
     worldRemoveCondition?(id: number, rng?: () => number): void;
+    worldEncounterIssue?(id: number): string | null;
     updateCampItems?(rng?: () => number): void;
     onCreatureEquipAndTimeDegrade?(hours: number, nowMs: number, rng: () => number): void;
     onEndDMTurnTimeDegrade?(rng?: () => number): void;

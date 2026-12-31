@@ -135,6 +135,7 @@ export type CombatWorldSnapshot = {
     combatEncounterQueue: number[];
     playerFactionRep: [number, number][];
     blocked: WorldSession['blocked']; pendingEncounters: number[];
+    pendingWorldEncounter: WorldSession['pendingWorldEncounter'];
     remainingTriggers: TriggerRow[]; consumedTriggers: number[];
     attackModeKey: string | null; knownAttackModeKeys: string[];
     currentHex: { x: number; y: number }; mapVersion: number; lastMove: MoveResult | null;
@@ -785,6 +786,7 @@ export class WorldSession {
     spyMode = false;
     messageCollapsed = true;
     blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; templateId?: number; reason?: string; combatPreview?: CombatPreview } | null = null;
+    pendingWorldEncounter: { encounterIds: number[]; triggerIds: number[]; triggerNames: string[]; name: string; currentId: number } | null = null;
     battle: BattleState | null = null;
     battleEntry: { creatureId: number; templateId: number; at: { x: number; y: number }; reason: string } | null = null;
     battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
@@ -1343,6 +1345,7 @@ export class WorldSession {
             combatEncounterQueue: [...this.combatEncounterQueue],
             playerFactionRep: [...this.playerFactionRep.entries()],
             blocked: clone(this.blocked), pendingEncounters: [...this.pendingEncounters],
+            pendingWorldEncounter: clone(this.pendingWorldEncounter),
             remainingTriggers: [...this.remainingTriggers],
             consumedTriggers: [...this.host.consumedTriggers],
             attackModeKey: this.attackModeKey, knownAttackModeKeys: [...this.knownAttackModeKeys],
@@ -1432,6 +1435,7 @@ export class WorldSession {
         this.playerFactionRep.clear();
         for (const [faction, value] of snap.playerFactionRep) this.playerFactionRep.set(faction, value);
         this.blocked = clone(snap.blocked);
+        this.pendingWorldEncounter = clone(snap.pendingWorldEncounter ?? null);
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
         this.host.consumedTriggers.clear();
@@ -1504,6 +1508,7 @@ export class WorldSession {
                 equipmentUnresolved: c.equipmentUnresolved, startingTreasureUnresolved: c.startingTreasureUnresolved,
                 equipment: c.equipment })),
             blocked: this.blocked, pendingEncounters: this.pendingEncounters,
+            pendingWorldEncounter: this.pendingWorldEncounter,
             currentHex: { x: this.currentHex.col, y: this.currentHex.row },
             weather: this.weather, vitalsBase: this.host.vitalsBase,
             consumedTriggers: [...this.host.consumedTriggers],
@@ -5541,6 +5546,8 @@ export class WorldSession {
                     return { ok: false, reason: '战斗阻断未结算，存档已安全阻断，未写入部分存档' };
                 if (this.blocked)
                     return { ok: false, reason: '存在未结算世界事件，存档已安全阻断，未写入部分存档' };
+                if (this.pendingWorldEncounter)
+                    return { ok: false, reason: '存在未结算世界遭遇，存档已安全阻断，未写入部分存档' };
                 if (this.combatEncounterQueue.length > 0 || this.pendingEncounters.length > 0)
                     return { ok: false, reason: '存在未结算战斗遭遇，存档已安全阻断，未写入部分存档' };
                 if (!this.host.writeSaveGameRaw) return { ok: false, reason: '宿主不支持写入存档' };
@@ -8688,6 +8695,7 @@ export class WorldSession {
     encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true,
         rng: () => number = Math.random, options: { skipWorldTriggers?: boolean } = {}): EncounterCheckOutcome {
         if (!hex) return { contactFailure: false };
+        if (this.pendingWorldEncounter) return { contactFailure: false };
         const triggerRng = this.isProductionRoll(rng) ? rng : Math.random;
         if (!this.battle && this.host.alive !== false && hex === this.currentHex) {
             const occupants = this.ai.at(hex);
@@ -8792,11 +8800,37 @@ export class WorldSession {
             if (trigger.unique) uniqueMatched.push(trigger);
         }
         if (triggered.length > 0) {
-            // World encounters are outside this port stage: block only the
-            // settlement that would have opened them, never fake a result.
-            // Do not consume unique triggers or remove their dynamic forbidden
-            // rings yet. The encounter has not settled, so the whole preflight
-            // must remain retryable and externally side-effect free.
+            const issues = triggered
+                .map((id) => ({
+                    id,
+                    issue: this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : `世界遭遇 #${id} 尚未移植`,
+                }))
+                .filter((entry) => entry.issue != null);
+            if (issues.length === 0) {
+                // Supported story encounter(s): queue them for the real encounter
+                // panel (DM.NextEncounter pops from the tail), consume unique
+                // triggers and keep the whole batch transactional via snapshot.
+                const currentId = triggered[triggered.length - 1];
+                const enc = this.host.data.encounters.get(currentId);
+                this.pendingWorldEncounter = {
+                    encounterIds: [...triggered],
+                    triggerIds: uniqueMatched.map((t) => t.id),
+                    triggerNames: uniqueMatched.map((t) => t.name),
+                    name: enc?.name ?? '',
+                    currentId,
+                };
+                for (const t of uniqueMatched) {
+                    const idx = this.remainingTriggers.indexOf(t);
+                    if (idx >= 0) this.remainingTriggers.splice(idx, 1);
+                    this.ai?.changeTriggerForbidden(t, -1);
+                    this.host.consumedTriggers.add(t.id);
+                }
+                this.emit(`遭遇 #${currentId}「${enc?.name ?? ''}」`, COLORS.important);
+                return { contactFailure: false };
+            }
+            // Unsupported world encounters: block only the settlement that would
+            // have opened them, never fake a result. Do not consume unique triggers
+            // or remove their dynamic forbidden rings yet.
             this.remainingTriggers.splice(0, this.remainingTriggers.length, ...triggersBefore);
             for (const id of [...this.host.consumedTriggers]) {
                 if (!consumedBefore.has(id)) this.host.consumedTriggers.delete(id);
@@ -8811,6 +8845,7 @@ export class WorldSession {
                 encounterId: first,
                 name: enc?.name ?? '',
                 triggerNames: uniqueMatched.map((t) => t.name),
+                reason: issues.map((entry) => `#${entry.id}: ${entry.issue}`).join('; '),
             };
             const label = `世界遭遇 #${first}「${enc?.name ?? ''}」`;
             this.emit(`未实现: ${label}已触发，世界地图在此停止结算。`, COLORS.bad);
@@ -8833,6 +8868,52 @@ export class WorldSession {
             this.createTensionNow(triggerRng);
         }
         return { contactFailure: false };
+    }
+
+    // DM.NextEncounter pops the queued supported world encounter after the
+    // current panel response reaches encounter 1 (null encounter).
+    advancePendingWorldEncounter(): { done: boolean; nextId: number | null } {
+        const pending = this.pendingWorldEncounter;
+        if (!pending) return { done: true, nextId: null };
+        const idx = pending.encounterIds.lastIndexOf(pending.currentId);
+        if (idx >= 0) pending.encounterIds.splice(idx, 1);
+        if (pending.encounterIds.length > 0) {
+            const nextId = pending.encounterIds[pending.encounterIds.length - 1];
+            pending.currentId = nextId;
+            const enc = this.host.data.encounters.get(nextId);
+            pending.name = enc?.name ?? pending.name;
+            return { done: false, nextId };
+        }
+        this.pendingWorldEncounter = null;
+        return { done: true, nextId: null };
+    }
+
+    // A supported response target that is another supported story encounter.
+    setPendingWorldEncounterCurrent(id: number): void {
+        if (!this.pendingWorldEncounter) return;
+        this.pendingWorldEncounter.currentId = id;
+        const enc = this.host.data.encounters.get(id);
+        this.pendingWorldEncounter.name = enc?.name ?? this.pendingWorldEncounter.name;
+    }
+
+    // Opening a supported encounter failed: keep the world safely blocked with
+    // the original blocked record instead of faking a settlement.
+    failPendingWorldEncounter(reason: string): void {
+        const pending = this.pendingWorldEncounter;
+        if (!pending) return;
+        this.pendingWorldEncounter = null;
+        this.pendingEncounters = [...pending.encounterIds];
+        this.blocked = {
+            triggerIds: [...pending.triggerIds],
+            encounterIds: [...pending.encounterIds],
+            encounterId: pending.currentId,
+            name: pending.name,
+            triggerNames: [...pending.triggerNames],
+            kind: 'encounter',
+            reason,
+        };
+        this.emit(`未实现: 世界遭遇 #${pending.currentId}「${pending.name}」无法打开: ${reason}`, COLORS.bad);
+        this.noteOnce(`世界遭遇 #${pending.currentId} 无法打开: ${reason}`);
     }
 
     // PlayState.UpdateVisibility
@@ -8909,7 +8990,7 @@ export class WorldSession {
         const from = this.currentHex;
         const to = target ?? from;
         const base: MoveResult = { result: 'ignored', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
-        if (this.blocked) {
+        if (this.blocked || this.pendingWorldEncounter) {
             if (this.host.alive === false) {
                 this.emit('角色已死亡，无法移动。', COLORS.bad);
                 this.lastMove = { ...base, result: 'rejected', reason: 'dead', message: '角色已死亡，无法移动。' };
@@ -9160,7 +9241,7 @@ export class WorldSession {
 
     // PlayState.UpdateStatus bScavenge (lines 1738-1746) + !blocked.
     get canScavenge(): boolean {
-        if (this.blocked || this.host.alive === false) return false;
+        if (this.blocked || this.pendingWorldEncounter || this.host.alive === false) return false;
         return (
             this.movesLeft > 0 &&
             this.siteItemUids().length > 0 &&
@@ -9332,7 +9413,7 @@ export class WorldSession {
     // Single tick of PlayState GAMESTATE_DMRUNNING loop (lines 405-431),
     // preflighting AI before a sleeping/resting player's time advances.
     stepAutoTurnOnce(rng: () => number = Math.random, prepared?: ReturnType<CreatureWorld['planTurn']>): { advanced: boolean; stillActive: boolean; reason?: string } {
-        if (this.blocked) return { advanced: false, stillActive: false, reason: 'blocked' };
+        if (this.blocked || this.pendingWorldEncounter) return { advanced: false, stillActive: false, reason: 'blocked' };
         const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
@@ -9417,7 +9498,7 @@ export class WorldSession {
     }
 
     runAutoTurnLoop(rng: () => number = Math.random, maxSteps = 720): { ok: boolean; hoursAdvanced: number; stopReason: string; asleep: boolean; resting: boolean } {
-        if (this.blocked) return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
+        if (this.blocked || this.pendingWorldEncounter) return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
         const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
@@ -9460,7 +9541,7 @@ export class WorldSession {
             this.emit('角色已死亡，无法睡眠。', COLORS.bad);
             return { ok: false, reason: 'dead' };
         }
-        if (this.blocked) {
+        if (this.blocked || this.pendingWorldEncounter) {
             this.emit('当前有未结算的遭遇/阻塞，无法睡眠。', COLORS.bad);
             return { ok: false, reason: 'blocked' };
         }
@@ -9499,7 +9580,7 @@ export class WorldSession {
             this.emit('角色已死亡，无法休息。', COLORS.bad);
             return { ok: false, reason: 'dead' };
         }
-        if (this.blocked) {
+        if (this.blocked || this.pendingWorldEncounter) {
             this.emit('当前有未结算的遭遇/阻塞，无法休息。', COLORS.bad);
             return { ok: false, reason: 'blocked' };
         }
@@ -9750,7 +9831,7 @@ export class WorldSession {
     }
 
     endTurn(rng: () => number = Math.random): void {
-        if (this.blocked) return;
+        if (this.blocked || this.pendingWorldEncounter) return;
         if (this.host.alive === false) {
             this.emit('角色已死亡，回合推进已安全停止（EndGame 结算未移植）。', COLORS.bad);
             return;

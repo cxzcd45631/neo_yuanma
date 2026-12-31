@@ -1085,12 +1085,25 @@ export class WorldMapScreen {
     }
 
     // ---------- input ----------
+    private inputBlocked = false;
+
+    setInputBlocked(value: boolean): void {
+        this.inputBlocked = value;
+        if (value) {
+            this.pressedButton = null;
+            this.pressedMapTile = null;
+            this.pressedBattleButton = null;
+            this.messagePressed = false;
+        }
+    }
+
     private bindInput(): void {
         const on = (target: EventTarget, type: string, fn: EventListener) => {
             target.addEventListener(type, fn);
             this.listeners.push({ target, type, fn });
         };
         on(this.canvas, 'pointermove', ((ev: PointerEvent) => {
+            if (this.inputBlocked) return;
             const pt = toLogical(this.canvas, ev);
             this.pointer = pt;
             if (this.inventoryPanelObj.panelMode !== 'none') {
@@ -1108,6 +1121,7 @@ export class WorldMapScreen {
             ev.preventDefault();
         }) as EventListener);
         on(this.canvas, 'pointerdown', ((ev: PointerEvent) => {
+            if (this.inputBlocked) return;
             const pt = toLogical(this.canvas, ev);
             this.pointer = pt;
             if (this.scavengePanel.isOpen && this.inventoryPanelObj.panelMode === 'none') {
@@ -1174,6 +1188,7 @@ export class WorldMapScreen {
             this.pressedMapButton = ev.button;
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
+            if (this.inputBlocked) return;
             const pt = toLogical(this.canvas, ev);
             if (this.pressedBattleButton) {
                 const key = this.pressedBattleButton;
@@ -1246,6 +1261,7 @@ export class WorldMapScreen {
         }) as EventListener);
         on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
         on(window, 'keydown', ((ev: KeyboardEvent) => {
+            if (this.inputBlocked) return;
             const invOpen = this.inventoryPanelObj.panelMode !== 'none';
             const craftOpen = this.craftPanel.isOpen;
             if (ev.key === 'F1') {
@@ -1579,7 +1595,7 @@ export class WorldMapScreen {
         this.attackModeIcon.position.set(bg.x, bg.y + (60 - this.attackModeIcon.height) / 2);
         this.attackChargesText.update({ ...this.attackChargesText.spec,
             text: mode.chargeProfileIds.length ? (mode.chargesLeft == null ? 'x?' : 'x' + mode.chargesLeft) : '' });
-        const enabled = !this.world.blocked && this.engine.alive && !this.world.asleep;
+        const enabled = !this.world.blocked && !this.world.pendingWorldEncounter && this.engine.alive && !this.world.asleep;
         this.attackModeUp.visible = enabled;
         this.attackModeDn.visible = enabled;
     }
@@ -1645,7 +1661,7 @@ export class WorldMapScreen {
         const craftOpen = this.craftPanel.isOpen;
         const invOpen = invMode !== 'none' || craftOpen;
         const scavOpen = this.scavengePanel.isOpen;
-        const canAct = !w.blocked && !invOpen && !scavOpen && !w.asleep;
+        const canAct = !w.blocked && !w.pendingWorldEncounter && !invOpen && !scavOpen && !w.asleep;
         const campOpen = invMode === 'camp';
         const setVis = (key: string, visible: boolean) => {
             const btn = this.buttons.get(key);
@@ -2050,6 +2066,7 @@ export class WorldMapScreen {
             messageWindow: { collapsed: w.messageCollapsed, x: g.x, y: g.y, width: g.w, height: g.h, fontBig: this.messageFontBig },
             buttons,
             blocked: w.blocked ? { ...w.blocked } : null,
+            pendingWorldEncounter: w.pendingWorldEncounter ? { ...w.pendingWorldEncounter, encounterIds: [...w.pendingWorldEncounter.encounterIds] } : null,
             battleEntry: w.battleEntry ? { ...w.battleEntry } : null,
             battle: w.battle ? { ...w.battle, combatants: w.battle.combatants.map((a) => ({ ...a, conditions: [...a.conditions] })),
                 pairs: w.battle.pairs.map((p) => ({ ...p })) } : null,

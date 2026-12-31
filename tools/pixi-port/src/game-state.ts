@@ -20,9 +20,13 @@ import { generateTreasureLoot, applyToolWearAndDischarge, chargeSupplyForInstanc
 import { CampService, type CampHost, type CampHexRef } from './camps';
 import type { HexTile } from './world-core';
 import { CraftSession, type CraftHost } from './crafting';
-import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, type UseOutcome, type DressOutcome } from './medical';
+import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, isCreatureConditionFullySupported, type UseOutcome, type DressOutcome } from './medical';
 
 export const SAVE_GAME_KEY = 'nsSGv1';
+
+// World-map story encounters with verified XML rows and supported response
+// targets. Trigger 12 -> encounter 67 ("第一片废墟") is the first supported one.
+export const SUPPORTED_WORLD_ENCOUNTER_IDS = new Set<number>([67]);
 
 export type PoolEntry = {
     key: string;
@@ -1561,6 +1565,101 @@ export class EncounterEngine {
             .map((item) => ({ id: item.id, count: 1, uid: item.uid }));
         this.enterEncounter(targetId, { selectedForRemoval });
         return { transition: trans, leftFacility: this.leftFacility, nextEvent: targetId };
+    }
+
+    // Read-only support check for a world-map story encounter (DM.EncounterCheck
+    // -> NextEncounter -> GUIInventory.ApplyEncounter subset).
+    worldEncounterIssue(id: number): string | null {
+        if (!SUPPORTED_WORLD_ENCOUNTER_IDS.has(id)) return `世界遭遇 #${id} 尚未移植`;
+        const enc = this.data.encounters.get(id);
+        if (!enc) return `遭遇 #${id} 不存在`;
+        if (enc.type !== 0) return `遭遇 #${id} 类型 ${enc.type} 非普通事件，尚未移植`;
+        if (enc.teleport.x !== 0 || enc.teleport.y !== 0) return `遭遇 #${id} 传送尚未支持`;
+        if (enc.price > this.money) return `遭遇 #${id} 价格 ${enc.price} 超出当前金钱`;
+        for (const value of enc.conditionsRaw) {
+            if (value > 1 || value < -1) {
+                const cid = Math.abs(value);
+                if (!this.data.conditions.has(cid)) return `遭遇 #${id} 条件 ${cid} 未定义`;
+                const support = isCreatureConditionFullySupported(this.data, cid, { includeNext: true });
+                if (!support.ok) return `遭遇 #${id} 条件 ${cid} 未支持: ${support.detail ?? ''}`;
+            }
+        }
+        if (enc.responses.length === 0) return `遭遇 #${id} 没有响应规则`;
+        for (const rule of enc.responses) {
+            if (rule.hasIngredients) return `遭遇 #${id} 响应含材料要求，尚未支持`;
+            const target = this.data.encounters.get(rule.output);
+            if (!target) return `遭遇 #${id} 响应目标 #${rule.output} 不存在`;
+            if (rule.output !== 1 && !SUPPORTED_WORLD_ENCOUNTER_IDS.has(rule.output)) {
+                return `遭遇 #${id} 响应目标 #${rule.output} 尚未移植`;
+            }
+        }
+        return null;
+    }
+
+    private captureWorldEncounterState() {
+        return {
+            medical: this.captureMedicalState(),
+            currentEvent: this.currentEvent,
+            visited: [...this.visited],
+            visits: JSON.parse(JSON.stringify(this.visits)) as EventVisit[],
+            transitions: JSON.parse(JSON.stringify(this.transitions)) as EncounterTransition[],
+            leftFacility: this.leftFacility,
+            responsePool: [...this.responsePool],
+            availableOptions: [...this.availableOptions],
+        };
+    }
+
+    private restoreWorldEncounterState(snap: ReturnType<EncounterEngine['captureWorldEncounterState']>): void {
+        this.restoreMedicalState(snap.medical);
+        this.currentEvent = snap.currentEvent;
+        this.visited.splice(0, this.visited.length, ...snap.visited);
+        this.visits.splice(0, this.visits.length, ...snap.visits);
+        this.transitions.splice(0, this.transitions.length, ...snap.transitions);
+        this.leftFacility = snap.leftFacility;
+        this.responsePool = [...snap.responsePool];
+        this.availableOptions = [...snap.availableOptions];
+    }
+
+    // DM.NextEncounter -> ApplyEncounter for a supported world story encounter.
+    beginWorldEncounter(id: number, options: { fault?: 'apply-throw' | 'validate-fail' } = {}): { ok: boolean; reason?: string } {
+        const issue = this.worldEncounterIssue(id);
+        if (issue) return { ok: false, reason: issue };
+        const worldSnap = this.world ? this.world.captureCombatWorldSnapshot() : null;
+        const engineSnap = this.captureWorldEncounterState();
+        try {
+            this.enterEncounter(id);
+            if (this.currentEvent !== id) throw Error(`遭遇 #${id} 未能进入`);
+            if (options.fault === 'apply-throw') throw Error('世界遭遇 apply 异常（故障注入）');
+            if (options.fault === 'validate-fail') throw Error('世界遭遇校验失败（故障注入）');
+            return { ok: true };
+        } catch (error) {
+            if (worldSnap && this.world) this.world.restoreCombatWorldSnapshot(worldSnap);
+            this.restoreWorldEncounterState(engineSnap);
+            return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+        }
+    }
+
+    // Encounter.HandleResponse + ApplyEncounter for a world story encounter with
+    // full snapshot rollback on unsupported targets or exceptions.
+    confirmWorldEncounter(selectedItems: { id: string; desc: string; uid?: number }[], options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+        ok: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number;
+    } {
+        const worldSnap = this.world ? this.world.captureCombatWorldSnapshot() : null;
+        const engineSnap = this.captureWorldEncounterState();
+        try {
+            const result = this.confirm(selectedItems);
+            if (result.nextEvent !== 1) {
+                const issue = this.worldEncounterIssue(result.nextEvent);
+                if (issue) throw Error(issue);
+            }
+            if (options.fault === 'apply-throw') throw Error('世界遭遇响应 apply 异常（故障注入）');
+            if (options.fault === 'validate-fail') throw Error('世界遭遇响应校验失败（故障注入）');
+            return { ok: true, ...result };
+        } catch (error) {
+            if (worldSnap && this.world) this.world.restoreCombatWorldSnapshot(worldSnap);
+            this.restoreWorldEncounterState(engineSnap);
+            return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+        }
     }
 
     stateItems(list: OwnedItem[]): StateItem[] {

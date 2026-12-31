@@ -50,12 +50,17 @@ export class OpeningEncounterScreen {
     private preview = { targetId: 0, targetName: '', ruleRaw: '', complexity: 0 };
     private readonly listeners: { type: string; fn: EventListener; target: EventTarget }[] = [];
 
+    private confirmError: string | null = null;
+
     constructor(
         private readonly canvas: HTMLCanvasElement,
         private readonly dh: DataHandler,
         private readonly engine: EncounterEngine,
         readonly selection: SkillSelection,
         private readonly handlers: { onConfirm: (advance: EncounterAdvance) => void },
+        private readonly confirmFn?: (selected: { id: string; desc: string; uid?: number }[]) => {
+            ok?: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number;
+        },
     ) {
         this.data = engine.data;
         this.encounter = engine.currentEncounter() ?? this.emptyEncounter();
@@ -275,10 +280,17 @@ export class OpeningEncounterScreen {
 
     confirm(): void {
         const selected = this.selectedBox.items.map((item) => ({ id: item.id, desc: item.desc, uid: item.uid }));
-        const result = this.engine.confirm(selected);
+        const result: { ok?: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number } =
+            this.confirmFn ? this.confirmFn(selected) : this.engine.confirm(selected);
+        if (result.ok === false || !result.transition || result.nextEvent == null) {
+            this.confirmError = result.reason ?? '响应失败';
+            this.updateResponseText();
+            return;
+        }
+        this.confirmError = null;
         this.handlers.onConfirm({
             transition: result.transition,
-            leftFacility: result.leftFacility,
+            leftFacility: result.leftFacility ?? false,
             nextEvent: result.nextEvent,
         });
     }
@@ -401,6 +413,7 @@ export class OpeningEncounterScreen {
             tooltip: this.tooltip.snapshot(),
             state,
             lastTransition: transitions.length ? transitions[transitions.length - 1] : null,
+            confirmError: this.confirmError,
             unverified: {
                 encounterEffects: '健康/伤口数值、物品耐久充能、地图传送后地形、回合/天气与随机遭遇未移植',
                 hud: 'PlayState HUD 与消息窗未移植',

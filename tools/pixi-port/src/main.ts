@@ -91,6 +91,8 @@ async function boot(): Promise<void> {
 
     const openGameOver = () => {
         if (!engine?.gameOver || gameOverScreen) return;
+        destroyScreen(encounter);
+        encounter = null;
         destroyScreen(worldScreen);
         worldScreen = null;
         gameOverScreen = new GameOverScreen(canvas, dh, engine.gameOver, { onReturnMenu: returnToMenu });
@@ -116,6 +118,51 @@ async function boot(): Promise<void> {
         });
         app.stage.addChild(encounter.root);
         setPhase('encounter');
+    };
+
+    const openWorldEncounterScreen = () => {
+        if (!engine || !selection || !worldScreen) return false;
+        encounter = new OpeningEncounterScreen(canvas, dh, engine, selection, {
+            onConfirm: onWorldEncounterAdvance,
+        }, (selected) => engine!.confirmWorldEncounter(selected));
+        app.stage.addChild(encounter.root);
+        worldScreen.setInputBlocked(true);
+        return true;
+    };
+
+    const onWorldEncounterAdvance = (advance: EncounterAdvance) => {
+        if (!engine) return;
+        destroyScreen(encounter);
+        encounter = null;
+        if (advance.nextEvent !== 1) {
+            engine.world?.setPendingWorldEncounterCurrent(advance.nextEvent);
+            openWorldEncounterScreen();
+            return;
+        }
+        const step = engine.world?.advancePendingWorldEncounter() ?? { done: true, nextId: null };
+        if (step.done || step.nextId == null) {
+            worldScreen?.setInputBlocked(false);
+            return;
+        }
+        const begun = engine.beginWorldEncounter(step.nextId);
+        if (!begun.ok) {
+            engine.world?.failPendingWorldEncounter(begun.reason ?? '未知原因');
+            worldScreen?.setInputBlocked(false);
+            return;
+        }
+        openWorldEncounterScreen();
+    };
+
+    const maybeOpenWorldEncounter = () => {
+        if (phase !== 'world' || !engine || !selection || !worldScreen || encounter) return;
+        const pending = engine.world?.pendingWorldEncounter;
+        if (!pending) return;
+        const begun = engine.beginWorldEncounter(pending.currentId);
+        if (!begun.ok) {
+            engine.world?.failPendingWorldEncounter(begun.reason ?? '未知原因');
+            return;
+        }
+        openWorldEncounterScreen();
     };
 
     const openSkillSelection = () => {
@@ -186,7 +233,10 @@ async function boot(): Promise<void> {
     (window as unknown as { __neoPort: unknown }).__neoPort = {
         getState: () => {
             if (phase === 'world' && engine?.gameOver?.active) openGameOver();
-            if (phase === 'world' && worldScreen) worldScreen.sync();
+            if (phase === 'world' && worldScreen) {
+                worldScreen.sync();
+                maybeOpenWorldEncounter();
+            }
             return snapshot();
         },
         scavengeProbes: probes,
@@ -233,6 +283,10 @@ async function boot(): Promise<void> {
             engine.worldRemoveConditionForTest(id);
             return true;
         },
+        debugWorldEncounterBegin: (id: number, options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
+            engine ? engine.beginWorldEncounter(id, options) : null,
+        debugWorldEncounterConfirm: (selected: { id: string; desc: string; uid?: number }[], options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
+            engine ? engine.confirmWorldEncounter(selected, options) : null,
         debugSpawnGroundItem: (defId: string, count = 1, hexKey?: string) => {
             if (!engine) return null;
             return engine.debugSpawnGroundItem(defId, count, hexKey);
@@ -1050,6 +1104,7 @@ async function boot(): Promise<void> {
                     return;
                 }
                 worldScreen.sync();
+                maybeOpenWorldEncounter();
                 const info = worldScreen.snapshot() as {
                     player?: { hex?: { x: number; y: number }; ap?: { left: number; total: number } };
                     state?: { visited?: number[] };
