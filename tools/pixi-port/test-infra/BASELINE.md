@@ -1,5 +1,7 @@
 # 测试基础设施重构基线（2026-12-30）
 
+> 阶段 31–50 更新：当前完整测试清单为 **78 个测试文件 / 305 项**（`test-infra/run-shards.mjs` 预期 305）；`categories.json` world 增加 `medical-fixation`、`stage-restock-shops`、`stage-shop-barter`，`weights.json` 同步。下方原始基线数据保留为 2026-12-30 重构时记录。
+
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`
 - 运行环境：Windows x86_64，Node v26.3.0，12 CPU 逻辑核，约 17 GB 内存

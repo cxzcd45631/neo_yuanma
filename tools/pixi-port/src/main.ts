@@ -283,6 +283,20 @@ async function boot(): Promise<void> {
             engine.worldRemoveConditionForTest(id);
             return true;
         },
+        debugSetMoney: (value: number) => {
+            if (!engine || !Number.isFinite(value)) return engine?.money ?? null;
+            engine.money = value;
+            worldScreen?.sync();
+            return engine.money;
+        },
+        debugBarterMode: () => (engine ? engine.barterModeAtCurrentHex() : null),
+        debugBarterPrice: (uid: number) => (engine ? engine.itemTotalValue(uid) : null),
+        debugBarterSell: (uid: number, dest?: { x?: number; y?: number }, options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
+            (engine ? engine.sellItemToShop(uid, dest, options) : null),
+        debugBarterBuy: (uid: number, dest?: { type: 'slot'; slotIndex: number } | { type: 'container'; containerUid: number; x?: number; y?: number; auto?: boolean }, options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
+            (engine ? engine.buyItemFromShop(uid, dest, options) : null),
+        debugRestockShops: (rolls: number[] = [], options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
+            (engine ? engine.debugRestockShopsForTest(rolls, options) : null),
         debugWorldEncounterBegin: (id: number, options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
             engine ? engine.beginWorldEncounter(id, options) : null,
         debugWorldEncounterConfirm: (selected: { id: string; desc: string; uid?: number }[], options?: { fault?: 'apply-throw' | 'validate-fail' }) =>

@@ -929,6 +929,133 @@ export class EncounterEngine {
         return this.inv.takeFromGroundAuto(uid);
     }
 
+    // BarterHex.BARTER_NONE=0, BARTER_BUYSELL=1, BARTER_SELL=2 (current hex).
+    barterModeAtCurrentHex(): number {
+        return this.world?.currentHex.barterTile ?? 0;
+    }
+
+    // ItemInstance.GetTotalValue: fMonetaryValue * durability, alt value when
+    // identified && strDescAlt != '', plus contents recursively.
+    itemTotalValue(uid: number): number {
+        const item = this.inv.items.get(uid);
+        if (!item) return 0;
+        let durability = item.durability;
+        if (Number.isNaN(durability)) durability = 1;
+        const base = item.identified && item.def.descAlt !== '' ? item.def.monetaryValueAlt : item.def.monetaryValue;
+        let value = base * durability;
+        for (const childUid of item.contents) {
+            const child = this.inv.items.get(childUid);
+            if (child && child.parentUid === uid) value += this.itemTotalValue(childUid);
+        }
+        return value;
+    }
+
+    private barterTransaction<T extends { ok: boolean; reason?: string; message?: string; price?: number }>(
+        action: (rollback: (reason: string, message: string) => T) => T,
+        options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {},
+    ): T {
+        const invBefore = this.inv.captureState();
+        const moneyBefore = this.money;
+        const tile = this.world?.currentHex;
+        const barterBefore = tile?.barterTile ?? 0;
+        let committed = false;
+        const rollback = (reason: string, message: string): T => {
+            this.inv.restoreState(invBefore);
+            this.money = moneyBefore;
+            if (tile) tile.barterTile = barterBefore;
+            committed = false;
+            return { ok: false, reason, message, price: 0 } as T;
+        };
+        try {
+            const result = action(rollback);
+            if (!result.ok) return result;
+            if (options.fault === 'capacity-fail') throw Error('交易容量失败（故障注入）');
+            if (options.fault === 'validate-fail') throw Error('交易校验失败（故障注入）');
+            if (options.fault === 'apply-throw') throw Error('交易 apply 异常（故障注入）');
+            committed = true;
+            return result;
+        } catch (error) {
+            if (committed) throw error;
+            return rollback('transaction-failed', error instanceof Error ? error.message : String(error));
+        }
+    }
+
+    // Sell a carried item to the shop ground (BarterHex mode 1 only).
+    sellItemToShop(uid: number, dest?: { x?: number; y?: number }, options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {}): {
+        ok: boolean; reason?: string; message?: string; price: number; uid: number;
+    } {
+        const mode = this.barterModeAtCurrentHex();
+        return this.barterTransaction((rollback) => {
+            const item = this.inv.items.get(uid);
+            if (!item) return rollback('missing-item', '物品不存在。');
+            if (mode === 0) return rollback('not-barter', '当前地块不是商店。');
+            if (mode !== 1) return rollback('shop-not-buying', '该商店只出售商品，不收购物品。');
+            const loc = this.inv.locationOf(uid);
+            if (loc.kind === 'container' && loc.hexKey === this.hexKey()) {
+                return rollback('already-ground', '物品已在地面上。');
+            }
+            if (!this.inv.playerItemsRecursive().some((it) => it.uid === uid)) {
+                return rollback('not-carried', '只能出售携带在身上的物品。');
+            }
+            const price = this.itemTotalValue(uid);
+            const ground = this.inv.groundContainer(this.hexKey(), true);
+            if (!ground) return rollback('no-ground', '无法访问商店地面容器。');
+            let outcome;
+            if (dest && (dest.x != null || dest.y != null)) {
+                outcome = this.inv.moveToContainer(uid, ground.uid, { x: dest.x ?? 0, y: dest.y ?? 0, auto: false });
+            } else {
+                const placed = this.inv.placeManyAuto(ground.uid, [uid], { allowSub: true });
+                if (placed.unplaced.length > 0) {
+                    return rollback('no-space', '商店地面容量不足，无法出售该物品。');
+                }
+                outcome = { ok: placed.placed.includes(uid) };
+            }
+            if (!outcome.ok) return rollback('move-failed', '无法将物品放到商店地面。');
+            this.money += price;
+            return { ok: true, price, uid, message: `已出售 ${item.def.name}，获得 ${price.toFixed(2)}。` };
+        }, options);
+    }
+
+    // Buy an item from the shop ground into the player's inventory (mode 1 or 2).
+    buyItemFromShop(uid: number, dest?: { type: 'slot'; slotIndex: number } | { type: 'container'; containerUid: number; x?: number; y?: number; auto?: boolean },
+        options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {}): {
+        ok: boolean; reason?: string; message?: string; price: number; uid: number;
+    } {
+        const mode = this.barterModeAtCurrentHex();
+        return this.barterTransaction((rollback) => {
+            const item = this.inv.items.get(uid);
+            if (!item) return rollback('missing-item', '物品不存在。');
+            if (mode === 0) return rollback('not-barter', '当前地块不是商店。');
+            const loc = this.inv.locationOf(uid);
+            if (!(loc.kind === 'container' && loc.hexKey === this.hexKey())) {
+                return rollback('not-shop-stock', '只能购买商店地面上的商品。');
+            }
+            if (loc.containerUid !== this.inv.groundContainer(this.hexKey(), false)?.uid) {
+                return rollback('not-shop-stock', '只能购买商店地面上的商品。');
+            }
+            const price = this.itemTotalValue(uid);
+            if (this.money < price) return rollback('insufficient-money', `货币不足，需要 ${price.toFixed(2)}。`);
+            let outcome;
+            if (dest?.type === 'slot') {
+                outcome = this.inv.moveToSlot(uid, dest.slotIndex);
+            } else if (dest?.type === 'container') {
+                outcome = this.inv.moveToContainer(uid, dest.containerUid, { x: dest.x, y: dest.y, auto: dest.auto ?? false });
+            } else {
+                outcome = this.inv.takeFromGroundAuto(uid);
+                if (!outcome.ok) {
+                    for (const carried of this.inv.carriedSlotsItems()) {
+                        if (!carried.def.capacities.length) continue;
+                        outcome = this.inv.moveToContainer(uid, carried.uid, { auto: true });
+                        if (outcome.ok) break;
+                    }
+                }
+            }
+            if (!outcome.ok) return rollback(outcome.reason ?? 'no-space', outcome.message ?? '无法拿起该商品。');
+            this.money -= price;
+            return { ok: true, price, uid, message: `已购买 ${item.def.name}，花费 ${price.toFixed(2)}。` };
+        }, options);
+    }
+
     debugSpawnGroundItem(defId: string, count = 1, hexKey?: string) {
         return this.inv.addGeneratedToGround(hexKey ?? this.hexKey(), defId, count);
     }
@@ -1084,6 +1211,12 @@ export class EncounterEngine {
 
     afterMedicalChangeForProbe(): void {
         this.afterMedicalChange();
+    }
+
+    debugRestockShopsForTest(rolls: number[] = [], options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {}) {
+        if (!this.world) return null;
+        const queue = [...rolls];
+        return this.world.restockShops(() => queue.shift() ?? 0.5, options);
     }
 
     debugAdvanceWorldTurnsForTest(hours: number): void {

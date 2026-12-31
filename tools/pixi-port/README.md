@@ -25,8 +25,8 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 传统完整门禁（原始命令不变）：67 个浏览器测试文件 + 5 个纯 Node 测试文件 = 72 文件 / 289 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 72 文件 / 289 项，开启 PNG 缓存传输与测试专用加速
+npm test             # 传统完整门禁（原始命令不变）：73 个浏览器测试文件 + 5 个纯 Node 测试文件 = 78 文件 / 305 项
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 78 文件 / 305 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -37,7 +37,7 @@ npm run test:ui      # stage1–stage9 真实 UI 流程
 npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/pageerror/失败隔离
 ```
 
-> **AI/自动化会话强制约定**：任何 `npm test` / `npm run test:*`（完整、快速、分片、分类或 infra）都必须在后台启动并把输出重定向到日志，然后在同一回合内每 40 秒用 `<60s` 的短命令检查日志中的 `EXIT=` 标记，禁止调用 `wait` 等待 operation（本设备线程进入 waiting 后平台不会自动派发操作完成唤醒，只有用户消息能唤醒）。完整步骤与实测结果见 [test-fast/README.md](test-fast/README.md) 的 “Mandatory run protocol for agent/AI sessions”。
+> **AI/自动化会话强制约定**：任何 `npm test` / `npm run test:*`（完整、快速、分片、分类或 infra）都必须在后台启动并把输出重定向到日志，然后在同一回合内每 10 秒用 `<60s` 的短命令检查日志中的 `EXIT=` 标记，禁止调用 `wait` 等待 operation（本设备线程进入 waiting 后平台不会自动派发操作完成唤醒，只有用户消息能唤醒）。完整步骤与实测结果见 [test-fast/README.md](test-fast/README.md) 的 “Mandatory run protocol for agent/AI sessions”。
 
 ### 测试架构与数量
 
@@ -809,3 +809,19 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 - `npm run test:infra`：全部 fixture 自检通过（5 项）。
 - `PIXI_TEST_LEGACY=1` 真实渲染（15 个 r3–r6 文件 + `save-restore-exploration`）：**43/43 通过**（0 失败、0 跳过，317.9s）。
 - `git diff --check -- tools/pixi-port`：无问题。
+
+## 阶段 31–50（COMBAT-STAGES-31-50-NEXT）
+
+- **已完成并验证**：
+  - 阶段 31–36：AI/玩家死亡预检、战场关闭、尸体与装备掉落事务、死亡条件队列与清理（新增 `test/combat-r7-death-queue.test.mjs` 3 项）。
+  - 阶段 40：世界剧情触发器 12 → 遭遇 67 的真实界面/响应/快照回滚与 unique 触发器消费（新增 `test/world-story-encounter.test.mjs` 2 项）。
+  - 阶段 42–43：CleanAndDress 条件 552 与夹板/绷带 UID 持久化（新增 `test/medical-fixation.test.mjs` 2 项）。
+  - 阶段 44：Crippled 左右手掉落/连锁/双臂隐藏、EndTurn 143 双腿要求（新增 `test/stage-crippled.test.mjs` 3 项）。
+  - 阶段 45：`GameData.barterHexes` 解析与 `WorldSession.restockShops`（清空商店地面、按 treasure 23/3/558 补货、BARTER_SELL/BUYSELL、容量失败/故障注入原子回滚、跨日条件 807 带计时、存档不重复生成；新增 `test/stage-restock-shops.test.mjs` 3 项）。
+  - 阶段 46：按 AS3 `BarterHex`/`ItemInstance.GetTotalValue`/`GUIInventory` 实现真实库存面板交易（携带物拖到商店地面出售、商店地面拖入/双击购买、金钱变化、非法物品/模式/货币/容量拒绝、故障回滚、存读档 UID 与归属保持、交易不推进时间/不触发战斗；新增 `test/stage-shop-barter.test.mjs` 3 项）。仓库实际没有路线文档提到的 `Shop.as`/`shops.xml`，商店交互在 AS3 中由 `BarterHex.as` + `barterhexes.xml` + `GUIInventory.as` 的地面槽交易路径完成。
+- **未完成/限制（如实报告）**：
+  - 阶段 37 正常条件完整胜利仍未达成（R5/R6 已有证据：玩家在 AI 死亡前死于致命伤口/失血；未用条件夹具冒充）。
+  - 阶段 38/41/47 主要依赖既有实现与既有测试（`combat-ai-equipment`、`save-restore-exploration`、`stage9` 等），本轮未新增专门覆盖或完成全部剩余持久化项。
+  - 阶段 39 战斗后遭遇队列仍仅支持 Encounter 236，AI 专属遭遇/多命中世界触发器/非战斗分流未推广。
+  - 阶段 48–50 的长流程组合测试、逐项 AS3 对照与真实渲染总体验收未全部完成；已执行的门禁见下方本轮验证。
+- **本轮测试登记**：`test-infra/categories.json`（world 增加 `medical-fixation`、`stage-restock-shops`、`stage-shop-barter`）、`weights.json` 与 `run-shards.mjs` 预期项数 305；`test-fast/README.md` 与 README 轮询间隔已改为每 10 秒。

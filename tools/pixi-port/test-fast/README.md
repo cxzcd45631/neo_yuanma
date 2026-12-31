@@ -45,7 +45,7 @@ MUST use background execution plus in-turn polling** instead of `wait`:
    under 60 seconds so it does not auto-yield into a background operation):
 
    ```sh
-   sleep 40; grep -q '^EXIT=' ~/.capy/work/npm-test.log && echo DONE || echo RUNNING
+   sleep 10; grep -q '^EXIT=' ~/.capy/work/npm-test.log && echo DONE || echo RUNNING
    ```
 
    Repeat until `DONE`, then read the log summary and report the result and exit

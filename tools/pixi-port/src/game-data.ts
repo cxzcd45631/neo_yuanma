@@ -185,6 +185,7 @@ export type TriggerRow = {
     dateMax: string;
 };
 export type OwnedItem = { id: string; count: number };
+export type BarterHexDef = { id: number; x: number; y: number; buys: boolean; treasureId: number };
 
 export type GameData = {
     gameVars: Map<string, string>;
@@ -210,6 +211,7 @@ export type GameData = {
     skillById: (id: string) => ItemDef | undefined;
     treasureIds: (id: number | string) => string[];
     encounterName: (id: number) => string;
+    barterHexes: BarterHexDef[];
     hexTypes: Map<number, HexTypeDef>;
     mapDefs: MapDef[];
     playerBase: { movesPerTurn: number; image: string; name: string };
@@ -630,6 +632,14 @@ export function buildGameData(dh: DataHandler): GameData {
         }
     }
 
+    const barterHexes: BarterHexDef[] = rows('barterhexes').map((row) => ({
+        id: Number(row.id),
+        x: Number(row.nX ?? 0) || 0,
+        y: Number(row.nY ?? 0) || 0,
+        buys: row.bBuys === '1',
+        treasureId: Number(row.nRestockTreasureID ?? 3) || 3,
+    }));
+
     const ingredients = new Map<number, IngredientDef>();
     for (const row of rows('ingredients')) {
         const id = Number(row.nID);
@@ -832,6 +842,7 @@ export function buildGameData(dh: DataHandler): GameData {
         skillById: byId,
         treasureIds,
         encounterName: (id: number) => encounters.get(id)?.name ?? '',
+        barterHexes,
         hexTypes,
         mapDefs,
         playerBase,

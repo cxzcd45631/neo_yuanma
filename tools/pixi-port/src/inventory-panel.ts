@@ -1546,24 +1546,45 @@ export class InventoryPanel {
             }
         } else if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
             // Drop position is the dragged item's top-left inside the cap box.
-            // Dropping into the same ground container allows rearrangement.
-            outcome = this.inv.moveToContainer(drag.uid, g.containerUid, {
-                x: topLeftX - g.x,
-                y: topLeftY - g.y,
-                auto: false,
-            });
+            // On a barter hex, carrying an item to the shop ground sells it.
+            const barterMode = this.engine.barterModeAtCurrentHex();
+            if (barterMode !== 0 && !(curLoc.kind === 'container' && curLoc.hexKey === this.hexKey())) {
+                const sold = this.engine.sellItemToShop(drag.uid, { x: topLeftX - g.x, y: topLeftY - g.y });
+                outcome = { ok: sold.ok, uid: drag.uid, reason: sold.reason, message: sold.message };
+                if (sold.ok) this.engine.message(sold.message ?? '', 0xffffff);
+            } else {
+                // Dropping into the same ground container allows rearrangement.
+                outcome = this.inv.moveToContainer(drag.uid, g.containerUid, {
+                    x: topLeftX - g.x,
+                    y: topLeftY - g.y,
+                    auto: false,
+                });
+            }
         } else {
             const cap = this.capBoxAt(x, y, true);
             const slot = cap ? null : this.slotAt(x, y);
             if (cap) {
-                outcome = this.inv.moveToContainer(drag.uid, cap.containerUid, {
-                    x: topLeftX - cap.x,
-                    y: topLeftY - cap.y,
-                    auto: false,
-                });
+                if (this.engine.barterModeAtCurrentHex() !== 0 && curLoc.kind === 'container' && curLoc.hexKey === this.hexKey()) {
+                    const bought = this.engine.buyItemFromShop(drag.uid, {
+                        type: 'container', containerUid: cap.containerUid,
+                        x: topLeftX - cap.x, y: topLeftY - cap.y, auto: false,
+                    });
+                    outcome = { ok: bought.ok, uid: drag.uid, reason: bought.reason, message: bought.message };
+                    if (bought.ok) this.engine.message(bought.message ?? '', 0xffffff);
+                } else {
+                    outcome = this.inv.moveToContainer(drag.uid, cap.containerUid, {
+                        x: topLeftX - cap.x,
+                        y: topLeftY - cap.y,
+                        auto: false,
+                    });
+                }
             } else if (slot) {
                 if (curLoc.kind === 'slot' && curLoc.slotIndex === slot.slotIndex) {
                     outcome = null; // no-op
+                } else if (this.engine.barterModeAtCurrentHex() !== 0 && curLoc.kind === 'container' && curLoc.hexKey === this.hexKey()) {
+                    const bought = this.engine.buyItemFromShop(drag.uid, { type: 'slot', slotIndex: slot.slotIndex });
+                    outcome = { ok: bought.ok, uid: drag.uid, reason: bought.reason, message: bought.message };
+                    if (bought.ok) this.engine.message(bought.message ?? '', 0xffffff);
                 } else {
                     outcome = this.inv.moveToSlot(drag.uid, slot.slotIndex);
                 }
@@ -1638,11 +1659,23 @@ export class InventoryPanel {
         }
         const loc = this.locationOf(uid);
         if (loc.kind === 'container' && loc.hexKey === this.hexKey()) {
-            const outcome = this.inv.takeFromGroundAuto(uid);
-            if (!outcome.ok) this.failMessage(outcome.message ?? '无法拿起该物品。');
+            if (this.engine.barterModeAtCurrentHex() !== 0) {
+                const bought = this.engine.buyItemFromShop(uid);
+                if (!bought.ok) this.failMessage(bought.message ?? '无法购买该商品。');
+                else this.engine.message(bought.message ?? '', 0xffffff);
+            } else {
+                const outcome = this.inv.takeFromGroundAuto(uid);
+                if (!outcome.ok) this.failMessage(outcome.message ?? '无法拿起该物品。');
+            }
         } else {
-            const outcome = this.inv.dropToGround(uid, this.hexKey());
-            if (!outcome.ok) this.failMessage(outcome.message ?? '无法放下该物品。');
+            if (this.engine.barterModeAtCurrentHex() !== 0) {
+                const sold = this.engine.sellItemToShop(uid);
+                if (!sold.ok) this.failMessage(sold.message ?? '无法出售该物品。');
+                else this.engine.message(sold.message ?? '', 0xffffff);
+            } else {
+                const outcome = this.inv.dropToGround(uid, this.hexKey());
+                if (!outcome.ok) this.failMessage(outcome.message ?? '无法放下该物品。');
+            }
         }
         this.sig = '';
         this.onWorldRefresh();

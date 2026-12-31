@@ -67,10 +67,14 @@
   "world": [
     "test/http-security.test.mjs",
     "test/inventory-invariants.test.mjs",
+    "test/medical-fixation.test.mjs",
     "test/save-restore-exploration.test.mjs",
     "test/save-restore-metadata.test.mjs",
     "test/save-restore-r2-validation.test.mjs",
     "test/save-restore-r3-validation.test.mjs",
+    "test/stage-crippled.test.mjs",
+    "test/stage-restock-shops.test.mjs",
+    "test/stage-shop-barter.test.mjs",
     "test/stage2.test.mjs",
     "test/stage3.test.mjs",
     "test/stage4.test.mjs",
@@ -79,7 +83,6 @@
     "test/stage7.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
-    "test/stage-crippled.test.mjs",
     "test/world-story-encounter.test.mjs"
   ],
   "ui": [

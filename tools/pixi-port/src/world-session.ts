@@ -67,6 +67,15 @@ import { FIELDS_ABSENT_ON_CREATURE, SUPPORTED_CREATURE_IMMEDIATE_FIELDS } from '
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 import { isProductionRng, markProductionRng } from './rng-production';
 
+export type RestockShopsResult = {
+    ok: boolean;
+    rolledBack: boolean;
+    reason?: string;
+    shops: { id: number; x: number; y: number; buys: boolean; treasureId: number; barterTile: number;
+        cleared: number; spawned: number; placed: number; unplaced: number }[];
+    unsupported: string[];
+};
+
 export type MoveResult = {
     result: 'moved' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
     reason?: string;
@@ -950,13 +959,13 @@ export class WorldSession {
         // StartGame messages: "游戏开始." and explicit port limitation notice.
         this.emit('游戏开始.');
         this.emit(
-            '移植说明: 生物来源/阵营/地图 AI 移动与追踪已接入；战斗、敌人装备/搜刮、随机剧情结算、商店补货、复杂手术与死亡 EndGame 尚未实现，进入这些分支将安全阻断。',
+            '移植说明: 生物来源/阵营/地图 AI 移动与追踪、商店补货已接入；战斗、敌人装备/搜刮、随机剧情结算、复杂手术与死亡 EndGame 尚未实现，进入这些分支将安全阻断。',
             COLORS.important,
         );
         this.noteOnce('复杂伤口治疗(手术/嵌物并发症)、战斗医疗与伤口EndGame死亡结算未实现（基础清洗/消毒/包扎/夹板/止痛药已实现）');
         // TimeDegrade / EquipDegrade hooks run in EndTurn, AlignPlayerToHex and EndDMTurn.
         this.noteOnce('世界遭遇(战斗/搜索等 Encounter 结算)未实现：触发器命中时阻止继续结算并提示');
-        this.noteOnce('生物战斗、装备与掉落、搜刮/营地互动、路径点遭遇和商店补货(RestockShops)未移植；需要这些结算的分支安全停止');
+        this.noteOnce('生物战斗、装备与掉落、搜刮/营地互动和路径点遭遇未移植；需要这些结算的分支安全停止');
         this.noteOnce('天气粒子与音效未实现（温度/降水/云量公式按 WeatherNode 实现）');
         this.noteOnce('条件字段中的创伤/配方/债务等副作用字段未应用: ' + (this.ignoredFields.join(', ') || '(无)'));
 
@@ -8485,9 +8494,13 @@ export class WorldSession {
                 this.host.onEndDMTurnTimeDegrade?.(draw);
                 this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
                 if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
-                    this.rawAdd(COND_RESTOCK);
+                    const restock = this.restockShops(draw);
+                    this.queueConditionAdd(COND_RESTOCK, draw);
                     this.recomputeStats();
-                    this.emit('跨日商店补货(RestockShops)未实现，仅记录条件 807');
+                    if (!restock.ok) {
+                        this.emit(`商店补货失败: ${restock.reason ?? '未知错误'}，已完整回滚。`, COLORS.bad);
+                        this.noteOnce(`商店补货(RestockShops)失败并回滚: ${restock.reason ?? '未知错误'}`);
+                    }
                 }
                 this.turns += 1;
                 value.summary = {
@@ -9189,6 +9202,83 @@ export class WorldSession {
     // Pure pool refresh helper exposed for sample parity checks.
     static refreshPoolSample(pool: RefreshPoolState<string>, hour: number, visible: boolean, passable: boolean, coeff: number, gen: (initial: boolean) => string[], roll: () => number): RefreshPoolState<string> {
         return refreshScavengePool(pool, hour, visible, passable, coeff, gen, roll);
+    }
+
+    // DM.RestockShops: clear every barter hex ground object, generate its
+    // nRestockTreasureID treasure and place it back, then set the tile's
+    // barter mode (BARTER_SELL=2, or BARTER_BUYSELL=1 when bBuys=1).
+    restockShops(rng: () => number = Math.random,
+        options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {}): RestockShopsResult {
+        const inv = this.host.inv;
+        const data = this.host.data;
+        const invBefore = inv.captureState();
+        const tilesBefore = data.barterHexes.map((def) => {
+            const tile = this.grid.getTile(def.x, def.y);
+            return { tile, barterTile: tile?.barterTile ?? 0 };
+        });
+        const result: RestockShopsResult = { ok: true, rolledBack: false, shops: [], unsupported: [] };
+        const rollback = (reason: string): RestockShopsResult => {
+            inv.restoreState(invBefore);
+            for (const prev of tilesBefore) {
+                if (prev.tile) prev.tile.barterTile = prev.barterTile;
+            }
+            result.ok = false;
+            result.rolledBack = true;
+            result.reason = reason;
+            return result;
+        };
+        const destroyTree = (uid: number): number => {
+            const item = inv.items.get(uid);
+            if (!item) return 0;
+            let count = 0;
+            for (const child of [...item.contents]) count += destroyTree(child);
+            for (const comp of [...item.components]) {
+                if (comp !== uid) count += destroyTree(comp);
+            }
+            if (inv.destroyConsumedTree(uid)) count += 1;
+            return count;
+        };
+        try {
+            for (const def of data.barterHexes) {
+                const tile = this.grid.getTile(def.x, def.y);
+                if (!tile) throw Error(`商店格坐标无效: ${def.x},${def.y}`);
+                const key = `${tile.col},${tile.row}`;
+                tile.barterTile = 0;
+                let cleared = 0;
+                const existing = inv.groundContainer(key, false);
+                if (existing) {
+                    for (const uid of [...existing.contents]) cleared += destroyTree(uid);
+                }
+                const unsupported: string[] = [];
+                const loot = generateTreasureLoot(data, inv, def.treasureId, {
+                    roll: rng,
+                    onUnsupported: (message) => unsupported.push(message),
+                });
+                for (const message of unsupported) {
+                    if (!result.unsupported.includes(message)) result.unsupported.push(message);
+                }
+                const ground = inv.groundContainer(key, true);
+                if (!ground) throw Error(`无法创建商店地面容器: ${key}`);
+                const placed = inv.placeManyAuto(ground.uid, loot.allTopUids, { allowSub: true });
+                const entry = {
+                    id: def.id, x: def.x, y: def.y, buys: def.buys, treasureId: def.treasureId,
+                    barterTile: 0, cleared, spawned: loot.allTopUids.length,
+                    placed: placed.placed.length, unplaced: placed.unplaced.length,
+                };
+                result.shops.push(entry);
+                if (placed.unplaced.length > 0) {
+                    throw Error(`商店 ${def.id} 地面容量不足，${placed.unplaced.length} 件商品无法放置`);
+                }
+                tile.barterTile = def.buys ? 1 : 2;
+                entry.barterTile = tile.barterTile;
+            }
+            if (options.fault === 'capacity-fail') throw Error('商店补货容量失败（故障注入）');
+            if (options.fault === 'validate-fail') throw Error('商店补货校验失败（故障注入）');
+            if (options.fault === 'apply-throw') throw Error('商店补货 apply 异常');
+        } catch (error) {
+            return rollback(error instanceof Error ? error.message : String(error));
+        }
+        return result;
     }
 
     siteItemUids(hexKey?: string): number[] {
@@ -9918,9 +10008,13 @@ export class WorldSession {
             if (refusal) this.noteOnce(`生物 EndTurn 阻断: ${refusal}`);
         }
         if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
-            this.rawAdd(COND_RESTOCK);
+            const restock = this.restockShops(rng);
+            this.queueConditionAdd(COND_RESTOCK, rng);
             this.recomputeStats();
-            this.noteOnce('跨日商店补货(RestockShops)未实现，仅记录条件 807');
+            if (!restock.ok) {
+                this.emit(`商店补货失败: ${restock.reason ?? '未知错误'}，已完整回滚。`, COLORS.bad);
+                this.noteOnce(`商店补货(RestockShops)失败并回滚: ${restock.reason ?? '未知错误'}`);
+            }
         }
         // EndDMTurn line 1476 CheckRecipe via hook on world refresh.
         const outcome = this.encounterCheck(this.currentHex, false, true, rng);

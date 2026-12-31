@@ -1848,3 +1848,12 @@
 ### R6 最终验证
 
 - `npm run build` 成功；`npm run test:full:fast` 首次 287/289（两处回归见 R6-04 回归冲突修复），修复重建后 **289/289 通过**（72 文件、0 失败、0 跳过，340.2s）；`npm test` **289/289 通过**（0 失败、0 跳过，403.6s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1` 真实渲染 15 个 r3–r6 文件 + `save-restore-exploration` **43/43 通过**（0 失败、0 跳过，317.9s）；`git diff --check -- tools/pixi-port` 无问题。
+
+## 阶段 31–50 对照记录（COMBAT-STAGES-31-50-NEXT）
+
+- **阶段 31–36 / 44**：`src/AICreature.as`（KillCreature/GetItems/RemoveCreature）、`src/Creature.as`（ProcessConditionQueue/DropItem）、`src/Player.as`、`src/PlayState.as` kill/despawn 队列；实现位于 `src/world-session.ts`、`src/game-state.ts`、`src/world-core.ts`、`src/world-screen.ts`、`src/medical.ts`。测试：`test/combat-r7-death-queue.test.mjs`、`test/stage-crippled.test.mjs`，并沿用 `combat-ai-death`、`combat-player-death`、`combat-death-audit*`。
+- **阶段 40**：`data/encountertriggers.xml` 触发器 12、`data/encounters.xml` 遭遇 67、`src/DM.as`（EncounterCheck/NextEncounter）、`src/Encounter.as`；实现 `beginWorldEncounter/confirmWorldEncounter` 与 `pendingWorldEncounter` 输入阻断/快照回滚。测试：`test/world-story-encounter.test.mjs` 2 项（真实点击触发器 12→67、故障回滚、unique 消费、存档阻断与确认后持久化）。
+- **阶段 42–43**：`src/GUIInventoryWound.as`、`src/Creature.as`、`src/Wound.as`、`data/conditions.xml` 552；`test/medical-fixation.test.mjs` 2 项（CleanAndDress 清洗/去敷料/自动夹板，夹板与绷带 UID 经保存、重复读档、页面刷新保持）。
+- **阶段 45**：`src/DM.as:195-233 RestockShops`、`src/DM.as:609-616 EncounterCheck`、`src/BarterHex.as`、`data/barterhexes.xml`（id1 57,194 buys1 treasure23；id2 58,192 buys0 treasure3；id3 26,102 buys1 treasure558）。实现 `GameData.barterHexes` 与 `WorldSession.restockShops`：清空三个商店格地面、递归销毁旧物、`generateTreasureLoot` 事务随机源生成并自动放置、容量不足/注入故障完整回滚、设置 BARTER_SELL(2)/BARTER_BUYSELL(1)，跨日调用并给条件 807 设置真实 2 小时计时。测试：`test/stage-restock-shops.test.mjs` 3 项（商品/清空/非商店不动、故障回滚、跨日/条件 807/存读档/次日再补货）。
+- **阶段 46**：`src/GUIInventory.as:1050-1120,1225-1325,2760-2815`（地面槽买卖与 BARTER_SELL 限制）、`src/ItemInstance.as:260-300,390-420,613-642 GetTotalValue`、`src/Creature.as:2520-2560`；实现 `EncounterEngine.barterModeAtCurrentHex/itemTotalValue/sellItemToShop/buyItemFromShop` 与 `InventoryPanel` 真实拖拽/双击交易入口；金钱、库存、UID 与地面状态纳入回滚；测试 `test/stage-shop-barter.test.mjs` 3 项（价格/买卖/存读档、非法/模式/容量/故障回滚、真实库存面板拖拽买卖且不推进时间/不触发战斗）。说明：仓库无 `Shop.as`/`shops.xml`，实际 AS3 商店由 BarterHex + 库存面板地面槽实现。
+- **阶段 37/38/39/41/47/48–50 缺口**：阶段 37 正常条件胜利未达成（未用夹具冒充）；阶段 38/41/47 沿用既有覆盖，未新增专门测试；阶段 39 战斗后遭遇队列仍仅支持 236；阶段 48 长流程组合、阶段 49 逐项真实游玩/像素音效对照、阶段 50 真实渲染总验收未全部完成。
