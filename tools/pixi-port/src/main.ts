@@ -468,6 +468,11 @@ async function boot(): Promise<void> {
             const c = w?.ai.creatures.find((v) => v.id === id);
             return w && c ? w.canSeeCreature(c) : null;
         },
+        debugResetUsSpotted: (actorId: 'player' | string = 'player') => {
+            engine?.world?.resetUsSpottedForActor(actorId);
+            worldScreen?.sync();
+            return true;
+        },
         // Isolated hypothetical preview options: actual contact never overrides sight or mode.
         debugCombatPreview: (id: number, action: 'attack' | 'retreat' = 'attack', pairRoll?: number,
             sample?: { canSeeTarget?: boolean; requestedModeId?: number }) =>

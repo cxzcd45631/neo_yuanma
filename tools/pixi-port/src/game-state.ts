@@ -512,8 +512,8 @@ export class EncounterEngine {
         this.removeCondition(id, { rng });
     }
 
-    updateCampItems(): void {
-        if (this.world) this.campService.updateCampItems(this.campHexRef());
+    updateCampItems(rng?: () => number): void {
+        if (this.world) this.campService.updateCampItems(this.campHexRef(), rng ?? Math.random);
     }
 
     onHexMovedCraftClear(): void {
@@ -751,7 +751,7 @@ export class EncounterEngine {
     }
 
     // AlignPlayerToHex lines 2147-2160: ground + all camp contents on current hex TimeDegrade.
-    onMoveTimeDegrade(): void {
+    onMoveTimeDegrade(rng: () => number = Math.random): void {
         if (!this.world) return;
         const nowMs = this.gameNowMs();
         const uids: number[] = [];
@@ -764,9 +764,9 @@ export class EncounterEngine {
         for (const uid of uids) {
             const item = this.inv.items.get(uid);
             if (!item) continue;
-            this.timeDegradeTree(uid, nowMs, Math.random);
+            this.timeDegradeTree(uid, nowMs, rng);
             const after = this.inv.items.get(uid);
-            if (after && after.durability <= 0) this.replaceDegradedWorld(uid, 0, false, Math.random);
+            if (after && after.durability <= 0) this.replaceDegradedWorld(uid, 0, false, rng);
         }
         this.inv.syncPossessConditions();
     }

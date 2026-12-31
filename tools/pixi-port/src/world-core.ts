@@ -726,10 +726,10 @@ export type WorldHost = {
     activeCampExtraMods?(): { field: string; value: number }[];
     worldAddCondition?(id: number, rng?: () => number): void;
     worldRemoveCondition?(id: number, rng?: () => number): void;
-    updateCampItems?(): void;
+    updateCampItems?(rng?: () => number): void;
     onCreatureEquipAndTimeDegrade?(hours: number, nowMs: number, rng: () => number): void;
     onEndDMTurnTimeDegrade?(rng?: () => number): void;
-    onMoveTimeDegrade?(): void;
+    onMoveTimeDegrade?(rng?: () => number): void;
     onHexMovedCraftClear?(): void;
     applyPointerConditionFields?(id: number, sign: number): void;
     money: number;

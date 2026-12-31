@@ -640,13 +640,6 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
             if (!Number.isFinite(sum) || sum <= 0) {
                 throw Error(`${label} 候选池总优先级为零，拒绝无权重选招`);
             }
-            const seen = new Set<number>();
-            for (const move of pool) {
-                if (seen.has(move.priority)) {
-                    throw Error(`${label} 候选池存在相同优先级 ${move.priority}，排序不确定`);
-                }
-                seen.add(move.priority);
-            }
             const roll = drawHigh(`random-move:${label}`);
             const ticket = roll * sum;
             let remaining = sum;

@@ -155,6 +155,7 @@ export type TurnRng = (() => number) & {
     rewind(): void; snapshot(): number; restore(index: number): void;
     values(start?: number, end?: number): number[];
     drawCount?(): number;
+    commit?(): void;
 };
 export type RollInput = number[] | TurnRng;
 export function makeTurnRng(source: () => number): TurnRng {
@@ -173,6 +174,11 @@ export function makeTurnRng(source: () => number): TurnRng {
     fn.restore = (index: number) => { cursor = Math.min(tape.length, Math.max(0, index)); };
     fn.values = (start = 0, end = cursor) => tape.slice(Math.max(0, start), Math.min(tape.length, end));
     fn.drawCount = () => total;
+    fn.commit = () => {
+        if (cursor <= 0) return;
+        tape.splice(0, cursor);
+        cursor = 0;
+    };
     return fn;
 }
 
@@ -255,6 +261,12 @@ export function sourceGroupCount(source: SourceCreatureDef, rng: () => number, t
     // DM.StartGame / ApplyEncounter assign into int before while(i < count): truncate.
     // DM.CreateTension literally uses max-max, and thus always spawns min.
     return Math.max(0, Math.trunc(source.min + (tension ? 0 : roll(rng) * source.max)));
+}
+
+export function conditionCountMap(conditions: readonly number[]): Map<number, number> {
+    const counts = new Map<number, number>();
+    for (const id of conditions) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
 }
 
 export function factionRep(creature: MapCreature, targetFaction: number): number {
@@ -348,7 +360,7 @@ export class CreatureWorld {
         for (const [id, chance] of def.baseConditions) {
             if (rng() <= chance && id > 0 && !conditions.includes(id)) conditions.push(id);
         }
-        const initialStats = computePlayerStats(this.game, new Map(conditions.map((id) => [id, 1]))).stats;
+        const initialStats = computePlayerStats(this.game, conditionCountMap(conditions)).stats;
         const creature: MapCreature = {
             id: this.nextId++, templateId, sourceId, faction: def.faction,
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
@@ -455,7 +467,7 @@ export class CreatureWorld {
     // PlayState.AlignCreatureToHex: max(1, nMovesPerTurn + fMovesPerTurnModifier)
     // divisor and m_fScent (both condition-modified) set on arrival.
     private leaveScentFor(c: MapCreature, tile: HexTile): void {
-        const stats = computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
+        const stats = computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
         const divisor = Math.max(1, this.template(c).movesPerTurn + stats.fMovesPerTurnModifier);
         this.leaveScent(tile, `ai:${c.id}`, stats.m_fScent, c.movesLeft, divisor);
     }
@@ -532,7 +544,7 @@ export class CreatureWorld {
     }
 
     private visibility(c: MapCreature, at: HexTile, timeOfDay: number, stats?: ReturnType<typeof computePlayerStats>['stats']): HexTile[] {
-        const s = stats ?? computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
+        const s = stats ?? computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
         const light = at.type.lightLevels[timeOfDay] ?? 0;
         return getVisibleHexes(this.grid, point(at), Math.max(light * s.nVisionRange, 0) + at.type.vizIncrease, s.fMinLightLevel, timeOfDay);
     }
@@ -599,7 +611,7 @@ export class CreatureWorld {
                     return block(c, from, 'combat', '与玩家同格，需战斗/生物专属遭遇结算', def.encounterIds);
                 // AICreature.Move (src/AICreature.as:898) rolls the activity first.
                 let activity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
-                const cond = new Map(c.conditions.map((id) => [id, 1]));
+                const cond = conditionCountMap(c.conditions);
                 let stats = computePlayerStats(this.game, cond).stats;
                 // AICreature.Move: low-light blur condition 109 and moves-left clamp.
                 const light = from.type.lightLevels[timeOfDay] ?? 0;
@@ -716,8 +728,8 @@ export class CreatureWorld {
                         score *= 1 + mod;
                         targetScore = score;
                     }
-                    const morale = this.fieldTotal(new Map(c.conditions.map((id) => [id, 1])), 'm_fMorale');
-                    const moraleHidden = this.fieldTotal(new Map(c.conditions.map((id) => [id, 1])), 'm_fMoraleHidden');
+                    const morale = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMorale');
+                    const moraleHidden = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMoraleHidden');
                     const modeMorale = c.equipment?.equippedAttackMode?.morale ?? 0;
                     const moraleSituHidden = morale + modeMorale + sameFactionCount * 0.2 +
                         positiveRep * 0.1 - hostileRep * 0.1 + moraleHidden + (midRoll - 0.5) * 0.5;
@@ -891,19 +903,23 @@ export class CreatureWorld {
         }
         for (const c of this.creatures) {
             if (nowMs != null && Number.isFinite(nowMs)) {
-                for (const id of [...c.conditions]) {
+                for (const id of [...new Set(c.conditions)]) {
                     const cond = this.game.conditions.get(id);
                     if (!cond || cond.duration <= 0) continue;
                     const start = c.conditionStartMs[id];
                     if (!Number.isFinite(start)) continue;
                     if (nowMs - start < cond.duration * 3600000) continue;
-                    const at = c.conditions.indexOf(id);
-                    if (at >= 0) c.conditions.splice(at, 1);
+                    if (cond.stackable) {
+                        while (c.conditions.includes(id)) c.conditions.splice(c.conditions.indexOf(id), 1);
+                    } else {
+                        const at = c.conditions.indexOf(id);
+                        if (at >= 0) c.conditions.splice(at, 1);
+                    }
                     delete c.conditionStartMs[id];
                 }
             }
             const def = this.template(c);
-            const stats = computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
+            const stats = computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
             if (hours > 0) {
                 if (stats.fFoodConsumptionRate > 0) c.foodDebt += hours * stats.fFoodConsumptionRate;
                 if (stats.fWaterConsumptionRate > 0) c.waterDebt += hours * stats.fWaterConsumptionRate;
@@ -939,11 +955,13 @@ export class CreatureWorld {
     private unresolvedEndTurn(c: MapCreature): string | null {
         if (c.asleep) return '生物睡眠/清醒条件结算未移植';
         if (c.initialWoundUnresolved) return c.initialWound?.reason ?? '生物初始伤口 EndTurn 结算未移植';
-        for (const id of c.conditions) {
+        for (const id of new Set(c.conditions)) {
             const def = this.game.conditions.get(id);
-            if (def && def.duration > 0 &&
-                (def.stackable || def.effects.length > 0 || def.idNext.some((next) => next !== 0)))
+            if (!def || def.duration <= 0) continue;
+            if (def.effects.length > 0 || def.idNext.some((next) => next !== 0))
                 return `生物定时条件 ${id} 的 Update 结算未移植`;
+            if (def.stackable && !Number.isFinite(c.conditionStartMs[id]))
+                return `生物可叠加定时条件 ${id} 缺少起始时间`;
         }
         return null;
     }

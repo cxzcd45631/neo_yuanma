@@ -365,7 +365,7 @@ export const SUPPORTED_PLAYER_MOVE_IDS = [
     '90.70', '90.50', '90.34', '90.32', '90.36', '90.38',
 ] as const;
 export const SUPPORTED_AI_MOVE_IDS = [
-    '90.33', '90.22', '90.28', '90.30', '90.40', '90.70', '90.50', '90.34', '90.32',
+    '90.33', '90.47', '90.22', '90.28', '90.30', '90.40', '90.70', '90.50', '90.34', '90.32',
     '90.36', '90.38',
 ] as const;
 export function isSupportedPlayerMove(id: string): boolean {

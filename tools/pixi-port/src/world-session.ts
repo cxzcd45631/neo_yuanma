@@ -50,7 +50,7 @@ import {
 import { generateTreasureLoot } from './loot';
 import { INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance } from './inventory';
 import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
-import { CreatureWorld, canDetect, makeArrayRng, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
+import { CreatureWorld, canDetect, conditionCountMap, makeArrayRng, makeRngView, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
     battleOptionRanges, effectiveRange, attackHitChance, retreatChance, isSupportedPlayerMove, isSupportedAIMove,
@@ -255,6 +255,15 @@ export type BattleLastExchange = {
     messages: { text: string; color?: number }[];
 };
 
+export type BattleAIAttackHit = {
+    oldUsSpotted: boolean; spottedRoll: number | null; newUsSpotted: boolean;
+    cutRoll: number; bluntRoll: number; levelBeforeMultiplier: { cut: number; blunt: number };
+    multiplier: number; multiplierReason: string;
+    wakeForceAwake: BattleLastAIAttack['forceAwake'];
+    wound: { slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
+        infection: number; pain: number; healed: boolean; conditions: number[] } | null;
+};
+
 export type BattleLastAIAttack = {
     actorId: string; targetId: 'player'; moveId: string; creatureId: number;
     modeId: number; modeType: number; modeRange: number; modeSource: 'base';
@@ -275,14 +284,8 @@ export type BattleLastAIAttack = {
     themConditionsApplied: CombatConditionApplication[];
     attackerConditionsApplied: CombatAttackerConditionApplication[];
     pairConditions: { id: number; effect: string; applied: boolean; detail?: unknown }[];
-    attack: {
-        oldUsSpotted: boolean; spottedRoll: number | null; newUsSpotted: boolean;
-        cutRoll: number; bluntRoll: number; levelBeforeMultiplier: { cut: number; blunt: number };
-        multiplier: number; multiplierReason: string;
-        wakeForceAwake: BattleLastAIAttack['forceAwake'];
-        wound: { slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
-            infection: number; pain: number; healed: boolean; conditions: number[] } | null;
-    } | null;
+    attack: BattleAIAttackHit | null;
+    attacks?: BattleAIAttackHit[];
     discharge: BattleLastExchange['discharge'];
     fatigue: { base: number; modifier: number; applied: number; sleepDebtBefore: number; sleepDebtAfter: number };
     postCheck: {
@@ -800,7 +803,9 @@ export class WorldSession {
     private infectionCond = 181;
     private moralityCond = 861;
     readonly tileScavenge = new Map<string, { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] }>();
-    private readonly combatRng: TurnRng = makeTurnRng(() => Math.random());
+    private productionTape: TurnRng | null = null;
+    private productionTapeSource: (() => number) | null = null;
+    private readonly productionViews = new WeakSet<object>();
     lastRewardMs = performance.now(); // DM.StartGame m_fLastReward = getTimer()
     lastTensionMs = performance.now();
     scavTutorialSeen = false; // FlxSave pref bScavTut (persisted in-session only)
@@ -1117,7 +1122,7 @@ export class WorldSession {
             moveId: null, targetId: null, moveLastId: null, targetLastId: null }];
         for (const c of occupants) {
             const stats = computePlayerStats(this.host.data,
-                new Map(c.conditions.map((id) => [id, 1]))).stats;
+                conditionCountMap(c.conditions)).stats;
             aiStats.set(c.id, stats);
             const template = this.host.data.creatures.templates.get(c.templateId);
             const aiEquipment = c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved ? c.equipment : null;
@@ -1835,8 +1840,10 @@ export class WorldSession {
         if (!pair || !inverse) return { ok: false, reason: '玩家与 AI 的双向 CombatPair 不存在' };
         if (pair.usSpotted == null || pair.themSpotted == null)
             return { ok: false, reason: 'CombatPair 视野标志未解析' };
+        const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
+        const effectivePair = effectiveBattle.pairs.find((p) => p.us === 'player' && p.them === ai.id)!;
         const aiContext = {
-            data: this.host.data, battle, actorId: `ai:${c.id}`, creature: c, equipment: c.equipment,
+            data: this.host.data, battle: effectiveBattle, actorId: `ai:${c.id}`, creature: c, equipment: c.equipment,
             factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
             tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
             moves: this.host.data.battleMoves, overrides, rng: rngFn,
@@ -1847,12 +1854,12 @@ export class WorldSession {
         const aiClone: BattleActor = { ...ai, conditions: [...ai.conditions] };
         this.syncBattlePlayerActor(playerClone);
         this.syncBattleActorFromCreature(aiClone, c);
-        const pairClone = { ...pair };
+        const pairClone = { ...effectivePair };
         const availabilityBattle: BattleState = {
-            ...battle,
-            combatants: battle.combatants.map((a) => a.id === playerClone.id ? playerClone :
+            ...effectiveBattle,
+            combatants: effectiveBattle.combatants.map((a) => a.id === playerClone.id ? playerClone :
                 a.id === aiClone.id ? aiClone : a),
-            pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
+            pairs: effectiveBattle.pairs.map((p) => p === effectivePair ? pairClone : p),
         };
         const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
         if (availability.status !== 'available')
@@ -1903,6 +1910,7 @@ export class WorldSession {
             },
             apply: (value, txRng) => {
                 const battle = this.battle!;
+                this.syncBattlePairSight(battle);
                 const player = battle.combatants.find((a) => a.id === 'player')!;
                 const ai = battle.combatants.find((a) => a.id.startsWith('ai:'))!;
                 const c = this.ai.creatures.find((v) => v.id === ai.creatureId)!;
@@ -1915,12 +1923,11 @@ export class WorldSession {
                     throw Error(`AI 选招 ${selection.moveId} 在阶段二十四交换中尚未结算`);
                 const playerOrder = playerMove.order;
                 const aiOrder = selection.moveOrder;
-                const playerMovement = playerKindFor(playerMoveId) === 'battle-movement';
-                const aiMovement = selection.moveId !== '90.33';
                 let orderTie: BattleExchangeResult['orderTie'] = undefined;
                 if (Math.abs(playerOrder - aiOrder) <= 1e-9) {
-                    if (!playerMovement || !aiMovement)
-                        throw Error(`同 order 平手顺序未解决: player=${playerOrder}, ai=${aiOrder}`);
+                    // Battle.HandleCombatResponse sorts vCombatants with sortOn("m_fOrder").
+                    // The player and AI are already sorted by leader in battle.combatants;
+                    // keep that reproducible order for equal fOrder values.
                     const ranks = new Map(battle.combatants.map((actor, index) => [actor.id, index]));
                     const tieOrder = ['player', ai.id].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
                     orderTie = { actors: ['player', ai.id], resolvedBy: 'combatant-order', order: tieOrder };
@@ -1941,7 +1948,7 @@ export class WorldSession {
                 const entries = [
                     { actorId: 'player', moveId: playerMoveId, order: playerOrder, kind: playerKindFor(playerMoveId) },
                     { actorId: ai.id, moveId: selection.moveId, order: aiOrder,
-                        kind: selection.moveId === '90.33' ? 'battle-ai-attack' as const : 'battle-movement' as const },
+                        kind: selection.moveId === '90.33' || selection.moveId === '90.47' ? 'battle-ai-attack' as const : 'battle-movement' as const },
                 ].sort((a, b) => a.order - b.order ||
                     (tieRank ? tieRank.get(a.actorId)! - tieRank.get(b.actorId)! : 0));
                 const actions: BattleExchangeAction[] = [];
@@ -2472,7 +2479,11 @@ export class WorldSession {
             items?: unknown[] } = {}): {
             record: CombatTransactionRecord; response: BattleLastResponse | null; rngCursor: number;
         } {
-        return this.runCombatTransactionCombatResponse(playerMoveId, rolls === undefined ? this.combatRng : rolls, options);
+        const production = rolls === undefined;
+        const result = this.runCombatTransactionCombatResponse(
+            playerMoveId, production ? this.productionView() : rolls, options);
+        if (production && result.record.status === 'committed') this.commitProductionRng();
+        return result;
     }
 
     confirmBattleExchange(playerMoveId: string, rolls?: number[],
@@ -2480,7 +2491,11 @@ export class WorldSession {
             suppressRecord?: boolean } = {}): {
             record: CombatTransactionRecord; result: BattleExchangeResult | null; rngCursor: number;
         } {
-        return this.runCombatTransactionExchange(playerMoveId, rolls === undefined ? this.combatRng : rolls, options);
+        const production = rolls === undefined;
+        const result = this.runCombatTransactionExchange(
+            playerMoveId, production ? this.productionView() : rolls, options);
+        if (production && result.record.status === 'committed') this.commitProductionRng();
+        return result;
     }
 
         runCombatTransactionMove(creatureId: number, moveId: string): {
@@ -2665,6 +2680,7 @@ export class WorldSession {
         if (!us) return null;
         const pair = battle.pairs.find((p) => p.us === actorId && (!targetId || p.them === targetId));
         if (!pair) return null;
+        const sight = this.effectivePairSight(battle, pair);
         const them = battle.combatants.find((a) => a.id === pair.them);
         if (!them) return null;
         const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
@@ -2684,7 +2700,7 @@ export class WorldSession {
         } else if (them.asleep) {
             branch = 'sleep-awake';
             reason = `睡眠目标：觉察判定 > ${them.sleepAwareness} 自动命中，否则进入普通命中`;
-        } else if (pair.usSpotted === false) {
+        } else if (!sight.usSpotted) {
             branch = 'unspotted';
             reason = '目标未发现攻击者：自动命中';
         } else {
@@ -2704,10 +2720,11 @@ export class WorldSession {
         const move = this.host.data.battleMoves.find((m) => m.id === moveId);
         if (!battle || !move) return null;
         const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
-        const pair = battle.pairs.find((p) => p.us === actorId);
+        const effective = this.cloneBattleWithEffectiveSight(battle);
+        const pair = effective.pairs.find((p) => p.us === actorId);
         if (!pair) return null;
         return { pairUs: pair.us, pairThem: pair.them,
-            filter: checkBattleMoveAvailability(battle, pair, move, roll != null ? { roll } : {}) };
+            filter: checkBattleMoveAvailability(effective, pair, move, roll != null ? { roll } : {}) };
     }
 
     runCombatTransactionMoveAudit(actor: 'player' | number, moveId: string, roll?: number): {
@@ -2861,9 +2878,13 @@ export class WorldSession {
         const id = Math.abs(rawId);
         const data = this.host.data;
         const addOne = (cid: number): void => {
-            if (!c.conditions.includes(cid)) {
+            const def = data.conditions.get(cid);
+            if (def?.stackable) {
+                const first = !c.conditions.includes(cid);
                 c.conditions.push(cid);
-                const def = data.conditions.get(cid);
+                if (def.duration > 0 && (def.resetTimer || first)) c.conditionStartMs[cid] = nowMs;
+            } else if (!c.conditions.includes(cid)) {
+                c.conditions.push(cid);
                 if (def && def.duration > 0) c.conditionStartMs[cid] = nowMs;
             }
         };
@@ -3178,12 +3199,14 @@ export class WorldSession {
                 if (usErr) return { ok: false, reason: usErr };
                 const themErr = syncClone(them, themClone);
                 if (themErr) return { ok: false, reason: themErr };
-                const pairClone = { ...pair };
+                const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
+                const effectivePair = effectiveBattle.pairs.find((p) => p.us === pair.us && p.them === pair.them)!;
+                const pairClone = { ...effectivePair };
                 const availabilityBattle: BattleState = {
-                    ...battle,
-                    combatants: battle.combatants.map((a) => a.id === usClone.id ? usClone :
+                    ...effectiveBattle,
+                    combatants: effectiveBattle.combatants.map((a) => a.id === usClone.id ? usClone :
                         a.id === themClone.id ? themClone : a),
-                    pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
+                    pairs: effectiveBattle.pairs.map((p) => p === effectivePair ? pairClone : p),
                 };
                 if (!options.skipAvailabilityCheck) {
                     const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
@@ -3221,6 +3244,7 @@ export class WorldSession {
                 };
                 syncActor(value.actorId);
                 syncActor(value.targetId);
+                this.syncBattlePairSight(battle);
                 const pairRangesBefore = battle.pairs.map((p) => p.range);
                 const rangeBefore = pair.range;
                 const sleepDebtBefore = value.actorId === 'player' ? this.sleepDebt : actorCreature!.sleepDebt;
@@ -3469,6 +3493,7 @@ export class WorldSession {
                 }
                 syncActor(value.actorId);
                 syncActor(value.targetId);
+                if (this.battle) this.syncBattlePairSight(this.battle);
                 const movement: BattleLastMovement = {
                     actorId: value.actorId, targetId: value.targetId, moveId,
                     creatureId: value.creatureId, groups: [...move.groups],
@@ -3507,10 +3532,6 @@ export class WorldSession {
                     if (this.blocked && this.blocked.kind === 'combat') return '撤退退出后战斗阻断未清除';
                     if (this.battleEntry !== null) return '撤退退出后 battleEntry 未清除';
                     if (!this.hasCondition(376)) return '撤退退出后玩家未获得条件 376';
-                    for (const c of this.ai.creatures) {
-                        if (!c.conditions.includes(376)) return `撤退退出后 AI ${c.id} 未获得条件 376`;
-                        if (c.conditions.includes(506)) return `撤退退出后 AI ${c.id} 未移除 506`;
-                    }
                     for (const action of exitInfo.actions) {
                         if (action.actorId === 'player') {
                             for (const cid of action.removedPostCombat)
@@ -3523,6 +3544,8 @@ export class WorldSession {
                         } else {
                             const c = this.ai.creatures.find((v) => `ai:${v.id}` === action.actorId);
                             if (!c) return `撤退退出后 AI ${action.actorId} 不存在`;
+                            if (!c.conditions.includes(376)) return `撤退退出后 AI ${c.id} 未获得条件 376`;
+                            if (c.conditions.includes(506)) return `撤退退出后 AI ${c.id} 未移除 506`;
                             for (const cid of action.removedPostCombat)
                                 if (c.conditions.includes(cid)) return `撤退退出后 AI 仍保留战后移除条件 ${cid}`;
                             if (action.teleportedTo &&
@@ -3736,12 +3759,14 @@ export class WorldSession {
                 if (usErr) return { ok: false, reason: usErr };
                 const themErr = syncClone(them, themClone);
                 if (themErr) return { ok: false, reason: themErr };
-                const pairClone = { ...pair };
+                const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
+                const effectivePair = effectiveBattle.pairs.find((p) => p.us === pair.us && p.them === pair.them)!;
+                const pairClone = { ...effectivePair };
                 const availabilityBattle: BattleState = {
-                    ...battle,
-                    combatants: battle.combatants.map((a) => a.id === usClone.id ? usClone :
+                    ...effectiveBattle,
+                    combatants: effectiveBattle.combatants.map((a) => a.id === usClone.id ? usClone :
                         a.id === themClone.id ? themClone : a),
-                    pairs: battle.pairs.map((p) => p === pair ? pairClone : p),
+                    pairs: effectiveBattle.pairs.map((p) => p === effectivePair ? pairClone : p),
                 };
                 if (!options.skipAvailabilityCheck) {
                     const availability = checkBattleMoveAvailability(availabilityBattle, pairClone, move);
@@ -3772,6 +3797,7 @@ export class WorldSession {
                 };
                 syncActor(value.actorId);
                 syncActor(value.targetId);
+                this.syncBattlePairSight(battle);
                 const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
                 const outcome = evaluateBattleMoveSuccess({
                     move, pair: value.pair, us: value.us, them: value.them, battle, tileLight,
@@ -3920,6 +3946,7 @@ export class WorldSession {
                     if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
                     this.battleEntry = null;
                 }
+                if (this.battle) this.syncBattlePairSight(this.battle);
                 const aiNow = targetCreature ?? actorCreature;
                 const exit: BattleLastExit = {
                     actorId: value.actorId, targetId: value.targetId, moveId,
@@ -3967,7 +3994,10 @@ export class WorldSession {
                     if (this.battleEntry !== null) return '非致死退出后 battleEntry 未清除';
                     if (!this.hasCondition(376)) return '玩家未获得退出战斗条件 376';
                     if (!this.hasCondition(500)) return '玩家缺少退出战斗条件 500';
-                    for (const c of this.ai.creatures) {
+                    for (const actorId of exit.combatantsBefore) {
+                        if (actorId === 'player') continue;
+                        const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
+                        if (!c) return `退出后 AI ${actorId} 不存在`;
                         const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
                         if (fatal.length > 0) return `AI 出现致命状态(${fatal.join(',')})`;
                         if (!(c.vitals.blood > 0)) return 'AI 生命体征归零，死亡结算尚未启用';
@@ -4797,6 +4827,18 @@ export class WorldSession {
             if (typeof state.unplaced !== 'boolean') return `存档库存 UID ${uid} 的 unplaced 字段非法`;
             if (!intArray(state.contents)) return `存档库存 UID ${uid} 的 contents 列表非法`;
             if (!intArray(state.components)) return `存档库存 UID ${uid} 的 components 列表非法`;
+            if (parentUid != null && !items.has(parentUid as number))
+                return `存档库存 UID ${uid} 的 parentUid ${parentUid} 不存在`;
+            if (componentOf != null && !items.has(componentOf as number))
+                return `存档库存 UID ${uid} 的 componentOf ${componentOf} 不存在`;
+            const declaredOwnership = [
+                slotIndex != null ? `slotIndex ${slotIndex}` : null,
+                parentUid != null ? `parentUid ${parentUid}` : null,
+                state.unplaced === true ? 'unplaced' : null,
+                componentOf != null ? `componentOf ${componentOf}` : null,
+            ].filter((v): v is string => v != null);
+            if (declaredOwnership.length > 1)
+                return `存档库存 UID ${uid} 同时声明多种归属: ${declaredOwnership.join(' 与 ')}`;
             if (parentUid != null) {
                 const parent = items.get(parentUid as number);
                 if (!parent) return `存档库存 UID ${uid} 的 parentUid ${parentUid} 不存在`;
@@ -4843,32 +4885,22 @@ export class WorldSession {
                     return `存档库存 UID ${uid} 的组件 ${componentUid} 的 componentOf ${String(component.componentOf)} 不一致`;
             }
         }
-        for (const [uid, state] of items) {
+        const ownerUidOf = (state: Record<string, unknown>): number | null =>
+            state.componentOf != null ? state.componentOf as number :
+                state.parentUid != null ? state.parentUid as number : null;
+        for (const [uid] of items) {
             const seen = new Set<number>();
             let current: number | null = uid;
             while (current != null) {
+                if (seen.has(current))
+                    return `存档库存 UID ${uid} 的父子归属存在循环（含组件归属冲突 UID ${current}）`;
+                seen.add(current);
                 const item = items.get(current);
-                const parent = item?.parentUid;
-                if (parent == null) break;
-                if (!Number.isInteger(parent)) break;
-                if (seen.has(parent as number) || parent === uid)
-                    return `存档库存 UID ${uid} 的父子归属存在循环`;
-                seen.add(parent as number);
-                current = parent as number;
+                if (!item) break;
+                const owner = ownerUidOf(item);
+                if (owner == null || !Number.isInteger(owner)) break;
+                current = owner;
             }
-            const seenComponents = new Set<number>();
-            let comp: number | null = uid;
-            while (comp != null) {
-                const item = items.get(comp);
-                const owner = item?.componentOf;
-                if (owner == null) break;
-                if (!Number.isInteger(owner)) break;
-                if (seenComponents.has(owner as number) || owner === uid)
-                    return `存档库存 UID ${uid} 的组件归属存在循环`;
-                seenComponents.add(owner as number);
-                comp = owner as number;
-            }
-            void state;
         }
         const unplacedRaw = invRaw.unplaced;
         if (!intArray(unplacedRaw)) return '存档库存 unplaced 列表非法';
@@ -4999,12 +5031,28 @@ export class WorldSession {
             if (markerSet.has(idx)) return `存档库存 campMarkers 地块 ${idx} 重复`;
             markerSet.add(idx);
         }
-        for (const [uid, state] of items) {
-            if (state.componentOf != null) continue;
-            if (state.unplaced === true) continue;
-            if (state.parentUid != null || state.slotIndex != null) continue;
-            if (!rootContainerUids.has(uid) && !listedCampUids.has(uid))
-                return `存档库存 UID ${uid} 无合法归属（既不在槽位/容器/营地，也未标记 unplaced）`;
+        for (const [uid] of items) {
+            const seen = new Set<number>();
+            let current: number | null = uid;
+            let terminal: Record<string, unknown> | null = null;
+            let terminalUid: number | null = null;
+            while (current != null) {
+                if (seen.has(current)) return `存档库存 UID ${uid} 的归属链存在循环（冲突 UID ${current}）`;
+                seen.add(current);
+                const item = items.get(current);
+                if (!item) break;
+                const owner = ownerUidOf(item);
+                if (owner == null) { terminal = item; terminalUid = current; break; }
+                current = owner;
+            }
+            const validRoot = terminal != null && terminalUid != null &&
+                (terminal.slotIndex != null || terminal.unplaced === true ||
+                    rootContainerUids.has(terminalUid) || listedCampUids.has(terminalUid));
+            if (!validRoot) {
+                if (terminalUid === uid)
+                    return `存档库存 UID ${uid} 无合法归属（既不在槽位/容器/营地，也未标记 unplaced）`;
+                return `存档库存 UID ${uid} 的归属链终点 UID ${String(terminalUid)} 无合法归属`;
+            }
         }
         const nextUid = invRaw.nextUid;
         if (!Number.isInteger(nextUid) || (nextUid as number) < 0)
@@ -6377,7 +6425,9 @@ export class WorldSession {
                     return { ok: false, reason: `玩家攻击模式校验未通过: ${validation.reason}`,
                         detail: { validation } };
                 }
-                const availability = checkBattleMoveAvailability(battle, pair, move);
+                const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
+                const effectivePair = effectiveBattle.pairs.find((p) => p.us === pair.us && p.them === pair.them)!;
+                const availability = checkBattleMoveAvailability(effectiveBattle, effectivePair, move);
                 if (availability.status !== 'available') {
                     return { ok: false, reason: `行动不可用: ${availability.reason}`,
                         detail: { availability } };
@@ -6631,15 +6681,17 @@ export class WorldSession {
                 if (validation.resolution !== 'known' || !validation.canAttack)
                     return { ok: false, reason: `玩家攻击模式校验未通过: ${validation.reason}`,
                         detail: { validation } };
+                const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
+                const effectivePair = effectiveBattle.pairs.find((p) => p.us === pair.us && p.them === pair.them)!;
                 const availabilityBattle: BattleState = {
-                    ...battle,
-                    combatants: battle.combatants.map((a) => a.id === 'player'
+                    ...effectiveBattle,
+                    combatants: effectiveBattle.combatants.map((a) => a.id === 'player'
                         ? { ...a, modeId: mode.id, modeType: mode.type, modeRange: mode.range,
                             chargesLeft: mode.chargesLeft, modeItemUid: mode.itemUid, equipped: true }
                         : a),
                 };
                 if (!options.skipAvailabilityCheck) {
-                    const availability = checkBattleMoveAvailability(availabilityBattle, pair, move);
+                    const availability = checkBattleMoveAvailability(availabilityBattle, effectivePair, move);
                     if (availability.status !== 'available')
                         return { ok: false, reason: `行动不可用: ${availability.reason}`,
                             detail: { availability } };
@@ -6741,6 +6793,7 @@ export class WorldSession {
                 }
                 us.moveLastId = value.moveId;
                 us.targetLastId = value.targetId;
+                this.syncBattlePairSight(battle);
                 if (!them.asleep) getPairSpotted();
                 const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
                 const outcome = evaluateBattleMoveSuccess({
@@ -6908,6 +6961,7 @@ export class WorldSession {
                     }
                 }
                 syncTargetActor();
+                this.syncBattlePairSight(battle);
                 const check: BattleLastCheck = {
                     actorId: value.actorId, targetId: value.targetId, moveId: value.moveId,
                     success: outcome.success, branch: outcome.branch,
@@ -6931,6 +6985,7 @@ export class WorldSession {
                     woundsVersion: isAIWoundState(c.wounds) ? 1 : null,
                     fatalConditions: c.conditions.filter((id) => data.conditions.get(id)?.fatal),
                 };
+                this.syncBattlePairSight(battle);
                 value.check = check;
                 value.exchange = exchange;
                 this.battleLastCheck = check;
@@ -7102,7 +7157,8 @@ export class WorldSession {
                 if (modeDef.type !== 0 && modeDef.type !== 1)
                     return { ok: false, reason: 'AI 攻击模式类型不是近战/远程' };
                 const expectedMove = modeDef.type === 0 ? '90.33' : '90.41';
-                if (moveId !== expectedMove)
+                const flurry = modeDef.type === 0 && moveId === '90.47';
+                if (moveId !== expectedMove && !flurry)
                     return { ok: false, reason: `AI 基础模式 ${modeDef.id} 仅结算标准攻击 ${expectedMove}` };
                 if (!move.groups.includes('offense'))
                     return { ok: false, reason: '阶段十仅结算 AI 攻击行动（bOffense）' };
@@ -7110,7 +7166,7 @@ export class WorldSession {
                     ...move.consequences.vPairConditions, ...move.consequences.vUsFailConditions,
                     ...move.consequences.vThemFailConditions, ...move.consequences.vPairFailConditions];
                 for (const vec of allVectors) {
-                    if (vec[1] !== 0)
+                    if (vec[1] !== 0 && !(flurry && vec[0] === 140 && vec[1] === 1))
                         return { ok: false, reason: `行动条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
                     if (!data.conditions.has(Math.abs(vec[0])))
                         return { ok: false, reason: `行动引用的条件 ${Math.abs(vec[0])} 未定义` };
@@ -7155,13 +7211,15 @@ export class WorldSession {
                 usClone.modeItemUid = null;
                 const themClone: BattleActor = { ...them, conditions: [...them.conditions] };
                 this.syncBattlePlayerActor(themClone);
+                const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
+                const effectivePair = effectiveBattle.pairs.find((p) => p.us === pair.us && p.them === pair.them)!;
                 const availabilityBattle: BattleState = {
-                    ...battle,
-                    combatants: battle.combatants.map((a) => a.id === usClone.id ? usClone :
+                    ...effectiveBattle,
+                    combatants: effectiveBattle.combatants.map((a) => a.id === usClone.id ? usClone :
                         a.id === themClone.id ? themClone : a),
                 };
                 if (!options.skipAvailabilityCheck) {
-                    const availability = checkBattleMoveAvailability(availabilityBattle, pair, move);
+                    const availability = checkBattleMoveAvailability(availabilityBattle, effectivePair, move);
                     if (availability.status !== 'available')
                         return { ok: false, reason: `AI 行动不可用: ${availability.reason}`,
                             detail: { availability } };
@@ -7257,6 +7315,7 @@ export class WorldSession {
                 }
                 us.moveLastId = value.moveId;
                 us.targetLastId = value.targetId;
+                this.syncBattlePairSight(battle);
                 if (!them.asleep) getPairSpotted();
                 const tileLight = this.currentHex.type.lightLevels[this.timeOfDay] ?? 0;
                 const outcome = evaluateBattleMoveSuccess({
@@ -7289,8 +7348,8 @@ export class WorldSession {
                     degradeCalls: 0, degradeRecords: [], extraDegrade: false,
                     chargesRemoved: [], chargeProfiles: [],
                 });
+                const attacks: BattleAIAttackHit[] = [];
                 const attackSetter = () => {
-                    if (exchange.attack) throw Error('重复 Attack 条件未结算');
                     const oldUsSpotted = getPairSpotted();
                     let spottedRoll: number | null = null;
                     let newUsSpotted: boolean;
@@ -7345,22 +7404,55 @@ export class WorldSession {
                         syncAiActor();
                         syncPlayerActor();
                     }
-                    exchange.attack = {
+                    const hit: BattleAIAttackHit = {
                         oldUsSpotted, spottedRoll, newUsSpotted, cutRoll, bluntRoll,
                         levelBeforeMultiplier: level, multiplier, multiplierReason: reason,
                         wakeForceAwake, wound,
                     };
+                    attacks.push(hit);
+                    exchange.attack = exchange.attack ?? hit;
+                    if (attacks.length > 1) exchange.attacks = attacks;
                     exchange.discharge = noopDischarge();
                 };
                 for (const vec of consequence.pair) {
                     const id = vec[0];
                     const mech = pairConditionMechanic(data, id);
                     if (mech === 'attack') {
-                        attackSetter();
-                        exchange.pairConditions.push({ id, effect: 'attack', applied: true });
+                        let hit = true;
+                        let chance: number | null = null;
+                        let roll: number | null = null;
+                        if (vec[1] === 1) {
+                            const spotted = getPairSpotted();
+                            if (them.asleep) {
+                                const awareness = draw();
+                                if (awareness > them.sleepAwareness) hit = true;
+                                else if (!spotted) hit = true;
+                                else {
+                                    roll = draw();
+                                    chance = attackHitChance({ defense: them.defense,
+                                        light: tileLight + them.light - us.minLight, type: 0,
+                                        range: pair.range, modeRange: modeDef.range,
+                                        precip: this.weather?.bPrecip ?? false, cover: them.cover,
+                                        modifier: vec[2] });
+                                    hit = roll <= chance;
+                                }
+                            } else if (!spotted) {
+                                hit = true;
+                            } else {
+                                roll = draw();
+                                chance = attackHitChance({ defense: them.defense,
+                                    light: tileLight + them.light - us.minLight, type: 0,
+                                    range: pair.range, modeRange: modeDef.range,
+                                    precip: this.weather?.bPrecip ?? false, cover: them.cover,
+                                    modifier: vec[2] });
+                                hit = roll <= chance;
+                            }
+                        }
+                        if (hit) attackSetter();
+                        exchange.pairConditions.push({ id, effect: 'attack', applied: hit,
+                            ...(vec[1] === 1 ? { detail: { chance, roll, hit } } : {}) });
                     } else if (mech === 'discharge') {
-                        if (exchange.discharge) throw Error('重复 Discharge 条件未结算');
-                        exchange.discharge = noopDischarge();
+                        exchange.discharge = exchange.discharge ?? noopDischarge();
                         exchange.pairConditions.push({ id, effect: 'discharge', applied: true });
                     } else if (mech === 'scatter-missile') {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
@@ -7415,6 +7507,7 @@ export class WorldSession {
                     fatalConditions: [...this.host.conditions].filter(([, n]) => n > 0)
                         .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal),
                 };
+                this.syncBattlePairSight(battle);
                 value.exchange = exchange;
                 this.battleLastAIAttack = exchange;
                 this.syncActorCover(us);
@@ -7450,7 +7543,7 @@ export class WorldSession {
                 if (c.sleepDebt !== fx.sleepDebtBefore + fx.applied)
                     return 'AI 疲劳睡眠债不一致';
                 const woundsNow = JSON.stringify(this.host.wounds.snapshot());
-                if (value.exchange.attack?.wound) {
+                if (value.exchange.attack?.wound || value.exchange.attacks?.some((a) => a.wound)) {
                     if (woundsNow === playerWoundsBefore) return 'AI 命中未产生玩家伤口';
                 } else if (woundsNow !== playerWoundsBefore) {
                     return 'AI 未命中却修改了玩家伤口';
@@ -7534,7 +7627,7 @@ export class WorldSession {
 
     private syncBattleActorFromCreature(actor: BattleActor, c: MapCreature): void {
         const stats = computePlayerStats(this.host.data,
-            new Map(c.conditions.map((id) => [id, 1]))).stats;
+            conditionCountMap(c.conditions)).stats;
         const template = this.host.data.creatures.templates.get(c.templateId);
         actor.conditions = [...c.conditions];
         actor.asleep = c.asleep;
@@ -7565,6 +7658,85 @@ export class WorldSession {
         actor.movesPerTurn = (template?.movesPerTurn ?? c.movesLeft) + stats.fMovesPerTurnModifier;
     }
 
+    // AS3 CombatPair.UsSpotted/ThemSpotted getters re-check CanSeeCreature
+    // whenever the cached flag is still false; once true it stays until an
+    // explicit ResetUsSpotted (condition 470). Keep previews read-only and
+    // write the recomputed flags only inside rollback-covered settlement.
+    private actorCanSeeActor(observerId: string, targetId: string, ignoreJustMoved = false): boolean {
+        if (observerId === targetId) return true;
+        const data = this.host.data;
+        const tile = this.currentHex;
+        const obsCreature = this.ai.creatures.find((c) => `ai:${c.id}` === observerId);
+        const tgtCreature = this.ai.creatures.find((c) => `ai:${c.id}` === targetId);
+        const targetTile = tgtCreature ? this.grid.getTile(tgtCreature.col, tgtCreature.row) : tile;
+        const transient = new Set([98, 737, 738, 739]);
+        const playerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+        const playerStats = ignoreJustMoved && playerConds.some((id) => transient.has(id))
+            ? computePlayerStats(data, conditionCountMap(playerConds.filter((id) => !transient.has(id)))).stats
+            : this.stats.stats;
+        const observer = observerId === 'player'
+            ? { asleep: this.asleep,
+                detection: playerStats.m_fBaseDetectionLevel + this.detectionLevel,
+                minLight: playerStats.fMinLightLevel }
+            : obsCreature ? (() => {
+                const conds = ignoreJustMoved ? obsCreature.conditions.filter((id) => !transient.has(id)) : obsCreature.conditions;
+                const st = computePlayerStats(data, conditionCountMap(conds)).stats;
+                return { asleep: obsCreature.asleep,
+                    detection: st.m_fBaseDetectionLevel + obsCreature.detectionLevel,
+                    minLight: st.fMinLightLevel };
+            })() : null;
+        const target = targetId === 'player'
+            ? { visibility: playerStats.m_fVisibility, light: playerStats.m_fLightLevel, tile }
+            : tgtCreature ? (() => {
+                const conds = ignoreJustMoved ? tgtCreature.conditions.filter((id) => !transient.has(id)) : tgtCreature.conditions;
+                const st = computePlayerStats(data, conditionCountMap(conds)).stats;
+                return { visibility: st.m_fVisibility, light: st.m_fLightLevel, tile: targetTile };
+            })() : null;
+        if (!observer || !target) return false;
+        return canDetect(observer, target, this.timeOfDay);
+    }
+
+    private effectivePairSight(battle: BattleState, pair: BattleState['pairs'][number], ignoreJustMoved = false): {
+        usSpotted: boolean; themSpotted: boolean;
+    } {
+        const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === pair.us);
+        const usKnown = pair.usSpotted === true || inverse?.themSpotted === true;
+        const themKnown = pair.themSpotted === true || inverse?.usSpotted === true;
+        return {
+            usSpotted: usKnown ? true : this.actorCanSeeActor(pair.them, pair.us, ignoreJustMoved),
+            themSpotted: themKnown ? true : this.actorCanSeeActor(pair.us, pair.them, ignoreJustMoved),
+        };
+    }
+
+    private cloneBattleWithEffectiveSight(battle: BattleState): BattleState {
+        const pairs = battle.pairs.map((pair) => ({ ...pair, ...this.effectivePairSight(battle, pair) }));
+        return { ...battle, pairs };
+    }
+
+    private syncBattlePairSight(battle: BattleState): void {
+        for (const pair of battle.pairs) {
+            const sight = this.effectivePairSight(battle, pair, true);
+            pair.usSpotted = sight.usSpotted;
+            pair.themSpotted = sight.themSpotted;
+            const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === pair.us);
+            if (inverse) {
+                inverse.usSpotted = sight.themSpotted;
+                inverse.themSpotted = sight.usSpotted;
+            }
+        }
+    }
+
+    resetUsSpottedForActor(actorId: string): void {
+        const battle = this.battle;
+        if (!battle) return;
+        for (const pair of battle.pairs.filter((p) => p.us === actorId)) {
+            const seen = this.actorCanSeeActor(pair.them, pair.us);
+            pair.usSpotted = seen;
+            const inverse = battle.pairs.find((p) => p.us === pair.them && p.them === pair.us);
+            if (inverse) inverse.themSpotted = seen;
+        }
+    }
+
     private updateAICombatConditions(c: MapCreature, nowMs: number, rng: () => number): {
         removed: number[]; added: number[]; draws: number;
     } {
@@ -7579,10 +7751,14 @@ export class WorldSession {
             const start = c.conditionStartMs[id];
             if (!Number.isFinite(start)) throw Error(`AI 定时条件 ${id} 缺少起始时间`);
             if (nowMs - start < def.duration * 3600000) continue;
-            if (def.stackable) throw Error(`AI 可叠加定时条件 ${id} 未结算`);
             if (def.effects.length > 0) throw Error(`AI 定时条件 ${id} 的效果移除未结算`);
-            const at = c.conditions.indexOf(id);
-            if (at >= 0) c.conditions.splice(at, 1);
+            if (def.idNext.some((next) => next !== 0)) throw Error(`AI 定时条件 ${id} 的后续条件未结算`);
+            if (def.stackable) {
+                while (c.conditions.includes(id)) c.conditions.splice(c.conditions.indexOf(id), 1);
+            } else {
+                const at = c.conditions.indexOf(id);
+                if (at >= 0) c.conditions.splice(at, 1);
+            }
             delete c.conditionStartMs[id];
             removed.push(id);
             for (let i = 0; i < def.idNext.length; i++) {
@@ -7638,7 +7814,7 @@ export class WorldSession {
         const immuneBefore = c.vitals.immune;
         const wounds = ctx.endTurn(hours, rng, nowMs);
         const stats = computePlayerStats(this.host.data,
-            new Map(c.conditions.map((id) => [id, 1]))).stats;
+            conditionCountMap(c.conditions)).stats;
         if (stats.fFoodConsumptionRate > 0) c.foodDebt += hours * stats.fFoodConsumptionRate;
         if (stats.fWaterConsumptionRate > 0) c.waterDebt += hours * stats.fWaterConsumptionRate;
         if (c.sleepDebt <= 0) c.sleepDebt = 0;
@@ -7750,8 +7926,6 @@ export class WorldSession {
                     if (!def || def.duration <= 0) continue;
                     if (!Number.isFinite(c.conditionStartMs[id]))
                         return { ok: false, reason: `AI 定时条件 ${id} 缺少起始时间` };
-                    if (def.stackable)
-                        return { ok: false, reason: `AI 可叠加定时条件 ${id} 尚未结算` };
                     if (def.effects.length > 0)
                         return { ok: false, reason: `AI 定时条件 ${id} 的效果移除尚未结算` };
                     for (const next of def.idNext) {
@@ -7802,6 +7976,7 @@ export class WorldSession {
                     }
                     const aiActor = battle && c ? battle.combatants.find((a) => a.id === `ai:${c.id}`) : null;
                     if (aiActor && c) this.syncBattleActorFromCreature(aiActor, c);
+                    if (battle) this.syncBattlePairSight(battle);
                     const aiDeadNow = !!c && (c.conditions.some((id) => this.host.data.conditions.get(id)?.fatal) ||
                         !(c.vitals.blood > 0));
                     if (aiDeadNow) {
@@ -7902,11 +8077,13 @@ export class WorldSession {
 
     battleOptions(creatureId: number): MoveFilter[] {
         const battle = this.battle;
-        const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
-        if (!battle || !pair) return [];
+        if (!battle) return [];
+        const effective = this.cloneBattleWithEffectiveSight(battle);
+        const pair = effective.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
+        if (!pair) return [];
         // Never consume the live random stream on a UI refresh; only fChance=1
         // moves can be labeled available. Random-availability moves stay unknown.
-        return previewBattleMoves(battle, pair, this.host.data.battleMoves);
+        return previewBattleMoves(effective, pair, this.host.data.battleMoves);
     }
 
     tryBattleMove(creatureId: number, moveId: string): { ok: false; reason: string } {
@@ -7948,14 +8125,14 @@ export class WorldSession {
 
     private aiSeesPlayer(c: MapCreature): boolean {
         const stats = computePlayerStats(this.host.data,
-            new Map(c.conditions.map((id) => [id, 1]))).stats;
+            conditionCountMap(c.conditions)).stats;
         return canDetect({ asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel,
             minLight: stats.fMinLightLevel }, { tile: this.currentHex,
             visibility: this.stats.stats.m_fVisibility, light: this.stats.stats.m_fLightLevel }, this.timeOfDay);
     }
 
     private playerCanSeeCreatureAt(conditions: number[], tile: HexTile): boolean {
-        const stats = computePlayerStats(this.host.data, new Map(conditions.map((id) => [id, 1]))).stats;
+        const stats = computePlayerStats(this.host.data, conditionCountMap(conditions)).stats;
         return canDetect({ asleep: this.asleep, detection: this.stats.stats.m_fBaseDetectionLevel + this.detectionLevel,
             minLight: this.stats.stats.fMinLightLevel },
             { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile }, this.timeOfDay);
@@ -8024,6 +8201,7 @@ export class WorldSession {
     encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true,
         rng: () => number = Math.random): EncounterCheckOutcome {
         if (!hex) return { contactFailure: false };
+        const triggerRng = this.isProductionRoll(rng) ? rng : Math.random;
         if (!this.battle && this.host.alive !== false && hex === this.currentHex) {
             const occupants = this.ai.at(hex);
             const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
@@ -8109,7 +8287,7 @@ export class WorldSession {
             }
             if (trigger.locBased) locOk = hexDistance({ x: hex.col, y: hex.row }, trigger.area) <= trigger.area.radius;
             if (!(hexOk && locOk && dateOk)) continue;
-            if (!(Math.random() < trigger.chance)) continue;
+            if (!(triggerRng() < trigger.chance)) continue;
             const target = this.host.data.encounters.get(trigger.encounterId);
             if (!target || !this.conditionsSatisfied(target)) continue;
             if (trigger.encounterId !== 1) triggered.push(trigger.encounterId);
@@ -8154,13 +8332,13 @@ export class WorldSession {
         }
         if (triggered.length === 0 && performance.now() - this.lastTensionMs > 60_000 && !this.blocked) {
             // DM.EncounterCheck checks real elapsed tension time only after no encounter.
-            this.createTensionNow();
+            this.createTensionNow(triggerRng);
         }
         return { contactFailure: false };
     }
 
     // PlayState.UpdateVisibility
-    updateVisibility(hex: HexTile | null): void {
+    updateVisibility(hex: HexTile | null, roll: () => number = Math.random): void {
         if (!hex || this.inVisibility) return;
         this.inVisibility = true;
         try {
@@ -8193,7 +8371,7 @@ export class WorldSession {
                 this.emit(this.playerName + ' 你又能看到了.', COLORS.good);
             }
             for (const tile of visible) {
-                if (tile) this.updateScavengeTile(tile, true);
+                if (tile) this.updateScavengeTile(tile, true, roll);
             }
             const seen = new Set<HexTile>();
             for (const tile of visible) {
@@ -8209,14 +8387,15 @@ export class WorldSession {
     }
 
     // PlayState.AlignPlayerToHex (map/AP relevant subset)
-    private alignPlayerToHex(target: HexTile): void {
+    private alignPlayerToHex(target: HexTile, roll: () => number = Math.random): void {
         target.visited = true;
         this.currentHex = target;
         this.host.hex = { x: target.col, y: target.row };
+        const shared = this.isProductionRoll(roll) ? roll : Math.random;
         // AS3 AlignPlayerToHex line 2138: UpdateCampItems before UpdateVisibility (line 2146).
-        this.host.updateCampItems?.();
-        this.updateVisibility(target);
-        this.host.onMoveTimeDegrade?.();
+        this.host.updateCampItems?.(shared);
+        this.updateVisibility(target, shared);
+        this.host.onMoveTimeDegrade?.(shared);
         this.host.onHexMovedCraftClear?.();
         // AlignPlayerToHex -> UpdateVisibility already updates scavenge/ground loot above.
         if (target.code === 20 && !this.hasCondition(366)) {
@@ -8277,6 +8456,7 @@ export class WorldSession {
             return this.lastMove;
         }
         const cost = target.type.terrainCost;
+        const ownsProduction = rng === Math.random;
         const moveRng = this.turnRng(rng);
         const rngSnap = moveRng.snapshot();
         const worldBefore = this.captureCombatWorldSnapshot();
@@ -8285,7 +8465,7 @@ export class WorldSession {
         const unsupportedBefore = this.unsupported.length;
         // AlignCreatureToHex deposits scent before MovePlayer subtracts terrain cost.
         const scentBeforeMove = this.movesLeft;
-        this.alignPlayerToHex(target);
+        this.alignPlayerToHex(target, moveRng);
         this.movesLeft -= cost * this.stats.stats.m_fMoveCost;
         this.sleepDebt += cost * this.stats.stats.m_fFatigueModifier;
         this.ai.leaveScent(target, 'player', this.stats.stats.m_fScent, scentBeforeMove, this.totalMovesPerTurn);
@@ -8312,6 +8492,7 @@ export class WorldSession {
             this.lastMove = { ...base, result: 'rejected', reason: 'unsupported-contact', message };
             return this.lastMove;
         }
+        if (ownsProduction) this.commitProductionRng();
         this.lastMove = { ...base, result: 'moved', to: { x: target.col, y: target.row }, cost };
         return this.lastMove;
     }
@@ -8641,6 +8822,7 @@ export class WorldSession {
     // preflighting AI before a sleeping/resting player's time advances.
     stepAutoTurnOnce(rng: () => number = Math.random, prepared?: ReturnType<CreatureWorld['planTurn']>): { advanced: boolean; stillActive: boolean; reason?: string } {
         if (this.blocked) return { advanced: false, stillActive: false, reason: 'blocked' };
+        const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = prepared ?? this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
@@ -8668,6 +8850,7 @@ export class WorldSession {
                     if (plan.steps.length) this.mapVersion++;
                     this.setResting(false);
                     this.floatyText = '停止休息: 附近有生物.';
+                    if (ownsProduction) this.commitProductionRng();
                     return { advanced: false, stillActive: false, reason: 'rest-stopped' };
                 }
             }
@@ -8703,21 +8886,27 @@ export class WorldSession {
         };
         if (this.asleep || this.resting) {
             this.playerEndTurn(0, this.weather, turnRng);
-            if (this.host.alive === false) return { advanced: false, stillActive: false, reason: 'dead' };
+            if (this.host.alive === false) {
+                if (ownsProduction) this.commitProductionRng();
+                return { advanced: false, stillActive: false, reason: 'dead' };
+            }
             const outcome = this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
             if (outcome.contactFailure) return rollbackContact(outcome);
             this.autoTurnsAdvanced += 1;
+            if (ownsProduction) this.commitProductionRng();
             if (this.blocked) return { advanced: true, stillActive: false, reason: 'blocked' };
             if ((this.host.alive as unknown) === false) return { advanced: true, stillActive: false, reason: 'dead' };
             return { advanced: true, stillActive: this.asleep || this.resting };
         }
         const outcome = this.encounterCheck(this.currentHex, true, true, turnRng);
         if (outcome.contactFailure) return rollbackContact(outcome);
+        if (ownsProduction) this.commitProductionRng();
         return { advanced: false, stillActive: false, reason: this.blocked ? 'blocked' : 'natural-stop' };
     }
 
     runAutoTurnLoop(rng: () => number = Math.random, maxSteps = 720): { ok: boolean; hoursAdvanced: number; stopReason: string; asleep: boolean; resting: boolean } {
         if (this.blocked) return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
+        const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const firstPlan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
@@ -8747,6 +8936,7 @@ export class WorldSession {
         if (reason === 'step-cap') {
             this.noteOnce('睡眠/休息自动循环达到安全步数上限(720小时)，已暂停自动推进；可手动唤醒或停止休息。');
         }
+        if (ownsProduction) this.commitProductionRng();
         return { ok: reason !== 'dead' && reason !== 'blocked', hoursAdvanced: this.autoTurnsAdvanced, stopReason: reason, asleep: this.asleep, resting: this.resting };
     }
 
@@ -8764,6 +8954,7 @@ export class WorldSession {
             // Original first click on map HUD opens Camp panel and returns without sleeping.
             return { ok: true, openedCamp: true };
         }
+        const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         if (!this.asleep) {
             const snap = turnRng.snapshot();
@@ -8778,10 +8969,12 @@ export class WorldSession {
         this.setAsleep(!this.asleep, turnRng);
         if (this.asleep) {
             const r = this.runAutoTurnLoop(turnRng);
+            if (ownsProduction) this.commitProductionRng();
             return { ...r, openedCamp: false, reason: r.stopReason };
         }
         // PlayerSleep else branch: UpdatePlayer() -> EndTurn(0, weather).
         this.playerEndTurn(0, this.weather, turnRng);
+        if (ownsProduction) this.commitProductionRng();
         return { ok: true, openedCamp: false, reason: 'woke', hoursAdvanced: 0, asleep: false };
     }
 
@@ -8798,6 +8991,7 @@ export class WorldSession {
         if (!this.resting && !campPanelOpen) {
             return { ok: true, openedCamp: true };
         }
+        const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         if (!this.resting) {
             const snap = turnRng.snapshot();
@@ -8812,16 +9006,21 @@ export class WorldSession {
         this.setResting(!this.resting);
         if (this.resting) {
             const r = this.runAutoTurnLoop(turnRng);
+            if (ownsProduction) this.commitProductionRng();
             return { ok: r.ok, openedCamp: false, reason: r.stopReason, hoursAdvanced: r.hoursAdvanced, resting: r.resting, stopReason: r.stopReason };
         }
         this.playerEndTurn(0, this.weather, turnRng);
+        if (ownsProduction) this.commitProductionRng();
         return { ok: true, openedCamp: false, reason: 'stopped-rest', hoursAdvanced: 0, resting: false };
     }
 
     // Manual wake button path (btnWake -> PlayerSleep when already Asleep).
     tryManualWake(rng: () => number = Math.random): boolean {
-        this.setAsleep(false, rng);
-        this.playerEndTurn(0, this.weather, rng);
+        const ownsProduction = rng === Math.random;
+        const wakeRng = this.turnRng(rng);
+        this.setAsleep(false, wakeRng);
+        this.playerEndTurn(0, this.weather, wakeRng);
+        if (ownsProduction) this.commitProductionRng();
         return this.asleep;
     }
 
@@ -8991,7 +9190,7 @@ export class WorldSession {
         }
         if (tod !== this.sheetIndex) {
             this.sheetIndex = tod;
-            this.updateVisibility(this.currentHex);
+            this.updateVisibility(this.currentHex, this.isProductionRoll(rng) ? rng : Math.random);
         }
     }
 
@@ -9006,8 +9205,28 @@ export class WorldSession {
     }
 
     // PlayState.EndPlayerTurn(hours) followed by DMRUNNING/EndDMTurn settlement.
+    private productionView(): TurnRng {
+        if (!this.productionTape || this.productionTapeSource !== Math.random) {
+            this.productionTape = makeTurnRng(() => Math.random());
+            this.productionTapeSource = Math.random;
+        }
+        const view = makeRngView(this.productionTape);
+        this.productionViews.add(view);
+        return view;
+    }
+
+    private isProductionRoll(roll: () => number): boolean {
+        return roll === Math.random || this.productionViews.has(roll as object);
+    }
+
+    private commitProductionRng(): void {
+        this.productionTape?.commit?.();
+    }
+
     private turnRng(source: () => number): TurnRng {
-        return typeof (source as TurnRng).rewind === 'function' ? source as TurnRng : makeTurnRng(source);
+        if (typeof (source as TurnRng).rewind === 'function') return source as TurnRng;
+        if (source === Math.random) return this.productionView();
+        return makeTurnRng(source);
     }
 
     endTurn(rng: () => number = Math.random): void {
@@ -9021,6 +9240,7 @@ export class WorldSession {
             this.setResting(false);
             return;
         }
+        const ownsProduction = rng === Math.random;
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
@@ -9053,6 +9273,8 @@ export class WorldSession {
             if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
             const message = `未实现: ${contactFailure.reason ?? '不支持的接触'}，本次回合已完整回滚。`;
             this.emit(message, COLORS.bad);
+        } else if (ownsProduction) {
+            this.commitProductionRng();
         }
     }
 
