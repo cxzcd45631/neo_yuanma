@@ -118,7 +118,7 @@ test('source at exact origin follows AS3 NaN fallback; faction relation remains 
     } finally { await context.close(); }
 });
 
-test('Map passability, player contact and combat block are preflighted before AP/date/items/sleep changes', async () => {
+test('Default AI discovery advances one hour and creates a real battle instead of preflighting a block', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         let w = await openWorld(page);
@@ -128,15 +128,26 @@ test('Map passability, player contact and combat block are preflighted before AP
         assert.ok(c);
         w = (await state(page)).world;
         assert.equal(w.creatures.length, 1);
-        const before = { date: w.date, ap: w.player.ap.left, items: w.inventory, creature: w.creatures[0], asleep: w.player.asleep };
+        const before = { date: w.date, ap: w.player.ap.left, turns: w.turns,
+            creature: w.creatures[0], asleep: w.player.asleep };
         const res = await page.evaluate((p) => { const w = window.__neoPort; return w.debugCreatureStep([0.5]); }, adjacent);
         assert.equal(res.blocked.kind, 'combat');
         w = (await state(page)).world;
-        assert.deepEqual(w.date, before.date);
-        assert.equal(w.player.ap.left, before.ap);
-        assert.deepEqual(w.inventory, before.items);
+        const hoursBefore = before.date.year * 372 * 24 + before.date.month * 31 * 24 + before.date.day * 24 + before.date.hour;
+        const hoursAfter = w.date.year * 372 * 24 + w.date.month * 31 * 24 + w.date.day * 24 + w.date.hour;
+        assert.equal(hoursAfter - hoursBefore, 1, 'real turn advances exactly one hour');
+        assert.equal(w.turns, before.turns + 1, 'turn counter increments once');
+        assert.equal(w.player.ap.left, w.player.ap.movesPerTurn + w.player.ap.modifier,
+            'AP settles once for the new turn');
         assert.equal(w.player.asleep, before.asleep);
-        assert.deepEqual(w.creatures[0], before.creature);
+        assert.equal(w.state.gameOver, null);
+        assert.ok(w.battle, 'default discovery creates a real battle');
+        assert.equal(w.blocked.kind, 'combat');
+        const ai = w.creatures[0];
+        assert.deepEqual([ai.col, ai.row], [w.player.hex.x, w.player.hex.y]);
+        assert.deepEqual(ai.conditions, before.creature.conditions, 'AI base conditions are preserved');
+        assert.ok(ai.equipment);
+        assert.equal(ai.equipmentUnresolved, false);
         const sleep = await page.evaluate(() => window.__neoPort.debugPlayerSleep(true));
         assert.equal(sleep.reason, 'blocked');
         assert.deepEqual(pageErrors, []);
@@ -1303,7 +1314,7 @@ test('Dynamic forbidden rings, shop tiles and consumed location triggers follow 
     } finally { await context.close(); }
 });
 
-test('Blocked AI contact preflight preserves random sequence and all world state', async () => {
+test('Default AI discovery consumes movement draws once and settles battle/equipment in the same turn', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         let w = await openWorld(page);
@@ -1316,15 +1327,23 @@ test('Blocked AI contact preflight preserves random sequence and all world state
         const before = structuredClone(w);
         const step = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.91, 0.77, 0.63, 0.42]));
         assert.equal(step.blocked.kind, 'combat');
-        assert.equal(step.rngCursor, 0, 'no draw committed on blocked preflight');
+        assert.ok(step.rngCursor > 0, 'real turn commits its movement/equipment draws');
         const after = (await state(page)).world;
-        assert.deepEqual(after.date, before.date);
-        assert.equal(after.turns, before.turns);
-        assert.equal(after.player.ap.left, before.player.ap.left);
-        assert.deepEqual(after.inventory, before.inventory);
-        assert.deepEqual(after.creatures, before.creatures);
-        assert.deepEqual(after.conditions, before.conditions);
-        assert.deepEqual(after.player.sleepDebt, before.player.sleepDebt);
+        const hoursBefore = before.date.year * 372 * 24 + before.date.month * 31 * 24 + before.date.day * 24 + before.date.hour;
+        const hoursAfter = after.date.year * 372 * 24 + after.date.month * 31 * 24 + after.date.day * 24 + after.date.hour;
+        assert.equal(hoursAfter - hoursBefore, 1);
+        assert.equal(after.turns, before.turns + 1);
+        assert.equal(after.player.ap.left, after.player.ap.movesPerTurn + after.player.ap.modifier);
+        assert.ok(after.battle);
+        assert.equal(after.blocked.kind, 'combat');
+        const ai = after.creatures.find((v) => v.id === c.id);
+        assert.deepEqual([ai.col, ai.row], [after.player.hex.x, after.player.hex.y]);
+        assert.ok(ai.equipment);
+        assert.equal(ai.equipmentUnresolved, false);
+        assert.equal(ai.startingTreasureUnresolved, false);
+        assert.deepEqual(ai.conditions, before.creatures.find((v) => v.id === c.id).conditions);
+        assert.deepEqual(after.conditions, before.conditions, 'player conditions unchanged by discovery');
+        assert.equal(after.player.sleepDebt, before.player.sleepDebt + 1, 'one hour fatigue settled once');
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

@@ -507,10 +507,11 @@ export class CreatureWorld {
         return tile ? this.visibility(c, tile, timeOfDay) : [];
     }
 
-    private stepToward(from: HexTile, target: HexTile, passable: HexTile[]): HexTile {
+    private stepToward(from: HexTile, target: HexTile, passable: HexTile[], flee = false): HexTile {
         // AICreature.ApproachHex uses the ordered ring (N,NE,SE,S,SW,NW), not A*.
-        const dx = target.x - from.x;
-        const dy = target.y - from.y;
+        let dx = target.x - from.x;
+        let dy = target.y - from.y;
+        if (flee) { dx = -dx; dy = -dy; }
         const ring = getHexRing(this.grid, point(from), 1);
         const valid = (n: number) => ring[n - 1] && passable.includes(ring[n - 1]!);
         let n = 0;
@@ -536,6 +537,22 @@ export class CreatureWorld {
         return getVisibleHexes(this.grid, point(at), Math.max(light * s.nVisionRange, 0) + at.type.vizIncrease, s.fMinLightLevel, timeOfDay);
     }
 
+    private fieldTotal(conditions: Map<number, number>, field: string): number {
+        let total = 0;
+        for (const [id, count] of conditions) {
+            if (count <= 0) continue;
+            const def = this.game.conditions.get(id);
+            if (!def) continue;
+            const times = def.stackable ? count : 1;
+            for (let i = 0; i < def.fieldNames.length; i++) {
+                if (def.fieldNames[i] !== field) continue;
+                const mod = Number(def.modifiers[i] ?? 0);
+                if (Number.isFinite(mod)) total += mod * times;
+            }
+        }
+        return total;
+    }
+
     private ownerName(owner: string | null | undefined, playerName: string): string {
         if (!owner) return '';
         if (owner === 'player') return playerName;
@@ -548,7 +565,8 @@ export class CreatureWorld {
     // A non-mutating preflight: any possible interaction needing Battle/Encounter stops
     // the WHOLE turn before AP, scent, date, player sleep or inventories change.
     planTurn(player: HexTile, playerConditions: Map<number, number>, timeOfDay: number, playerAsleep: boolean,
-        rng: () => number = Math.random, hasGround?: (tile: HexTile) => boolean, hour = 6, playerName = ''): AIPlan {
+        rng: () => number = Math.random, hasGround?: (tile: HexTile) => boolean, hour = 6, playerName = '',
+        playerInfo?: { morale?: number; modeMorale?: number; detection?: number }): AIPlan {
         const steps: AIPlan['steps'] = [];
         const positions = new Map(this.creatures.map((c) => [c.id, this.grid.getTile(c.col, c.row)!]));
         const playerStats = computePlayerStats(this.game, playerConditions).stats;
@@ -600,20 +618,17 @@ export class CreatureWorld {
                 if (blur) stats = computePlayerStats(this.game, cond).stats;
                 const visible = this.visibility(c, from, timeOfDay, stats);
                 // DM.Rand(RAND_MID) is always consumed per Move call (moraleSituHidden).
-                const midRoll = roll(rng);
-                void midRoll;
+                const midRaw = roll(rng);
+                const midV = 2 * midRaw - 1;
+                const midRoll = 0.5 * midV * midV * midV + 0.5;
                 const playerVisible = visible.includes(player) && canDetect(
                     { asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel, minLight: stats.fMinLightLevel },
                     { visibility: playerStats.m_fVisibility, light: playerStats.m_fLightLevel, tile: player }, timeOfDay,
                 );
-                const ignoresPlayer = c.conditions.includes(367) && (has(136) || !playerVisible) ||
-                    c.conditions.includes(464) && (!has(461) || !playerAsleep);
-                if (playerVisible && !ignoresPlayer && factionRep(c, 0) <= 0) {
-                    return block(c, from, 'combat', '发现敌对玩家；追击/逃跑由未移植的士气、装备和战斗决定', def.encounterIds);
-                }
-                if (playerVisible && !ignoresPlayer && def.encounterIds.length) {
-                    return block(c, from, 'encounter', '生物可见玩家；可能触发专属遭遇，条件及优先级尚未结算', def.encounterIds);
-                }
+                const has367 = c.conditions.includes(367);
+                const has464 = c.conditions.includes(464);
+                const forcedPlayerTarget = has367 ? !has(136) : has464 && has(461) && playerAsleep;
+                const ignoresPlayer = has367 ? has(136) : has464 ? !(has(461) && playerAsleep) : false;
                 for (const other of this.creatures) {
                     if (other.id === c.id || other.faction === c.faction) continue;
                     if (c.conditions.includes(367)) continue;
@@ -660,6 +675,72 @@ export class CreatureWorld {
                 let specific = false;
                 let stepHome: { x: number; y: number } | undefined = adoptedHome;
                 let stepHeadHomeSleep: boolean | undefined;
+                // AICreature.Move target/morale decision (src/AICreature.as:970-1150):
+                // same-faction/positive-rep/hostile counts feed moraleSituHidden;
+                // a detected hostile target is scored from its morale and visibility.
+                let targetTo: HexTile | null = null;
+                let targetActivity: string | null = null;
+                let targetSetMovesLeftZero = false;
+                if ((playerVisible && !ignoresPlayer) || forcedPlayerTarget) {
+                    const rep = factionRep(c, 0);
+                    const visibleSame = visibleSameFaction.length;
+                    let sameFactionCount = 1 + visibleSame;
+                    if (visibleSame === 0 && !c.conditions.includes(495)) {
+                        for (const x of this.creatures) {
+                            if (x.id === c.id || x.faction !== c.faction || x.leader <= c.leader) continue;
+                            const xt = positions.get(x.id)!;
+                            if (hexDistance(point(xt), point(from)) <= 3) sameFactionCount++;
+                        }
+                    }
+                    let positiveRep = 0;
+                    let hostileRep = 0;
+                    let targetScore = 0;
+                    let targetExists = false;
+                    if (rep > 0) {
+                        positiveRep = 1;
+                    } else {
+                        hostileRep = 1;
+                        targetExists = true;
+                        let score = c.conditions.includes(151)
+                            ? (playerInfo?.modeMorale ?? 0)
+                            : (playerInfo?.morale ?? this.fieldTotal(playerConditions, 'm_fMorale'));
+                        const playerSees = canDetect(
+                            { asleep: playerAsleep, detection: playerStats.m_fBaseDetectionLevel + (playerInfo?.detection ?? 0.25),
+                                minLight: playerStats.fMinLightLevel },
+                            { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile: from }, timeOfDay,
+                        );
+                        if (!playerSees) score -= 1;
+                        const dist = hexDistance(point(from), point(player));
+                        let mod = 1 + Math.max(3 - dist, 0) / 3;
+                        if (score < 0) mod = -mod;
+                        score *= 1 + mod;
+                        targetScore = score;
+                    }
+                    const morale = this.fieldTotal(new Map(c.conditions.map((id) => [id, 1])), 'm_fMorale');
+                    const moraleHidden = this.fieldTotal(new Map(c.conditions.map((id) => [id, 1])), 'm_fMoraleHidden');
+                    const modeMorale = c.equipment?.equippedAttackMode?.morale ?? 0;
+                    const moraleSituHidden = morale + modeMorale + sameFactionCount * 0.2 +
+                        positiveRep * 0.1 - hostileRep * 0.1 + moraleHidden + (midRoll - 0.5) * 0.5;
+                    if (targetExists) {
+                        if (moraleSituHidden - targetScore >= 0) {
+                            if (from === player) {
+                                targetTo = from;
+                                targetActivity = 'engaging ' + playerName;
+                                targetSetMovesLeftZero = true;
+                            } else {
+                                targetTo = this.stepToward(from, player, passable);
+                                targetActivity = 'following ' + playerName;
+                            }
+                        } else {
+                            targetTo = this.stepToward(from, player, passable, true);
+                            if (targetTo === from) {
+                                const pick = roll(rng);
+                                targetTo = passable.length ? passable[Math.floor(pick * passable.length)] : from;
+                            }
+                            targetActivity = 'fleeing ' + playerName;
+                        }
+                    }
+                }
                 // AICreature.TimeToSleep (src/AICreature.as:1410-1437): >144 always,
                 // <96 never; middle gate still consumes Math.random() even at chance 0.
                 const timeToSleep = (): boolean => {
@@ -673,7 +754,18 @@ export class CreatureWorld {
                     return roll(rng) < sleepChance;
                 };
                 const waypoint = c.waypoints[0];
-                if (c.headHomeSleep || timeToSleep()) {
+                if (targetTo) {
+                    to = targetTo;
+                    specific = true;
+                    activity = targetActivity ?? activity;
+                    if (targetSetMovesLeftZero) {
+                        steps.push({ id: c.id, from, to: from, cost: 0, activity, home: stepHome, blur,
+                            fatigue: 0, noAlign: true, setMovesLeftZero: true });
+                        positions.set(c.id, from);
+                        ap = 0;
+                        break;
+                    }
+                } else if (c.headHomeSleep || timeToSleep()) {
                     const homeCoords = adoptedHome ?? c.home;
                     const home = this.grid.getTile(homeCoords.x, homeCoords.y);
                     if (!home) return block(c, from, 'unresolved', '生物巢穴不存在');

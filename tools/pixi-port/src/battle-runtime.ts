@@ -358,6 +358,27 @@ export function previewTripCheck(input: { ground: number; multiplier: number;
     const chance = input.ground / 16 * multiplier;
     return { chance, roll: input.roll, trip: input.roll < chance };
 }
+// Unified panel/preflight/execution support range. Keep the battle panel,
+// exchange preflight and movement/exit dispatch on this single list.
+export const SUPPORTED_PLAYER_MOVE_IDS = [
+    '90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7',
+    '90.70', '90.50', '90.34', '90.32', '90.36', '90.38',
+] as const;
+export const SUPPORTED_AI_MOVE_IDS = [
+    '90.33', '90.22', '90.28', '90.30', '90.40', '90.70', '90.50', '90.34', '90.32',
+    '90.36', '90.38',
+] as const;
+export function isSupportedPlayerMove(id: string): boolean {
+    return (SUPPORTED_PLAYER_MOVE_IDS as readonly string[]).includes(id);
+}
+export function isSupportedAIMove(id: string): boolean {
+    return (SUPPORTED_AI_MOVE_IDS as readonly string[]).includes(id);
+}
+export function isSupportedMovementMove(id: string): boolean {
+    return ['90.107', '90.108', '90.88', '90.70', '90.50', '90.34', '90.32', '90.36', '90.38',
+        '90.22', '90.28', '90.30', '90.40'].includes(id);
+}
+
 export function battleMoveForId(data: GameData, id: string): BattleMoveDef | undefined {
     return data.battleMoves.find((move) => move.id === id);
 }

@@ -89,7 +89,6 @@ export class EncounterEngine {
     startDate = { year: 2064, month: 9, day: 14, hour: 6 };
     gameStats: PlayerGameStats | null = null;
     gameOver: PlayerGameOverState | null = null;
-    private readonly unmodeledFieldsNoted = new Set<string>();
     readonly revealedHexes = new Set<string>();
     readonly mapLabels = new Map<string, string>();
     readonly teleportTrail: { x: number; y: number }[] = [];
@@ -354,10 +353,7 @@ export class EncounterEngine {
         if (field === 'm_fPainLeftBase') { this.vitalsBase.pain += delta; return true; }
         if (field === 'm_fMovesLeft') {
             if (this.world) { this.world.movesLeft += delta; return true; }
-            if (!this.unmodeledFieldsNoted.has(field)) {
-                this.unmodeledFieldsNoted.add(field);
-                this.noteUnsupported('条件字段 m_fMovesLeft 在世界地图外未持久存储（仅记录）');
-            }
+            this.noteUnsupported('条件字段 m_fMovesLeft 在世界地图外未持久存储（仅记录）');
             return false;
         }
         if (field === 'Money') { this.money += delta; return true; }
@@ -366,23 +362,14 @@ export class EncounterEngine {
         if (field === 'AddRecipe') { const rid = Math.trunc(delta); if (rid > 0) this.learnRecipe(rid); return true; }
         if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
         if (field === 'Crippled') {
-            if (!this.unmodeledFieldsNoted.has(field)) {
-                this.unmodeledFieldsNoted.add(field);
-                this.noteUnsupported('条件字段 Crippled 已用于手臂失能搜寻限制，但持物掉落与腿部移动力副作用未完整建模');
-            }
+            this.noteUnsupported('条件字段 Crippled 已用于手臂失能搜寻限制，但持物掉落与腿部移动力副作用未完整建模');
             return true;
         }
-        if (!this.unmodeledFieldsNoted.has(field)) {
-            this.unmodeledFieldsNoted.add(field);
-            this.noteUnsupported(`条件字段 ${field} 的直接副作用未完整建模`);
-        }
+        this.noteUnsupported(`条件字段 ${field} 的直接副作用未完整建模`);
         return false;
     }
 
     private noteConditionSideEffectOnce(cid: number, detail: string): void {
-        const key = `cond-side:${cid}:${detail}`;
-        if (this.unmodeledFieldsNoted.has(key)) return;
-        this.unmodeledFieldsNoted.add(key);
         const text = `条件 ${cid} 的效果/字段未实现已跳过: ${detail}`;
         if (this.world) this.noteWorldUnsupported(text);
         else this.noteUnsupported(text);

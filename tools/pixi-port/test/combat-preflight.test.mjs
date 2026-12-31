@@ -160,7 +160,7 @@ test('equipped rifle grants XML modes; no tool or no ammo blocks; loaded mode re
     } finally { await context.close(); }
 });
 
-test('range/AP/detection preflight and real contact block keep state unchanged (no fabricated outcome)', async () => {
+test('range/AP/detection preflight stays read-only and default AI contact settles a real battle without fabricated preview outcome', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         let w = await openWorld(page);
@@ -191,14 +191,18 @@ test('range/AP/detection preflight and real contact block keep state unchanged (
         const before = playerCheckpoint(w);
         const block = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
         assert.equal(block.blocked.kind, 'combat');
-        assert.equal(block.blocked.combatPreview.settled, false);
+        assert.equal(block.blocked.creatureId, creature.id);
+        assert.match(block.blocked.reason, /同格真实生物触发战斗/);
         assert.ok(block.blocked.reason.length);
         w = (await state(page)).world;
-        assert.deepEqual(playerCheckpoint(w), before);
+        assert.ok(w.battle, 'default AI contact creates a real battle instead of a preview-only block');
         assert.equal(w.creatures[0].id, creature.id);
+        assert.equal(w.turns, before.turns + 1);
+        assert.notDeepEqual(w.date, before.date);
+        const afterContact = playerCheckpoint(w);
         const again = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
-        assert.deepEqual(again.blocked, block.blocked, 'blocked transition is idempotent');
-        assert.deepEqual(playerCheckpoint((await state(page)).world), before);
+        assert.deepEqual(again.blocked, block.blocked, 'blocked battle transition is idempotent');
+        assert.deepEqual(playerCheckpoint((await state(page)).world), afterContact);
         // Contact target is the actual template at an adjacent map tile, never a fake combatant.
         assert.deepEqual([tile.col, tile.row], [creature.col, creature.row]);
         assert.deepEqual(pageErrors, []);

@@ -22,6 +22,7 @@ import {
     computePlayerStats,
     conditionsSatisfiedBy,
     getHexUnderPoint,
+    getHexRing,
     getTimeOfDayHour,
     getVisibleHexes,
     hexDistance,
@@ -47,12 +48,13 @@ import {
     type RefreshPoolState,
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
-import type { ItemInstance } from './inventory';
-import type { WoundRuntime } from './wounds';
+import { INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance } from './inventory';
+import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
 import { CreatureWorld, canDetect, makeArrayRng, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
-    battleOptionRanges, effectiveRange, attackHitChance, retreatChance, type AttackCheckPreview, type BattleActor,
+    battleOptionRanges, effectiveRange, attackHitChance, retreatChance, isSupportedPlayerMove, isSupportedAIMove,
+    isSupportedMovementMove, SUPPORTED_PLAYER_MOVE_IDS, type AttackCheckPreview, type BattleActor,
     type BattleOptionRanges, type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
@@ -74,6 +76,14 @@ export type MoveResult = {
     distance?: number;
 };
 
+export type EncounterCheckOutcome = {
+    contactFailure: boolean;
+    reason?: string;
+    creatureId?: number;
+    templateId?: number;
+    encounterId?: number;
+};
+
 export type HexInfoState = { text: string; x: number; y: number; width: number; forHex: { x: number; y: number } | null };
 
 export type BarInfo = { label: string; fill: number; width: number; color: number; arrow: 'green' | 'red' | 'none' };
@@ -92,7 +102,8 @@ export type CombatWorldSnapshot = {
     resting: boolean; detectionLevel: number; floatyText: string; lastRestStopReason: string;
     autoTurnsAdvanced: number; sleepQualityOverride: number | null;
     sleepQualityManual: { value: number; baseSum: number } | null;
-    weather: WeatherState | null; timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
+    weather: WeatherState | null; weatherLast: WeatherState | null;
+    timeOfDay: number; sheetIndex: number; prevTimeOfDay: number;
     conditions: [number, number][]; conditionStartMs: [number, number][]; vitals: WorldHost['vitals'];
     vitalsBase: { blood: number; immune: number; pain: number } | undefined;
     alive: boolean; deathReason: string; startDate: DateParts;
@@ -136,6 +147,7 @@ export type CombatWorldSnapshot = {
         bloodCond: number; painCond: number; infectionCond: number; moralityCond: number;
     };
     engineUnsupported?: string[];
+    unsupportedWorld?: string[];
 };
 
 export type PortSaveMapState = {
@@ -329,6 +341,8 @@ export type BattleEndDmTurnSummary = {
     aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
     aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
     roundsBefore: number | null; roundsAfter: number | null; rolls: number[];
+    playerDeath?: BattlePlayerDeathSettlement | null;
+    aiDeath?: BattleAIDeathSettlement | null;
 };
 export type BattleLastResponse = {
     moveId: string; encounter: BattleEncounterRef; appendedEncounterId: number;
@@ -375,6 +389,12 @@ export type BattleLastMovement = {
     rangeBefore: number; rangeAfter: number;
     pairRangesBefore: number[]; pairRangesAfter: number[];
     removedCondition137: string[];
+    exitBattle?: {
+        actorIds: string[];
+        actions: { actorId: string; teleportedTo: { x: number; y: number } | null;
+            removedPostCombat: number[]; removed506: boolean }[];
+        battleClosed: boolean;
+    } | null;
     messages: { text: string; color?: number }[];
     unsupported: string[];
 };
@@ -1176,7 +1196,8 @@ export class WorldSession {
             lastRestStopReason: this.lastRestStopReason, autoTurnsAdvanced: this.autoTurnsAdvanced,
             sleepQualityOverride: this.sleepQualityOverride,
             sleepQualityManual: this.sleepQualityManual ? { ...this.sleepQualityManual } : null,
-            weather: clone(this.weather), timeOfDay: this.timeOfDay, sheetIndex: this.sheetIndex,
+            weather: clone(this.weather), weatherLast: clone(this.weatherSim.last),
+            timeOfDay: this.timeOfDay, sheetIndex: this.sheetIndex,
             prevTimeOfDay: this.prevTimeOfDay,
             conditions: [...this.host.conditions.entries()],
             conditionStartMs: this.host.conditionStartMs ? [...this.host.conditionStartMs.entries()] : [],
@@ -1235,6 +1256,7 @@ export class WorldSession {
                 painCond: this.painCond, infectionCond: this.infectionCond, moralityCond: this.moralityCond,
             },
             engineUnsupported: this.host.captureUnsupported ? this.host.captureUnsupported() : [],
+            unsupportedWorld: [...this.unsupported],
         };
     }
 
@@ -1271,7 +1293,8 @@ export class WorldSession {
         this.lastRestStopReason = snap.lastRestStopReason; this.autoTurnsAdvanced = snap.autoTurnsAdvanced;
         this.sleepQualityOverride = snap.sleepQualityOverride;
         this.sleepQualityManual = snap.sleepQualityManual ? { ...snap.sleepQualityManual } : null;
-        this.weather = clone(snap.weather); this.timeOfDay = snap.timeOfDay;
+        this.weather = clone(snap.weather); this.weatherSim.last = clone(snap.weatherLast) ?? null;
+        this.timeOfDay = snap.timeOfDay;
         this.sheetIndex = snap.sheetIndex; this.prevTimeOfDay = snap.prevTimeOfDay;
         this.ai.restoreState(snap.ai);
         this.battle = clone(snap.battle); this.battleEntry = clone(snap.battleEntry);
@@ -1342,6 +1365,7 @@ export class WorldSession {
             this.moralityCond = snap.pointerConditions.moralityCond;
         }
         this.host.restoreUnsupported?.(snap.engineUnsupported ?? []);
+        if (snap.unsupportedWorld) this.unsupported.splice(0, this.unsupported.length, ...snap.unsupportedWorld);
         this.recomputeStats();
     }
 
@@ -1802,9 +1826,8 @@ export class WorldSession {
             return { ok: false, reason: `AI 存在未定义条件 ${unknownAi}，战斗交换尚未支持` };
         const move = this.host.data.battleMoves.find((m) => m.id === playerMoveId);
         if (!move) return { ok: false, reason: '玩家行动 XML 未定义' };
-        const supportedPlayerMoves = new Set(['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7']);
-        if (!supportedPlayerMoves.has(playerMoveId))
-            return { ok: false, reason: `阶段二十一交换仅结算玩家行动 90.33/90.41/90.107/90.108/90.88/90.104/90.7，行动 ${playerMoveId} 未启用` };
+        if (!isSupportedPlayerMove(playerMoveId))
+            return { ok: false, reason: `阶段二十一交换仅结算玩家行动 ${SUPPORTED_PLAYER_MOVE_IDS.join('/')}，行动 ${playerMoveId} 未启用` };
         if (!Number.isFinite(move.order))
             return { ok: false, reason: `玩家行动 ${playerMoveId} 的 fOrder 无效` };
         const pair = battle.pairs.find((p) => p.us === 'player' && p.them === ai.id);
@@ -1857,7 +1880,7 @@ export class WorldSession {
         const aiSleepBefore = this.ai.creatures.map((c) => ({ id: c.id, sleepDebt: c.sleepDebt }));
         const playerKindFor = (id: string): 'battle-movement' | 'battle-attack' | 'battle-exit' =>
             id === '90.104' || id === '90.7' ? 'battle-exit' :
-                id === '90.107' || id === '90.108' || id === '90.88' ? 'battle-movement' : 'battle-attack';
+                isSupportedMovementMove(id) ? 'battle-movement' : 'battle-attack';
         let selectionForDetail: AISelectionResult | null = null;
         let actionsForDetail: BattleExchangeAction[] = [];
         let resultForDetail: BattleExchangeResult | null = null;
@@ -1888,8 +1911,7 @@ export class WorldSession {
                 if (!selectionOutcome.ok) throw Error(selectionOutcome.reason);
                 const selection = selectionOutcome.selection;
                 selectionForDetail = selection;
-                const supportedAIMoves = new Set(['90.33', '90.28', '90.30', '90.40']);
-                if (!supportedAIMoves.has(selection.moveId))
+                if (!isSupportedAIMove(selection.moveId))
                     throw Error(`AI 选招 ${selection.moveId} 在阶段二十四交换中尚未结算`);
                 const playerOrder = playerMove.order;
                 const aiOrder = selection.moveOrder;
@@ -2014,7 +2036,8 @@ export class WorldSession {
                     removalQueue: {
                         battleClosed: battleAfter === null,
                         combatantsAfter: battleAfter ? battleAfter.combatants.map((a) => a.id) : [],
-                        exitTriggered: playerMoveId === '90.104' || playerMoveId === '90.7',
+                        exitTriggered: playerMoveId === '90.104' || playerMoveId === '90.7' ||
+                            actions.some((a) => (a.movement?.exitBattle?.actorIds.length ?? 0) > 0),
                     },
                     rolls: rng.values(0, consumedDraws), draws: consumedDraws,
                     time: {
@@ -2078,7 +2101,9 @@ export class WorldSession {
                     return '内层行动事务被重复记录';
                 if (JSON.stringify(this.host.date) !== dateBefore)
                     return '行动交换修改了日期';
-                if (this.turns !== turnsBefore || this.movesLeft !== movesLeftBefore)
+                const exitTeleported = exchangeResult.actions.some((a) =>
+                    (a.movement?.exitBattle?.actions ?? []).some((x) => x.teleportedTo != null));
+                if (this.turns !== turnsBefore || (!exitTeleported && this.movesLeft !== movesLeftBefore))
                     return '行动交换推进了时间或 AP';
                 if (this.battle && this.battle.roundsResolved !== roundsBefore)
                     return '行动交换推进了战斗回合';
@@ -2198,9 +2223,9 @@ export class WorldSession {
                 if (exchange.record.status !== 'committed' || !exchange.result)
                     throw Error(exchange.record.reason);
                 const exchangeDraws = exchange.record.rngDraws;
-                const playerDied = this.host.alive === false || this.host.gameOver != null ||
+                const actionPlayerDied = this.host.alive === false || this.host.gameOver != null ||
                     exchange.result.actions.some((a) => a.playerDeath);
-                const encounter: BattleEncounterRef = !playerDied && this.battle
+                const encounter: BattleEncounterRef = !actionPlayerDied && this.battle
                     ? { id: 236, type: 2, name: '战斗' }
                     : { id: 0, type: 0, name: '' };
                 let appendedEncounterId = 0;
@@ -2210,7 +2235,10 @@ export class WorldSession {
                 }
                 let endSummary: BattleEndDmTurnSummary;
                 let endTurnDraws = 0;
-                if (playerDied) {
+                let endPlayerDeath: BattlePlayerDeathSettlement | null = null;
+                let endAiDeath: BattleAIDeathSettlement | null = null;
+                let endRan = false;
+                if (actionPlayerDied) {
                     const date = { ...this.host.date };
                     endSummary = {
                         hours: 0, dateBefore: date, dateAfter: { ...date },
@@ -2230,12 +2258,21 @@ export class WorldSession {
                         throw Error(end.record.reason);
                     endSummary = end.summary;
                     endTurnDraws = end.record.rngDraws;
+                    endPlayerDeath = end.playerDeath;
+                    endAiDeath = end.aiDeath;
+                    endRan = true;
                 }
+                const playerDied = actionPlayerDied || endPlayerDeath != null ||
+                    this.host.alive === false || this.host.gameOver != null;
                 let encounterApplied: BattleEncounterRef | null = null;
                 if (this.combatEncounterQueue.length > 0) {
                     const id = this.combatEncounterQueue.pop()!;
                     if (id !== 236) throw Error(`非战斗遭遇 ${id} 尚未结算`);
-                    encounterApplied = { id: 236, type: 2, name: '战斗' };
+                    if (this.battle !== null && !playerDied) {
+                        encounterApplied = { id: 236, type: 2, name: '战斗' };
+                    } else {
+                        encounterApplied = null;
+                    }
                 }
                 const exchangeResult = exchange.result;
                 const consumed = rng.snapshot ? rng.snapshot() : 0;
@@ -2297,22 +2334,51 @@ export class WorldSession {
                     return '战斗响应 RNG 游标与抽签记录不一致';
                 if (this.combatTransactions.length !== txLogBefore)
                     return '战斗响应内层事务被重复记录';
+                const actionPlayerDied = response.exchange.actions.some((a) => a.playerDeath);
+                const endPlayerDied = response.endDmTurn.playerDeath != null;
+                const endAiDied = response.endDmTurn.aiDeath != null;
+                const endRan = response.endDmTurn.hours > 0 || endPlayerDied || endAiDied;
                 const playerDied = response.playerDied === true || this.host.alive === false ||
                     this.host.gameOver != null;
+                if (actionPlayerDied) {
+                    if (endPlayerDied || endAiDied || response.endDmTurn.hours !== 0)
+                        return '行动中玩家死亡不应执行 EndDMTurn 或回合末死亡结算';
+                }
                 if (playerDied) {
                     if (this.host.alive !== false) return '战斗响应玩家死亡后 alive 仍为 true';
                     if (!this.host.gameOver || !this.host.gameOver.active)
                         return '战斗响应玩家死亡后 GameOver 未激活';
                     if (!response.playerDied) return '玩家死亡响应缺少 playerDied 标记';
-                    if (this.turns !== turnsBefore || this.turns !== response.endDmTurn.turnsAfter)
-                        return '玩家死亡响应不应推进世界回合';
                     if (JSON.stringify(this.host.date) !== JSON.stringify(response.endDmTurn.dateAfter))
                         return '玩家死亡响应日期与记录不一致';
-                    if (response.endDmTurn.hours !== 0) return '玩家死亡响应不应执行正常 EndDMTurn';
-                    if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null)
-                        return '玩家死亡响应不应记录战斗回合推进';
-                    if (response.encounter.id !== 0 || response.appendedEncounterId !== 0)
-                        return '玩家死亡后不应追加战斗遭遇 236';
+                    if (actionPlayerDied) {
+                        if (this.turns !== turnsBefore || this.turns !== response.endDmTurn.turnsAfter)
+                            return '玩家行动中死亡响应不应推进世界回合';
+                        if (response.endDmTurn.hours !== 0) return '玩家死亡响应不应执行正常 EndDMTurn';
+                        if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null)
+                            return '玩家行动中死亡响应不应记录战斗回合推进';
+                        if (response.encounter.id !== 0 || response.appendedEncounterId !== 0)
+                            return '玩家行动中死亡后不应追加战斗遭遇 236';
+                        if (response.endDmTurn.playerDeath || response.endDmTurn.aiDeath)
+                            return '玩家行动中死亡不应记录回合末死亡结算';
+                    } else {
+                        if (!endPlayerDied || !response.endDmTurn.playerDeath)
+                            return '回合末玩家死亡响应缺少 EndDMTurn 死亡结算';
+                        if (this.turns !== turnsBefore + 1 || this.turns !== response.endDmTurn.turnsAfter)
+                            return '回合末玩家死亡响应未推进一次回合';
+                        if (response.endDmTurn.turnsBefore !== response.exchange.time.turnsBefore)
+                            return '回合末玩家死亡 EndDMTurn 回合前记录不一致';
+                        if (response.endDmTurn.hours !== 0.01)
+                            return '回合末玩家死亡响应未记录本次 EndDMTurn 时间推进';
+                        if (response.endDmTurn.roundsAfter !== null)
+                            return '回合末玩家死亡后不得记录战斗回合推进';
+                        if (response.endDmTurn.roundsBefore !== response.exchange.time.roundsAfter)
+                            return '回合末玩家死亡 EndDMTurn 回合起点与行动交换不一致';
+                        if (JSON.stringify(this.battleLastPlayerDeath) !== JSON.stringify(response.endDmTurn.playerDeath))
+                            return '回合末玩家死亡结算未写入 battleLastPlayerDeath';
+                        if (response.endDmTurn.aiDeath)
+                            return '玩家回合末死亡时不应同时结算 AI 死亡';
+                    }
                 } else {
                     if (this.turns !== response.exchange.time.turnsBefore + 1 ||
                         this.turns !== response.endDmTurn.turnsAfter)
@@ -2327,13 +2393,33 @@ export class WorldSession {
                     if (JSON.stringify(this.host.date) === dateBefore && response.endDmTurn.hours > 0)
                         return '战斗响应未推进 0.01h 日期';
                     if (this.turns !== turnsBefore + 1) return '战斗响应未推进世界回合';
+                    if (response.endDmTurn.hours !== 0.01)
+                        return '存活或 AI 死亡响应应记录 EndDMTurn 0.01h 时间推进';
+                    if (endPlayerDied) return '玩家未死亡却记录回合末玩家死亡';
+                    if (endAiDied) {
+                        if (!response.endDmTurn.aiDeath)
+                            return '回合末 AI 死亡响应缺少 EndDMTurn 死亡结算';
+                        if (JSON.stringify(this.battleLastAIDeath) !== JSON.stringify(response.endDmTurn.aiDeath))
+                            return '回合末 AI 死亡结算未写入 battleLastAIDeath';
+                        if (this.ai.creatures.some((v) => v.id === response.endDmTurn.aiDeath!.creatureId))
+                            return '回合末 AI 死亡后仍在地图 CreatureWorld';
+                        if (response.endDmTurn.roundsAfter !== null)
+                            return '回合末 AI 死亡后不得记录战斗回合推进';
+                    }
                 }
                 if (response.battleClosed) {
                     if (this.battle !== null) return '退出战斗响应后战场未关闭';
-                    if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null)
+                    if (endPlayerDied || endAiDied) {
+                        if (response.endDmTurn.roundsAfter !== null)
+                            return '回合末死亡关闭战场后不应记录战斗回合推进';
+                        if (response.endDmTurn.roundsBefore !== response.exchange.time.roundsAfter)
+                            return '回合末死亡关闭战场的回合起点不一致';
+                    } else if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null) {
                         return '关闭战场后的 EndDMTurn 不应记录战斗回合推进';
+                    }
                 } else {
                     if (!this.battle) return '非退出战斗响应后战场丢失';
+                    if (endPlayerDied || endAiDied) return '回合末死亡后战场未关闭';
                     if (this.battle.roundsResolved !== (response.exchange.time.roundsBefore ?? -1) + 1)
                         return '战斗响应 battle.roundsResolved 未推进';
                     if (response.endDmTurn.roundsAfter !== this.battle.roundsResolved)
@@ -2345,8 +2431,16 @@ export class WorldSession {
                     return '战斗遭遇 236 未追加';
                 if (response.encounter.id === 0 && response.appendedEncounterId !== 0)
                     return '空遭遇不应追加';
-                if (response.encounter.id === 236 && !response.encounterApplied)
-                    return '战斗遭遇 236 未在 NextEncounter 中应用';
+                if (response.encounter.id === 236 && response.encounterApplied == null) {
+                    if (response.encounterApplied !== null) return '战斗遭遇 236 应用记录非法';
+                    if (!playerDied && !response.battleClosed && this.battle !== null)
+                        return '战斗遭遇 236 未在 NextEncounter 中应用';
+                }
+                if (response.encounter.id === 236 && response.encounterApplied != null &&
+                    response.encounterApplied.id !== 236)
+                    return '战斗遭遇 236 应用记录不匹配';
+                if (!endRan && (response.endDmTurn.playerDeath || response.endDmTurn.aiDeath))
+                    return '未执行 EndDMTurn 却记录回合末死亡结算';
                 return null;
             },
             restore: () => {
@@ -2751,6 +2845,7 @@ export class WorldSession {
             if (this.host.worldAddCondition) this.host.worldAddCondition(id);
             else this.rawAdd(id);
             this.recomputeStats();
+            if (id === 142) return { effect: 'exit-battle', added: [id], removed: [] };
             return { effect: 'add', added: [id], removed: [] };
         }
         const present = this.hasCondition(id);
@@ -2778,6 +2873,7 @@ export class WorldSession {
                 return { effect: 'just-moved', added: [98], removed: [] };
             }
             addOne(id);
+            if (id === 142) return { effect: 'exit-battle', added: [id], removed: [] };
             return { effect: 'add', added: [id], removed: [] };
         }
         const removed: number[] = [];
@@ -2824,6 +2920,10 @@ export class WorldSession {
         }
         if (id === 155) {
             if (!def.fieldNames.includes('JustMoved')) return `条件 ${id} 缺少 JustMoved 字段`;
+            return null;
+        }
+        if (id === 142) {
+            if (!def.fieldNames.includes('ExitBattle')) return `条件 ${id} 缺少 ExitBattle 字段`;
             return null;
         }
         const supportedImmediate = new Set([...SUPPORTED_CREATURE_IMMEDIATE_FIELDS, 'm_fMorale', 'Threat', 'AddRecipe']);
@@ -2972,9 +3072,14 @@ export class WorldSession {
                 const data = this.host.data;
                 const move = data.battleMoves.find((m) => m.id === moveId);
                 if (!move) return { ok: false, reason: '战斗行动 XML 未定义' };
+                if (!isSupportedMovementMove(moveId))
+                    return { ok: false, reason: `阶段十二移动行动 ${moveId} 未启用` };
                 const groups = move.groups;
-                if (groups.length === 0 || !groups.every((g) => g === 'approach' || g === 'fallBack' || g === 'retreat'))
-                    return { ok: false, reason: `阶段十二仅结算接近/后退/撤退移动行动（bApproach/bFallBack/bRetreat），行动 ${moveId} 分组 ${groups.join(',') || '无'} 未启用` };
+                const allowedGroups = new Set(['approach', 'fallBack', 'retreat', 'position', 'passive']);
+                const positionalMoves = new Set(['90.40', '90.70', '90.34', '90.32']);
+                if (groups.length === 0 || !groups.every((g) => allowedGroups.has(g)) ||
+                    groups.some((g) => (g === 'position' || g === 'passive') && !positionalMoves.has(moveId)))
+                    return { ok: false, reason: `阶段十二仅结算接近/后退/撤退/位置/被动移动行动，行动 ${moveId} 分组 ${groups.join(',') || '无'} 未启用` };
                 if (battle.combatants.length !== 2)
                     return { ok: false, reason: '阶段十二仅支持单一对手的移动范围变更' };
                 const actorId = actor === 'player' ? 'player' : `ai:${actor}`;
@@ -3042,7 +3147,7 @@ export class WorldSession {
                     if (!allowedChance.includes(vec[1]))
                         return { ok: false, reason: `移动配对条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
                 }
-                if (pairVectors.length === 0 && moveId !== '90.40')
+                if (pairVectors.length === 0 && !['90.40', '90.70', '90.34', '90.32'].includes(moveId))
                     return { ok: false, reason: '阶段二十二移动行动必须包含至少一个配对条件（ChangeRange/Trip/ChangeFactionRep）' };
                 let opponentMove: BattleMoveDef | null = null;
                 let opponentMoveAssumed = false;
@@ -3238,13 +3343,130 @@ export class WorldSession {
                 }
                 syncActor(value.actorId);
                 syncActor(value.targetId);
-                const actingActor = battle.combatants.find((a) => a.id === value.actorId);
+                const rangeAfterForRecord = pair.range;
+                const pairRangesAfterForRecord = battle.pairs.map((p) => p.range);
+                const exitRequested: string[] = [];
+                for (const a of usApplied) if (a.applied && a.id === 142) exitRequested.push(value.actorId);
+                for (const a of themApplied) if (a.applied && a.id === 142) exitRequested.push(value.targetId);
+                const exitActors = [...new Set(exitRequested)].filter((id) =>
+                    battle.combatants.some((a) => a.id === id));
+                let exitBattle: BattleLastMovement['exitBattle'] = null;
+                if (exitActors.length > 0) {
+                    const postCombatIds = [...data.conditions.values()]
+                        .filter((d) => d.removePostCombat).map((d) => d.id).sort((a, b) => a - b);
+                    const cleanupActor = (id: string, teleport: boolean): {
+                        actorId: string; teleportedTo: { x: number; y: number } | null;
+                        removedPostCombat: number[]; removed506: boolean;
+                    } => {
+                        const removedPostCombat: number[] = [];
+                        let removed506 = false;
+                        if (id === 'player') {
+                            if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+                            else this.rawAdd(376);
+                            for (const cid of postCombatIds) {
+                                let guard = 0;
+                                while (this.hasCondition(cid) && guard++ < 16) {
+                                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                                    else this.rawRemove(cid);
+                                }
+                                if (guard > 0) removedPostCombat.push(cid);
+                            }
+                            this.recomputeStats();
+                        } else {
+                            const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                            if (c) {
+                                if (!c.conditions.includes(376)) {
+                                    c.conditions.push(376);
+                                    c.conditionStartMs[376] = nowMs;
+                                }
+                                for (const cid of postCombatIds) {
+                                    if (!c.conditions.includes(cid)) continue;
+                                    while (c.conditions.includes(cid)) c.conditions.splice(c.conditions.indexOf(cid), 1);
+                                    delete c.conditionStartMs[cid];
+                                    removedPostCombat.push(cid);
+                                }
+                                if (c.conditions.includes(506)) {
+                                    while (c.conditions.includes(506)) c.conditions.splice(c.conditions.indexOf(506), 1);
+                                    delete c.conditionStartMs[506];
+                                    removed506 = true;
+                                }
+                            }
+                        }
+                        let teleportedTo: { x: number; y: number } | null = null;
+                        if (teleport) {
+                            const ring = getHexRing(this.grid,
+                                { x: this.currentHex.col, y: this.currentHex.row }, 1)
+                                .filter((t): t is HexTile => !!t);
+                            if (ring.length > 0) {
+                                let idx = Math.floor(draw() * ring.length);
+                                if (idx >= ring.length) idx = ring.length - 1;
+                                if (idx < 0) idx = 0;
+                                let chosen = ring[idx];
+                                let guard = 0;
+                                while (guard < ring.length) {
+                                    const can = id === 'player' ? chosen.type.passable : (() => {
+                                        const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                                        return c ? this.ai.canCreatureEnter(c, chosen) : false;
+                                    })();
+                                    if (can && chosen !== this.currentHex) break;
+                                    idx = (idx + 1) % ring.length;
+                                    chosen = ring[idx];
+                                    guard++;
+                                }
+                                if (id === 'player') {
+                                    if (chosen.type.passable) {
+                                        this.alignPlayerToHex(chosen);
+                                        this.centerCameraOnHex(chosen);
+                                        teleportedTo = { x: chosen.col, y: chosen.row };
+                                    }
+                                } else {
+                                    const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                                    if (c && this.ai.canCreatureEnter(c, chosen)) {
+                                        c.col = chosen.col;
+                                        c.row = chosen.row;
+                                        teleportedTo = { x: chosen.col, y: chosen.row };
+                                    }
+                                }
+                            }
+                        }
+                        const actor = battle.combatants.find((a) => a.id === id);
+                        if (actor) {
+                            actor.exitBattle = 0;
+                            actor.moveId = null;
+                            actor.targetId = null;
+                            actor.moveLastId = null;
+                            actor.targetLastId = null;
+                        }
+                        return { actorId: id, teleportedTo, removedPostCombat, removed506 };
+                    };
+                    const remaining = battle.combatants.filter((a) => !exitActors.includes(a.id));
+                    const cleanupOrder = [...exitActors, ...remaining.map((a) => a.id)];
+                    const actions = cleanupOrder.map((id) => cleanupActor(id, exitActors.includes(id)));
+                    if (remaining.length <= 1) {
+                        battle.combatants.splice(0, battle.combatants.length);
+                        battle.pairs.splice(0, battle.pairs.length);
+                        this.battle = null;
+                        if (this.blocked && this.blocked.kind === 'combat') this.blocked = null;
+                        this.battleEntry = null;
+                    } else {
+                        battle.combatants.splice(0, battle.combatants.length, ...remaining);
+                        const keptPairs = battle.pairs.filter((p) => !exitActors.includes(p.us) && !exitActors.includes(p.them));
+                        battle.pairs.splice(0, battle.pairs.length, ...keptPairs);
+                    }
+                    exitBattle = { actorIds: exitActors, actions, battleClosed: this.battle === null };
+                }
+                syncActor(value.actorId);
+                syncActor(value.targetId);
+                const actingActor = this.battle?.combatants.find((a) => a.id === value.actorId);
                 if (actingActor) this.syncActorCover(actingActor);
                 const fatigueApplied = move.fatigue * us.fatigueModifier;
                 if (value.actorId === 'player') this.sleepDebt = sleepDebtBefore + fatigueApplied;
                 else actorCreature!.sleepDebt = sleepDebtBefore + fatigueApplied;
-                us.moveLastId = moveId;
-                us.targetLastId = value.targetId;
+                const actingNow = this.battle?.combatants.find((a) => a.id === value.actorId);
+                if (actingNow) {
+                    actingNow.moveLastId = moveId;
+                    actingNow.targetLastId = value.targetId;
+                }
                 syncActor(value.actorId);
                 syncActor(value.targetId);
                 const movement: BattleLastMovement = {
@@ -3264,9 +3486,10 @@ export class WorldSession {
                     themFailConditionsDeferred: [],
                     fatigue: { base: move.fatigue, modifier: us.fatigueModifier, applied: fatigueApplied,
                         sleepDebtBefore, sleepDebtAfter: value.actorId === 'player' ? this.sleepDebt : actorCreature!.sleepDebt },
-                    rangeBefore, rangeAfter: pair.range,
-                    pairRangesBefore, pairRangesAfter: battle.pairs.map((p) => p.range),
-                    removedCondition137, messages: value.messages, unsupported: value.unsupported,
+                    rangeBefore, rangeAfter: rangeAfterForRecord,
+                    pairRangesBefore, pairRangesAfter: pairRangesAfterForRecord,
+                    removedCondition137, ...(exitBattle ? { exitBattle } : {}),
+                    messages: value.messages, unsupported: value.unsupported,
                 };
                 value.movement = movement;
                 this.battleLastMovement = movement;
@@ -3277,15 +3500,48 @@ export class WorldSession {
                 if (!value.movement) return '未记录移动结果';
                 const movement = value.movement;
                 if (this.battleLastMovement !== movement) return 'battleLastMovement 未写入';
+                const exitInfo = movement.exitBattle ?? null;
                 const battle = this.battle;
-                if (!battle) return '战场丢失';
-                const pairNow = battle.pairs.find((p) => p.us === movement.actorId && p.them === movement.targetId);
-                if (!pairNow) return '移动配对丢失';
-                if (pairNow.range !== movement.rangeAfter) return '配对距离与记录不一致';
-                const inverse = battle.pairs.find((p) => p.us === movement.targetId && p.them === movement.actorId);
-                if (!inverse || inverse.range !== pairNow.range) return '反向配对距离未同步';
-                if (battle.pairs.some((p) => !Number.isFinite(p.range) || p.range < 0))
-                    return '移动后配对距离无效';
+                if (!battle) {
+                    if (!exitInfo?.battleClosed) return '战场丢失';
+                    if (this.blocked && this.blocked.kind === 'combat') return '撤退退出后战斗阻断未清除';
+                    if (this.battleEntry !== null) return '撤退退出后 battleEntry 未清除';
+                    if (!this.hasCondition(376)) return '撤退退出后玩家未获得条件 376';
+                    for (const c of this.ai.creatures) {
+                        if (!c.conditions.includes(376)) return `撤退退出后 AI ${c.id} 未获得条件 376`;
+                        if (c.conditions.includes(506)) return `撤退退出后 AI ${c.id} 未移除 506`;
+                    }
+                    for (const action of exitInfo.actions) {
+                        if (action.actorId === 'player') {
+                            for (const cid of action.removedPostCombat)
+                                if (this.hasCondition(cid)) return `撤退退出后玩家仍保留战后移除条件 ${cid}`;
+                            if (action.teleportedTo) {
+                                if (this.currentHex.col !== action.teleportedTo.x ||
+                                    this.currentHex.row !== action.teleportedTo.y)
+                                    return '撤退传送后玩家坐标与记录不一致';
+                            }
+                        } else {
+                            const c = this.ai.creatures.find((v) => `ai:${v.id}` === action.actorId);
+                            if (!c) return `撤退退出后 AI ${action.actorId} 不存在`;
+                            for (const cid of action.removedPostCombat)
+                                if (c.conditions.includes(cid)) return `撤退退出后 AI 仍保留战后移除条件 ${cid}`;
+                            if (action.teleportedTo &&
+                                (c.col !== action.teleportedTo.x || c.row !== action.teleportedTo.y))
+                                return '撤退传送后 AI 坐标与记录不一致';
+                        }
+                    }
+                } else {
+                    const pairNow = battle.pairs.find((p) => p.us === movement.actorId && p.them === movement.targetId);
+                    if (pairNow) {
+                        if (pairNow.range !== movement.rangeAfter) return '配对距离与记录不一致';
+                        const inverse = battle.pairs.find((p) => p.us === movement.targetId && p.them === movement.actorId);
+                        if (!inverse || inverse.range !== pairNow.range) return '反向配对距离未同步';
+                    } else if (!exitInfo || !exitInfo.actorIds.includes(movement.actorId)) {
+                        return '移动配对丢失';
+                    }
+                    if (battle.pairs.some((p) => !Number.isFinite(p.range) || p.range < 0))
+                        return '移动后配对距离无效';
+                }
                 const fx = movement.fatigue;
                 if (movement.actorId === 'player') {
                     if (this.sleepDebt !== fx.sleepDebtBefore + fx.applied) return '玩家疲劳睡眠债不一致';
@@ -3293,22 +3549,28 @@ export class WorldSession {
                     const c = this.ai.creatures.find((v) => `ai:${v.id}` === movement.actorId);
                     if (!c || c.sleepDebt !== fx.sleepDebtBefore + fx.applied) return 'AI 疲劳睡眠债不一致';
                 }
-                const playerActor = battle.combatants.find((a) => a.id === 'player');
-                const expectedPlayerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
-                if (!playerActor || JSON.stringify(playerActor.conditions) !== JSON.stringify(expectedPlayerConds) ||
-                    playerActor.asleep !== this.asleep) return '玩家 BattleActor 未同步';
-                for (const c of this.ai.creatures) {
-                    const aa = battle.combatants.find((a) => a.id === `ai:${c.id}`);
-                    if (!aa) continue;
-                    if (JSON.stringify(aa.conditions) !== JSON.stringify(c.conditions) ||
-                        aa.asleep !== c.asleep) return 'AI BattleActor 未同步';
+                if (battle) {
+                    const playerActor = battle.combatants.find((a) => a.id === 'player');
+                    const expectedPlayerConds = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
+                    if (playerActor && (JSON.stringify(playerActor.conditions) !== JSON.stringify(expectedPlayerConds) ||
+                        playerActor.asleep !== this.asleep)) return '玩家 BattleActor 未同步';
+                    for (const c of this.ai.creatures) {
+                        const aa = battle.combatants.find((a) => a.id === `ai:${c.id}`);
+                        if (!aa) continue;
+                        if (JSON.stringify(aa.conditions) !== JSON.stringify(c.conditions) ||
+                            aa.asleep !== c.asleep) return 'AI BattleActor 未同步';
+                    }
+                    const actorRemoved = exitInfo?.actorIds.includes(movement.actorId) ?? false;
+                    const actorNow = battle.combatants.find((a) => a.id === movement.actorId);
+                    if (!actorRemoved) {
+                        if (!actorNow || actorNow.moveLastId !== movement.moveId ||
+                            actorNow.targetLastId !== movement.targetId)
+                            return '移动 moveLast/targetLast 未记录';
+                        const expectedCover = actorNow.conditions.includes(137) ? battle.cover : 0;
+                        if (Math.abs(actorNow.cover - expectedCover) > 1e-9)
+                            return '移动后 BattleActor.cover 未同步';
+                    }
                 }
-                const actorNow = battle.combatants.find((a) => a.id === movement.actorId);
-                if (!actorNow || actorNow.moveLastId !== movement.moveId || actorNow.targetLastId !== movement.targetId)
-                    return '移动 moveLast/targetLast 未记录';
-                const expectedCover = actorNow.conditions.includes(137) ? battle.cover : 0;
-                if (Math.abs(actorNow.cover - expectedCover) > 1e-9)
-                    return '移动后 BattleActor.cover 未同步';
                 if (this.host.alive === false) return '玩家在移动中死亡';
                 const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
                     .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
@@ -4321,6 +4583,18 @@ export class WorldSession {
             if ((explored.get(index)?.exploredState ?? 2) !== 0)
                 return `存档可见格 ${index} 的探索状态不是当前可见`;
         }
+        const exploredVisible = new Set<number>();
+        for (const [index, st] of explored) if (st.exploredState === 0) exploredVisible.add(index);
+        for (const index of exploredVisible) {
+            if (!visibleSeen.has(index))
+                return `存档可见格列表遗漏探索状态为当前可见的格 ${index}（visibleTiles=${visibleSeen.size}, exploredState0=${exploredVisible.size}）`;
+        }
+        if (visibleSeen.size !== exploredVisible.size)
+            return `存档可见格列表与探索状态不一致（visibleTiles=${visibleSeen.size}, exploredState0=${exploredVisible.size}）`;
+        if (!snapRaw.inv || typeof snapRaw.inv !== 'object' || Array.isArray(snapRaw.inv))
+            return '存档缺少库存状态 inv';
+        const invIssue = this.validateInventoryRaw(snapRaw.inv as Record<string, unknown>);
+        if (invIssue) return invIssue;
         if (!Array.isArray(snapRaw.tileScavenge)) return '旧版或不完整存档缺少搜刮状态';
         const items = (snapRaw.inv as { items?: unknown } | undefined)?.items;
         const itemUids = new Set<number>();
@@ -4366,6 +4640,8 @@ export class WorldSession {
             return '存档技能元数据非法';
         if (!Array.isArray(meta.traits) || !meta.traits.every((v) => typeof v === 'string'))
             return '存档特质元数据非法';
+        const skillIssue = this.validateSkillTraitMeta(meta.skills as string[], meta.traits as string[]);
+        if (skillIssue) return skillIssue;
         if (!Array.isArray(meta.knownRecipeIds) ||
             !meta.knownRecipeIds.every((id) => Number.isInteger(id) && this.host.data.recipes.has(id)))
             return '存档已知配方元数据非法';
@@ -4403,6 +4679,352 @@ export class WorldSession {
             creatures: snap.ai.creatures.map((c) => ({ ...c, factionRep: [...c.factionRep.entries()] })),
         };
         return { ...snap, inv, wounds, ai };
+    }
+
+
+    private validateSkillTraitMeta(skills: string[], traits: string[]): string | null {
+        const data = this.host.data;
+        const skillDefs = new Map(data.skills.map((d) => [d.id, d]));
+        const flawDefs = new Map(data.flaws.map((d) => [d.id, d]));
+        const validate = (values: string[], defs: Map<string, { id: string; group: number; sub: number; weight: number }>,
+            label: string, group: number): string | null => {
+            const seen = new Set<string>();
+            for (const id of values) {
+                if (seen.has(id)) return `存档${label} ${id} 重复`;
+                seen.add(id);
+                const def = defs.get(id);
+                if (!def) {
+                    const known = data.skillById(id);
+                    if (known && known.group !== group)
+                        return `存档${label} ${id} 类别非法：物品组 ${known.group} 不是${label}组 ${group}`;
+                    return `存档${label} ${id} 不存在或不在角色创建${label}列表中`;
+                }
+                if (def.group !== group) return `存档${label} ${id} 类别非法：物品组 ${def.group} 不是 ${group}`;
+            }
+            return null;
+        };
+        const skillIssue = validate(skills, skillDefs, '技能', 91);
+        if (skillIssue) return skillIssue;
+        const traitIssue = validate(traits, flawDefs, '特质', 96);
+        if (traitIssue) return traitIssue;
+        const skillSet = new Set(skills);
+        const traitSet = new Set(traits);
+        const conflictFlaws = [0, 1, 2, 3, 11];
+        const conflictSkills = [4, 7, 8, 9, 6];
+        for (let i = 0; i < conflictFlaws.length; i++) {
+            const sid = `91.${conflictSkills[i]}`;
+            const tid = `96.${conflictFlaws[i]}`;
+            if (skillSet.has(sid) && traitSet.has(tid))
+                return `存档技能与特质组合冲突: ${sid} 与 ${tid}`;
+        }
+        let used = 0;
+        let limit = data.budget;
+        for (const id of skills) used += skillDefs.get(id)!.weight;
+        for (const id of traits) limit += flawDefs.get(id)!.weight;
+        if (used > limit + 1e-9)
+            return `存档技能与特质点数不平衡: 使用 ${used} 超过上限 ${limit}`;
+        return null;
+    }
+
+    private validateInventoryRaw(invRaw: Record<string, unknown>): string | null {
+        const total = this.grid.totalTiles;
+        const itemsRaw = invRaw.items;
+        if (!Array.isArray(itemsRaw)) return '存档库存缺少物品列表 inv.items';
+        const items = new Map<number, Record<string, unknown>>();
+        for (let i = 0; i < itemsRaw.length; i++) {
+            const entry = itemsRaw[i];
+            if (!Array.isArray(entry) || entry.length !== 2) return `存档库存 inv.items[${i}] 结构非法`;
+            const uid = Number(entry[0]);
+            const state = entry[1] as Record<string, unknown> | null;
+            if (!Number.isInteger(uid) || uid < 0)
+                return `存档库存 inv.items[${i}] UID 非法: ${String(entry[0])}`;
+            if (items.has(uid)) return `存档库存 UID ${uid} 重复`;
+            if (!state || typeof state !== 'object' || Array.isArray(state))
+                return `存档库存 UID ${uid} 状态非法`;
+            if (Number(state.uid) !== uid)
+                return `存档库存 UID ${uid} 与物品字段 uid ${String(state.uid)} 不一致`;
+            if (typeof state.defId !== 'string' || !this.host.data.items.has(state.defId))
+                return `存档库存 UID ${uid} 物品定义缺失: ${String(state.defId)}`;
+            items.set(uid, state);
+        }
+        const intArray = (value: unknown): value is number[] =>
+            Array.isArray(value) && value.every((v) => Number.isInteger(v));
+        const allowedSlots = new Set<number>([...INV_SLOT_ORDER, ...Object.keys(SLOT_DEFS).map(Number),
+            ...WOUND_SLOT_IDS, GROUND_SLOT]);
+        const slotsRaw = invRaw.slots;
+        if (!Array.isArray(slotsRaw)) return '存档库存缺少装备槽列表 inv.slots';
+        const slots = new Map<number, number[][]>();
+        for (let i = 0; i < slotsRaw.length; i++) {
+            const entry = slotsRaw[i];
+            if (!Array.isArray(entry) || entry.length !== 2) return `存档库存 inv.slots[${i}] 结构非法`;
+            const slotIndex = entry[0];
+            if (!Number.isInteger(slotIndex) || !allowedSlots.has(slotIndex))
+                return `存档库存 inv.slots[${i}] 槽位非法: ${String(slotIndex)}`;
+            if (slots.has(slotIndex)) return `存档库存 inv.slots 槽位 ${slotIndex} 重复`;
+            const levelsRaw = entry[1];
+            if (!Array.isArray(levelsRaw)) return `存档库存 inv.slots 槽位 ${slotIndex} 层级非法`;
+            const levels: number[][] = [];
+            const seenSlot = new Set<number>();
+            for (let depth = 0; depth < levelsRaw.length; depth++) {
+                const level = levelsRaw[depth];
+                if (!intArray(level)) return `存档库存 inv.slots 槽位 ${slotIndex}/${depth} 物品 UID 列表非法`;
+                for (const uid of level) {
+                    if (seenSlot.has(uid))
+                        return `存档库存 UID ${uid} 在槽位 ${slotIndex} 重复归属`;
+                    seenSlot.add(uid);
+                    const item = items.get(uid);
+                    if (!item) return `存档库存 inv.slots 槽位 ${slotIndex}/${depth} 引用不存在的 UID ${uid}`;
+                    if (item.slotIndex !== slotIndex || item.slotDepth !== depth)
+                        return `存档库存 UID ${uid} 的槽位字段与 inv.slots 槽位 ${slotIndex}/${depth} 不一致`;
+                }
+                levels.push([...level]);
+            }
+            slots.set(slotIndex, levels);
+        }
+        for (const [uid, state] of items) {
+            const parentUid = state.parentUid;
+            if (parentUid !== null && parentUid !== undefined && !Number.isInteger(parentUid))
+                return `存档库存 UID ${uid} 的 parentUid 非法: ${String(parentUid)}`;
+            const slotIndex = state.slotIndex;
+            if (slotIndex !== null && slotIndex !== undefined && !Number.isInteger(slotIndex))
+                return `存档库存 UID ${uid} 的 slotIndex 非法: ${String(slotIndex)}`;
+            const slotDepth = state.slotDepth;
+            if (!Number.isInteger(slotDepth) || (slotDepth as number) < 0)
+                return `存档库存 UID ${uid} 的 slotDepth 非法: ${String(slotDepth)}`;
+            const componentOf = state.componentOf;
+            if (componentOf !== null && componentOf !== undefined && !Number.isInteger(componentOf))
+                return `存档库存 UID ${uid} 的 componentOf 非法: ${String(componentOf)}`;
+            if (typeof state.unplaced !== 'boolean') return `存档库存 UID ${uid} 的 unplaced 字段非法`;
+            if (!intArray(state.contents)) return `存档库存 UID ${uid} 的 contents 列表非法`;
+            if (!intArray(state.components)) return `存档库存 UID ${uid} 的 components 列表非法`;
+            if (parentUid != null) {
+                const parent = items.get(parentUid as number);
+                if (!parent) return `存档库存 UID ${uid} 的 parentUid ${parentUid} 不存在`;
+                if (slotIndex != null)
+                    return `存档库存 UID ${uid} 同时存在 parentUid ${parentUid} 与 slotIndex ${slotIndex}`;
+                if (!intArray(parent.contents) || !(parent.contents as number[]).includes(uid))
+                    return `存档库存 UID ${uid} 未列入父容器 ${parentUid} 的 contents`;
+            }
+            if (slotIndex != null) {
+                if (!allowedSlots.has(slotIndex as number))
+                    return `存档库存 UID ${uid} 的 slotIndex ${slotIndex} 非法`;
+                const levels = slots.get(slotIndex as number);
+                if (!levels) return `存档库存 UID ${uid} 的 slotIndex ${slotIndex} 未在 inv.slots 中定义`;
+                if ((slotDepth as number) >= levels.length ||
+                    !levels[slotDepth as number].includes(uid))
+                    return `存档库存 UID ${uid} 未列入槽位 ${slotIndex}/${slotDepth}`;
+            }
+            if (componentOf != null) {
+                const owner = items.get(componentOf as number);
+                if (!owner) return `存档库存 UID ${uid} 的 componentOf ${componentOf} 不存在`;
+                if (!intArray(owner.components) || !(owner.components as number[]).includes(uid))
+                    return `存档库存 UID ${uid} 未列入组件宿主 ${componentOf} 的 components`;
+                if (parentUid != null || slotIndex != null || state.unplaced === true)
+                    return `存档库存组件 UID ${uid} 不得同时拥有容器/槽位/unplaced 归属`;
+            }
+            const seenContents = new Set<number>();
+            for (const childUid of state.contents as number[]) {
+                if (seenContents.has(childUid))
+                    return `存档库存 UID ${uid} 的 contents 重复列出 ${childUid}`;
+                seenContents.add(childUid);
+                const child = items.get(childUid);
+                if (!child) return `存档库存 UID ${uid} 的 contents 引用不存在的物品 ${childUid}`;
+                if (child.parentUid !== uid)
+                    return `存档库存 UID ${uid} 的子物品 ${childUid} 的 parentUid ${String(child.parentUid)} 不一致`;
+            }
+            const seenComponents = new Set<number>();
+            for (const componentUid of state.components as number[]) {
+                if (seenComponents.has(componentUid))
+                    return `存档库存 UID ${uid} 的 components 重复列出 ${componentUid}`;
+                seenComponents.add(componentUid);
+                const component = items.get(componentUid);
+                if (!component) return `存档库存 UID ${uid} 的 components 引用不存在的物品 ${componentUid}`;
+                if (component.componentOf !== uid)
+                    return `存档库存 UID ${uid} 的组件 ${componentUid} 的 componentOf ${String(component.componentOf)} 不一致`;
+            }
+        }
+        for (const [uid, state] of items) {
+            const seen = new Set<number>();
+            let current: number | null = uid;
+            while (current != null) {
+                const item = items.get(current);
+                const parent = item?.parentUid;
+                if (parent == null) break;
+                if (!Number.isInteger(parent)) break;
+                if (seen.has(parent as number) || parent === uid)
+                    return `存档库存 UID ${uid} 的父子归属存在循环`;
+                seen.add(parent as number);
+                current = parent as number;
+            }
+            const seenComponents = new Set<number>();
+            let comp: number | null = uid;
+            while (comp != null) {
+                const item = items.get(comp);
+                const owner = item?.componentOf;
+                if (owner == null) break;
+                if (!Number.isInteger(owner)) break;
+                if (seenComponents.has(owner as number) || owner === uid)
+                    return `存档库存 UID ${uid} 的组件归属存在循环`;
+                seenComponents.add(owner as number);
+                comp = owner as number;
+            }
+            void state;
+        }
+        const unplacedRaw = invRaw.unplaced;
+        if (!intArray(unplacedRaw)) return '存档库存 unplaced 列表非法';
+        const unplacedSet = new Set<number>();
+        for (const uid of unplacedRaw) {
+            if (unplacedSet.has(uid)) return `存档库存 unplaced 重复列出 UID ${uid}`;
+            unplacedSet.add(uid);
+            const item = items.get(uid);
+            if (!item) return `存档库存 unplaced 引用不存在的 UID ${uid}`;
+            if (item.unplaced !== true) return `存档库存 UID ${uid} 未标记 unplaced 却列入 unplaced`;
+        }
+        for (const [uid, state] of items) {
+            if (state.unplaced === true && !unplacedSet.has(uid))
+                return `存档库存 UID ${uid} 标记 unplaced 但未列入 unplaced`;
+        }
+        const rootContainerUids = new Set<number>();
+        const validateContainerList = (raw: unknown, field: string): string | null => {
+            if (!Array.isArray(raw)) return `存档库存缺少容器列表 inv.${field}`;
+            const keys = new Set<string>();
+            for (let i = 0; i < raw.length; i++) {
+                const entry = raw[i];
+                if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string')
+                    return `存档库存 inv.${field}[${i}] 结构非法`;
+                const key = entry[0];
+                const uid = entry[1];
+                if (keys.has(key)) return `存档库存 inv.${field} 键 ${key} 重复`;
+                keys.add(key);
+                const match = /^(\d+),(\d+)$/.exec(key);
+                if (!match || !this.grid.getTile(Number(match[1]), Number(match[2])))
+                    return `存档库存 inv.${field} 坐标键非法: ${key}`;
+                if (!Number.isInteger(uid)) return `存档库存 inv.${field} 容器 UID 非法: ${String(uid)}`;
+                const container = items.get(uid);
+                if (!container) return `存档库存 inv.${field} 引用不存在的容器 UID ${uid}`;
+                if (rootContainerUids.has(uid)) return `存档库存容器 UID ${uid} 重复归属`;
+                if (container.parentUid != null || container.slotIndex != null ||
+                    container.unplaced === true || container.componentOf != null)
+                    return `存档库存根容器 UID ${uid} 不得同时拥有父容器/槽位/unplaced/组件归属`;
+                rootContainerUids.add(uid);
+            }
+            return null;
+        };
+        const groundIssue = validateContainerList(invRaw.groundContainers, 'groundContainers');
+        if (groundIssue) return groundIssue;
+        const siteIssue = validateContainerList(invRaw.siteContainers, 'siteContainers');
+        if (siteIssue) return siteIssue;
+        const avail = invRaw.availCampContainerUid;
+        if (avail != null) {
+            if (!Number.isInteger(avail)) return `存档库存 availCampContainerUid 非法: ${String(avail)}`;
+            const container = items.get(avail as number);
+            if (!container) return `存档库存 availCampContainerUid 引用不存在的 UID ${String(avail)}`;
+            if (rootContainerUids.has(avail as number)) return `存档库存容器 UID ${String(avail)} 重复归属`;
+            if (container.parentUid != null || container.slotIndex != null ||
+                container.unplaced === true || container.componentOf != null)
+                return `存档库存根容器 UID ${String(avail)} 不得同时拥有父容器/槽位/unplaced/组件归属`;
+            rootContainerUids.add(avail as number);
+        }
+        const tileCampsRaw = invRaw.tileCamps;
+        if (!Array.isArray(tileCampsRaw)) return '存档库存缺少营地列表 inv.tileCamps';
+        const tileCamps = new Map<number, number[]>();
+        const listedCampUids = new Set<number>();
+        for (let i = 0; i < tileCampsRaw.length; i++) {
+            const entry = tileCampsRaw[i];
+            if (!Array.isArray(entry) || entry.length !== 2) return `存档库存 inv.tileCamps[${i}] 结构非法`;
+            const hexIdx = entry[0];
+            if (!Number.isInteger(hexIdx) || hexIdx < 0 || hexIdx >= total)
+                return `存档库存 inv.tileCamps[${i}] 地块索引非法: ${String(hexIdx)}`;
+            if (tileCamps.has(hexIdx)) return `存档库存 inv.tileCamps 地块 ${hexIdx} 重复`;
+            if (!intArray(entry[1])) return `存档库存 inv.tileCamps[${hexIdx}] 营地 UID 列表非法`;
+            const list: number[] = [];
+            const local = new Set<number>();
+            for (const uid of entry[1]) {
+                if (local.has(uid)) return `存档库存 inv.tileCamps[${hexIdx}] 重复列出营地 UID ${uid}`;
+                local.add(uid);
+                if (listedCampUids.has(uid)) return `存档库存营地 UID ${uid} 重复归属多个地块`;
+                listedCampUids.add(uid);
+                const camp = items.get(uid);
+                if (!camp) return `存档库存 inv.tileCamps[${hexIdx}] 引用不存在的 UID ${uid}`;
+                if (!camp.camp || typeof camp.camp !== 'object')
+                    return `存档库存 inv.tileCamps[${hexIdx}] 的 UID ${uid} 不是营地物品`;
+                list.push(uid);
+            }
+            tileCamps.set(hexIdx, list);
+        }
+        const campHomeRaw = invRaw.campHomeHex;
+        if (!Array.isArray(campHomeRaw)) return '存档库存缺少营地归属 inv.campHomeHex';
+        const campHome = new Map<number, number>();
+        for (let i = 0; i < campHomeRaw.length; i++) {
+            const entry = campHomeRaw[i];
+            if (!Array.isArray(entry) || entry.length !== 2 || !Number.isInteger(entry[0]) || !Number.isInteger(entry[1]))
+                return `存档库存 inv.campHomeHex[${i}] 结构非法`;
+            const [uid, hexIdx] = entry as [number, number];
+            if (campHome.has(uid)) return `存档库存 inv.campHomeHex 营地 UID ${uid} 重复`;
+            campHome.set(uid, hexIdx);
+            const camp = items.get(uid);
+            if (!camp) return `存档库存 inv.campHomeHex 引用不存在的 UID ${uid}`;
+            if (!camp.camp) return `存档库存 inv.campHomeHex 的 UID ${uid} 不是营地物品`;
+            if (!tileCamps.get(hexIdx)?.includes(uid))
+                return `存档库存 inv.campHomeHex 营地 UID ${uid} 与地块 ${hexIdx} 的 tileCamps 不一致`;
+        }
+        for (const [hexIdx, list] of tileCamps) {
+            for (const uid of list) {
+                if (campHome.get(uid) !== hexIdx)
+                    return `存档库存营地 UID ${uid} 的 campHomeHex ${String(campHome.get(uid))} 与 tileCamps 地块 ${hexIdx} 不一致`;
+            }
+        }
+        const knownRaw = invRaw.campKnownIndices;
+        if (!Array.isArray(knownRaw)) return '存档库存缺少已知营地索引 inv.campKnownIndices';
+        const knownKeys = new Set<number>();
+        for (let i = 0; i < knownRaw.length; i++) {
+            const entry = knownRaw[i];
+            if (!Array.isArray(entry) || entry.length !== 2 || !Number.isInteger(entry[0]) || !intArray(entry[1]))
+                return `存档库存 inv.campKnownIndices[${i}] 结构非法`;
+            const hexIdx = entry[0] as number;
+            if (hexIdx < 0 || hexIdx >= total || knownKeys.has(hexIdx))
+                return `存档库存 inv.campKnownIndices 地块索引非法或重复: ${hexIdx}`;
+            knownKeys.add(hexIdx);
+            const camps = tileCamps.get(hexIdx) ?? [];
+            for (const idx of entry[1] as number[]) {
+                if (idx < 0 || idx >= camps.length)
+                    return `存档库存 inv.campKnownIndices 地块 ${hexIdx} 索引越界: ${idx}`;
+            }
+        }
+        const markersRaw = invRaw.campMarkers;
+        if (!intArray(markersRaw)) return '存档库存 campMarkers 列表非法';
+        const markerSet = new Set<number>();
+        for (const idx of markersRaw) {
+            if (idx < 0 || idx >= total) return `存档库存 campMarkers 地块索引非法: ${idx}`;
+            if (markerSet.has(idx)) return `存档库存 campMarkers 地块 ${idx} 重复`;
+            markerSet.add(idx);
+        }
+        for (const [uid, state] of items) {
+            if (state.componentOf != null) continue;
+            if (state.unplaced === true) continue;
+            if (state.parentUid != null || state.slotIndex != null) continue;
+            if (!rootContainerUids.has(uid) && !listedCampUids.has(uid))
+                return `存档库存 UID ${uid} 无合法归属（既不在槽位/容器/营地，也未标记 unplaced）`;
+        }
+        const nextUid = invRaw.nextUid;
+        if (!Number.isInteger(nextUid) || (nextUid as number) < 0)
+            return `存档库存 nextUid 非法: ${String(nextUid)}`;
+        for (const uid of items.keys()) {
+            if (uid >= (nextUid as number))
+                return `存档库存 UID ${uid} 不小于 nextUid ${String(nextUid)}`;
+        }
+        const possessRaw = invRaw.possessApplied;
+        if (!Array.isArray(possessRaw)) return '存档库存 possessApplied 列表非法';
+        const possessSeen = new Set<number>();
+        for (let i = 0; i < possessRaw.length; i++) {
+            const entry = possessRaw[i];
+            if (!Array.isArray(entry) || entry.length !== 2 || !Number.isInteger(entry[0]) ||
+                !Number.isInteger(entry[1]))
+                return `存档库存 inv.possessApplied[${i}] 结构非法`;
+            if (possessSeen.has(entry[0])) return `存档库存 inv.possessApplied 条件 ${entry[0]} 重复`;
+            possessSeen.add(entry[0]);
+        }
+        return null;
     }
 
     private deserializeCombatSnapshot(raw: Record<string, unknown>): CombatWorldSnapshot {
@@ -7054,7 +7676,11 @@ export class WorldSession {
             aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
             roundsBefore: number | null; roundsAfter: number | null;
             rolls: number[];
+            playerDeath?: BattlePlayerDeathSettlement | null;
+            aiDeath?: BattleAIDeathSettlement | null;
         } | null;
+        playerDeath: BattlePlayerDeathSettlement | null;
+        aiDeath: BattleAIDeathSettlement | null;
     } {
         const hours = 0.01;
         const rng = makeRollRng(rolls);
@@ -7070,6 +7696,8 @@ export class WorldSession {
                 aiConditionUpdate: { removed: number[]; added: number[]; draws: number } | null;
                 aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
                 roundsBefore: number | null; roundsAfter: number | null; rolls: number[];
+                playerDeath?: BattlePlayerDeathSettlement | null;
+                aiDeath?: BattleAIDeathSettlement | null;
             };
             playerDeath: BattlePlayerDeathSettlement | null;
             aiDeath: BattleAIDeathSettlement | null;
@@ -7199,6 +7827,8 @@ export class WorldSession {
                     playerSleepDebtBefore, playerSleepDebtAfter: this.sleepDebt,
                     aiConditionUpdate: aiResult?.conditionUpdate ?? null, aiWounds: aiResult?.wounds ?? null,
                     roundsBefore, roundsAfter: this.battle ? this.battle.roundsResolved : null, rolls: allRolls,
+                    ...(value.playerDeath ? { playerDeath: value.playerDeath } : {}),
+                    ...(value.aiDeath ? { aiDeath: value.aiDeath } : {}),
                 };
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
@@ -7266,7 +7896,8 @@ export class WorldSession {
             commitReason: '提交战斗回合 EndDMTurn 子集：0.01h 时间/天气/可见性、玩家与 AI EndTurn 子集、AI 定时条件/伤口、地面时间磨损与气味衰减；遭遇检查/死亡/掉落延后',
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
-        return { record: result.record, summary: result.value?.summary ?? null };
+        return { record: result.record, summary: result.value?.summary ?? null,
+            playerDeath: result.value?.playerDeath ?? null, aiDeath: result.value?.aiDeath ?? null };
     }
 
     battleOptions(creatureId: number): MoveFilter[] {
@@ -7390,8 +8021,9 @@ export class WorldSession {
     }
 
     // EncounterTrigger.Triggered for every remaining trigger + DM.EncounterCheck.
-    encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true): void {
-        if (!hex) return;
+    encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true,
+        rng: () => number = Math.random): EncounterCheckOutcome {
+        if (!hex) return { contactFailure: false };
         if (!this.battle && this.host.alive !== false && hex === this.currentHex) {
             const occupants = this.ai.at(hex);
             const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
@@ -7407,9 +8039,11 @@ export class WorldSession {
                         name: enc?.name ?? '',
                     };
                     this.emit(`未实现: 生物专属遭遇 #${exclusive.encounterId}（${enc?.name ?? ''}）已触发，世界在地图内停止结算。`, COLORS.bad);
-                    return;
+                    return { contactFailure: true, reason: exclusive.reason,
+                        creatureId: exclusive.creatureId, templateId: exclusive.templateId,
+                        encounterId: exclusive.encounterId };
                 }
-                const equipment = this.ensureNaturalAIEquipment(occupants, Math.random);
+                const equipment = this.ensureNaturalAIEquipment(occupants, rng);
                 if (!equipment.ok) {
                     const c = occupants.find((v) => v.id === equipment.creatureId) ?? occupants[0];
                     const def = this.host.data.creatures.templates.get(c.templateId);
@@ -7420,9 +8054,12 @@ export class WorldSession {
                         triggerIds: [], triggerNames: [], name: def?.namePublic || def?.namePrivate || String(c.templateId),
                     };
                     this.emit(`未实现: 与 ${def?.namePublic || def?.namePrivate || String(c.templateId)} 的接触因 AI 装备未就绪而阻断。`, COLORS.bad);
-                    return;
+                    return { contactFailure: true,
+                        reason: `AI 初始 treasure、装备与 EquipBestWeapon 未能实例化: ${equipment.reason}`,
+                        creatureId: c.id, templateId: c.templateId,
+                        encounterId: def?.encounterIds[0] ?? 0 };
                 }
-                const created = this.createBattleAtCurrentHex();
+                const created = this.createBattleAtCurrentHex(rng);
                 if (created) {
                     const first = [...occupants].sort((a, b) => b.leader - a.leader)[0];
                     const def = this.host.data.creatures.templates.get(first.templateId);
@@ -7434,17 +8071,19 @@ export class WorldSession {
                     };
                     this.pendingEncounters = [];
                     this.emit(`遭遇战斗: ${name} (#${first.id})`, COLORS.bad);
-                    return;
+                    return { contactFailure: false };
                 }
                 const c = occupants[0];
                 const def = this.host.data.creatures.templates.get(c.templateId);
+                const reason = 'Battle 初始化失败：同格地形/角色范围无效';
                 this.blocked = {
                     kind: 'combat', creatureId: c.id, templateId: c.templateId,
-                    reason: 'Battle 初始化失败：同格地形/角色范围无效', encounterId: def?.encounterIds[0] ?? 0,
+                    reason, encounterId: def?.encounterIds[0] ?? 0,
                     encounterIds: [...(def?.encounterIds ?? [])], triggerIds: [], triggerNames: [],
                     name: def?.namePublic || def?.namePrivate || String(c.templateId),
                 };
-                return;
+                return { contactFailure: true, reason, creatureId: c.id, templateId: c.templateId,
+                    encounterId: def?.encounterIds[0] ?? 0 };
             }
         }
         const triggersBefore = [...this.remainingTriggers];
@@ -7517,6 +8156,7 @@ export class WorldSession {
             // DM.EncounterCheck checks real elapsed tension time only after no encounter.
             this.createTensionNow();
         }
+        return { contactFailure: false };
     }
 
     // PlayState.UpdateVisibility
@@ -7588,7 +8228,7 @@ export class WorldSession {
     }
 
     // PlayState.MovePlayer
-    movePlayer(target: HexTile | null): MoveResult {
+    movePlayer(target: HexTile | null, rng: () => number = Math.random): MoveResult {
         const from = this.currentHex;
         const to = target ?? from;
         const base: MoveResult = { result: 'ignored', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
@@ -7637,6 +8277,12 @@ export class WorldSession {
             return this.lastMove;
         }
         const cost = target.type.terrainCost;
+        const moveRng = this.turnRng(rng);
+        const rngSnap = moveRng.snapshot();
+        const worldBefore = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
+        const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
         // AlignCreatureToHex deposits scent before MovePlayer subtracts terrain cost.
         const scentBeforeMove = this.movesLeft;
         this.alignPlayerToHex(target);
@@ -7653,7 +8299,19 @@ export class WorldSession {
             }
         }
         this.updateStatus();
-        this.encounterCheck(target);
+        const contact = this.encounterCheck(target, false, true, moveRng);
+        if (contact.contactFailure) {
+            this.restoreCombatWorldSnapshot(worldBefore);
+            this.restoreSaveRawForRollback(saveRawBefore);
+            moveRng.restore(rngSnap);
+            if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            const reason = contact.reason ?? '不支持的接触';
+            const message = `未实现: ${reason}，本次移动已完整回滚。`;
+            this.emit(message, COLORS.bad);
+            this.lastMove = { ...base, result: 'rejected', reason: 'unsupported-contact', message };
+            return this.lastMove;
+        }
         this.lastMove = { ...base, result: 'moved', to: { x: target.col, y: target.row }, cost };
         return this.lastMove;
     }
@@ -7974,6 +8632,11 @@ export class WorldSession {
         this.sleepDebt = saved;
     }
 
+    private aiPlayerInfo(): { morale: number; modeMorale: number; detection: number } {
+        return { morale: this.host.morale ?? 0, modeMorale: this.currentAttackMode?.morale ?? 0,
+            detection: this.detectionLevel };
+    }
+
     // Single tick of PlayState GAMESTATE_DMRUNNING loop (lines 405-431),
     // preflighting AI before a sleeping/resting player's time advances.
     stepAutoTurnOnce(rng: () => number = Math.random, prepared?: ReturnType<CreatureWorld['planTurn']>): { advanced: boolean; stillActive: boolean; reason?: string } {
@@ -7981,7 +8644,7 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = prepared ?? this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
         if (plan.block) {
             turnRng.restore(snap);
             this.blockCreature(plan.block);
@@ -8021,19 +8684,35 @@ export class WorldSession {
                 at: { x: nearbyStep.to.col, y: nearbyStep.to.row }, reason: '睡眠时邻近生物出现，惊醒/察觉与战斗边界尚未结算', encounterIds: [] });
             return { advanced: false, stillActive: false, reason: 'blocked' };
         }
+        const worldBefore = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
+        const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
         this.ai.applyPlan(plan);
         if (plan.steps.length) this.mapVersion++;
         if (this.asleep) this.setAsleep(false, turnRng);
+        const rollbackContact = (contact: EncounterCheckOutcome): { advanced: boolean; stillActive: boolean; reason?: string } => {
+            this.restoreCombatWorldSnapshot(worldBefore);
+            this.restoreSaveRawForRollback(saveRawBefore);
+            turnRng.restore(snap);
+            if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            const message = `未实现: ${contact.reason ?? '不支持的接触'}，本次回合已完整回滚。`;
+            this.emit(message, COLORS.bad);
+            return { advanced: false, stillActive: false, reason: 'unsupported-contact' };
+        };
         if (this.asleep || this.resting) {
             this.playerEndTurn(0, this.weather, turnRng);
             if (this.host.alive === false) return { advanced: false, stillActive: false, reason: 'dead' };
-            this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
+            const outcome = this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
+            if (outcome.contactFailure) return rollbackContact(outcome);
             this.autoTurnsAdvanced += 1;
             if (this.blocked) return { advanced: true, stillActive: false, reason: 'blocked' };
             if ((this.host.alive as unknown) === false) return { advanced: true, stillActive: false, reason: 'dead' };
             return { advanced: true, stillActive: this.asleep || this.resting };
         }
-        this.encounterCheck(this.currentHex, true);
+        const outcome = this.encounterCheck(this.currentHex, true, true, turnRng);
+        if (outcome.contactFailure) return rollbackContact(outcome);
         return { advanced: false, stillActive: false, reason: this.blocked ? 'blocked' : 'natural-stop' };
     }
 
@@ -8042,7 +8721,7 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const firstPlan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
         if (firstPlan.block) {
             turnRng.restore(snap);
             this.blockCreature(firstPlan.block);
@@ -8089,7 +8768,7 @@ export class WorldSession {
         if (!this.asleep) {
             const snap = turnRng.snapshot();
             const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, true, turnRng,
-                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
             if (preflight.block) {
                 turnRng.restore(snap);
                 this.blockCreature(preflight.block);
@@ -8123,7 +8802,7 @@ export class WorldSession {
         if (!this.resting) {
             const snap = turnRng.snapshot();
             const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep, turnRng,
-                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
             if (preflight.block) {
                 turnRng.restore(snap);
                 this.blockCreature(preflight.block);
@@ -8345,24 +9024,35 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName);
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
         if (plan.block) {
             turnRng.restore(snap);
             this.blockCreature(plan.block);
             return;
         }
+        const worldBefore = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
+        const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
+        let contactFailure: EncounterCheckOutcome | null = null;
         this.dmRunning = true;
         try {
             this.playerEndTurn(0, this.weather, turnRng);
             this.ai.applyPlan(plan);
             if (plan.steps.length) this.mapVersion++;
-            if (plan.steps.some((step) => step.to === this.currentHex)) {
-                this.encounterCheck(this.currentHex, true);
-                if (this.battle) return;
-            }
-            this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
+            const outcome = this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
+            if (outcome.contactFailure) contactFailure = outcome;
         } finally {
             this.dmRunning = false;
+        }
+        if (contactFailure) {
+            this.restoreCombatWorldSnapshot(worldBefore);
+            this.restoreSaveRawForRollback(saveRawBefore);
+            turnRng.restore(snap);
+            if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            const message = `未实现: ${contactFailure.reason ?? '不支持的接触'}，本次回合已完整回滚。`;
+            this.emit(message, COLORS.bad);
         }
     }
 
@@ -8384,7 +9074,8 @@ export class WorldSession {
         }
     }
 
-    private endDMTurn(hours: number, _weatherFlag: boolean, _creaturesFlag: boolean, rng: () => number = Math.random): void {
+    private endDMTurn(hours: number, _weatherFlag: boolean, _creaturesFlag: boolean,
+        rng: () => number = Math.random): EncounterCheckOutcome {
         const oldDay = this.host.date.day;
         this.advanceDate(hours);
         this.updateDate();
@@ -8394,7 +9085,7 @@ export class WorldSession {
         this.playerEndTurn(hours, this.weather, rng);
         if (this.host.alive === false) {
             this.turns += 1;
-            return;
+            return { contactFailure: false };
         }
         // EndDMTurn lines 1456-1475: TimeDegrade on ground and camp contents of visible hexes.
         this.host.onEndDMTurnTimeDegrade?.();
@@ -8409,8 +9100,9 @@ export class WorldSession {
             this.noteOnce('跨日商店补货(RestockShops)未实现，仅记录条件 807');
         }
         // EndDMTurn line 1476 CheckRecipe via hook on world refresh.
-        this.encounterCheck(this.currentHex, false, true);
+        const outcome = this.encounterCheck(this.currentHex, false, true, rng);
         this.turns += 1;
+        return outcome;
     }
 
     // PlayState.CenterCamera + FlxCamera.focusOn integer scroll.

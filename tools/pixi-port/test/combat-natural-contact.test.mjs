@@ -143,7 +143,7 @@ test('player leader is generated per world lifecycle instead of a fixed constant
     assert.notEqual(leaders[0], leaders[1]);
 });
 
-test('exclusive creature encounter blocks atomically without creating battle or instantiating equipment', async () => {
+test('exclusive creature encounter rejects contact atomically and rolls back movement without battle or equipment', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w0 = await openWorld(page, 2026);
@@ -152,40 +152,74 @@ test('exclusive creature encounter blocks atomically without creating battle or 
         const before = (await state(page)).world;
         await page.mouse.click(tile.screenX + 50, tile.screenY + 38);
         const w = (await state(page)).world;
-        assert.equal(w.lastMove.result, 'moved');
-        assert.equal(w.blocked.kind, 'encounter');
-        assert.equal(w.blocked.encounterId, 1328);
+        assert.equal(w.lastMove.result, 'rejected');
+        assert.equal(w.lastMove.reason, 'unsupported-contact');
+        assert.match(w.lastMove.message, /专属遭遇 #1328/);
+        assert.match(w.lastMove.message, /完整回滚/);
+        assert.deepEqual(w.player.hex, before.player.hex);
+        assert.deepEqual(w.player.ap, before.player.ap);
+        assert.deepEqual(w.date, before.date);
+        assert.equal(w.turns, before.turns);
+        assert.equal(w.blocked, null);
         assert.equal(w.battle, null);
         assert.equal(w.battleEntry, null);
-        assert.deepEqual(w.pendingEncounters, [1328]);
+        assert.deepEqual(w.pendingEncounters, []);
+        assert.deepEqual(w.creatures, before.creatures);
+        assert.deepEqual(carriedSlots(w.inventory), carriedSlots(before.inventory));
         const ai = w.creatures.find((c) => c.id === creature.id);
         assert.equal(ai.equipment, null);
         assert.equal(ai.equipmentUnresolved, true);
         assert.equal(ai.startingTreasureUnresolved, true);
-        assert.deepEqual(w.date, before.date);
+        assert.match(w.messages[w.messages.length - 1].text, /完整回滚/);
+        const other = w.ring1.find((t) => t.passable && !t.barterTile &&
+            !(t.col === tile.col && t.row === tile.row));
+        assert.ok(other, 'another passable neighbor remains available');
+        await page.mouse.click(other.screenX + 50, other.screenY + 38);
+        const moved = (await state(page)).world;
+        assert.equal(moved.lastMove.result, 'moved');
+        assert.deepEqual(moved.player.hex, { x: other.col, y: other.row });
+        assert.equal(moved.blocked, null);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
 
-test('unsupported AI equipment template blocks natural contact without battle and restores unresolved flags', async () => {
+test('unsupported AI equipment template rejects natural contact, restores unresolved flags and leaves map playable', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w0 = await openWorld(page, 2026);
         const { tile, creature } = await spawnAdjacent(page, w0, 3, [25]);
+        const before = (await state(page)).world;
         await page.mouse.click(tile.screenX + 50, tile.screenY + 38);
         const w = (await state(page)).world;
-        assert.equal(w.lastMove.result, 'moved');
-        assert.equal(w.blocked.kind, 'combat');
-        assert.match(w.blocked.reason, /AI 初始 treasure、装备与 EquipBestWeapon 未能实例化/);
-        assert.match(w.blocked.reason, /模板 3/);
+        assert.equal(w.lastMove.result, 'rejected');
+        assert.equal(w.lastMove.reason, 'unsupported-contact');
+        assert.match(w.lastMove.message, /AI 初始 treasure、装备与 EquipBestWeapon 未能实例化/);
+        assert.match(w.lastMove.message, /模板 3/);
+        assert.match(w.lastMove.message, /完整回滚/);
+        assert.deepEqual(w.player.hex, before.player.hex);
+        assert.deepEqual(w.player.ap, before.player.ap);
+        assert.deepEqual(w.date, before.date);
+        assert.equal(w.turns, before.turns);
+        assert.equal(w.blocked, null);
         assert.equal(w.battle, null);
         assert.equal(w.battleEntry, null);
+        assert.deepEqual(w.pendingEncounters, []);
+        assert.deepEqual(w.creatures, before.creatures);
+        assert.deepEqual(carriedSlots(w.inventory), carriedSlots(before.inventory));
         const ai = w.creatures.find((c) => c.id === creature.id);
         assert.ok(ai);
         assert.equal(ai.equipment, null);
         assert.equal(ai.equipmentUnresolved, true);
         assert.equal(ai.startingTreasureUnresolved, true);
-        assert.deepEqual(w.pendingEncounters, []);
+        assert.match(w.messages[w.messages.length - 1].text, /完整回滚/);
+        const other = w.ring1.find((t) => t.passable && !t.barterTile &&
+            !(t.col === tile.col && t.row === tile.row));
+        assert.ok(other, 'another passable neighbor remains available');
+        await page.mouse.click(other.screenX + 50, other.screenY + 38);
+        const moved = (await state(page)).world;
+        assert.equal(moved.lastMove.result, 'moved');
+        assert.deepEqual(moved.player.hex, { x: other.col, y: other.row });
+        assert.equal(moved.blocked, null);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

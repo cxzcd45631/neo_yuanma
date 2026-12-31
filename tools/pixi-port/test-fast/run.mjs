@@ -88,8 +88,10 @@ try {
         const equipment = await page.evaluate(() => window.__neoPort.debugCreatureEquipmentByTemplate(1));
         assert.equal(equipment.equipmentUnresolved, true);
         assert.equal(equipment.itemsCreated, 0);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { movesLeft: 1 }), creature.id);
         const tick = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5, 0.5, 0.5]));
         assert.ok(tick && ('blocked' in tick));
+        assert.equal(tick.blocked, null, JSON.stringify(tick));
     });
 
     await check('read-only attack and trip formulas do not mutate world state', async () => {

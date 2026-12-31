@@ -18,6 +18,7 @@ import {
     type HexTile,
 } from './world-core';
 import type { WorldSession, BarInfo } from './world-session';
+import { isSupportedPlayerMove } from './battle-runtime';
 import { InventoryPanel } from './inventory-panel';
 import { CraftingPanel } from './crafting-panel';
 import { ScavengePanel } from './scavenge-panel';
@@ -719,9 +720,8 @@ export class WorldMapScreen {
         const creatureId = targetCreatureId ?? entryCreatureId;
         const target = entry && data.creatures.templates.get(entry.templateId);
         const pair = battle?.pairs.find((p) => p.us === 'player' && p.them === `ai:${creatureId}`);
-        const panelMoveIds = ['90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7'];
         const options = battle && creatureId != null
-            ? this.world.battleOptions(creatureId).filter((o) => panelMoveIds.includes(o.move.id)) : [];
+            ? this.world.battleOptions(creatureId).filter((o) => isSupportedPlayerMove(o.move.id)) : [];
         if (!battle || (this.battleSelectedMoveId && !options.some((o) => o.move.id === this.battleSelectedMoveId))) {
             this.battleSelectedMoveId = null;
         }

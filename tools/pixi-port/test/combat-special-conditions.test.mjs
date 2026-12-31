@@ -164,7 +164,7 @@ test('90.22 Trip applies KnockDown 143/147 on success, fails without knockdown, 
     }
 });
 
-test('90.36 Trip/497 negative faction rep, cover sync and full fault rollback; 142 remains explicitly refused', async () => {
+test('90.36 Trip/497 negative faction rep, cover sync and full fault rollback; unavailable 90.38 stays refused', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const { creature } = await setupBattle(page, 2, [25, 151]);
@@ -224,7 +224,7 @@ test('90.36 Trip/497 negative faction rep, cover sync and full fault rollback; 1
 
         const exitBattle = await page.evaluate(() => window.__neoPort.debugCombatTransactionMovement('player', '90.38', []));
         assert.equal(exitBattle.record.status, 'refused');
-        assert.match(exitBattle.record.reason, /条件 142 字段 ExitBattle 未结算/);
+        assert.match(exitBattle.record.reason, /移动行动不可用: sight/);
         assert.equal(exitBattle.record.rngDraws, 0);
         assert.equal(exitBattle.record.stateUnchanged, true);
         assert.deepEqual(pageErrors, []);
