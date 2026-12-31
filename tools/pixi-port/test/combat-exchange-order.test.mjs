@@ -387,34 +387,30 @@ test('AI-first miss still applies fail conditions and lets the second action exe
     } finally { await context.close(); }
 });
 
-test('same order tie rolls back atomically and unverified leader refuses before drawing RNG', async () => {
+test('same order tie resolves by verified combatant order and unverified leader refuses before drawing RNG', async () => {
     {
         const { page, context, pageErrors } = await newPage(env);
         try {
             await setupExchange(page, { playerConditions: [], range: 0, leaders: [0.9, 0.5] });
-            const before = (await state(page)).world;
-            const txBefore = await page.evaluate(() => window.__neoPort.debugCombatTransactions());
             const res = await runExchange(page, '90.33', highRolls());
             const rec = res.record;
             assert.equal(rec.kind, 'battle-exchange');
-            assert.equal(rec.status, 'rolled-back');
-            assert.equal(rec.applied, false);
-            assert.equal(rec.rngDraws, 11);
-            assert.equal(rec.rngCommitted, 0);
-            assert.equal(rec.rngCursor, 0);
-            assert.match(rec.reason, /同 order 平手顺序未解决: player=0\.75, ai=0\.75/);
-            assert.equal(res.result, null);
+            assert.equal(rec.status, 'committed', rec.reason);
+            assert.equal(rec.applied, true);
+            assert.ok(res.result);
+            assert.equal(res.result.playerOrder, 0.75);
+            assert.equal(res.result.aiOrder, 0.75);
+            assert.equal(res.result.orderTie.resolvedBy, 'combatant-order');
+            const aiActorId = res.result.actions.find((a) => a.actorId.startsWith('ai:')).actorId;
+            assert.deepEqual(res.result.orderTie.order, ['player', aiActorId]);
+            assert.equal(res.result.firstActorId, 'player');
+            assert.equal(res.result.actions.length, 2);
+            assert.equal(res.result.actions[0].actorId, 'player');
+            assert.equal(res.result.actions[0].order, 0.75);
+            assert.equal(res.result.actions[1].order, 0.75);
             const after = (await state(page)).world;
-            assert.deepEqual(coreCheckpoint(after), coreCheckpoint(before),
-                'order tie restores full world snapshot including exchange/selection records');
-            assert.ok(after.battle);
-            assert.equal(after.battle.orderVerified, true);
-            assert.equal(after.battleLastExchangeOrder, null);
-            assert.equal(after.battleLastAISelection, null);
-            const txAfter = await page.evaluate(() => window.__neoPort.debugCombatTransactions());
-            assert.equal(txAfter.length, txBefore.length + 1);
-            assert.equal(txAfter.at(-1).kind, 'battle-exchange');
-            assert.equal(txAfter.at(-1).status, 'rolled-back');
+            assert.ok(after.battleLastExchangeOrder);
+            assert.equal(after.battleLastExchangeOrder.orderTie.resolvedBy, 'combatant-order');
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }

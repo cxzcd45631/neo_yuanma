@@ -56,5 +56,10 @@
   "combat-r2-default-moves.test.mjs": 9000,
   "combat-r2-contact.test.mjs": 16000,
   "combat-r2-death.test.mjs": 10000,
-  "save-restore-r2-validation.test.mjs": 4000
+  "save-restore-r2-validation.test.mjs": 4000,
+  "combat-r3-search-sight.test.mjs": 6000,
+  "combat-r3-retreat-bystanders.test.mjs": 9000,
+  "combat-r3-production-rng.test.mjs": 9000,
+  "combat-r3-default-seed-sweep.test.mjs": 20000,
+  "save-restore-r3-validation.test.mjs": 4000
 }

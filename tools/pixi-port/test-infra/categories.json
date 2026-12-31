@@ -36,16 +36,20 @@
     "test/combat-player-validation.test.mjs",
     "test/combat-preflight.test.mjs",
     "test/combat-production-rng.test.mjs",
+    "test/combat-r2-contact.test.mjs",
+    "test/combat-r2-death.test.mjs",
+    "test/combat-r2-default-moves.test.mjs",
+    "test/combat-r3-default-seed-sweep.test.mjs",
+    "test/combat-r3-production-rng.test.mjs",
+    "test/combat-r3-retreat-bystanders.test.mjs",
+    "test/combat-r3-search-sight.test.mjs",
     "test/combat-response.test.mjs",
     "test/combat-round-loop.test.mjs",
     "test/combat-save.test.mjs",
     "test/combat-snapshot.test.mjs",
     "test/combat-special-conditions.test.mjs",
     "test/combat-stress.test.mjs",
-    "test/combat-ui.test.mjs",
-    "test/combat-r2-default-moves.test.mjs",
-    "test/combat-r2-contact.test.mjs",
-    "test/combat-r2-death.test.mjs"
+    "test/combat-ui.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs"
@@ -55,6 +59,8 @@
     "test/inventory-invariants.test.mjs",
     "test/save-restore-exploration.test.mjs",
     "test/save-restore-metadata.test.mjs",
+    "test/save-restore-r2-validation.test.mjs",
+    "test/save-restore-r3-validation.test.mjs",
     "test/stage2.test.mjs",
     "test/stage3.test.mjs",
     "test/stage4.test.mjs",
@@ -62,8 +68,7 @@
     "test/stage6.test.mjs",
     "test/stage7.test.mjs",
     "test/stage8.test.mjs",
-    "test/stage9.test.mjs",
-    "test/save-restore-r2-validation.test.mjs"
+    "test/stage9.test.mjs"
   ],
   "ui": [
     "test/stage1.test.mjs",

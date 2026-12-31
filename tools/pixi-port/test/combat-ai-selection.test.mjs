@@ -204,7 +204,7 @@ test('morale and faction reputation change AI action under the same fixed RNG st
     } finally { await context.close(); }
 });
 
-test('zero priority, duplicate priority and all-unavailable pools block atomically and restore full state', async () => {
+test('zero priority and all-unavailable pools block atomically; equal or unequal weights select by cumulative RAND_HIGH', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const { creature } = await setupTemplate1(page, { rifle: true, conditions: [25, 50, 60, 149] });
@@ -223,15 +223,7 @@ test('zero priority, duplicate priority and all-unavailable pools block atomical
         assert.match(zero.record.reason, /总优先级为零/);
         assert.deepEqual(coreCheckpoint((await state(page)).world), before, 'zero weight restores world and RNG');
 
-        const duplicate = await selectAI(page, creature.id, rolls, {
-            overrides: { movePriorities: { '90.28': 0.5, '90.30': 0.5 } },
-        });
-        assert.equal(duplicate.record.status, 'rolled-back');
-        assert.equal(duplicate.selection, null);
-        assert.equal(duplicate.record.rngCursor, 0);
-        assert.match(duplicate.record.reason, /相同优先级/);
-        assert.deepEqual(coreCheckpoint((await state(page)).world), before, 'ambiguous priority sort restores world and RNG');
-
+        const equalWeights = { '90.28': 0.5, '90.30': 0.5 };
         const allUnavailable = await selectAI(page, creature.id, rolls, { overrides: { disableAllMoves: true } });
         assert.equal(allUnavailable.record.status, 'refused');
         assert.equal(allUnavailable.record.applied, false);
@@ -254,6 +246,29 @@ test('zero priority, duplicate priority and all-unavailable pools block atomical
         const ok = await selectAI(page, creature.id, rolls);
         assert.equal(ok.record.status, 'committed', ok.record.reason);
         assert.equal(ok.selection.moveId, '90.28');
+        const lowTicket = await selectAI(page, creature.id, highRolls(), {
+            overrides: { movePriorities: equalWeights },
+        });
+        assert.equal(lowTicket.record.status, 'committed', lowTicket.record.reason);
+        assert.equal(lowTicket.selection.moveId, '90.28');
+        assert.equal(lowTicket.selection.group, 'approach');
+        const highTicket = await selectAI(page, creature.id, Array(400).fill(0.1), {
+            overrides: { movePriorities: equalWeights },
+        });
+        assert.equal(highTicket.record.status, 'committed', highTicket.record.reason);
+        assert.equal(highTicket.selection.moveId, '90.30');
+        assert.equal(highTicket.selection.group, 'approach');
+        const unequalWeights = { '90.28': 0.8, '90.30': 0.2 };
+        const lowerInterval = await selectAI(page, creature.id, highRolls(), {
+            overrides: { movePriorities: unequalWeights },
+        });
+        assert.equal(lowerInterval.record.status, 'committed', lowerInterval.record.reason);
+        assert.equal(lowerInterval.selection.moveId, '90.30');
+        const higherInterval = await selectAI(page, creature.id, Array(400).fill(0.5), {
+            overrides: { movePriorities: unequalWeights },
+        });
+        assert.equal(higherInterval.record.status, 'committed', higherInterval.record.reason);
+        assert.equal(higherInterval.selection.moveId, '90.28');
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
