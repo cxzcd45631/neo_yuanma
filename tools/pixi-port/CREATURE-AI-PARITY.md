@@ -88,4 +88,13 @@ npm --prefix tools/pixi-port test
 - **原子阻断**：AI 睡眠/条件 367/464/401、远程 AI 弹药/充能、复杂装备/护甲/容器、超过两个 AI、多 AI 全角色响应交换、未实现遭遇、活动战斗存档/读档、损坏/版本不符存档、AI 初始伤口/复杂搜刮存放等均原子拒绝/回滚，不伪造装备、掉落或死亡。
 - **尚未实现**：`AICreature.LootHex`/`DepositLoot`/商店买卖、AI 天气暴露与装备耐久全量、复杂护甲/装备条件效果/叠加、AI 复杂远程弹药/充能、`HandleEncounter` 真实遭遇、原版 `FlxSave` 字段兼容与菜单存档/读档 UI、原 SWF 像素级战斗 UI/角色造型。
 - **与 AS3 差异与未来风险**：端口多 AI 死亡/退出保持剩余战场（原版按统一 `ExitBattle` 清理）、同阵营声望交换只更新外层阵营键 1..14、`causeOfDeath` 合并致命描述、GameOver 角色造型未渲染、掉落溢出按原子回滚而非原版残留；端口存档为版本化 JSON 并阻断战斗内存档，跨版本迁移与 localStorage 容量未压测。完整分类矩阵见 `COMBAT-STAGE-PARITY.md`“新阶段三十”。
-- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 48 文件 / 221 项（见最终执行日志）。
+- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 54 文件 / 238 项（见最终执行日志）。
+
+
+## 阶段十九至三十审核修复补充（当前有效边界）
+
+- **自然接触与 AI 装备**：地图玩家真实点击邻格生物先完成真实移动/AP/疲劳/气味与 `encounterCheck`；专属遭遇先核对玩家条件并原子阻断，受支持模板懒实例化 AI 装备一次并清未解析标志，随后创建 Battle。AI 主动移动到玩家格由 `endTurn` 检测并触发接触。
+- **AI 行动**：AI 选招/交换新增 `90.40 爬起来`（无配对条件，自身 `-143/155`、疲劳 1、order 0.25），自然 `90.30` 自绊倒后可起身；移动对移动同 order 平手按战斗者顺序确定性执行并记录 `orderTie`，攻击/混合平手仍回滚。
+- **世界定时条件**：`CreatureWorld.endTurn` 对无 stackable/effects/idNext 的简单定时条件按 `gameNowMs` 到期移除（如战斗后 340），`planTurn` 不再因这类简单条件阻断整回合；复杂定时条件/睡眠/搜刮存放等仍阻断。
+- **死亡与存档**：致命攻击/回合效果自动接入既有 AI/玩家死亡结算；AI 死亡尸体/携带物掉落一次且失败完整回滚；存档恢复地图探索/搜刮与角色元数据，旧 v1 缺字段明确拒绝。
+- **仍阻断**：AI `LootHex`/`DepositLoot`/商店、复杂护甲/装备条件/叠加、多 AI 全角色响应交换、战斗中存读档、菜单存档 UI、原版 `FlxSave` 二进制兼容仍不在本次范围。

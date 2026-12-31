@@ -166,3 +166,9 @@
 - `__neoPort.getState()` 在 world 阶段先调用 `WorldScreen.sync()`，测试 `state(page)` 不再等待两次 `requestAnimationFrame`。
 - 测试启动辅助函数移除点击后固定的 45–80ms 等待和进入世界后的 120–200ms 等待；交互类测试中的固定等待按原样保留。
 - 设置 `PIXI_TEST_LEGACY=1` 可关闭全部测试加速开关，用于对照验证。
+
+
+## 阶段十九至三十审核修复（问题 01–05）
+
+- 当前完整套件为 **54 文件 / 238 项**（新增 6 个浏览器测试文件 / 17 项）；`test-infra/run-shards.mjs` 默认期望 238 项，`categories.json` 已纳入新增战斗/存读档测试，`weights.json` 已补新文件权重。
+- `npm run test:full:fast` 实测 **238/238 通过、0 失败、0 跳过、54 文件、200.6s**（6 workers）。

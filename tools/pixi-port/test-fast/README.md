@@ -7,8 +7,8 @@
   the existing read-only debug API. It is **not** a replacement for the full
   regression.
 - `npm run test:full:fast` — the equivalent full regression gate. It discovers
-  every `test/*.test.mjs` file (currently 48 files / 221 tests), shards them
-  across 6 workers, and requires all 221 tests to pass with 0 skipped, 0
+  every `test/*.test.mjs` file (currently 54 files / 238 tests), shards them
+  across 6 workers, and requires all 238 tests to pass with 0 skipped, 0
   failed, no duplicate or missing files, and no fixture errors. A mismatch or
   any failure returns a non-zero exit code.
 
@@ -135,7 +135,7 @@ its original behavior. Worker stdout/stderr is saved to a temporary log director
 
 The full fast runner reports files, workers, tests, passed, failed, skipped,
 total duration, per-worker timings, and per-file timings. It defaults to
-expecting 221 tests; override with `--expected-tests=N` only when intentionally
+expecting 238 tests; override with `--expected-tests=N` only when intentionally
 changing the suite.
 
 ## Categories
@@ -185,3 +185,6 @@ a shared worker.
   assertion or production code.
 - `test:fast` is only a 5-check smoke gate and never substitutes for the full
   gate. See `test-infra/BASELINE.md` for measured timings and comparison data.
+
+
+After the stages 19–30 audit fixes (issues 01–05), `npm run test:full:fast` passed 238/238 tests across 54 files in 200.6s (6 workers, 0 failures, 0 skipped); `npm test` passed 238/238 in 268.1s; `npm run test:fast` passed 5/5 in 11.2s; `npm run test:infra` passed all fixture checks. `PIXI_TEST_LEGACY=1 node --test --test-concurrency=3` over the 11 real-render files (combat-ui, combat-response, combat-ai-death, combat-player-death, combat-save plus the six new suites `combat-natural-contact`, `combat-production-rng`, `combat-lethal-attacks`, `save-restore-exploration`, `save-restore-metadata`, `combat-end-to-end`) passed 38/38 in 146.5s.

@@ -34,9 +34,9 @@
 
 ## 阶段三十最终审计补充（当前有效边界）
 
-- **已真实结算**：阶段十九至三十在严格子集内完成 AI 私有装备实例化、单/多 AI `GetBattleMove2` 选招、行动交换/响应、非致死条件、AI/玩家死亡与 GameOver、完整战斗面板真实点击与端口存档/读档事务；预检阶段的只读公式继续作为 UI 预览与事务前置校验。
+- **已真实结算**：阶段十九至三十在严格子集内完成 AI 私有装备实例化、单/多 AI `GetBattleMove2` 选招、行动交换/响应、非致死条件、AI/玩家死亡与 GameOver、完整战斗面板真实点击与端口存档/读档事务；预检阶段的只读公式继续作为 UI 预览与事务前置校验。审核修复 01–05 已接通自然接触→真实 Battle/leader/AI 装备、UI 生产随机流、致命攻击自动死亡、探索/搜刮读档恢复与读档失败元数据完整回滚；详见 `COMBAT-STAGE-PARITY.md` 的“阶段十九至三十审核修复”。
 - **只读审计**：`validatePlayerAttackMode`、`previewAttackCheck`/`previewTripCheck`、`previewCombat`、`battleMoveCheck`/`MoveAudit`/`Formula`、行动顺序审计、死亡预审计、`battleHitPreview` 与战斗面板刷新不消耗真实随机数、不改变世界状态；死亡预审计不冒充死亡结算。
 - **原子阻断**：装备/模式/充能/可用性未解析、复杂/未支持物品与条件、未实现遭遇、超过两个 AI、多 AI 全角色响应交换、活动战斗中的存档/读档、损坏/版本不符/含 Battle 或 GameOver 的存档均以明确原因拒绝或回滚，恢复完整快照与 RNG 游标。
 - **尚未实现**：原版 `FlxSave` 完整字段/二进制兼容、菜单存档/读档 UI、原 SWF 像素级战斗 UI/角色造型、复杂装备/容器/护甲/弹药类型、非致死特殊 BattleMove 全量（含 `142 ExitBattle` 传送链）与完整遭遇/补货系统。
 - **与 AS3 差异与未来风险**：端口在战斗中存档直接阻断而原版保存部分非 Battle 状态；端口读档拒绝 Battle/GameOver 并精确恢复版本化 JSON 快照；多 AI 单角色退出/死亡保持剩余战场与 AS3 统一清理不同；`causeOfDeath` 合并致命描述、GameOver 角色造型未渲染；端口存档依赖 localStorage 且跨版本迁移未实现。完整分类矩阵与测试证据见 `COMBAT-STAGE-PARITY.md`“新阶段三十”。
-- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 48 文件 / 221 项（见最终执行日志）。
+- **核验**：`cd tools/pixi-port && npm run build`；`npm test`；`npm run test:infra`；最终完整套件 54 文件 / 238 项（见最终执行日志）。
