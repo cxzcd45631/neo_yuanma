@@ -1875,3 +1875,12 @@
 - **R7-06 长流程**：修复 `barterTransaction` 故障回滚未恢复条件/消息的问题（完整世界快照 + 消息恢复）；`long-flow-r7.test.mjs` 2 项覆盖世界剧情/搜寻/营地/存档刷新继续移动，以及 R4-06 夹具战斗/AI 死亡尸体/真实拾取/真实医疗 UI/真实商店交易/存档刷新继续移动，记录事件队列、RNG 游标、条件、伤口、UID、营地、触发器、时间，并做故障重试与直接成功比较。
 - **测试登记**：新增 6 个测试文件 / 14 项，完整套件 **84 文件 / 319 项**；`categories.json`、`weights.json`、`run-shards.mjs` 预期 319 同步；`search-victory-r7.mjs` 为手动搜索脚本，不计入测试。
 - **最终验证**：`npm run build` 成功；`npm run test:full:fast` **319/319**（84 文件，370.9s）；`npm test` **319/319**（450.1s）；`npm run test:fast` **5/5**（6.4s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题；完整 `PIXI_TEST_LEGACY=1` 真实渲染模式 **319/319**（84 文件，593.7s，首次 318/319 仅 `long-flow-r7` flow2 5s 医疗界面等待超时，提高等待上限后复跑通过）。证据边界：R7-04 为正常条件胜利（仅武器夹具菜刀 21.3）；R7-06 flow2 为 R4-06 武器/双方条件夹具与医疗夹具；flow1 的 2215 为调试世界遭遇入口。
+
+
+## 阶段 51–86 续作对照（当前有效边界）
+
+### 阶段 51 · 自然武器与起始装备来源
+
+- **实现**：新增 `src/starting-equipment.ts`，按 `DM.as:150-164` 生成玩家起始装备 `78.4@11`、`88.0@23`、`89.0@5`，通过 `spawnFullItem`（`ItemInstance.as:1405-1449`、`DataHandler.as:2671-2696`）执行组件/内容物 treasure 抽签并校验槽位、耐久、UID 与父子关系；`EncounterEngine.initState` 接入，失败时恢复库存快照、`nextUid` 与条件快照。
+- **测试**：`unit-starting-equipment.test.mjs` 2 项、`combat-s51-starting-equipment.test.mjs` 2 项；定向 18/18 通过（41.8s）；`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` 5/5（6.1s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s51-starting-equipment` 2/2（14.4s）。首次全量有 3 项既有战斗测试因隐式 leader 随机值改变导致顺序断言失败，已在夹具中显式固定 leader 后复跑通过。
+- **边界**：R7 正常胜利仍使用菜刀 `21.3` 武器夹具，自然武器取得链与自然胜利在阶段 53–54 完成；AI 模板 1 自然装备无物品仅基础模式 7，模板 3+ 继续阻断。

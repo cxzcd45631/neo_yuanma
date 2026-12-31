@@ -18,6 +18,7 @@ import { GUIFIT_CAN_SOCKET, GUIFIT_CAN_SOCKET_SWAP, INV_SLOT_ORDER, InventorySys
 import { WOUND_SLOT_IDS, WoundSystem } from './wounds';
 import { generateTreasureLoot, applyToolWearAndDischarge, chargeSupplyForInstance, dischargeInstance, isChargedProfiles, spawnFullItem } from './loot';
 import { CampService, type CampHost, type CampHexRef } from './camps';
+import { applyPlayerStartingEquipment, auditPlayerStartingEquipment, PLAYER_STARTING_EQUIPMENT, type StartingEquipmentResult } from './starting-equipment';
 import type { HexTile } from './world-core';
 import { CraftSession, type CraftHost } from './crafting';
 import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, isCreatureConditionFullySupported, type UseOutcome, type DressOutcome } from './medical';
@@ -115,6 +116,7 @@ export class EncounterEngine {
     leftFacility = false;
     responsePool: PoolEntry[] = [];
     availableOptions: ResponseOption[] = [];
+    startingEquipment: StartingEquipmentResult | null = null;
     private uid = 1;
 
     constructor(
@@ -250,12 +252,26 @@ export class EncounterEngine {
         for (const id of added) this.addCondition(id);
         for (const id of removed) this.removeCondition(id);
         // DM.StartGame: AddItemToSlot for 78.4 (slot 11), 88.0 (slot 23),
-        // 89.0 (slot 5). Each unit is an independent ItemInstance; socketing
-        // applies aEquipConditions matching the slot (19, 136, 681) through
-        // InventorySystem so equip/unequip later stays symmetric.
-        for (const [id, slot] of [['78.4', 11], ['88.0', 23], ['89.0', 5]] as const) {
-            const created = this.inv.createInstance(id, 1);
-            if (created.length > 0) this.inv.moveToSlot(created[0].uid, slot);
+        // 89.0 (slot 5). Each DataHandler.GetItem creates an independent
+        // ItemInstance (component/contents treasure rolls included) and
+        // socketing applies aEquipConditions through InventorySystem.
+        const startResult = applyPlayerStartingEquipment(this.data, this.inv, {
+            roll: () => Math.random(),
+            captureConditions: () => ({
+                conditions: new Map(this.conditions),
+                conditionStartMs: new Map(this.conditionStartMs),
+            }),
+            restoreConditions: (snapshot) => {
+                const snap = snapshot as { conditions: Map<number, number>; conditionStartMs: Map<number, number> };
+                this.conditions.clear();
+                for (const [id, count] of snap.conditions) this.conditions.set(id, count);
+                this.conditionStartMs.clear();
+                for (const [id, ms] of snap.conditionStartMs) this.conditionStartMs.set(id, ms);
+            },
+        });
+        this.startingEquipment = startResult;
+        if (!startResult.ok) {
+            this.noteUnsupported(`开局装备生成失败，已完整回滚: ${startResult.reason}`);
         }
         this.checkCarriedRecipeHints();
     }
@@ -1152,6 +1168,65 @@ export class EncounterEngine {
 
     debugCreateItemForTest(defId: string, count = 1): number[] {
         return this.inv.createInstance(defId, count).map((i) => i.uid);
+    }
+
+    debugStartingEquipmentAudit() {
+        const audit = auditPlayerStartingEquipment(this.data, this.inv);
+        return {
+            ...audit,
+            rollsConsumed: this.startingEquipment?.rollsConsumed ?? null,
+            definitions: PLAYER_STARTING_EQUIPMENT.map((spec) => {
+                const def = this.data.items.get(spec.defId);
+                return {
+                    defId: spec.defId,
+                    slot: spec.slot,
+                    name: def?.name ?? '',
+                    exists: !!def,
+                    durability: def?.durability ?? null,
+                    equipConditions: def ? def.equipConditions.map((entry) => ({ ...entry })) : [],
+                    treasureId: def?.treasureId ?? null,
+                    componentId: def?.componentId ?? null,
+                    resolution: def ? 'known' : 'unsupported',
+                };
+            }),
+        };
+    }
+
+    debugStartingEquipmentTransactionForTest(options: {
+        rolls?: number[];
+        fault?: 'apply-throw' | 'validate-fail';
+        overrides?: { removeItem?: string; removeSlot?: number };
+    } = {}) {
+        const conditions = new Map<number, number>();
+        const temp = new InventorySystem((id) => this.data.items.get(id), {
+            addCondition: (id) => { conditions.set(id, (conditions.get(id) ?? 0) + 1); },
+            removeCondition: (id) => {
+                const cur = conditions.get(id) ?? 0;
+                if (cur <= 1) conditions.delete(id);
+                else conditions.set(id, cur - 1);
+            },
+            message: () => {},
+            noteUnsupported: () => {},
+            onInventoryChanged: () => {},
+        });
+        const rolls = [...(options.rolls ?? [])];
+        const result = applyPlayerStartingEquipment(this.data, temp, {
+            roll: () => rolls.length > 0 ? rolls.shift()! : 0.5,
+            fault: options.fault,
+            overrides: options.overrides,
+            captureConditions: () => new Map(conditions),
+            restoreConditions: (snapshot) => {
+                const snap = snapshot as Map<number, number>;
+                conditions.clear();
+                for (const [id, count] of snap) conditions.set(id, count);
+            },
+        });
+        return {
+            result,
+            inventory: temp.capturePlainState(),
+            conditions: [...conditions.entries()].sort((a, b) => a[0] - b[0]),
+            rollsRemaining: rolls.length,
+        };
     }
 
     debugSetWoundFieldsForTest(woundId: number, patch: { cut?: number; blunt?: number; bleed?: number; infection?: number; pain?: number; staunched?: boolean }): boolean {

@@ -341,6 +341,10 @@ test('one of two AI dies, drops loot, leaves the battle open and blocks ambiguou
     try {
         const { creatures } = await setupMultiBattle(page, { clearGround: true });
         const [first, second] = creatures;
+        const ordered = await page.evaluate(([a, b]) => window.__neoPort.debugBattleSetAllLeaders({
+            player: 3, ['ai:' + a]: 2, ['ai:' + b]: 1,
+        }), [first.id, second.id]);
+        assert.equal(ordered, true);
         const firstNow = (await state(page)).world.creatures.find((c) => c.id === first.id);
         await page.evaluate(([id, conds]) => window.__neoPort.debugCreaturePatch(id, { conditions: conds }),
             [first.id, [...firstNow.conditions, 9]]);

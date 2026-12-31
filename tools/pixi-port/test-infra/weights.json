@@ -82,5 +82,7 @@
   "combat-r7-rewards-camps.test.mjs": 22000,
   "combat-r7-normal-victory.test.mjs": 18000,
   "save-persistence-audit.test.mjs": 12000,
-  "long-flow-r7.test.mjs": 32000
+  "long-flow-r7.test.mjs": 32000,
+  "unit-starting-equipment.test.mjs": 800,
+  "combat-s51-starting-equipment.test.mjs": 12000
 }

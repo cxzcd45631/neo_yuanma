@@ -26,7 +26,7 @@ npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
 npm test             # 传统完整门禁（原始命令不变）：73 个浏览器测试文件 + 5 个纯 Node 测试文件 = 78 文件 / 305 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 78 文件 / 305 项，开启 PNG 缓存传输与测试专用加速
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 86 文件 / 323 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
 npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
@@ -875,3 +875,18 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 - `npm run build` 成功；`npm run test:full:fast` **319/319**（84 文件、0 失败、0 跳过，370.9s）；`npm test` **319/319**（0 失败、0 跳过，450.1s）；`npm run test:fast` **5/5**（6.4s）；`npm run test:infra` 5 项自检全部通过；`git diff --check -- tools/pixi-port` 无问题。
 - 完整 `PIXI_TEST_LEGACY=1` 真实渲染模式全量套件 **319/319**（84 文件、0 失败、0 跳过，593.7s，6 workers），覆盖路线指定的 `combat-r7-death-queue`、`world-story-encounter`、`medical-fixation`、`stage-crippled`、`stage-restock-shops`、`stage-shop-barter`、新增队列/持久化/奖励/长流程/正常胜利测试及全套其余文件。首次完整真实渲染 318/319，仅 `long-flow-r7` flow2 在 5s 医疗界面等待超时；提高该测试等待上限后单文件真实渲染 2/2（40.2s）、fast 2/2（29.3s），随后完整真实渲染复跑 **319/319**。
 - 证据边界：R7-04 是正常 newgame 技能/自然狗人 + 仅武器夹具菜刀 `21.3` 模式 8 的真实面板正常条件胜利；R7-06 flow2 的战斗与双方条件使用 R4-06 夹具、医疗伤口/绷带为夹具，flow1 的 2215 通过调试世界遭遇入口，搜寻/剧情/移动/物品 UI/医疗 UI/商店 UI/存档刷新为真实操作。
+
+
+## 阶段 51–86 续作（当前有效边界）
+
+本轮按 `PIXIPORT-STAGES-51-86-NEXT.md` 开始实施阶段 51–86。当前完整套件更新为 **86 文件 / 323 项**（新增阶段 51 的 2 个测试文件 / 4 项：`unit-starting-equipment` 2、`combat-s51-starting-equipment` 2；`test-infra/run-shards.mjs` 预期 319→323，`categories.json` 与 `weights.json` 已同步）。
+
+### 阶段 51 · 自然武器与起始装备来源
+
+- **起始装备事务**：新增 `src/starting-equipment.ts`，按 `DM.StartGame`（`src/DM.as:150-164`）生成 `78.4@11`、`88.0@23`、`89.0@5` 三件真实 `ItemInstance`；使用 `spawnFullItem` 等价 `DataHandler.GetItem`/`ItemInstance.ItemDefinition` setter（`src/ItemInstance.as:1405-1449`），逐件执行组件与内容物 `GetTreasure` 抽签（空表 3 每组仍抽 1 签，每件 2 抽，共 6 抽），校验槽位、耐久（均为 1）、`parentUid`/`componentOf`/`contents`/`components` 父子关系与 UID 唯一；放置时经真实 `InventorySystem.moveToSlot` 应用装备条件 19/136/681。
+- **原子回滚**：缺失物品定义、槽位缺失、槽位拒绝、槽位占用在预检阶段零抽签零变更拒绝；apply/validate 故障注入恢复库存快照、`nextUid` 与条件快照，重试结果与直接成功一致。
+- **自然新游戏接入**：`EncounterEngine.initState` 接入该事务并暴露只读 `debugStartingEquipmentAudit` 与隔离事务 `debugStartingEquipmentTransactionForTest`；真实 newgame 技能 `91.3,91.8,91.9,91.5` 起始携带物品仅 3 件起始装备，保存/加载/刷新/重复加载保持 UID 1/2/3、槽位、耐久与条件一致。
+- **自然 AI 装备**：模板 1 狗人接触时经 `ensureNaturalAIEquipment` 实例化真实私有装备状态：treasure 3 空表 0 件物品、0 未放置、基础攻击模式 7、`earlyReturn=true`（无 151），不使用调试装备；模板 3 装备事务因不支持模板被原子拒绝（0 抽签、世界/玩家库存/日期/条件不变）。
+- **测试与证据**：`test/unit-starting-equipment.test.mjs` 2 项、`test/combat-s51-starting-equipment.test.mjs` 2 项；定向组合 `unit-starting-equipment + combat-s51-starting-equipment + combat-ai-equipment + combat-r7-normal-victory + save-persistence-audit + stage1` 18/18 通过（41.8s）；`npm run build` 成功；`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s51-starting-equipment` 2/2（14.4s）；`git diff --check -- tools/pixi-port` 无问题。
+- **回归夹具修复**：新增起始装备 6 次原生抽签改变了隐式 `Math.random` 产生的玩家 leader，导致 `combat-multi-ai`、`combat-ai-death`、`combat-battle-exit` 的 player 在前顺序断言失败；三处夹具用正式 leader 调试 API 显式固定顺序，保留原断言强度，复跑全量通过。
+- **已知限制**：正常起始装备按原版无武器，R7 正常胜利仍保留菜刀 `21.3` 武器夹具；自然武器取得链与自然条件胜利搜索在阶段 53–54 完成并移除该夹具依赖。

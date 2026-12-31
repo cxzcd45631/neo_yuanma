@@ -413,6 +413,11 @@ async function boot(): Promise<void> {
         debugUndressWoundToGround: (uid: number) => (engine ? engine.debugUndressWoundToGround(uid) : null),
         debugCanUseOnSlot: (uid: number, targetSlot: number) => (engine ? engine.canUseItemOnSlot(uid, targetSlot) : false),
         debugCreateItemForTest: (defId: string, count = 1) => (engine ? engine.debugCreateItemForTest(defId, count) : []),
+        debugStartingEquipmentAudit: () => (engine ? engine.debugStartingEquipmentAudit() : null),
+        debugStartingEquipmentTransactionForTest: (options: {
+            rolls?: number[]; fault?: 'apply-throw' | 'validate-fail';
+            overrides?: { removeItem?: string; removeSlot?: number };
+        } = {}) => (engine ? engine.debugStartingEquipmentTransactionForTest(options) : null),
         debugSetWoundFieldsForTest: (woundId: number, patch: Record<string, number | boolean>) => (engine ? engine.debugSetWoundFieldsForTest(woundId, patch as Parameters<EncounterEngine['debugSetWoundFieldsForTest']>[1]) : false),
         debugDamageWoundForTest: (woundId: number, blunt: number, cut: number) => (engine ? engine.debugDamageWoundForTest(woundId, blunt, cut) : false),
         debugWoundEndTurnOneForTest: (woundId: number, hours = 1) => (engine ? engine.debugWoundEndTurnOneForTest(woundId, hours) : null),

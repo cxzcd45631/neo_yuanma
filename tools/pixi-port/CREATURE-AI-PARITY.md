@@ -149,3 +149,9 @@ npm --prefix tools/pixi-port test
 - **R7-05 AI 持久化审计**：快照持久化/恢复免疫、事件历史、随机触发器区域；校验 AI 生物模板/坐标/条件/阵营声望/路径点/装备模板与 AI 装备库存父子关系（`validateAIInventoryPlain`）；`save-persistence-audit.test.mjs` 2 项（活人存档 GameOver 保持 null，GameOver 存档按契约拒绝，真实 GameOver/存档删除由既有 `combat-player-death` 覆盖）。
 - **R7-06 长流程**：世界剧情/搜寻/营地/存档刷新继续移动与夹具战斗/AI 死亡/尸体/医疗/商店/存档刷新继续移动两条长流程；交易故障回滚修复（完整世界快照 + 消息）；`long-flow-r7.test.mjs` 2 项。
 - **套件与最终验证**：新增 6 文件 / 14 项，完整 **84 文件 / 319 项**；`search-victory-r7.mjs` 为手动搜索脚本。`npm run build` 成功；`npm run test:full:fast` **319/319**（370.9s）；`npm test` **319/319**（450.1s）；`npm run test:fast` **5/5**；`npm run test:infra` 5 项通过；完整 `PIXI_TEST_LEGACY=1` 真实渲染模式 **319/319**（593.7s）；`git diff --check` 无问题。证据边界：正常条件胜利仅限 R7-04（自然狗人 + 仅武器夹具菜刀 21.3），R7-06 flow2 使用 R4-06 武器/双方条件夹具与医疗夹具。
+
+
+## 阶段 51–86 续作补充（当前有效边界）
+
+- **阶段 51 起始装备与自然 AI 装备**：玩家起始装备事务按 `DM.as:150-164`/`ItemInstance.as:1405-1449` 生成并校验 UID/槽位/耐久/父子关系与 6 次抽签；`combat-s51-starting-equipment.test.mjs` 验证自然模板 1 狗人接触时 0 件装备、基础模式 7、`earlyReturn=true`，模板 3 装备事务原子拒绝且世界不变；`unit-starting-equipment.test.mjs` 覆盖预检/故障回滚与 UID 游标恢复。R7 正常胜利菜刀夹具依赖留待阶段 54 移除。
+- **阶段 51 验证**：`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` 5/5（6.1s）；`npm run test:infra` 5 项通过；`PIXI_TEST_LEGACY=1` 真实渲染 `combat-s51-starting-equipment` 2/2（14.4s）。新增起始装备抽签改变了隐式玩家 leader，三处既有战斗夹具已显式固定 leader 并保留原顺序断言。

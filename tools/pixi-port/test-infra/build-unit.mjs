@@ -9,6 +9,8 @@ const entries = {
     'creature-equipment': 'src/creature-equipment.ts',
     'battle-runtime': 'src/battle-runtime.ts',
     'combat-transaction': 'src/combat-transaction.ts',
+    'starting-equipment': 'src/starting-equipment.ts',
+    'inventory': 'src/inventory.ts',
 };
 await build({
     absWorkingDir: root,

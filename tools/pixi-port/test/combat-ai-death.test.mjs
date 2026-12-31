@@ -84,6 +84,7 @@ async function setupDeathBattle(page, templateId = 1) {
     assert.equal(eq.record.status, 'committed', eq.record.reason);
     const created = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.0]));
     assert.equal(created.record.status, 'committed', created.record.reason);
+    assert.equal(await page.evaluate(() => window.__neoPort.debugBattleSetLeader(0.9, 0.1)), true);
     const ai = (await state(page)).world.creatures.find((c) => c.id === creature.id);
     assert.ok(ai);
     await page.evaluate(([id, conditions]) => window.__neoPort.debugCreaturePatch(id, { conditions }),

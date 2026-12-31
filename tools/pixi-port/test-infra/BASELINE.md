@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50 与第七轮更新：当前完整测试清单为 **84 个测试文件 / 319 项**（`test-infra/run-shards.mjs` 预期 319）；`categories.json` combat/world 增加 R7 的 6 个测试文件，`weights.json` 同步。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50、第七轮与阶段 51 更新：当前完整测试清单为 **86 个测试文件 / 323 项**（`test-infra/run-shards.mjs` 预期 323）；`categories.json` unit/combat 增加阶段 51 的 2 个测试文件，`weights.json` 同步。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`
@@ -203,3 +203,13 @@
 - R7 源码修复：死亡审计文案对齐；AI 定时条件 `idNext` 转移与死亡消息补发；世界遭遇 2215 营地/地面奖励与溢出回滚；快照持久化免疫/事件历史/随机触发器区域与 AI/触发器/队列校验；`barterTransaction` 故障回滚恢复完整世界快照与消息。
 - 最终门禁与真实渲染实测（R7 最终状态）：`npm run build` 成功；`npm run test:full:fast` **319/319**（84 文件、0 失败、0 跳过，370.9s）；`npm test` **319/319**（0 失败、0 跳过，450.1s）；`npm run test:fast` **5/5**（6.4s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题；完整 `PIXI_TEST_LEGACY=1` 真实渲染模式 `node test-infra/run-shards.mjs --workers=6 --expected-tests=319` **319/319**（84 文件、0 失败、0 跳过，593.7s）。首次完整真实渲染 318/319，仅 `long-flow-r7` flow2 在 5s 医疗界面等待超时（其余 318 项通过）；提高该测试等待上限后单文件真实渲染 2/2（40.2s）、fast 2/2（29.3s），随后完整真实渲染复跑 **319/319**。真实渲染 R7 新文件耗时：`long-flow-r7` 2 项 98.6s、`combat-r7-rewards-camps` 3 项 65.4s、`combat-r7-normal-victory` 1 项 42.1s、`save-persistence-audit` 2 项 30.9s、`world-encounter-queue` 4 项 29.6s、`combat-r7-death-audit-consistency` 2 项 13.1s。
 - 证据边界：R7-04 为正常 newgame 技能/自然狗人 + 仅武器夹具菜刀 21.3 模式 8 的正常条件胜利；R7-06 flow2 的战斗与双方条件为 R4-06 夹具、医疗伤口/绷带为夹具，flow1 的 2215 通过调试世界遭遇入口；真实操作覆盖搜寻/剧情/移动/物品 UI/医疗 UI/商店 UI/存档刷新。
+
+
+## 阶段 51（自然武器与起始装备来源）
+
+- 当前完整套件：**86 文件 / 323 项**（新增 `unit-starting-equipment` 2、`combat-s51-starting-equipment` 2）。
+- `test-infra/run-shards.mjs` 默认期望 319→323；`categories.json` unit 增加 `unit-starting-equipment.test.mjs`、combat 增加 `combat-s51-starting-equipment.test.mjs`；`weights.json` 权重 800/12000。
+- 实现：`src/starting-equipment.ts`（DM.StartGame 起始装备生成、6 次 treasure 抽签、槽位/耐久/UID/父子关系校验、预检与故障回滚）；`src/game-state.ts` 接入并增加 `debugStartingEquipmentAudit`/`debugStartingEquipmentTransactionForTest`。
+- 阶段 51 定向证据：`npm run build` 成功；定向 6 文件 18/18 通过（41.8s）；新增 2 文件 4/4 通过。
+- 阶段 51 最终验证：`npm run test:full:fast` **323/323**（86 文件、0 失败、0 跳过，379.0s）；`npm run test:fast` **5/5**（6.1s）；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s51-starting-equipment.test.mjs` 2/2（14.4s）；`git diff --check -- tools/pixi-port` 无问题。首次全量有 3 项既有战斗测试因新增 6 次起始装备抽签改变隐式玩家 leader 导致顺序断言失败，三处夹具已显式固定 leader（保留原断言），复跑全量通过。
+- 已知限制：R7 正常胜利仍保留菜刀 `21.3` 武器夹具，自然武器取得链与自然条件胜利搜索待阶段 53–54。
