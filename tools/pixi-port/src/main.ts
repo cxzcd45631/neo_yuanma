@@ -185,6 +185,7 @@ async function boot(): Promise<void> {
 
     (window as unknown as { __neoPort: unknown }).__neoPort = {
         getState: () => {
+            if (phase === 'world' && engine?.gameOver?.active) openGameOver();
             if (phase === 'world' && worldScreen) worldScreen.sync();
             return snapshot();
         },
@@ -220,6 +221,8 @@ async function boot(): Promise<void> {
             canvas.dispatchEvent(new PointerEvent('pointerup', init));
             return true;
         },
+        debugSetMonotonicNowForTest: (ms: number | null) => engine?.world?.debugSetMonotonicNowForTest(ms) ?? null,
+        debugTensionClockState: () => engine?.world?.debugTensionClockState() ?? null,
         debugWorldAddCondition: (id: number) => {
             if (!engine) return false;
             engine.worldAddConditionForTest(id);
@@ -544,7 +547,7 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactionAIAttack: (creatureId: number, moveId: string, rolls: number[],
-            options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail' | 'unrelated-wound' } = {}) => {
             const result = engine?.world?.runCombatTransactionAIAttack(creatureId, moveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
@@ -708,6 +711,23 @@ async function boot(): Promise<void> {
             }
             if (found) worldScreen?.sync();
             return found;
+        },
+        debugBattleSetPairSight: (us: 'player' | number | string, them: 'player' | number | string,
+            usSpotted: boolean | null, themSpotted: boolean | null) => {
+            const battle = engine?.world?.battle;
+            if (!battle) return false;
+            const idOf = (v: 'player' | number | string): string =>
+                v === 'player' ? 'player' : typeof v === 'number' ? `ai:${v}` : v.startsWith('ai:') ? v : `ai:${v}`;
+            const usId = idOf(us), themId = idOf(them);
+            const pair = battle.pairs.find((p) => p.us === usId && p.them === themId);
+            const inverse = battle.pairs.find((p) => p.us === themId && p.them === usId);
+            if (!pair || !inverse) return false;
+            pair.usSpotted = usSpotted;
+            pair.themSpotted = themSpotted;
+            inverse.usSpotted = themSpotted;
+            inverse.themSpotted = usSpotted;
+            worldScreen?.sync();
+            return true;
         },
         debugBattleSetRange: (creatureId: number, range: number) => {
             const battle = engine?.world?.battle;

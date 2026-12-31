@@ -98,6 +98,7 @@ export type TileScavengeState = { bScavenged: boolean; lastUpdateHour: number | 
 // and battle bookkeeping, blocked encounters and trigger consumption.
 export type CombatWorldSnapshot = {
     date: DateParts;
+    lastTensionMs: number;
     turns: number; movesLeft: number; reserveRemaining: number;
     asleep: boolean; hoursSlept: number; lastSleepQualityUsed: number;
     resting: boolean; detectionLevel: number; floatyText: string; lastRestStopReason: string;
@@ -200,14 +201,27 @@ export type BattleLastCheck = {
     actorModeId: number | null; actorModeItemUid: number | null;
 };
 
+export type CombatWoundValueSnapshot = {
+    cut: number; blunt: number; bleed: number; infection: number; pain: number;
+    staunched: boolean; splinted: boolean; healed: boolean;
+    cutArmor: number; bluntArmor: number; conditions: number[];
+};
+
+export type CombatWoundChange = {
+    slotId: number; slotName: string;
+    before: CombatWoundValueSnapshot; after: CombatWoundValueSnapshot;
+};
+
 export type CombatConditionApplication = {
     id: number; rawId: number; chanceType: number; chance: number | null; roll: number | null;
     success: boolean; applied: boolean; effect: string; added: number[]; removed: number[];
+    targetId: string; woundEffects: CombatWoundChange[];
 };
 
 export type CombatAttackerConditionApplication = {
     id: number; rawId: number; chance: number; roll: number; success: boolean; applied: boolean;
     effect: string; added: number[]; removed: number[];
+    targetId: string; woundEffects: CombatWoundChange[];
 };
 
 export type BattleLastExchange = {
@@ -263,6 +277,7 @@ export type BattleAIAttackHit = {
     wakeForceAwake: BattleLastAIAttack['forceAwake'];
     wound: { slotId: number; slotName: string; cut: number; blunt: number; bleed: number;
         infection: number; pain: number; healed: boolean; conditions: number[] } | null;
+    woundChanges: CombatWoundChange[];
 };
 
 export type BattleLastAIAttack = {
@@ -817,6 +832,7 @@ export class WorldSession {
     private readonly productionViews = new WeakSet<object>();
     lastRewardMs = performance.now(); // DM.StartGame m_fLastReward = getTimer()
     lastTensionMs = performance.now();
+    private testMonotonicNow: number | null = null;
     scavTutorialSeen = false; // FlxSave pref bScavTut (persisted in-session only)
     readonly hexInfo: HexInfoState = {
         text: 'Hex Movement and Tracking Info',
@@ -1022,8 +1038,22 @@ export class WorldSession {
             playerConditions: new Set([...this.host.conditions].filter(([, count]) => count > 0).map(([id]) => id)), pairRoll });
     }
 
+    private multiAIContactIssue(b: AIBlock): string | null {
+        if (b.kind !== 'combat') return null;
+        if (this.currentHex.col !== b.at.x || this.currentHex.row !== b.at.y) return null;
+        const occupants = this.ai.at(this.currentHex);
+        if (occupants.length <= 1) return null;
+        const actors = [...occupants.map((c) => `ai:${c.id}`), 'player'];
+        return `同格接触无法由当前正式战斗响应处理：目标格 (${this.currentHex.col},${this.currentHex.row}) 参与者 [${actors.join(', ')}]；阶段二十一仅支持单一 AI 与单一玩家的行动交换`;
+    }
+
     private blockCreature(b: AIBlock): void {
         if (this.blocked) return;
+        const multiIssue = this.multiAIContactIssue(b);
+        if (multiIssue) {
+            this.emit(`未实现: ${multiIssue}，本次回合已完整回滚。`, COLORS.bad);
+            return;
+        }
         if (b.kind === 'combat') {
             this.battleEntry = { creatureId: b.creatureId, templateId: b.templateId, at: { ...b.at },
                 reason: b.reason };
@@ -1200,10 +1230,30 @@ export class WorldSession {
         return total;
     }
 
+    private monotonicNow(): number {
+        return this.testMonotonicNow ?? performance.now();
+    }
+
+    debugSetMonotonicNowForTest(ms: number | null): number {
+        if (ms == null) {
+            this.testMonotonicNow = null;
+            return this.monotonicNow();
+        }
+        if (!Number.isFinite(ms)) throw Error('单调时钟测试值必须是有限数字');
+        if (this.testMonotonicNow === null) this.lastTensionMs = ms;
+        this.testMonotonicNow = ms;
+        return ms;
+    }
+
+    debugTensionClockState(): { nowMs: number; lastTensionMs: number; elapsedMs: number } {
+        const nowMs = this.monotonicNow();
+        return { nowMs, lastTensionMs: this.lastTensionMs, elapsedMs: nowMs - this.lastTensionMs };
+    }
+
     captureCombatWorldSnapshot(): CombatWorldSnapshot {
         const clone = <T>(value: T): T => value == null ? value : JSON.parse(JSON.stringify(value)) as T;
         return {
-            date: { ...this.host.date },
+            date: { ...this.host.date }, lastTensionMs: this.lastTensionMs,
             turns: this.turns, movesLeft: this.movesLeft, reserveRemaining: this.reserveRemaining,
             asleep: this.asleep, hoursSlept: this.hoursSlept, lastSleepQualityUsed: this.lastSleepQualityUsed,
             resting: this.m_bResting, detectionLevel: this.detectionLevel, floatyText: this.floatyText,
@@ -1285,6 +1335,7 @@ export class WorldSession {
             for (const [id, start] of snap.conditionStartMs) this.host.conditionStartMs.set(id, start);
         }
         Object.assign(this.host.date, snap.date);
+        this.lastTensionMs = Number.isFinite(snap.lastTensionMs) ? snap.lastTensionMs : this.monotonicNow();
         Object.assign(this.host.vitals, snap.vitals);
         if (this.host.vitalsBase && snap.vitalsBase) Object.assign(this.host.vitalsBase, snap.vitalsBase);
         this.host.alive = snap.alive;
@@ -2905,11 +2956,11 @@ export class WorldSession {
         return { record: result.record, audit: result.value?.audit ?? null };
     }
 
-    private applyCombatConditionToPlayer(rawId: number): { effect: string; added: number[]; removed: number[] } {
+    private applyCombatConditionToPlayer(rawId: number, rng: () => number): { effect: string; added: number[]; removed: number[] } {
         const id = Math.abs(rawId);
         if (rawId > 0) {
             if (id === 155) {
-                if (this.host.worldAddCondition) this.host.worldAddCondition(98);
+                if (this.host.worldAddCondition) this.host.worldAddCondition(98, rng);
                 else this.rawAdd(98);
                 this.recomputeStats();
                 return { effect: 'just-moved', added: [98], removed: [] };
@@ -2917,7 +2968,7 @@ export class WorldSession {
             const def = this.host.data.conditions.get(id);
             const had143 = this.hasCondition(143);
             const had147 = this.hasCondition(147);
-            if (this.host.worldAddCondition) this.host.worldAddCondition(id);
+            if (this.host.worldAddCondition) this.host.worldAddCondition(id, rng);
             else this.rawAdd(id);
             if (def?.fieldNames.includes('KnockDown')) {
                 if (!this.host.worldAddCondition) {
@@ -2936,14 +2987,15 @@ export class WorldSession {
         }
         const present = this.hasCondition(id);
         if (present) {
-            if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id);
+            if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id, rng);
             else this.rawRemove(id);
             this.recomputeStats();
         }
         return { effect: present ? 'remove' : 'remove-noop', added: [], removed: present ? [id] : [] };
     }
 
-    private applyCombatConditionToAi(c: MapCreature, rawId: number, nowMs: number): { effect: string; added: number[]; removed: number[] } {
+    private applyCombatConditionToAi(c: MapCreature, rawId: number, nowMs: number,
+        _rng: () => number = Math.random): { effect: string; added: number[]; removed: number[] } {
         const id = Math.abs(rawId);
         const data = this.host.data;
         const addOne = (cid: number): boolean => {
@@ -2986,11 +3038,83 @@ export class WorldSession {
         return { effect: removed.length ? 'remove' : 'remove-noop', added: [], removed };
     }
 
-    private applyCombatConditionRaw(actorId: string, rawId: number, nowMs: number): { effect: string; added: number[]; removed: number[] } {
-        if (actorId === 'player') return this.applyCombatConditionToPlayer(rawId);
+    private captureConditionWoundState(actorId: string): Map<number, { slotName: string; value: CombatWoundValueSnapshot }> {
+        const out = new Map<number, { slotName: string; value: CombatWoundValueSnapshot }>();
+        if (actorId === 'player') {
+            for (const w of this.host.wounds.snapshot()) {
+                out.set(w.id, { slotName: w.name, value: {
+                    cut: w.cut, blunt: w.blunt, bleed: w.bleed, infection: w.infection, pain: w.pain,
+                    staunched: w.staunched, splinted: w.splinted, healed: w.healed,
+                    cutArmor: w.cutArmor, bluntArmor: w.bluntArmor,
+                    conditions: w.conditions.map((c) => c.id).sort((a, b) => a - b),
+                } });
+            }
+            return out;
+        }
         const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
-        if (!c) throw Error(`条件效果目标 AI ${actorId} 不存在`);
-        return this.applyCombatConditionToAi(c, rawId, nowMs);
+        if (c && isAIWoundState(c.wounds)) {
+            for (const slot of c.wounds.slots) {
+                out.set(slot.id, { slotName: String(slot.id), value: {
+                    cut: slot.cut, blunt: slot.blunt, bleed: slot.bleed, infection: slot.infection, pain: slot.pain,
+                    staunched: slot.staunched, splinted: slot.splinted, healed: slot.healed,
+                    cutArmor: slot.cutArmor, bluntArmor: slot.bluntArmor,
+                    conditions: slot.conditions.map(([id]) => id).sort((a, b) => a - b),
+                } });
+            }
+        }
+        return out;
+    }
+
+    private diffConditionWoundState(
+        before: Map<number, { slotName: string; value: CombatWoundValueSnapshot }>,
+        after: Map<number, { slotName: string; value: CombatWoundValueSnapshot }>,
+    ): CombatWoundChange[] {
+        const changes: CombatWoundChange[] = [];
+        for (const [slotId, a] of after) {
+            const b = before.get(slotId);
+            if (!b) continue;
+            if (JSON.stringify(b.value) === JSON.stringify(a.value)) continue;
+            changes.push({ slotId, slotName: a.slotName, before: b.value, after: a.value });
+        }
+        return changes;
+    }
+
+    private changedPlayerWoundSlots(beforeJson: string): number[] {
+        const before = JSON.parse(beforeJson) as {
+            id: number; cut: number; blunt: number; bleed: number; infection: number; pain: number;
+            staunched: boolean; splinted: boolean; healed: boolean; cutArmor: number; bluntArmor: number;
+            conditions: { id: number; stack: number }[];
+        }[];
+        const beforeById = new Map(before.map((w) => [w.id, w]));
+        const changed: number[] = [];
+        for (const w of this.host.wounds.snapshot()) {
+            const b = beforeById.get(w.id);
+            if (!b) continue;
+            const conditions = w.conditions.map((c) => ({ id: c.id, stack: c.stack }))
+                .sort((a, b2) => a.id - b2.id || a.stack - b2.stack);
+            const beforeConditions = [...b.conditions].sort((a, b2) => a.id - b2.id || a.stack - b2.stack);
+            if (b.cut !== w.cut || b.blunt !== w.blunt || b.bleed !== w.bleed ||
+                b.infection !== w.infection || b.pain !== w.pain ||
+                b.staunched !== w.staunched || b.splinted !== w.splinted || b.healed !== w.healed ||
+                b.cutArmor !== w.cutArmor || b.bluntArmor !== w.bluntArmor ||
+                JSON.stringify(beforeConditions) !== JSON.stringify(conditions)) changed.push(w.id);
+        }
+        return changed;
+    }
+
+    private applyCombatConditionRaw(actorId: string, rawId: number, nowMs: number, rng: () => number): {
+        effect: string; added: number[]; removed: number[]; targetId: string; woundEffects: CombatWoundChange[];
+    } {
+        const before = this.captureConditionWoundState(actorId);
+        let res: { effect: string; added: number[]; removed: number[] };
+        if (actorId === 'player') res = this.applyCombatConditionToPlayer(rawId, rng);
+        else {
+            const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
+            if (!c) throw Error(`条件效果目标 AI ${actorId} 不存在`);
+            res = this.applyCombatConditionToAi(c, rawId, nowMs, rng);
+        }
+        const after = this.captureConditionWoundState(actorId);
+        return { ...res, targetId: actorId, woundEffects: this.diffConditionWoundState(before, after) };
     }
 
     private combatConditionApplicationIssue(rawId: number, target: 'actor' | 'pair'): string | null {
@@ -3101,9 +3225,10 @@ export class WorldSession {
         return { rangeBefore, rangeAfter: next, removed137 };
     }
 
-    private applyTripKnockdown(actorId: string, nowMs: number): { added: number[]; message: string } {
-        const a = this.applyCombatConditionRaw(actorId, 143, nowMs);
-        const b = this.applyCombatConditionRaw(actorId, 147, nowMs);
+    private applyTripKnockdown(actorId: string, nowMs: number,
+        rng: () => number = Math.random): { added: number[]; message: string } {
+        const a = this.applyCombatConditionRaw(actorId, 143, nowMs, rng);
+        const b = this.applyCombatConditionRaw(actorId, 147, nowMs, rng);
         const name = actorId === 'player' ? this.playerName : (() => {
             const c = this.ai.creatures.find((v) => `ai:${v.id}` === actorId);
             return c ? (this.host.data.creatures.templates.get(c.templateId)?.namePublic || '目标') : '目标';
@@ -3128,9 +3253,10 @@ export class WorldSession {
         } else {
             throw Error(`非致死条件 ${rawId} 的 Succeeds 类型 ${chanceType} 尚未结算`);
         }
-        const base = { id: Math.abs(rawId), rawId, chanceType, chance, roll, success };
+        const base = { id: Math.abs(rawId), rawId, chanceType, chance, roll, success,
+            targetId: actorId, woundEffects: [] as CombatWoundChange[] };
         if (!success) return { ...base, applied: false, effect: 'chance-failed', added: [], removed: [] };
-        const res = this.applyCombatConditionRaw(actorId, rawId, nowMs);
+        const res = this.applyCombatConditionRaw(actorId, rawId, nowMs, draw);
         return { ...base, applied: true, ...res };
     }
 
@@ -3139,15 +3265,16 @@ export class WorldSession {
         return conditions.map(([rawId, chance]) => {
             const roll = draw();
             const success = roll < chance;
-            const base = { id: Math.abs(rawId), rawId, chance, roll, success };
+            const base = { id: Math.abs(rawId), rawId, chance, roll, success,
+                targetId: actorId, woundEffects: [] as CombatWoundChange[] };
             if (!success) return { ...base, applied: false, effect: 'chance-failed', added: [], removed: [] };
-            const res = this.applyCombatConditionRaw(actorId, rawId, nowMs);
+            const res = this.applyCombatConditionRaw(actorId, rawId, nowMs, draw);
             return { ...base, applied: true, ...res };
         });
     }
 
     private applyCombatFactionRepCondition(pair: BattleState['pairs'][number], id: number,
-        battle: BattleState, nowMs: number): {
+        battle: BattleState, nowMs: number, rng: () => number = Math.random): {
         targetId: string; targetFaction: number; actorFaction: number; delta: number;
         before: number; after: number; affected: string[]; condition504Added: boolean;
     } {
@@ -3194,7 +3321,7 @@ export class WorldSession {
         if (pair.them === 'player' && pair.usSpotted === true && pair.us !== 'player') {
             const actorCreature = this.ai.creatures.find((v) => `ai:${v.id}` === pair.us);
             if (actorCreature && !actorCreature.conditions.includes(504)) {
-                const res = this.applyCombatConditionToAi(actorCreature, 504, nowMs);
+                const res = this.applyCombatConditionToAi(actorCreature, 504, nowMs, rng);
                 condition504Added = res.added.includes(504);
             }
         }
@@ -3231,7 +3358,7 @@ export class WorldSession {
                     return { ok: false, reason: `阶段十二移动行动 ${moveId} 未启用` };
                 const groups = move.groups;
                 const allowedGroups = new Set(['approach', 'fallBack', 'retreat', 'position', 'passive']);
-                const positionalMoves = new Set(['90.40', '90.70', '90.34', '90.32']);
+                const positionalMoves = new Set(['90.40', '90.70', '90.34', '90.32', '90.42']);
                 if (groups.length === 0 || !groups.every((g) => allowedGroups.has(g)) ||
                     groups.some((g) => (g === 'position' || g === 'passive') && !positionalMoves.has(moveId)))
                     return { ok: false, reason: `阶段十二仅结算接近/后退/撤退/位置/被动移动行动，行动 ${moveId} 分组 ${groups.join(',') || '无'} 未启用` };
@@ -3479,12 +3606,12 @@ export class WorldSession {
                         else if (id === 209) {
                             for (const p of battle.pairs.filter((x) => x.us === value.actorId)) changeRange(p, +1);
                         } else if (id === 159) {
-                            const trip = this.applyTripKnockdown(value.actorId, nowMs);
+                            const trip = this.applyTripKnockdown(value.actorId, nowMs, draw);
                             detail = { knockedDown: value.actorId, added: trip.added, message: trip.message };
                             value.messages.push({ text: trip.message, color: COLORS.bad });
                             syncActor(value.actorId);
                         } else if (id === 491 || id === 496 || id === 497) {
-                            detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
+                            detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs, draw);
                             syncActor(value.actorId);
                             syncActor(value.targetId);
                         }
@@ -3520,12 +3647,12 @@ export class WorldSession {
                         const removedPostCombat: number[] = [];
                         let removed506 = false;
                         if (id === 'player') {
-                            if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+                            if (this.host.worldAddCondition) this.host.worldAddCondition(376, draw);
                             else this.rawAdd(376);
                             for (const cid of postCombatIds) {
                                 let guard = 0;
                                 while (this.hasCondition(cid) && guard++ < 16) {
-                                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid, draw);
                                     else this.rawRemove(cid);
                                 }
                                 if (guard > 0) removedPostCombat.push(cid);
@@ -3618,7 +3745,11 @@ export class WorldSession {
                     if (oldBattleClosed && playerTeleport) {
                         const landing = this.encounterCheck(this.currentHex, false, true, draw);
                         if (landing.contactFailure) {
-                            throw Error(`撤退落点遭遇未结算: ${landing.reason ?? '未知原因'}`);
+                            const reason = landing.reason ?? '未知原因';
+                            if (reason.startsWith('同格接触无法由当前正式战斗响应处理：')) {
+                                throw Error(`撤退落点 (${this.currentHex.col},${this.currentHex.row}) 遭遇未结算: ${reason}`);
+                            }
+                            throw Error(`撤退落点遭遇未结算: ${reason}`);
                         }
                         const newBattle = this.battle !== null && this.battle !== battle ? this.battle : null;
                         if (newBattle) {
@@ -4008,19 +4139,19 @@ export class WorldSession {
                     const id = Math.abs(raw);
                     if (raw > 0) {
                         if (id === 155) {
-                            if (this.host.worldAddCondition) this.host.worldAddCondition(98);
+                            if (this.host.worldAddCondition) this.host.worldAddCondition(98, draw);
                             else this.rawAdd(98);
                             this.recomputeStats();
                             return { id, applied: true, effect: 'just-moved', added: [98], removed: [] };
                         }
-                        if (this.host.worldAddCondition) this.host.worldAddCondition(id);
+                        if (this.host.worldAddCondition) this.host.worldAddCondition(id, draw);
                         else this.rawAdd(id);
                         this.recomputeStats();
                         return { id, applied: true, effect: 'add', added: [id], removed: [] };
                     }
                     const present = this.hasCondition(id);
                     if (present) {
-                        if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id);
+                        if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id, draw);
                         else this.rawRemove(id);
                         this.recomputeStats();
                     }
@@ -4076,7 +4207,7 @@ export class WorldSession {
                 const pairApplied: { id: number; effect: string; applied: boolean; detail?: unknown }[] = [];
                 for (const vec of move.consequences.vPairConditions) {
                     const id = vec[0];
-                    const detail = this.applyCombatFactionRepCondition(value.pair, id, battle, nowMs);
+                    const detail = this.applyCombatFactionRepCondition(value.pair, id, battle, nowMs, draw);
                     pairApplied.push({ id, effect: 'faction-rep', applied: true, detail });
                 }
                 const exitActions: BattleExitAction[] = [];
@@ -4085,12 +4216,12 @@ export class WorldSession {
                     const removedPostCombat: number[] = [];
                     let removed506 = false;
                     if (id === 'player') {
-                        if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+                        if (this.host.worldAddCondition) this.host.worldAddCondition(376, draw);
                         else this.rawAdd(376);
                         for (const cid of postCombatIds) {
                             let guard = 0;
                             while (this.hasCondition(cid) && guard++ < 16) {
-                                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                                if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid, draw);
                                 else this.rawRemove(cid);
                             }
                             if (guard > 0) removedPostCombat.push(cid);
@@ -4519,14 +4650,14 @@ export class WorldSession {
         let condition376Added = false;
         if (!keepBattle) {
             if (!this.hasCondition(376)) {
-                if (this.host.worldAddCondition) this.host.worldAddCondition(376);
+                if (this.host.worldAddCondition) this.host.worldAddCondition(376, draw);
                 else this.rawAdd(376);
                 condition376Added = true;
             }
             for (const cid of postCombatIds) {
                 let guard = 0;
                 while (this.hasCondition(cid) && guard++ < 16) {
-                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid);
+                    if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(cid, draw);
                     else this.rawRemove(cid);
                     removedPostCombat.push(cid);
                 }
@@ -4903,7 +5034,9 @@ export class WorldSession {
             ...snap.ai,
             creatures: snap.ai.creatures.map((c) => ({ ...c, factionRep: [...c.factionRep.entries()] })),
         };
-        return { ...snap, inv, wounds, ai };
+        const { lastTensionMs: _lastTensionMs, ...persisted } = snap;
+        void _lastTensionMs;
+        return { ...persisted, inv, wounds, ai };
     }
 
 
@@ -5303,7 +5436,7 @@ export class WorldSession {
                 factionRep: new Map((c.factionRep as [number, number][]) ?? []),
             })),
         } as unknown as CombatWorldSnapshot['ai'];
-        return { ...(raw as unknown as CombatWorldSnapshot), inv, wounds, ai };
+        return { ...(raw as unknown as CombatWorldSnapshot), lastTensionMs: this.monotonicNow(), inv, wounds, ai };
     }
 
     private buildPortSavePayload(): PortSaveGameV1 {
@@ -7122,7 +7255,7 @@ export class WorldSession {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
                     } else if (mech === 'trip') {
-                        const trip = this.applyTripKnockdown(value.actorId, nowMs);
+                        const trip = this.applyTripKnockdown(value.actorId, nowMs, draw);
                         syncPlayerActor();
                         syncTargetActor();
                         exchange.pairConditions.push({ id, effect: 'trip', applied: true, detail: trip });
@@ -7143,7 +7276,7 @@ export class WorldSession {
                         syncTargetActor();
                         exchange.pairConditions.push({ id, effect: 'change-range-all', applied: true, detail: changes });
                     } else if (mech === 'faction-rep') {
-                        const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
+                        const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs, draw);
                         exchange.pairConditions.push({ id, effect: 'faction-rep', applied: true, detail });
                     } else if (mech === 'deferred') {
                         throw Error(`配对条件 ${id} 尚未结算`);
@@ -7605,16 +7738,19 @@ export class WorldSession {
                         multiplier = 2;
                         reason = 'unspotted';
                     }
+                    let woundChanges: CombatWoundChange[] = [];
                     if (reason !== 'asleep-woken') {
                         const template = data.creatures.templates.get(c.templateId);
                         const aiName = template?.namePrivate || template?.namePublic || `AI#${c.id}`;
                         const visible = this.canSeeCreature(c);
                         const sourceName = visible ? aiName : 'Unknown Assailant';
                         const weaponName = visible ? modeDef.name : '';
+                        const woundBefore = this.captureConditionWoundState('player');
                         const w = this.host.wounds.causeWound(level.blunt * multiplier, level.cut * multiplier, {
                             rng: draw, pen: modeDef.penetration, param4: sourceName, param5: weaponName,
                         });
                         if (!w) throw Error('玩家伤口结算失败');
+                        woundChanges = this.diffConditionWoundState(woundBefore, this.captureConditionWoundState('player'));
                         const conditions = [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id);
                         wound = { slotId: w.def.id, slotName: w.def.name, cut: w.cut, blunt: w.blunt,
                             bleed: w.bleed, infection: w.infection, pain: w.pain, healed: w.healed, conditions };
@@ -7627,7 +7763,7 @@ export class WorldSession {
                     const hit: BattleAIAttackHit = {
                         oldUsSpotted, spottedRoll, newUsSpotted, cutRoll, bluntRoll,
                         levelBeforeMultiplier: level, multiplier, multiplierReason: reason,
-                        wakeForceAwake, wound,
+                        wakeForceAwake, wound, woundChanges,
                     };
                     attacks.push(hit);
                     exchange.attack = exchange.attack ?? hit;
@@ -7678,7 +7814,7 @@ export class WorldSession {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
                     } else if (mech === 'trip') {
-                        const trip = this.applyTripKnockdown(value.actorId, nowMs);
+                        const trip = this.applyTripKnockdown(value.actorId, nowMs, draw);
                         syncCover();
                         exchange.pairConditions.push({ id, effect: 'trip', applied: true, detail: trip });
                     } else if (mech === 'change-range') {
@@ -7696,7 +7832,7 @@ export class WorldSession {
                         syncCover();
                         exchange.pairConditions.push({ id, effect: 'change-range-all', applied: true, detail: changes });
                     } else if (mech === 'faction-rep') {
-                        const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs);
+                        const detail = this.applyCombatFactionRepCondition(pair, id, battle, nowMs, draw);
                         syncCover();
                         exchange.pairConditions.push({ id, effect: 'faction-rep', applied: true, detail });
                     } else if (mech === 'deferred') {
@@ -7762,6 +7898,10 @@ export class WorldSession {
                     };
                     value.messages.push(...settlement.messages);
                 }
+                if (options.fault === 'unrelated-wound') {
+                    const unrelated = this.host.wounds.getWound(100);
+                    if (unrelated) unrelated.blunt = Math.min(1, unrelated.blunt + 0.01);
+                }
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
             validate: (value) => {
@@ -7776,11 +7916,28 @@ export class WorldSession {
                 if (c.sleepDebt !== fx.sleepDebtBefore + fx.applied)
                     return 'AI 疲劳睡眠债不一致';
                 const woundsNow = JSON.stringify(this.host.wounds.snapshot());
-                if (value.exchange.attack?.wound || value.exchange.attacks?.some((a) => a.wound)) {
-                    if (woundsNow === playerWoundsBefore) return 'AI 命中未产生玩家伤口';
-                } else if (woundsNow !== playerWoundsBefore) {
+                const directHit = Boolean(value.exchange.attack?.wound || value.exchange.attacks?.some((a) => a.wound));
+                const sourcedSlots = new Set<number>();
+                for (const hit of [value.exchange.attack, ...(value.exchange.attacks ?? [])]) {
+                    if (!hit) continue;
+                    for (const change of hit.woundChanges ?? []) sourcedSlots.add(change.slotId);
+                }
+                for (const app of [...value.exchange.usConditionsApplied, ...value.exchange.themConditionsApplied,
+                    ...value.exchange.attackerConditionsApplied]) {
+                    for (const change of app.woundEffects ?? []) sourcedSlots.add(change.slotId);
+                }
+                const actualChangedSlots = this.changedPlayerWoundSlots(playerWoundsBefore);
+                if (actualChangedSlots.length > 0) {
+                    if (!directHit && ![...value.exchange.usConditionsApplied, ...value.exchange.themConditionsApplied,
+                        ...value.exchange.attackerConditionsApplied].some((a) => (a.woundEffects?.length ?? 0) > 0))
+                        return 'AI 未命中却修改了玩家伤口';
+                    const unsourced = actualChangedSlots.filter((id) => !sourcedSlots.has(id));
+                    if (unsourced.length > 0) return `玩家伤口出现无来源变更: ${unsourced.join(',')}`;
+                } else if (woundsNow !== playerWoundsBefore && !directHit) {
                     return 'AI 未命中却修改了玩家伤口';
                 }
+                if (woundsNow === playerWoundsBefore && sourcedSlots.size > 0)
+                    return 'AI 命中或条件伤口未产生玩家伤口';
                 if (value.playerDeath) {
                     if (this.host.alive !== false) return '玩家死亡后 alive 仍为 true';
                     if (!this.host.gameOver || !this.host.gameOver.active) return '玩家死亡后 GameOver 未激活';
@@ -8339,7 +8496,7 @@ export class WorldSession {
         if (this.blocked || this.host.alive === false) return 0;
         const created = this.ai.createTension(this.visibleTiles, rng);
         if (created.length) {
-            this.lastTensionMs = performance.now();
+            this.lastTensionMs = this.monotonicNow();
             this.mapVersion++;
             this.noteOnce('CreateTension 生成生物的装备/营地/战斗初始化未实现；仅保留地图生物状态');
             const onPlayer = created.find((c) => c.col === this.currentHex.col && c.row === this.currentHex.row);
@@ -8472,6 +8629,16 @@ export class WorldSession {
                 }
                 const created = this.createBattleAtCurrentHex(rng);
                 if (created) {
+                    const capability = this.battleExchangeCapabilityIssue(created);
+                    if (capability) {
+                        const actors = created.combatants.map((a) => a.id).join(', ');
+                        const reason = `同格接触无法由当前正式战斗响应处理：目标格 (${hex.col},${hex.row}) 参与者 [${actors}]；${capability}`;
+                        this.battle = null;
+                        this.battleEntry = null;
+                        this.blocked = null;
+                        this.pendingEncounters = [];
+                        return { contactFailure: true, reason };
+                    }
                     const first = [...occupants].sort((a, b) => b.leader - a.leader)[0];
                     const def = this.host.data.creatures.templates.get(first.templateId);
                     const name = def?.namePublic || def?.namePrivate || String(first.templateId);
@@ -8564,7 +8731,7 @@ export class WorldSession {
                 this.host.consumedTriggers.add(t.id);
             }
         }
-        if (triggered.length === 0 && performance.now() - this.lastTensionMs > 60_000 && !this.blocked) {
+        if (triggered.length === 0 && this.monotonicNow() - this.lastTensionMs > 60_000 && !this.blocked) {
             // DM.EncounterCheck checks real elapsed tension time only after no encounter.
             this.createTensionNow(triggerRng);
         }
@@ -9063,8 +9230,9 @@ export class WorldSession {
             turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
         if (plan.block) {
             turnRng.restore(snap);
+            const multi = this.multiAIContactIssue(plan.block) != null;
             this.blockCreature(plan.block);
-            return { advanced: false, stillActive: false, reason: 'blocked' };
+            return { advanced: false, stillActive: false, reason: multi ? 'unsupported-contact' : 'blocked' };
         }
         // AlignCreatureToHex stops Resting when a creature enters a currently
         // visible tile (exploredState 0) that the player can see.
@@ -9147,8 +9315,10 @@ export class WorldSession {
             turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
         if (firstPlan.block) {
             turnRng.restore(snap);
+            const multi = this.multiAIContactIssue(firstPlan.block) != null;
             this.blockCreature(firstPlan.block);
-            return { ok: false, hoursAdvanced: 0, stopReason: 'blocked', asleep: this.asleep, resting: this.resting };
+            return { ok: false, hoursAdvanced: 0, stopReason: multi ? 'unsupported-contact' : 'blocked',
+                asleep: this.asleep, resting: this.resting };
         }
         this.dmRunning = true;
         this.autoTurnsAdvanced = 0;
@@ -9196,8 +9366,9 @@ export class WorldSession {
                 (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
             if (preflight.block) {
                 turnRng.restore(snap);
+                const multi = this.multiAIContactIssue(preflight.block) != null;
                 this.blockCreature(preflight.block);
-                return { ok: false, reason: 'blocked', hoursAdvanced: 0, asleep: false };
+                return { ok: false, reason: multi ? 'unsupported-contact' : 'blocked', hoursAdvanced: 0, asleep: false };
             }
         }
         this.setAsleep(!this.asleep, turnRng);
@@ -9233,8 +9404,9 @@ export class WorldSession {
                 (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
             if (preflight.block) {
                 turnRng.restore(snap);
+                const multi = this.multiAIContactIssue(preflight.block) != null;
                 this.blockCreature(preflight.block);
-                return { ok: false, reason: 'blocked', hoursAdvanced: 0, resting: false };
+                return { ok: false, reason: multi ? 'unsupported-contact' : 'blocked', hoursAdvanced: 0, resting: false };
             }
         }
         this.setResting(!this.resting);

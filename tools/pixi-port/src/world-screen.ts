@@ -1716,7 +1716,7 @@ export class WorldMapScreen {
         }
         this.buttons.get('camp')?.setOn(campOpen);
         for (const b of this.buttons.values()) {
-            if (b.status === 'down') b.setStatus('normal');
+            if (b.status === 'down' && b !== this.pressedButton) b.setStatus('normal');
         }
     }
 

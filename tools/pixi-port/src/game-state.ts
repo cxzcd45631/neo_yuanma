@@ -164,7 +164,7 @@ export class EncounterEngine {
         );
         this.wounds = new WoundSystem({
             addCondition: (id, opts) => this.addCondition(id, opts),
-            removeCondition: (id) => this.removeCondition(id),
+            removeCondition: (id, opts) => this.removeCondition(id, opts),
             hasCondition: (id) => (this.conditions.get(id) ?? 0) > 0,
             getConditionDesc: (id) => this.data.conditions.get(id)?.desc ?? '',
             getConditionColorIndex: (id) => this.data.conditions.get(id)?.colorIndex ?? 0,
@@ -181,9 +181,9 @@ export class EncounterEngine {
                 // GUIInventoryWound EndTurn threshold cross: m_sprOwner.Resting = false (line 504).
                 if (this.world?.resting) this.world.setResting(false);
             },
-            onPlayerWounded: () => {
+            onPlayerWounded: (rng) => {
                 // Creature.CauseWound: sleeping creature is ForceAwake() after Damage (lines 897-900).
-                if (this.world?.asleep) this.world.forceAwake(Math.random);
+                if (this.world?.asleep) this.world.forceAwake(rng);
             },
             getBlood: () => this.vitals.blood,
             setBlood: (v) => { this.vitals.blood = v; },
@@ -197,12 +197,12 @@ export class EncounterEngine {
             ownerName: () => this.playerName,
             getConditionDef: (id) => this.data.conditions.get(id),
             gameNowMs: () => this.gameNowMs(),
-            applyCreatureField: (field, delta) => this.applyCreatureField(field, delta),
+            applyCreatureField: (field, delta, rng) => this.applyCreatureField(field, delta, rng),
             hasWoundSocketedItem: (woundId) => this.inv.slotItems(woundId).length > 0,
             removeWoundDressing: (woundId, reason) => this.itemUse.removeWoundDressingRetained(woundId, reason),
             socketGeneratedOnWound: (woundId, defId) => this.itemUse.socketGeneratedOnWound(woundId, defId),
             onOwnerUpdateStatus: () => { if (this.world) this.world.updateStatus(); },
-            equipDegradeInSlot: (slotIndex, amount) => this.equipDegradeInSlotForArmor(slotIndex, amount),
+            equipDegradeInSlot: (slotIndex, amount, rng) => this.equipDegradeInSlotForArmor(slotIndex, amount, rng),
         });
         this.campService = new CampService(this.data, this.inv, this.createCampHost());
         this.itemUse = new ItemUseSystem(this.data, this.inv, this.wounds, {
@@ -342,7 +342,7 @@ export class EncounterEngine {
     }
 
     // Immediate non-stat Creature fields (stat modifiers are handled by computePlayerStats).
-    applyCreatureField(field: string, delta: number): boolean {
+    applyCreatureField(field: string, delta: number, rng: () => number = Math.random): boolean {
         if (!field) return true;
         if (field === 'fFoodDebt') { this.vitals.foodDebt += delta; return true; }
         if (field === 'fWaterDebt') { this.vitals.waterDebt += delta; return true; }
@@ -361,8 +361,8 @@ export class EncounterEngine {
         if (field === 'Threat') { this.morale += delta * (this.world?.currentAttackMode?.morale ?? 0); return true; }
         if (field === 'AddRecipe') { const rid = Math.trunc(delta); if (rid > 0) this.learnRecipe(rid); return true; }
         if (field === 'KnockDown') {
-            this.addCondition(143);
-            this.addCondition(147);
+            this.addCondition(143, { rng });
+            this.addCondition(147, { rng });
             return true;
         }
         if (FIELDS_ABSENT_ON_CREATURE.has(field)) return true; // Creature.hasOwnProperty(field) === false in AS3
@@ -465,7 +465,7 @@ export class EncounterEngine {
         if (this.world) this.world.updateStatus();
     }
 
-    private equipDegradeInSlotForArmor(slotIndex: number, amount: number): void {
+    private equipDegradeInSlotForArmor(slotIndex: number, amount: number, rng: () => number = Math.random): void {
         // GUIInventoryWound.Damage calls _loc13_.EquipDegrade(amount) on the overlap slot item.
         for (const uid of this.inv.slotItems(slotIndex)) {
             const inst = this.inv.items.get(uid);
@@ -474,12 +474,12 @@ export class EncounterEngine {
             if (!Number.isFinite(nd)) nd = 1;
             if (nd < 0) nd = 0;
             inst.durability = nd;
-            if (inst.durability <= 0) this.itemUse.replaceDegradedGuaranteed(inst.uid, 0, Math.random);
+            if (inst.durability <= 0) this.itemUse.replaceDegradedGuaranteed(inst.uid, 0, rng);
         }
     }
 
-    applyPointerConditionFields(id: number, sign: number): void {
-        this.wounds.applyConditionFieldEffects(id, sign);
+    applyPointerConditionFields(id: number, sign: number, rng?: () => number): void {
+        this.wounds.applyConditionFieldEffects(id, sign, rng);
     }
 
     // ---- Stage 9 camp / rest / time-degradation WorldHost hooks ----

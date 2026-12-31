@@ -454,7 +454,7 @@ export class ItemUseSystem {
                     const w = this.wounds.getWound(targetSlot)!;
                     this.wounds.useItemOnWound(w, def.useConditions, rng);
                 } else {
-                    this.wounds.useItemOnCreatureSlot(def.useConditions, targetSlot);
+                    this.wounds.useItemOnCreatureSlot(def.useConditions, targetSlot, rng);
                 }
                 // 2. UseDegrade() (fDegradePerUse; m_vComponents not separately modeled).
                 if (this.inv.items.has(uid)) {

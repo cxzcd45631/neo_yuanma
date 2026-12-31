@@ -86,8 +86,8 @@ export type WoundSnapshot = {
 };
 
 export type WoundHost = {
-    addCondition(id: number, opts?: { announce?: boolean }): void;
-    removeCondition(id: number): void;
+    addCondition(id: number, opts?: { announce?: boolean; rng?: () => number }): void;
+    removeCondition(id: number, opts?: { rng?: () => number }): void;
     hasCondition(id: number): boolean;
     getConditionDesc(id: number): string;
     getConditionColorIndex(id: number): number;
@@ -107,15 +107,15 @@ export type WoundHost = {
     // Extended medical/condition hooks (optional for backwards compatibility).
     getConditionDef?(id: number): WoundConditionMeta | undefined;
     gameNowMs?(): number;
-    applyCreatureField?(field: string, delta: number): boolean;
+    applyCreatureField?(field: string, delta: number, rng?: () => number): boolean;
     hasWoundSocketedItem?(woundId: number): boolean;
     removeWoundDressing?(woundId: number, reason: string): void;
     socketGeneratedOnWound?(woundId: number, defId: string): boolean;
     onOwnerUpdateStatus?(): void;
     getDefDmgMult?(): number;
-    equipDegradeInSlot?(slotIndex: number, amount: number): void;
+    equipDegradeInSlot?(slotIndex: number, amount: number, rng?: () => number): void;
     onWoundConditionCross?(): void;
-    onPlayerWounded?(): void;
+    onPlayerWounded?(rng: () => number): void;
 };
 
 function clamp01(v: number): number {
@@ -221,7 +221,7 @@ export class WoundSystem {
             else if (field === 'm_fBloodLeft') this.host.setBlood(this.host.getBlood() + delta);
             else if (field === 'm_fImmuneLeft') this.host.setImmune(this.host.getImmune() + delta);
             else if (field === 'm_fPainLeft') this.host.setPainLevel(this.host.getPainLevel() + delta);
-            else this.host.applyCreatureField?.(field, delta);
+            else this.host.applyCreatureField?.(field, delta, rng);
         }
     }
 
@@ -356,8 +356,8 @@ export class WoundSystem {
             // Damage() checks m_nSlotOverlap equipped item for EquipDegrade only when armor applies.
             const overlap = WOUND_SLOT_OVERLAP[w.def.id] ?? 0;
             if (overlap > 0) {
-                if (penRatio > 0) this.host.equipDegradeInSlot?.(overlap, penRatio * 30);
-                if (bluntDmg > 0 && w.bluntArmor > 0) this.host.equipDegradeInSlot?.(overlap, Math.min(w.bluntArmor, bluntDmg) * 30);
+                if (penRatio > 0) this.host.equipDegradeInSlot?.(overlap, penRatio * 30, rng);
+                if (bluntDmg > 0 && w.bluntArmor > 0) this.host.equipDegradeInSlot?.(overlap, Math.min(w.bluntArmor, bluntDmg) * 30, rng);
             }
             bluntDmg -= w.bluntArmor;
         }
@@ -401,14 +401,14 @@ export class WoundSystem {
         msg += '.';
         this.host.message(msg, 0xff5d37);
         this.validateStats(w);
-        this.applyConditionThresholds(w);
+        this.applyConditionThresholds(w, rng);
         this.updateHealed(w);
         this.host.setPainLevel(this.host.getPainLevel() + (oldPain - w.pain) * 0.33);
         if (cutDmg + bluntDmg >= 0.5) {
-            this.host.addCondition(145);
+            this.host.addCondition(145, { rng });
         }
         this.host.onWoundsChanged();
-        this.host.onPlayerWounded?.();
+        this.host.onPlayerWounded?.(rng);
         return w;
     }
 
@@ -423,7 +423,8 @@ export class WoundSystem {
         w.healed = !(w.cut > 0 || w.blunt > 0 || (!w.staunched && w.bleed > 0) || w.infection > 0 || w.pain > 0);
     }
 
-    private applyRules(w: WoundRuntime, rules: number[][], oldValue: number, newValue: number): void {
+    private applyRules(w: WoundRuntime, rules: number[][], oldValue: number, newValue: number,
+        rng: () => number = Math.random): void {
         for (const rule of rules) {
             const threshold = rule[0];
             let added = newValue >= threshold && oldValue < threshold;
@@ -440,23 +441,23 @@ export class WoundSystem {
                 const condId = Math.abs(cond);
                 if (added) {
                     this.host.onWoundConditionCross?.();
-                    this.host.addCondition(condId);
+                    this.host.addCondition(condId, { rng });
                     const desc = this.host.getConditionDesc(condId);
                     if (desc && desc !== 'fatal-marker') {
                         const color = COND_COLORS[this.host.getConditionColorIndex(condId)] ?? 0xffffff;
                         this.host.message(desc.replace(/<us>/gi, this.host.ownerName()).replace(/<wound>/gi, w.def.name), color);
                     }
                 } else if (removed) {
-                    if (!this.host.isConditionFatal(condId)) this.host.removeCondition(condId);
+                    if (!this.host.isConditionFatal(condId)) this.host.removeCondition(condId, { rng });
                 }
             }
         }
     }
 
-    applyConditionThresholds(w: WoundRuntime): void {
-        this.applyRules(w, w.def.bluntConditions, w.bluntOld, w.blunt);
-        this.applyRules(w, w.def.cutConditions, w.cutOld, w.cut);
-        this.applyRules(w, [[0.25, 219], [0.5, 220], [0.75, 221]], w.infectOld, w.infection);
+    applyConditionThresholds(w: WoundRuntime, rng: () => number = Math.random): void {
+        this.applyRules(w, w.def.bluntConditions, w.bluntOld, w.blunt, rng);
+        this.applyRules(w, w.def.cutConditions, w.cutOld, w.cut, rng);
+        this.applyRules(w, [[0.25, 219], [0.5, 220], [0.75, 221]], w.infectOld, w.infection, rng);
         w.cutOld = w.cut;
         w.bluntOld = w.blunt;
         w.infectOld = w.infection;
@@ -600,8 +601,8 @@ export class WoundSystem {
         // super.UseItem (GUIInventorySlot.UseItem): `_loc2_[0] == this.nSlotIndex` (strict, no wildcard).
         for (const entry of useConditions) {
             if (entry.slot === w.def.id) {
-                if (entry.condition > 0) this.host.addCondition(entry.condition, { announce: true });
-                else if (entry.condition < 0) this.host.removeCondition(-entry.condition);
+                if (entry.condition > 0) this.host.addCondition(entry.condition, { announce: true, rng });
+                else if (entry.condition < 0) this.host.removeCondition(-entry.condition, { rng });
             }
         }
         this.ownerUpdateStatus();
@@ -611,11 +612,12 @@ export class WoundSystem {
     }
 
     // GUIInventorySlot.UseItem for non-wound slots (e.g. grpUseSlot slotIndex 211).
-    useItemOnCreatureSlot(useConditions: { slot: number | null; condition: number }[], slotIndex: number): void {
+    useItemOnCreatureSlot(useConditions: { slot: number | null; condition: number }[], slotIndex: number,
+        rng: () => number = Math.random): void {
         for (const entry of useConditions) {
             if (entry.slot !== null && entry.slot === slotIndex) {
-                if (entry.condition > 0) this.host.addCondition(entry.condition, { announce: true });
-                else if (entry.condition < 0) this.host.removeCondition(-entry.condition);
+                if (entry.condition > 0) this.host.addCondition(entry.condition, { announce: true, rng });
+                else if (entry.condition < 0) this.host.removeCondition(-entry.condition, { rng });
             }
         }
         this.ownerUpdateStatus();
@@ -651,13 +653,13 @@ export class WoundSystem {
             const loss = w.bleed * hours;
             this.host.setBlood(this.host.getBlood() - loss);
             bloodLoss += loss;
-            if (!this.host.hasCondition(106)) this.host.addCondition(106);
+            if (!this.host.hasCondition(106)) this.host.addCondition(106, { rng });
         }
         const immuneLossHere = w.infection * w.cut * hours;
         this.host.setImmune(this.host.getImmune() - immuneLossHere);
         immuneLoss += immuneLossHere;
         this.host.setPainLevel(this.host.getPainLevel() + (oldPain - w.pain) * 0.33);
-        this.applyConditionThresholds(w);
+        this.applyConditionThresholds(w, rng);
         this.updateHealed(w);
         this.host.onWoundsChanged();
         return { bloodLoss, immuneLoss, healed: w.healed };

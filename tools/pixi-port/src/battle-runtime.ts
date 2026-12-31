@@ -362,11 +362,11 @@ export function previewTripCheck(input: { ground: number; multiplier: number;
 // exchange preflight and movement/exit dispatch on this single list.
 export const SUPPORTED_PLAYER_MOVE_IDS = [
     '90.33', '90.41', '90.107', '90.108', '90.88', '90.104', '90.7',
-    '90.70', '90.50', '90.34', '90.32', '90.36', '90.38', '90.40',
+    '90.70', '90.50', '90.34', '90.32', '90.36', '90.38', '90.40', '90.42',
 ] as const;
 export const SUPPORTED_AI_MOVE_IDS = [
     '90.33', '90.47', '90.39', '90.46', '90.22', '90.28', '90.30', '90.40', '90.70', '90.50', '90.34', '90.32',
-    '90.36', '90.38',
+    '90.36', '90.38', '90.42', '90.108',
 ] as const;
 export function isSupportedPlayerMove(id: string): boolean {
     return (SUPPORTED_PLAYER_MOVE_IDS as readonly string[]).includes(id);
@@ -376,7 +376,7 @@ export function isSupportedAIMove(id: string): boolean {
 }
 export function isSupportedMovementMove(id: string): boolean {
     return ['90.107', '90.108', '90.88', '90.70', '90.50', '90.34', '90.32', '90.36', '90.38',
-        '90.22', '90.28', '90.30', '90.40'].includes(id);
+        '90.22', '90.28', '90.30', '90.40', '90.42'].includes(id);
 }
 
 export function battleMoveForId(data: GameData, id: string): BattleMoveDef | undefined {

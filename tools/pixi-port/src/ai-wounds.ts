@@ -140,10 +140,10 @@ export class AIWoundContext {
             getDefDmgMult: () => this.stats().DefDmgMult,
             equipDegradeInSlot: () => {},
             onWoundConditionCross: () => {},
-            onPlayerWounded: () => {
+            onPlayerWounded: (rng) => {
                 // Creature.CauseWound: alive && Asleep -> ForceAwake (draws and
                 // removes condition 18 through the Asleep setter).
-                if (this.creature.asleep) this.forceAwake(this.currentRng);
+                if (this.creature.asleep) this.forceAwake(rng);
             },
         };
         this.wounds = new WoundSystem(host);
