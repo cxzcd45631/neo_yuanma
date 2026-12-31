@@ -422,6 +422,7 @@ test('same order tie rolls back atomically and unverified leader refuses before 
         const { page, context, pageErrors } = await newPage(env);
         try {
             await setupExchange(page, { playerConditions: [143], range: 1, leaders: false });
+            assert.equal(await page.evaluate(() => window.__neoPort.debugBattleSetLeader(null, 0.5)), false);
             const before = (await state(page)).world;
             assert.equal(before.battle.orderVerified, false);
             const res = await runExchange(page, '90.107', highRolls());

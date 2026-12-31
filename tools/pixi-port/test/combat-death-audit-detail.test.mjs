@@ -40,6 +40,7 @@ async function setupBattle(page) {
     await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { conditions: [25], asleep: false }), creature.id);
     const created = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.0]));
     assert.equal(created.record.status, 'committed');
+    assert.equal(await page.evaluate(() => window.__neoPort.debugBattleSetLeader(0.9, 0.5)), true);
     return { world: (await state(page)).world, battle: created.battle, creature };
 }
 

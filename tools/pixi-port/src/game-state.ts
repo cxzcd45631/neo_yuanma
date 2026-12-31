@@ -1166,6 +1166,14 @@ export class EncounterEngine {
         if (!this.unsupportedWorld.includes(text)) this.unsupportedWorld.push(text);
     }
 
+    captureUnsupported(): string[] {
+        return [...this.unsupported];
+    }
+
+    restoreUnsupported(values: string[]): void {
+        this.unsupported.splice(0, this.unsupported.length, ...values);
+    }
+
     initWorld(): WorldSession {
         if (!this.world) this.world = new WorldSession(this);
         return this.world;

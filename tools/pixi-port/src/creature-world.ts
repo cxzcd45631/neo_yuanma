@@ -151,11 +151,18 @@ const DIRECTIONS = ['staying put', 'heading north', 'heading northeast', 'headin
 
 // A replayable draw tape: a blocked turn can rewind to its preflight snapshot
 // so the effective random sequence seen by the game is unchanged.
-export type TurnRng = (() => number) & { rewind(): void; snapshot(): number; restore(index: number): void };
+export type TurnRng = (() => number) & {
+    rewind(): void; snapshot(): number; restore(index: number): void;
+    values(start?: number, end?: number): number[];
+    drawCount?(): number;
+};
+export type RollInput = number[] | TurnRng;
 export function makeTurnRng(source: () => number): TurnRng {
     const tape: number[] = [];
     let cursor = 0;
+    let total = 0;
     const fn = (() => {
+        total++;
         if (cursor < tape.length) return tape[cursor++];
         tape.push(roll(source));
         cursor++;
@@ -164,18 +171,53 @@ export function makeTurnRng(source: () => number): TurnRng {
     fn.rewind = () => { cursor = 0; };
     fn.snapshot = () => cursor;
     fn.restore = (index: number) => { cursor = Math.min(tape.length, Math.max(0, index)); };
+    fn.values = (start = 0, end = cursor) => tape.slice(Math.max(0, start), Math.min(tape.length, end));
+    fn.drawCount = () => total;
     return fn;
 }
 
 // Fixed-sequence RNG for deterministic tests: rewinding restores the index
-// without consuming or mutating the caller's roll array.
-export function makeArrayRng(values: number[], fallback = 0.5): TurnRng {
+// without consuming or mutating the caller's roll array. Exhaustion is an
+// error rather than a hidden 0.5 fallback so missing test rolls cannot mask
+// an unexpected extra draw.
+export function makeArrayRng(values: number[]): TurnRng {
     let cursor = 0;
-    const fn = (() => roll(() => cursor < values.length ? values[cursor++] : fallback)) as TurnRng;
+    let total = 0;
+    const fn = (() => {
+        total++;
+        if (cursor >= values.length) {
+            throw Error(`测试随机序列耗尽: 需要第 ${cursor + 1} 个抽签，仅提供 ${values.length} 个`);
+        }
+        const value = values[cursor++];
+        return roll(() => value);
+    }) as TurnRng;
     fn.rewind = () => { cursor = 0; };
     fn.snapshot = () => cursor;
     fn.restore = (index: number) => { cursor = Math.min(values.length, Math.max(0, index)); };
+    fn.values = (start = 0, end = cursor) => values.slice(Math.max(0, start), Math.min(values.length, end));
+    fn.drawCount = () => total;
     return fn;
+}
+
+// A transaction-local view over a shared replayable tape: snapshot()/restore()
+// are relative to the view's starting cursor, while draws advance the parent
+// stream in order. Nested combat transactions share one ordered random stream.
+export function makeRngView(parent: TurnRng): TurnRng {
+    const base = parent.snapshot ? parent.snapshot() : 0;
+    let used = 0;
+    const fn = (() => { used++; return parent(); }) as TurnRng;
+    fn.rewind = () => fn.restore(0);
+    fn.snapshot = () => Math.max(0, (parent.snapshot ? parent.snapshot() : 0) - base);
+    fn.restore = (index: number) => { if (parent.restore) parent.restore(base + Math.max(0, index)); };
+    fn.values = (start = 0, end = fn.snapshot()) => parent.values
+        ? parent.values(base + Math.max(0, start), base + Math.min(fn.snapshot(), end))
+        : [];
+    fn.drawCount = () => parent.drawCount ? parent.drawCount() : used;
+    return fn;
+}
+export function makeRollRng(input: RollInput = []): TurnRng {
+    if (typeof input === 'function') return makeRngView(input as TurnRng);
+    return makeArrayRng(input);
 }
 
 // DataHandler.GetRandomCreature: exclude event-only sources, sort by weight/distance²,
@@ -535,7 +577,8 @@ export class CreatureWorld {
                 return block(c, from, 'unresolved', '当前地块搜刮/营地装备容量结算未移植');
             }
             while (ap > 0 && !c.asleep && guard++ < 32) {
-                if (from === player) return block(c, from, 'combat', '与玩家同格，需战斗/生物专属遭遇结算', def.encounterIds);
+                if (from === player && !c.conditions.includes(500))
+                    return block(c, from, 'combat', '与玩家同格，需战斗/生物专属遭遇结算', def.encounterIds);
                 // AICreature.Move (src/AICreature.as:898) rolls the activity first.
                 let activity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
                 const cond = new Map(c.conditions.map((id) => [id, 1]));
@@ -709,7 +752,6 @@ export class CreatureWorld {
                     }
                 }
                 // No progress is possible, but staying on the same tile still spends its terrain cost.
-                if (to === player) return block(c, to, 'combat', '进入玩家所在格将触发战斗/专属遭遇', def.encounterIds);
                 if ([...positions].some(([id, t]) => id !== c.id && t === to && this.creatures.find((x) => x.id === id)?.faction !== c.faction)) {
                     return block(c, to, 'combat', '进入异阵营生物所在格将触发战斗', def.encounterIds);
                 }
@@ -719,6 +761,7 @@ export class CreatureWorld {
                 positions.set(c.id, to);
                 from = to;
                 ap -= cost;
+                if (to === player) break;
             }
             if (guard >= 32 && ap > 0) return block(c, from, 'unresolved', '生物单回合移动安全上限触发');
         }
@@ -749,12 +792,24 @@ export class CreatureWorld {
 
     // Creature.EndTurn / AICreature.EndTurn safe subset. Any state requiring
     // unimplemented wound, timed-condition or sleep-setter settlement is refused.
-    endTurn(hours: number, _weather?: { bPrecip: boolean; fTemp: number }): string | null {
+    endTurn(hours: number, _weather?: { bPrecip: boolean; fTemp: number }, nowMs?: number): string | null {
         for (const c of this.creatures) {
             const refusal = this.unresolvedEndTurn(c);
             if (refusal) return refusal;
         }
         for (const c of this.creatures) {
+            if (nowMs != null && Number.isFinite(nowMs)) {
+                for (const id of [...c.conditions]) {
+                    const cond = this.game.conditions.get(id);
+                    if (!cond || cond.duration <= 0) continue;
+                    const start = c.conditionStartMs[id];
+                    if (!Number.isFinite(start)) continue;
+                    if (nowMs - start < cond.duration * 3600000) continue;
+                    const at = c.conditions.indexOf(id);
+                    if (at >= 0) c.conditions.splice(at, 1);
+                    delete c.conditionStartMs[id];
+                }
+            }
             const def = this.template(c);
             const stats = computePlayerStats(this.game, new Map(c.conditions.map((id) => [id, 1]))).stats;
             if (hours > 0) {
@@ -794,7 +849,9 @@ export class CreatureWorld {
         if (c.initialWoundUnresolved) return c.initialWound?.reason ?? '生物初始伤口 EndTurn 结算未移植';
         for (const id of c.conditions) {
             const def = this.game.conditions.get(id);
-            if (def && def.duration > 0) return `生物定时条件 ${id} 的 Update 结算未移植`;
+            if (def && def.duration > 0 &&
+                (def.stackable || def.effects.length > 0 || def.idNext.some((next) => next !== 0)))
+                return `生物定时条件 ${id} 的 Update 结算未移植`;
         }
         return null;
     }

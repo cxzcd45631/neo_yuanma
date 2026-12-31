@@ -153,7 +153,7 @@ export class WorldMapScreen {
         lastTransactions: { sequence: number; kind: string; action: string; status: string; reason: string }[];
     } = { selectedTargetId: null, sides: [], hitPreview: null, aiSelection: null,
         wounds: { player: '', ai: [] }, conditions: { player: [], ai: [] }, lastTransactions: [] };
-    private battleUiRolls: number[] = [];
+    private battleUiRolls: number[] | null = null;
     private pressedBattleButton: string | null = null;
     private readonly tooltip = new Tooltip();
     private readonly buttons = new Map<string, ImgButton>();
@@ -613,8 +613,8 @@ export class WorldMapScreen {
         this.battlePanel.visible = false;
     }
 
-    setBattleUiRolls(rolls: number[]): void {
-        this.battleUiRolls = [...rolls];
+    setBattleUiRolls(rolls: number[] | null): void {
+        this.battleUiRolls = rolls == null ? null : [...rolls];
     }
 
     private rebuildBattlePanelButtons(options: ReturnType<WorldSession['battleOptions']>,
@@ -688,9 +688,10 @@ export class WorldMapScreen {
         }
         if (key === 'confirm') {
             if (!this.battleSelectedMoveId) return;
-            const rolls = [...this.battleUiRolls];
-            this.battleUiRolls = [];
-            this.world.confirmBattleResponse(this.battleSelectedMoveId, rolls);
+            const rolls = this.battleUiRolls;
+            this.battleUiRolls = null;
+            if (rolls === null) this.world.confirmBattleResponse(this.battleSelectedMoveId);
+            else this.world.confirmBattleResponse(this.battleSelectedMoveId, [...rolls]);
             this.sync();
         }
     }
@@ -1753,6 +1754,41 @@ export class WorldMapScreen {
         this.msgFontButton.visible = !this.scavengePanel.isOpen;
     }
 
+    debugMapAudit(): Record<string, unknown> {
+        const w = this.world;
+        const inv = this.engine.inv;
+        const itemBrief = (uid: number) => {
+            const item = inv.items.get(uid);
+            return item ? { uid, defId: item.defId, parentUid: item.parentUid, slotIndex: item.slotIndex,
+                unplaced: item.unplaced, contents: [...item.contents] } : null;
+        };
+        const containerAudit = (containerUid: number | null) => {
+            const container = containerUid != null ? inv.items.get(containerUid) : null;
+            return { containerUid, container: containerUid != null ? itemBrief(containerUid) : null,
+                items: container ? container.contents.map(itemBrief).filter((v): v is NonNullable<typeof v> => !!v) : [] };
+        };
+        const tileScavenge: Record<string, unknown> = {};
+        for (const [key, st] of w.tileScavenge) {
+            const groundUid = inv.groundContainers.get(key) ?? null;
+            const siteUid = inv.siteContainers.get(key) ?? null;
+            tileScavenge[key] = { bScavenged: st.bScavenged, lastUpdateHour: st.lastUpdateHour,
+                siteUids: [...st.siteUids], ground: containerAudit(groundUid), site: containerAudit(siteUid) };
+        }
+        return {
+            mapName: w.mapName,
+            width: w.grid.width,
+            height: w.grid.height,
+            totalTiles: w.grid.totalTiles,
+            currentHex: { x: w.currentHex.col, y: w.currentHex.row, index: w.currentHex.index },
+            visible: w.visibleTiles.map((t) => ({ x: t.col, y: t.row, index: t.index })),
+            tiles: w.grid.tiles.map((t) => ({ index: t.index, col: t.col, row: t.row,
+                code: t.code, exploredState: t.exploredState, visited: t.visited,
+                passable: t.type.passable, barterTile: t.barterTile ?? 0 })),
+            tileScavenge,
+            campUids: [...(inv.tileCamps.get(w.currentHex.index) ?? [])],
+        };
+    }
+
     debugScavengeOpen(): boolean {
         return this.scavengePanel.openFromMap();
     }
@@ -1942,6 +1978,7 @@ export class WorldMapScreen {
                 coreTemp: w.coreTemp,
                 encumberance: w.encumberance,
                 spyMode: w.spyMode,
+                leader: w.playerLeader,
                 asleep: w.asleep,
                 resting: w.resting,
                 hoursSlept: w.hoursSlept,
@@ -2011,6 +2048,7 @@ export class WorldMapScreen {
             })),
             lastMove: w.lastMove ? { ...w.lastMove } : null,
             turns: w.turns,
+            playerLeader: w.playerLeader,
             date: { ...this.engine.date },
             unsupported: [...w.unsupported],
             ignoredConditionFields: [...w.ignoredFields],

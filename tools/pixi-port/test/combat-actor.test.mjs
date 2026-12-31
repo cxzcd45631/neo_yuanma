@@ -58,7 +58,7 @@ test('more than two co-located AI opponents refuse battle creation without drawi
     } finally { await context.close(); }
 });
 
-test('BattleActor mirrors Creature combat stats, bookkeeping fields and unresolved player leader', async () => {
+test('BattleActor mirrors Creature combat stats, bookkeeping fields and natural player leader', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         let w = await openWorld(page);
@@ -76,10 +76,10 @@ test('BattleActor mirrors Creature combat stats, bookkeeping fields and unresolv
         const player = battle.combatants.find((a) => a.id === 'player');
         const ai = battle.combatants.find((a) => a.id === `ai:${creature.id}`);
         assert.ok(player && ai);
-        assert.deepEqual(battle.combatants.map((a) => a.id), ['player', `ai:${creature.id}`]);
-        assert.equal(battle.orderVerified, false, 'player m_fLeader has not been rolled/persisted');
-        assert.equal(player.leader, null);
+        assert.equal(battle.orderVerified, true, 'natural player and AI leaders initialize battle order');
+        assert.equal(player.leader, w.playerLeader);
         assert.equal(ai.leader, w.creatures.find((c) => c.id === creature.id).leader);
+        assert.deepEqual(battle.combatants.map((a) => a.id).sort(), ['player', `ai:${creature.id}`].sort());
         const ps = w.player.stats;
         assert.equal(player.visibility, ps.m_fVisibility);
         assert.equal(player.light, ps.m_fLightLevel);
@@ -131,6 +131,10 @@ test('BattleActor mirrors Creature combat stats, bookkeeping fields and unresolv
                 'morale', 'attDmgMult', 'defDmgMult', 'fatigueModifier', 'movesPerTurn', 'movesLeft',
                 'cover', 'order', 'exitBattle']) assert.equal(Number.isFinite(actor[key]), true, `${actor.id}.${key}`);
         }
+        assert.equal(await page.evaluate(() => window.__neoPort.debugBattleSetLeader(null, null)), false);
+        const cleared = (await state(page)).world.battle;
+        assert.equal(cleared.orderVerified, false);
+        assert.equal(cleared.combatants.find((a) => a.id === 'player').leader, null);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

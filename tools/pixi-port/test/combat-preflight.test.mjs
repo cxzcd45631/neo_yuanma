@@ -205,7 +205,7 @@ test('range/AP/detection preflight and real contact block keep state unchanged (
     } finally { await context.close(); }
 });
 
-test('actual player click on creature hex blocks before move, preserving AP/date/inventory/wounds/sleep', async () => {
+test('actual player click on creature hex moves into supported contact and opens battle without date/carried inventory/wound changes', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         let w = await openWorld(page);
@@ -213,12 +213,21 @@ test('actual player click on creature hex blocks before move, preserving AP/date
         const before = playerCheckpoint((await state(page)).world);
         await page.mouse.click(tile.screenX + 50, tile.screenY + 38);
         w = (await state(page)).world;
-        assert.equal(w.lastMove.result, 'blocked');
-        assert.equal(w.lastMove.reason, 'creature-contact');
+        assert.equal(w.lastMove.result, 'moved');
+        assert.deepEqual(w.player.hex, { x: tile.col, y: tile.row });
         assert.equal(w.blocked.kind, 'combat');
         assert.equal(w.blocked.creatureId, creature.id);
-        assert.equal(w.blocked.combatPreview.settled, false);
-        assert.deepEqual(playerCheckpoint(w), before);
+        assert.ok(w.battle);
+        assert.equal(w.battle.orderVerified, true);
+        assert.ok(w.player.ap.left < before.ap);
+        assert.deepEqual(w.date, before.date);
+        // Entering the tile legitimately runs AlignPlayerToHex/UpdateCampItems/UpdateVisibility
+        // and may generate that tile's initial ground scavenge loot / camp slot; carried slots stay intact.
+        const carriedSlots = (inv) => Object.fromEntries(Object.entries(inv.slots)
+            .filter(([slot]) => !['200', '208', '209'].includes(slot)));
+        assert.deepEqual(carriedSlots(w.inventory), carriedSlots(before.inventory));
+        assert.deepEqual(w.wounds, before.wounds);
+        assert.equal(w.player.asleep, before.asleep);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

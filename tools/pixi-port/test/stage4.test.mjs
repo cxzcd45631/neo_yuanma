@@ -585,10 +585,13 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
         if (current.world.blocked) break;
     }
     w = current.world;
-    assert.deepEqual(w.date, { year: 2064, month: 9, day: 14, hour: 19 });
-    assert.equal(w.timeOfDay, 4);
-    assert.equal(w.timeLabel, '黄昏');
-    assert.equal(w.sheet, 'HexSheetSummerDusk.png');
+    // Player leader is rolled during world initialization (Creature.as:351),
+    // shifting this seeded weather/trigger stream: the same trigger 123 fires
+    // at hour 13 instead of hour 19.
+    assert.deepEqual(w.date, { year: 2064, month: 9, day: 14, hour: 13 });
+    assert.equal(w.timeOfDay, 2);
+    assert.equal(w.timeLabel, '中午');
+    assert.equal(w.sheet, 'HexSheetSummerDay.png');
     assert.equal(w.state.activeConditionIds.includes(10), true); // 体温过低
     assert.ok(w.blocked);
     assert.equal(w.blocked.encounterId, 1072);

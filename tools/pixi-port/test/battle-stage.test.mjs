@@ -89,18 +89,24 @@ test('XML move table, Battle/CombatPair range and immutable co-located initializ
         assert.deepEqual(checkpoint((await state(page)).world), start);
         await page.mouse.click(tile.screenX + 50, tile.screenY + 38);
         w = (await state(page)).world;
+        assert.equal(w.lastMove.result, 'moved');
+        assert.deepEqual(w.player.hex, { x: tile.col, y: tile.row });
         assert.equal(w.blocked.kind, 'combat');
-        assert.equal(w.battle, null);
+        assert.ok(w.battle, 'natural map contact creates a real same-hex Battle');
         assert.equal(w.battleEntry.creatureId, creature.id);
-        assert.deepEqual(checkpoint(w), start);
+        assert.equal(w.battle.orderVerified, true);
+        assert.ok(Number.isFinite(w.battle.combatants.find((a) => a.id === 'player').leader));
+        const aiAfterContact = w.creatures.find((c) => c.id === creature.id);
+        assert.equal(aiAfterContact.equipmentUnresolved, false);
+        assert.equal(aiAfterContact.startingTreasureUnresolved, false);
+        assert.ok(aiAfterContact.equipment);
+        assert.ok(w.player.ap.left < start.ap);
         await page.waitForFunction(() => window.__neoPort.getState().world.buttons.encounter.visible === true);
         w = (await state(page)).world;
         assert.equal(w.buttons.encounter.visible, true);
         assert.equal(await page.evaluate(() => window.__neoPort.clickWorldButton('encounter')), true);
         w = (await state(page)).world;
         assert.equal(w.battlePanel.open, true);
-        assert.match(w.battlePanel.text, /未结算/);
-        assert.deepEqual(checkpoint(w), start);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
@@ -161,7 +167,7 @@ test('real same-hex creature produces original sampled distance and XML-driven o
         assert.equal(battle.pairs[0].range, battle.pairs[1].range);
         assert.equal(battle.cover, Math.min(1, 0.2 * 0.33 * (w.current.cost + w.current.vizLimiter)));
         assert.equal(battle.ground, Math.min(1, 0.3 + (w.weather.bPrecip ? 0.25 : 0)));
-        assert.equal(battle.orderVerified, false, 'player leader has not been persisted in this port');
+        assert.equal(battle.orderVerified, true, 'player leader is initialized at Creature.Initialize lifecycle');
         assert.equal(battle.hoursPerTurn, 0.01);
         assert.equal(battle.roundsResolved, 0);
         const options = await page.evaluate((id) => window.__neoPort.debugBattleOptions(id), creature.id);

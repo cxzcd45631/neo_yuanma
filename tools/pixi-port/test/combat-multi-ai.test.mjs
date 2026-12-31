@@ -123,7 +123,13 @@ test('two co-located AI create a three-combatant, six-pair battle with real bidi
                 assert.equal(inv.themSpotted, pair.usSpotted);
             }
         }
-        assert.equal(b.orderVerified, false, 'player leader remains unresolved until explicitly set');
+        const naturalWorld = (await state(page)).world;
+        assert.equal(b.orderVerified, true, 'natural player and AI leaders initialize battle order');
+        assert.equal(b.combatants.find((a) => a.id === 'player').leader, naturalWorld.playerLeader);
+        assert.ok(b.combatants.filter((a) => a.id.startsWith('ai:')).every((a) => Number.isFinite(a.leader)));
+        assert.equal(await page.evaluate(() => window.__neoPort.debugBattleSetLeader(null, null)), false);
+        const clearedBattle = (await state(page)).world.battle;
+        assert.equal(clearedBattle.orderVerified, false, 'cleared leaders remain unresolved until explicitly set');
         const ordered = await page.evaluate(([a, b]) => window.__neoPort.debugBattleSetAllLeaders({
             player: 3, ['ai:' + a]: 2, ['ai:' + b]: 1,
         }), [creatures[0].id, creatures[1].id]);

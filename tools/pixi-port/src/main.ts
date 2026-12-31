@@ -300,6 +300,22 @@ async function boot(): Promise<void> {
             if (!engine) return null;
             return engine.debugMoveItemToGround(uid, hexKey);
         },
+        debugMapAudit: () => (worldScreen ? worldScreen.debugMapAudit() : null),
+        debugCharacterMetadata: () => {
+            if (!engine || !engine.world) return null;
+            const summary = engine.summary();
+            return {
+                playerName: engine.playerName,
+                skills: [...engine.skills],
+                traits: [...engine.traits],
+                knownRecipeIds: [...engine.knownRecipeIds],
+                startHex: { ...engine.startHex },
+                knownRecipes: summary.knownRecipes,
+                stats: { ...engine.world.stats.stats },
+                derivedStats: { ...engine.world.derivedStats },
+                activeConditionIds: summary.activeConditionIds,
+            };
+        },
         debugScavengeOpen: () => (worldScreen ? worldScreen.debugScavengeOpen() : false),
         debugScavengeToggle: (key: string) => (worldScreen ? worldScreen.debugScavengeToggle(key) : false),
         debugScavengeConfirm: () => { worldScreen?.debugScavengeConfirm(); return true; },
@@ -351,7 +367,12 @@ async function boot(): Promise<void> {
         debugCreatureStep: (rolls: number[]) => {
             const w = engine?.world;
             if (!w) return null;
-            const rng = makeArrayRng(rolls);
+            // Legacy AI preflight fixture: blocked turns historically used 0.5
+            // after the supplied sequence; keep that fixture behavior while
+            // combat confirm/transactions use the strict exhaustion path.
+            const q = [...rolls];
+            while (q.length < 64) q.push(0.5);
+            const rng = makeArrayRng(q);
             w.endTurn(rng);
             worldScreen?.sync();
             return { blocked: w.blocked, rngCursor: rng.snapshot(),
@@ -506,19 +527,19 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactionPlayerAttack: (actor: 'player' | number, moveId: string, rolls: number[],
-            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'drop-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionPlayerAttack(actor, moveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },
         debugCombatTransactionEndDMTurn: (rolls: number[],
-            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'drop-fail' | 'save-delete-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionEndDMTurn(rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },
         debugCombatTransactionAIAttack: (creatureId: number, moveId: string, rolls: number[],
-            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionAIAttack(creatureId, moveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
@@ -536,15 +557,16 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
-        debugBattleSetLeader: (playerLeader: number, aiLeader?: number) => {
+        debugBattleSetLeader: (playerLeader: number | null, aiLeader?: number | null) => {
             const battle = engine?.world?.battle;
-            if (!battle || !Number.isFinite(playerLeader)) return false;
+            if (!battle) return false;
+            if (playerLeader !== null && !Number.isFinite(playerLeader)) return false;
             const player = battle.combatants.find((a) => a.id === 'player');
             const ai = battle.combatants.find((a) => a.id.startsWith('ai:'));
             if (!player || !ai) return false;
             player.leader = playerLeader;
-            if (aiLeader != null) {
-                if (!Number.isFinite(aiLeader)) return false;
+            if (aiLeader !== undefined) {
+                if (aiLeader !== null && !Number.isFinite(aiLeader)) return false;
                 ai.leader = aiLeader;
             }
             battle.orderVerified = battle.combatants.every((a) => a.leader != null);
@@ -552,24 +574,24 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return battle.orderVerified;
         },
-        debugCombatTransactionExchange: (playerMoveId: string, rolls: number[] = [], options: {
-            fault?: 'apply-throw' | 'validate-fail';
+        debugCombatTransactionExchange: (playerMoveId: string, rolls?: number[], options: {
+            fault?: 'apply-throw' | 'validate-fail' | 'second-action-fail' | 'drop-fail' | 'save-delete-fail';
             overrides?: { movePriorities?: Record<string, number>; removeMoves?: string[]; disableAllMoves?: boolean };
         } = {}) => {
-            const result = engine?.world?.runCombatTransactionExchange(playerMoveId, rolls, options) ?? null;
+            const result = engine?.world?.confirmBattleExchange(playerMoveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },
-        debugCombatTransactionResponse: (playerMoveId: string, rolls: number[] = [], options: {
-            fault?: 'apply-throw' | 'validate-fail';
+        debugCombatTransactionResponse: (playerMoveId: string, rolls?: number[], options: {
+            fault?: 'apply-throw' | 'validate-fail' | 'second-action-fail' | 'end-turn-fail' | 'end-dm-turn-fail' | 'drop-fail' | 'save-delete-fail';
             overrides?: { movePriorities?: Record<string, number>; removeMoves?: string[]; disableAllMoves?: boolean };
             items?: unknown[];
         } = {}) => {
-            const result = engine?.world?.runCombatTransactionCombatResponse(playerMoveId, rolls, options) ?? null;
+            const result = engine?.world?.confirmBattleResponse(playerMoveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
         },
-        debugSetCombatUiRolls: (rolls: number[]) => {
+        debugSetCombatUiRolls: (rolls: number[] | null) => {
             worldScreen?.setBattleUiRolls(rolls);
             return true;
         },
@@ -835,6 +857,11 @@ async function boot(): Promise<void> {
         debugTimedConditionUpdate: (hours: number) => (engine ? engine.debugTimedConditionUpdateForTest(hours) : null),
 
         debugWorldSetMovesLeft: (v: number) => { worldScreen?.debugWorldSetMovesLeft(v); return true; },
+        debugTeleportPlayerForTest: (x: number, y: number) => {
+            const ok = engine?.world?.debugTeleportPlayerForTest(x, y) ?? false;
+            worldScreen?.sync();
+            return ok;
+        },
         debugScavengeSetNow: (ms: number | null) => { worldScreen?.debugScavengeSetNow(ms); return true; },
         debugCampOpen: () => { worldScreen?.publicCampOpen(); return true; },
         debugCampClose: () => { worldScreen?.publicCampClose(); return true; },

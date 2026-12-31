@@ -49,7 +49,7 @@ import {
 import { generateTreasureLoot } from './loot';
 import type { ItemInstance } from './inventory';
 import type { WoundRuntime } from './wounds';
-import { CreatureWorld, canDetect, makeArrayRng, makeTurnRng, type AIBlock, type MapCreature, type TurnRng } from './creature-world';
+import { CreatureWorld, canDetect, makeArrayRng, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
 import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, checkBattleMoveAvailability,
     battleOptionRanges, effectiveRange, attackHitChance, retreatChance, type AttackCheckPreview, type BattleActor,
@@ -125,10 +125,25 @@ export type CombatWorldSnapshot = {
     attackModeKey: string | null; knownAttackModeKeys: string[];
     currentHex: { x: number; y: number }; mapVersion: number; lastMove: MoveResult | null;
     visibleTiles: { x: number; y: number }[];
+    exploredTiles: { index: number; exploredState: number; visited: boolean }[];
+    tileScavenge: [string, TileScavengeState][];
+    playerLeader: number;
+    skills: string[]; traits: string[]; knownRecipeIds: number[]; startHex: { x: number; y: number };
     camera: { sprX: number; sprY: number; scrollX: number; scrollY: number };
     tileScents: { index: number; scent: number; scentOwner: string | null }[];
+    pointerConditions: {
+        hungerCond: number; thirstCond: number; restCond: number; loadCond: number; tempCond: number;
+        bloodCond: number; painCond: number; infectionCond: number; moralityCond: number;
+    };
+    engineUnsupported?: string[];
 };
 
+export type PortSaveMapState = {
+    name: string;
+    width: number;
+    height: number;
+    codes: number[];
+};
 export type PortSaveGameV1 = {
     portSaveVersion: 1;
     savedAt: DateParts;
@@ -139,6 +154,7 @@ export type PortSaveGameV1 = {
         knownRecipeIds: number[];
         startHex: { x: number; y: number };
     };
+    map: PortSaveMapState;
     snapshot: Record<string, unknown>;
     messages: WorldMessage[];
     unsupportedWorld: string[];
@@ -285,7 +301,11 @@ export type BattleExchangeAction = {
     rngDraws: number; rngCursor: number;
     movement: BattleLastMovement | null; exchange: BattleLastExchange | null;
     aiAttack: BattleLastAIAttack | null; exit: BattleLastExit | null;
+    aiDeath?: BattleAIDeathSettlement | null; playerDeath?: BattlePlayerDeathSettlement | null;
     messages: { text: string; color?: number }[];
+};
+export type BattleExchangeSkipped = {
+    actorId: string; moveId: string; order: number; orderIndex: number; reason: string;
 };
 export type BattleExchangeResult = {
     playerMoveId: string; playerOrder: number; aiMoveId: string; aiOrder: number;
@@ -293,6 +313,8 @@ export type BattleExchangeResult = {
     leader: { player: number | null; ai: number | null; verified: boolean };
     aiSelection: AISelectionResult;
     actions: BattleExchangeAction[];
+    skipped?: BattleExchangeSkipped[];
+    orderTie?: { actors: string[]; resolvedBy: 'combatant-order'; order: string[] };
     removalQueue: { battleClosed: boolean; combatantsAfter: string[]; exitTriggered: boolean };
     rolls: number[]; draws: number;
     time: { dateBefore: DateParts; dateAfter: DateParts; turnsBefore: number; turnsAfter: number;
@@ -313,7 +335,7 @@ export type BattleLastResponse = {
     encounterApplied: BattleEncounterRef | null; combatEncounterQueueAfter: number[];
     exchange: BattleExchangeResult; endDmTurn: BattleEndDmTurnSummary;
     rolls: number[]; draws: number; exchangeDraws: number; endTurnDraws: number;
-    battleClosed: boolean; messages: { text: string; color?: number }[]; unsupported: string[];
+    battleClosed: boolean; playerDied?: boolean; messages: { text: string; color?: number }[]; unsupported: string[];
 };
 export type BattleRoundLogEntry = {
     round: number; moveId: string; at: DateParts;
@@ -667,6 +689,8 @@ type AIDeathPreflightData = {
 
 export class WorldSession {
     readonly grid: WorldGrid;
+    readonly mapName: string;
+    playerLeader: number;
     stats: { stats: PlayerStats; ignoredFields: string[] };
     readonly ignoredFields: string[] = [];
     readonly playerName: string;
@@ -704,7 +728,7 @@ export class WorldSession {
     hoveredHex: HexTile | null = null;
     spyMode = false;
     messageCollapsed = true;
-    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; reason?: string; combatPreview?: CombatPreview } | null = null;
+    blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; templateId?: number; reason?: string; combatPreview?: CombatPreview } | null = null;
     battle: BattleState | null = null;
     battleEntry: { creatureId: number; templateId: number; at: { x: number; y: number }; reason: string } | null = null;
     battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
@@ -756,6 +780,7 @@ export class WorldSession {
     private infectionCond = 181;
     private moralityCond = 861;
     readonly tileScavenge = new Map<string, { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] }>();
+    private readonly combatRng: TurnRng = makeTurnRng(() => Math.random());
     lastRewardMs = performance.now(); // DM.StartGame m_fLastReward = getTimer()
     lastTensionMs = performance.now();
     scavTutorialSeen = false; // FlxSave pref bScavTut (persisted in-session only)
@@ -778,9 +803,11 @@ export class WorldSession {
         this.movesPerTurn = data.playerBase.movesPerTurn;
         const mapDef = data.mapDefs.find((m) => m.name === mapName) ?? data.mapDefs[0];
         if (!mapDef) throw Error('maps.xml is empty; cannot create world map');
+        this.mapName = mapDef.name;
         this.weatherSim = new WeatherSim(data);
         const randomized = randomizeTerrainDef(mapDef.def, Math.random);
         this.grid = loadHexMap(randomized, data.hexTypes);
+        this.playerLeader = Number.isFinite(host.playerLeader) ? host.playerLeader! : Math.random();
         if (this.grid.missingTypes.length) {
             this.noteOnce(`地图中包含未定义的地形码: ${this.grid.missingTypes.join(', ')}`);
         }
@@ -986,6 +1013,63 @@ export class WorldSession {
         this.noteOnce(`生物 ${b.kind} 阻断: #${b.creatureId} 模板 ${b.templateId} @${b.at.x},${b.at.y}: ${reason}`);
     }
 
+    private findNaturalExclusiveEncounter(occupants: MapCreature[]): { creatureId: number; templateId: number;
+        encounterId: number; reason: string } | null {
+        const sorted = [...occupants].sort((a, b) => b.leader - a.leader);
+        for (const c of sorted) {
+            const def = this.host.data.creatures.templates.get(c.templateId);
+            for (const id of def?.encounterIds ?? []) {
+                const enc = this.host.data.encounters.get(id);
+                if (!enc) continue;
+                if (this.conditionsSatisfied(enc))
+                    return { creatureId: c.id, templateId: c.templateId, encounterId: id,
+                        reason: `生物专属遭遇 #${id} 尚未结算` };
+            }
+        }
+        return null;
+    }
+
+    private ensureNaturalAIEquipment(occupants: MapCreature[], rng: () => number):
+        { ok: true } | { ok: false; creatureId: number; reason: string } {
+        const before = occupants.map((c) => ({ id: c.id, equipment: c.equipment,
+            equipmentUnresolved: c.equipmentUnresolved, startingTreasureUnresolved: c.startingTreasureUnresolved }));
+        const restore = () => {
+            for (const entry of before) {
+                const c = this.ai.creatures.find((v) => v.id === entry.id);
+                if (!c) continue;
+                c.equipment = entry.equipment;
+                c.equipmentUnresolved = entry.equipmentUnresolved;
+                c.startingTreasureUnresolved = entry.startingTreasureUnresolved;
+            }
+        };
+        for (const c of occupants) {
+            if (c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved) continue;
+            const validation = validateAIEquipmentTemplate(this.host.data, c.templateId);
+            if (!validation.ok) {
+                restore();
+                return { ok: false, creatureId: c.id, reason: validation.reason };
+            }
+            try {
+                const outcome = instantiateAIEquipment(this.host.data, {
+                    creatureId: c.id, templateId: c.templateId, conditions: [...c.conditions],
+                    roll: rng, pairRange: null,
+                });
+                if (!outcome.ok) {
+                    restore();
+                    return { ok: false, creatureId: c.id, reason: outcome.reason };
+                }
+                c.equipment = outcome.state;
+                c.startingTreasureUnresolved = false;
+                c.equipmentUnresolved = false;
+            } catch (error) {
+                restore();
+                return { ok: false, creatureId: c.id,
+                    reason: error instanceof Error ? error.message : String(error) };
+            }
+        }
+        return { ok: true };
+    }
+
     // Only co-located *real* actors from CreatureWorld may enter Battle.  This
     // models initialization; equipment, AI moves and corpse loot remain blocked.
     createBattleAtCurrentHex(rng: () => number = Math.random): BattleState | null {
@@ -998,7 +1082,7 @@ export class WorldSession {
         const ps = this.stats.stats;
         const aiStats = new Map<number, ReturnType<typeof computePlayerStats>['stats']>();
         const actors: BattleActor[] = [{ id: 'player', creatureId: null, templateId: 23, faction: 0,
-            leader: null, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
+            leader: this.playerLeader, conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
             asleep: this.asleep, modeId: playerMode?.id ?? null, modeType: playerMode?.type ?? null,
             modeRange: playerMode?.range ?? null, chargesLeft: playerMode?.chargesLeft ?? null,
             equipped: playerMode?.itemUid != null || !!playerMode, modeItemUid: playerMode?.itemUid ?? null,
@@ -1133,9 +1217,24 @@ export class WorldSession {
             currentHex: { x: this.currentHex.col, y: this.currentHex.row },
             mapVersion: this.mapVersion, lastMove: clone(this.lastMove),
             visibleTiles: this.visibleTiles.map((t) => ({ x: t.col, y: t.row })),
+            exploredTiles: this.grid.tiles.filter((t) => t.exploredState !== 2 || t.visited)
+                .map((t) => ({ index: t.index, exploredState: t.exploredState, visited: t.visited })),
+            tileScavenge: [...this.tileScavenge.entries()].map(([key, st]) =>
+                [key, { bScavenged: st.bScavenged, lastUpdateHour: st.lastUpdateHour, siteUids: [...st.siteUids] }]),
+            playerLeader: this.playerLeader,
+            skills: [...(this.host.skills ?? [])],
+            traits: [...(this.host.traits ?? [])],
+            knownRecipeIds: [...(this.host.knownRecipeIds ?? [])],
+            startHex: { ...this.host.startHex },
             camera: { sprX: this.camera.sprX, sprY: this.camera.sprY, scrollX: this.camera.scrollX, scrollY: this.camera.scrollY },
             tileScents: this.grid.tiles.filter((t) => t.scent !== 0 || t.scentOwner != null)
                 .map((t) => ({ index: t.index, scent: t.scent, scentOwner: t.scentOwner ?? null })),
+            pointerConditions: {
+                hungerCond: this.hungerCond, thirstCond: this.thirstCond, restCond: this.restCond,
+                loadCond: this.loadCond, tempCond: this.tempCond, bloodCond: this.bloodCond,
+                painCond: this.painCond, infectionCond: this.infectionCond, moralityCond: this.moralityCond,
+            },
+            engineUnsupported: this.host.captureUnsupported ? this.host.captureUnsupported() : [],
         };
     }
 
@@ -1206,12 +1305,43 @@ export class WorldSession {
         this.mapVersion = snap.mapVersion;
         this.lastMove = clone(snap.lastMove);
         this.visibleTiles = snap.visibleTiles.map((p) => this.grid.getTile(p.x, p.y)).filter((t): t is HexTile => !!t);
+        for (const t of this.grid.tiles) { t.exploredState = 2; t.visited = false; }
+        for (const e of snap.exploredTiles ?? []) {
+            const t = this.grid.getByIndex(e.index);
+            if (t) { t.exploredState = e.exploredState; t.visited = e.visited; }
+        }
+        this.tileScavenge.clear();
+        for (const [key, st] of snap.tileScavenge ?? []) {
+            this.tileScavenge.set(key, { bScavenged: st.bScavenged, lastUpdateHour: st.lastUpdateHour,
+                siteUids: [...st.siteUids] });
+        }
+        this.playerLeader = Number.isFinite(snap.playerLeader) ? snap.playerLeader : this.playerLeader;
+        this.host.playerLeader = this.playerLeader;
+        if (this.host.skills && Array.isArray(snap.skills))
+            this.host.skills.splice(0, this.host.skills.length, ...snap.skills);
+        if (this.host.traits && Array.isArray(snap.traits))
+            this.host.traits.splice(0, this.host.traits.length, ...snap.traits);
+        if (this.host.knownRecipeIds && Array.isArray(snap.knownRecipeIds))
+            this.host.knownRecipeIds.splice(0, this.host.knownRecipeIds.length, ...snap.knownRecipeIds);
+        if (this.host.startHex && snap.startHex) Object.assign(this.host.startHex, snap.startHex);
         Object.assign(this.camera, snap.camera);
         for (const t of this.grid.tiles) { t.scent = 0; t.scentOwner = null; }
         for (const s of snap.tileScents) {
             const t = this.grid.tiles[s.index];
             if (t) { t.scent = s.scent; t.scentOwner = s.scentOwner; }
         }
+        if (snap.pointerConditions) {
+            this.hungerCond = snap.pointerConditions.hungerCond;
+            this.thirstCond = snap.pointerConditions.thirstCond;
+            this.restCond = snap.pointerConditions.restCond;
+            this.loadCond = snap.pointerConditions.loadCond;
+            this.tempCond = snap.pointerConditions.tempCond;
+            this.bloodCond = snap.pointerConditions.bloodCond;
+            this.painCond = snap.pointerConditions.painCond;
+            this.infectionCond = snap.pointerConditions.infectionCond;
+            this.moralityCond = snap.pointerConditions.moralityCond;
+        }
+        this.host.restoreUnsupported?.(snap.engineUnsupported ?? []);
         this.recomputeStats();
     }
 
@@ -1244,6 +1374,19 @@ export class WorldSession {
     private recordCombatTransaction(record: CombatTransactionRecord): void {
         this.combatTransactions.push(record);
         if (this.combatTransactions.length > 64) this.combatTransactions.splice(0, this.combatTransactions.length - 64);
+    }
+
+    private captureSaveRawForRollback(): { available: boolean; raw: string | null } {
+        if (!this.host.readSaveGameRaw) return { available: false, raw: null };
+        try {
+            return { available: true, raw: this.host.readSaveGameRaw() };
+        } catch {
+            return { available: false, raw: null };
+        }
+    }
+
+    private restoreSaveRawForRollback(saved: { available: boolean; raw: string | null }): void {
+        if (saved.available && this.host.restoreSaveGameRaw) this.host.restoreSaveGameRaw(saved.raw);
     }
 
     // Minimal combat transaction boundary. Only Battle/CombatPair model
@@ -1694,15 +1837,17 @@ export class WorldSession {
         return { ok: true };
     }
 
-    runCombatTransactionExchange(playerMoveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides;
+    runCombatTransactionExchange(playerMoveId: string, rolls: RollInput = [],
+        options: { fault?: string; overrides?: AISelectionOverrides;
             suppressRecord?: boolean } = {}): {
             record: CombatTransactionRecord; result: BattleExchangeResult | null; rngCursor: number;
         } {
         type ExchangeValue = { result: BattleExchangeResult | null };
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
         const messagesBefore = this.messages.length;
+        const unsupportedBefore = this.unsupported.length;
         const dateBefore = JSON.stringify(this.host.date);
         const turnsBefore = this.turns;
         const movesLeftBefore = this.movesLeft;
@@ -1743,13 +1888,21 @@ export class WorldSession {
                 if (!selectionOutcome.ok) throw Error(selectionOutcome.reason);
                 const selection = selectionOutcome.selection;
                 selectionForDetail = selection;
-                const supportedAIMoves = new Set(['90.33', '90.28', '90.30']);
+                const supportedAIMoves = new Set(['90.33', '90.28', '90.30', '90.40']);
                 if (!supportedAIMoves.has(selection.moveId))
                     throw Error(`AI 选招 ${selection.moveId} 在阶段二十四交换中尚未结算`);
                 const playerOrder = playerMove.order;
                 const aiOrder = selection.moveOrder;
-                if (Math.abs(playerOrder - aiOrder) <= 1e-9)
-                    throw Error(`同 order 平手顺序未解决: player=${playerOrder}, ai=${aiOrder}`);
+                const playerMovement = playerKindFor(playerMoveId) === 'battle-movement';
+                const aiMovement = selection.moveId !== '90.33';
+                let orderTie: BattleExchangeResult['orderTie'] = undefined;
+                if (Math.abs(playerOrder - aiOrder) <= 1e-9) {
+                    if (!playerMovement || !aiMovement)
+                        throw Error(`同 order 平手顺序未解决: player=${playerOrder}, ai=${aiOrder}`);
+                    const ranks = new Map(battle.combatants.map((actor, index) => [actor.id, index]));
+                    const tieOrder = ['player', ai.id].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
+                    orderTie = { actors: ['player', ai.id], resolvedBy: 'combatant-order', order: tieOrder };
+                }
                 this.battleLastAISelection = selection;
                 ai.moveId = selection.moveId;
                 ai.targetId = selection.targetId;
@@ -1762,79 +1915,108 @@ export class WorldSession {
                 player.moveId = playerMoveId;
                 player.targetId = ai.id;
                 player.order = playerOrder;
+                const tieRank = orderTie ? new Map(orderTie.order.map((id, index) => [id, index])) : null;
                 const entries = [
                     { actorId: 'player', moveId: playerMoveId, order: playerOrder, kind: playerKindFor(playerMoveId) },
                     { actorId: ai.id, moveId: selection.moveId, order: aiOrder,
                         kind: selection.moveId === '90.33' ? 'battle-ai-attack' as const : 'battle-movement' as const },
-                ].sort((a, b) => a.order - b.order);
+                ].sort((a, b) => a.order - b.order ||
+                    (tieRank ? tieRank.get(a.actorId)! - tieRank.get(b.actorId)! : 0));
                 const actions: BattleExchangeAction[] = [];
                 const execute = (entry: typeof entries[number], index: number): BattleExchangeAction => {
-                    const cursor = rng.snapshot ? rng.snapshot() : 0;
-                    const innerRolls = rolls.slice(cursor);
                     let record: CombatTransactionRecord;
                     let movement: BattleLastMovement | null = null;
                     let exchange: BattleLastExchange | null = null;
                     let aiAttack: BattleLastAIAttack | null = null;
                     let exit: BattleLastExit | null = null;
+                    let aiDeath: BattleAIDeathSettlement | null = null;
+                    let playerDeath: BattlePlayerDeathSettlement | null = null;
                     if (entry.actorId === 'player') {
                         if (entry.kind === 'battle-movement') {
-                            const r = this.runCombatTransactionMovement('player', entry.moveId, innerRolls,
+                            const r = this.runCombatTransactionMovement('player', entry.moveId, rng,
                                 { suppressRecord: true, opponentMoveId: selection.moveId, skipAvailabilityCheck: true });
                             record = r.record;
                             movement = r.movement;
                         } else if (entry.kind === 'battle-exit') {
-                            const r = this.runCombatTransactionBattleExit('player', entry.moveId, innerRolls,
+                            const r = this.runCombatTransactionBattleExit('player', entry.moveId, rng,
                                 { suppressRecord: true, skipAvailabilityCheck: true });
                             record = r.record;
                             exit = r.exit;
                         } else {
-                            const r = this.runCombatTransactionPlayerAttack('player', entry.moveId, innerRolls,
-                                { suppressRecord: true, suppressEmit: true, skipAvailabilityCheck: true });
+                            const r = this.runCombatTransactionPlayerAttack('player', entry.moveId, rng,
+                                { suppressRecord: true, suppressEmit: true, skipAvailabilityCheck: true,
+                                    fault: options.fault === 'drop-fail' ? 'drop-fail' : undefined });
                             record = r.record;
                             exchange = r.exchange;
+                            aiDeath = r.aiDeath ?? null;
                         }
                     } else if (entry.kind === 'battle-movement') {
-                        const r = this.runCombatTransactionMovement(c.id, entry.moveId, innerRolls,
+                        const r = this.runCombatTransactionMovement(c.id, entry.moveId, rng,
                             { suppressRecord: true, opponentMoveId: playerMoveId, skipAvailabilityCheck: true });
                         record = r.record;
                         movement = r.movement;
                     } else {
-                        const r = this.runCombatTransactionAIAttack(c.id, entry.moveId, innerRolls,
-                            { suppressRecord: true, skipAvailabilityCheck: true });
+                        const r = this.runCombatTransactionAIAttack(c.id, entry.moveId, rng,
+                            { suppressRecord: true, skipAvailabilityCheck: true,
+                                fault: options.fault === 'save-delete-fail' ? 'save-delete-fail' : undefined });
                         record = r.record;
                         aiAttack = r.exchange;
+                        playerDeath = r.playerDeath ?? null;
                     }
                     if (record.status !== 'committed')
                         throw Error(`${entry.actorId} 行动 ${entry.moveId} 失败: ${record.reason}`);
-                    if (!rng.restore) throw Error('事务 RNG 缺少 restore，无法隔离内层行动抽签');
-                    rng.restore(cursor);
-                    for (let i = 0; i < record.rngDraws; i++) txRng();
                     const actionMessages = movement?.messages ?? exit?.messages ??
                         aiAttack?.messages ?? exchange?.messages ?? [];
                     const action: BattleExchangeAction = {
                         actorId: entry.actorId, moveId: entry.moveId, order: entry.order, orderIndex: index,
                         kind: record.kind as BattleExchangeAction['kind'], status: record.status,
                         reason: record.reason, rngDraws: record.rngDraws, rngCursor: record.rngCursor,
-                        movement, exchange, aiAttack, exit, messages: actionMessages.map((m) => ({ ...m })),
+                        movement, exchange, aiAttack, exit,
+                        ...(aiDeath ? { aiDeath } : {}), ...(playerDeath ? { playerDeath } : {}),
+                        messages: actionMessages.map((m) => ({ ...m })),
                     };
                     actions.push(action);
                     return action;
                 };
                 const first = execute(entries[0], 0);
-                const second = execute(entries[1], 1);
+                const secondEntry = entries[1];
+                const skipped: BattleExchangeSkipped[] = [];
+                let second: BattleExchangeAction | null = null;
+                let skipReason: string | null = null;
+                if (first.playerDeath || this.host.alive === false || this.host.gameOver) {
+                    skipReason = '玩家已死亡，跳过剩余动作';
+                } else if (this.battle === null) {
+                    skipReason = '战场已关闭，跳过剩余动作';
+                } else {
+                    const actorAlive = this.battle.combatants.some((a) => a.id === secondEntry.actorId);
+                    const creatureAlive = secondEntry.actorId === 'player' ||
+                        this.ai.creatures.some((v) => `ai:${v.id}` === secondEntry.actorId);
+                    if (!actorAlive || !creatureAlive) skipReason = '行动者已死亡或移除，跳过剩余动作';
+                }
+                if (skipReason) {
+                    skipped.push({ actorId: secondEntry.actorId, moveId: secondEntry.moveId,
+                        order: secondEntry.order, orderIndex: 1, reason: skipReason });
+                } else {
+                    if (options.fault === 'second-action-fail')
+                        throw Error('第二动作 apply 异常（故障注入）');
+                    second = execute(secondEntry, 1);
+                }
                 const battleAfter = this.battle;
                 const consumedDraws = rng.snapshot ? rng.snapshot() : 0;
                 const exchangeResult: BattleExchangeResult = {
                     playerMoveId, playerOrder, aiMoveId: selection.moveId, aiOrder,
-                    firstActorId: first.actorId, secondActorId: second.actorId,
+                    firstActorId: first.actorId,
+                    secondActorId: second ? second.actorId : secondEntry.actorId,
                     leader: { player: player.leader, ai: ai.leader, verified: true },
                     aiSelection: selection, actions: [...actions],
+                    ...(skipped.length ? { skipped } : {}),
+                    ...(orderTie ? { orderTie } : {}),
                     removalQueue: {
                         battleClosed: battleAfter === null,
                         combatantsAfter: battleAfter ? battleAfter.combatants.map((a) => a.id) : [],
                         exitTriggered: playerMoveId === '90.104' || playerMoveId === '90.7',
                     },
-                    rolls: rolls.slice(0, consumedDraws), draws: consumedDraws,
+                    rolls: rng.values(0, consumedDraws), draws: consumedDraws,
                     time: {
                         dateBefore: JSON.parse(dateBefore) as DateParts, dateAfter: { ...this.host.date },
                         turnsBefore, turnsAfter: this.turns, movesLeftBefore, movesLeftAfter: this.movesLeft,
@@ -1856,15 +2038,32 @@ export class WorldSession {
                 if (!exchangeResult) return '行动交换未生成结果';
                 if (JSON.stringify(this.battleLastExchangeOrder) !== JSON.stringify(exchangeResult))
                     return 'battleLastExchangeOrder 未写入';
-                if (exchangeResult.actions.length !== 2) return '行动交换必须恰好执行两次行动';
-                const actorIds = exchangeResult.actions.map((a) => a.actorId);
-                if (new Set(actorIds).size !== 2 || !actorIds.includes('player') ||
-                    !actorIds.some((id) => id.startsWith('ai:'))) return '行动交换角色重复或缺失';
-                if (exchangeResult.actions[0].order > exchangeResult.actions[1].order)
-                    return '行动顺序未按 fOrder 升序执行';
-                if (exchangeResult.firstActorId !== exchangeResult.actions[0].actorId ||
-                    exchangeResult.secondActorId !== exchangeResult.actions[1].actorId)
-                    return '先手/后手记录与行动列表不一致';
+                if (exchangeResult.actions.length < 1 || exchangeResult.actions.length > 2)
+                    return '行动交换必须执行一次或两次行动';
+                if (exchangeResult.actions.length === 2) {
+                    const actorIds = exchangeResult.actions.map((a) => a.actorId);
+                    if (new Set(actorIds).size !== 2 || !actorIds.includes('player') ||
+                        !actorIds.some((id) => id.startsWith('ai:'))) return '行动交换角色重复或缺失';
+                    if (exchangeResult.actions[0].order > exchangeResult.actions[1].order)
+                        return '行动顺序未按 fOrder 升序执行';
+                    if (exchangeResult.firstActorId !== exchangeResult.actions[0].actorId ||
+                        exchangeResult.secondActorId !== exchangeResult.actions[1].actorId)
+                        return '先手/后手记录与行动列表不一致';
+                } else {
+                    const skipped = exchangeResult.skipped ?? [];
+                    if (skipped.length !== 1) return '跳过第二动作时必须记录一条 skipped';
+                    const firstActor = exchangeResult.actions[0].actorId;
+                    const secondActor = skipped[0].actorId;
+                    if (firstActor === secondActor || new Set([firstActor, secondActor]).size !== 2 ||
+                        !firstActor.startsWith('ai:') && firstActor !== 'player' ||
+                        !secondActor.startsWith('ai:') && secondActor !== 'player')
+                        return '跳过动作的双方角色记录非法';
+                    if (exchangeResult.firstActorId !== firstActor ||
+                        exchangeResult.secondActorId !== secondActor)
+                        return '先手/后手记录与跳过动作不一致';
+                    if (skipped[0].order < exchangeResult.actions[0].order)
+                        return '行动顺序未按 fOrder 升序执行';
+                }
                 if (exchangeResult.actions.some((a) => a.status !== 'committed'))
                     return '行动列表包含未提交行动';
                 const totalDraws = exchangeResult.aiSelection.draws.length +
@@ -1884,10 +2083,14 @@ export class WorldSession {
                 if (this.battle && this.battle.roundsResolved !== roundsBefore)
                     return '行动交换推进了战斗回合';
                 let expectedPlayerSleep = playerSleepBefore;
-                const aiCreature = this.ai.creatures.find((v) => `ai:${v.id}` ===
-                    exchangeResult.actions.find((a) => a.actorId.startsWith('ai:'))?.actorId);
-                if (!aiCreature) return '行动交换 AI 生物丢失';
-                let expectedAiSleep = aiSleepBefore.find((e) => e.id === aiCreature.id)?.sleepDebt ?? 0;
+                const aiAction = exchangeResult.actions.find((a) => a.actorId.startsWith('ai:'));
+                const aiCreature = this.ai.creatures.find((v) => `ai:${v.id}` === aiAction?.actorId);
+                const aiDeath = exchangeResult.actions.find((a) => a.aiDeath)?.aiDeath ?? null;
+                const playerDeath = exchangeResult.actions.find((a) => a.playerDeath)?.playerDeath ?? null;
+                if (!aiCreature && !aiDeath) return '行动交换 AI 生物丢失';
+                if (aiCreature && aiDeath) return 'AI 死亡后仍在地图 CreatureWorld';
+                let expectedAiSleep = aiCreature
+                    ? aiSleepBefore.find((e) => e.id === aiCreature.id)?.sleepDebt ?? 0 : 0;
                 for (const action of exchangeResult.actions) {
                     if (action.actorId === 'player') {
                         if (action.movement) expectedPlayerSleep += action.movement.fatigue.applied;
@@ -1899,18 +2102,38 @@ export class WorldSession {
                     }
                 }
                 if (this.sleepDebt !== expectedPlayerSleep) return '玩家疲劳睡眠债未按一次行动提交';
-                if (aiCreature.sleepDebt !== expectedAiSleep) return 'AI 疲劳睡眠债未按一次行动提交';
+                if (aiCreature && aiCreature.sleepDebt !== expectedAiSleep)
+                    return 'AI 疲劳睡眠债未按一次行动提交';
+                if (aiDeath) {
+                    if (JSON.stringify(this.battleLastAIDeath) !== JSON.stringify(aiDeath))
+                        return '行动交换 AI 死亡结算未写入';
+                    if (aiDeath.battleAfter.closed) {
+                        if (this.battle !== null) return 'AI 死亡后战场未关闭';
+                        if (this.battleEntry !== null) return 'AI 死亡后 battleEntry 未清除';
+                    }
+                }
+                if (playerDeath) {
+                    if (this.host.alive !== false) return '玩家死亡后 alive 仍为 true';
+                    if (!this.host.gameOver || !this.host.gameOver.active) return '玩家死亡后 GameOver 未激活';
+                    if (JSON.stringify(this.battleLastPlayerDeath) !== JSON.stringify(playerDeath))
+                        return '行动交换玩家死亡结算未写入';
+                    if (this.battle !== null) return '玩家死亡后战场未关闭';
+                    if (this.battleEntry !== null) return '玩家死亡后 battleEntry 未清除';
+                    if (this.blocked && this.blocked.kind === 'combat') return '玩家死亡后战斗阻断未清除';
+                }
                 if (exchangeResult.removalQueue.exitTriggered) {
                     if (this.battle !== null) return '退出行动后战场未关闭';
                     if (this.battleEntry !== null) return '退出行动后 battleEntry 未清除';
-                } else if (!this.battle) {
+                } else if (!this.battle && !aiDeath && !playerDeath) {
                     return '非退出行动交换后战场丢失';
                 }
                 return null;
             },
             restore: () => {
                 this.restoreCombatWorldSnapshot(snapshot);
+                this.restoreSaveRawForRollback(saveRawBefore);
                 if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
             },
             detail: () => ({
                 result: resultForDetail,
@@ -1934,14 +2157,15 @@ export class WorldSession {
         };
     }
 
-    runCombatTransactionCombatResponse(playerMoveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides;
+    runCombatTransactionCombatResponse(playerMoveId: string, rolls: RollInput = [],
+        options: { fault?: string; overrides?: AISelectionOverrides;
             items?: unknown[] } = {}): {
             record: CombatTransactionRecord; response: BattleLastResponse | null; rngCursor: number;
         } {
         type ResponseValue = { response: BattleLastResponse | null; round: BattleRoundLogEntry | null };
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
         const messagesBefore = this.messages.length;
         const unsupportedBefore = this.unsupported.length;
         const txLogBefore = this.combatTransactions.length;
@@ -1966,14 +2190,17 @@ export class WorldSession {
                 return { ok: true, value: { response: null, round: null } };
             },
             apply: (value, txRng) => {
-                const cursor = rng.snapshot ? rng.snapshot() : 0;
-                const exchange = this.runCombatTransactionExchange(playerMoveId, rolls.slice(cursor),
-                    { suppressRecord: true, overrides: options.overrides });
+                const exchangeFault = options.fault === 'second-action-fail' ? 'second-action-fail' :
+                    options.fault === 'drop-fail' ? 'drop-fail' :
+                    options.fault === 'save-delete-fail' ? 'save-delete-fail' : undefined;
+                const exchange = this.runCombatTransactionExchange(playerMoveId, rng,
+                    { suppressRecord: true, overrides: options.overrides, fault: exchangeFault });
                 if (exchange.record.status !== 'committed' || !exchange.result)
                     throw Error(exchange.record.reason);
                 const exchangeDraws = exchange.record.rngDraws;
-                for (let i = 0; i < exchangeDraws; i++) txRng();
-                const encounter: BattleEncounterRef = this.battle
+                const playerDied = this.host.alive === false || this.host.gameOver != null ||
+                    exchange.result.actions.some((a) => a.playerDeath);
+                const encounter: BattleEncounterRef = !playerDied && this.battle
                     ? { id: 236, type: 2, name: '战斗' }
                     : { id: 0, type: 0, name: '' };
                 let appendedEncounterId = 0;
@@ -1981,13 +2208,29 @@ export class WorldSession {
                     this.combatEncounterQueue.push(encounter.id);
                     appendedEncounterId = encounter.id;
                 }
-                const endCursor = rng.snapshot ? rng.snapshot() : 0;
-                const end = this.runCombatTransactionEndDMTurn(rolls.slice(endCursor),
-                    { suppressRecord: true, allowWithoutBattle: true });
-                if (end.record.status !== 'committed' || !end.summary)
-                    throw Error(end.record.reason);
-                const endTurnDraws = end.record.rngDraws;
-                for (let i = 0; i < endTurnDraws; i++) txRng();
+                let endSummary: BattleEndDmTurnSummary;
+                let endTurnDraws = 0;
+                if (playerDied) {
+                    const date = { ...this.host.date };
+                    endSummary = {
+                        hours: 0, dateBefore: date, dateAfter: { ...date },
+                        turnsBefore: this.turns, turnsAfter: this.turns,
+                        playerSleepDebtBefore: this.sleepDebt, playerSleepDebtAfter: this.sleepDebt,
+                        aiConditionUpdate: null, aiWounds: null,
+                        roundsBefore: null, roundsAfter: null, rolls: [],
+                    };
+                } else {
+                    if (options.fault === 'end-turn-fail' || options.fault === 'end-dm-turn-fail')
+                        throw Error('EndDMTurn apply 异常（故障注入）');
+                    const end = this.runCombatTransactionEndDMTurn(rng,
+                        { suppressRecord: true, allowWithoutBattle: true,
+                            fault: options.fault === 'drop-fail' ? 'drop-fail' :
+                                options.fault === 'save-delete-fail' ? 'save-delete-fail' : undefined });
+                    if (end.record.status !== 'committed' || !end.summary)
+                        throw Error(end.record.reason);
+                    endSummary = end.summary;
+                    endTurnDraws = end.record.rngDraws;
+                }
                 let encounterApplied: BattleEncounterRef | null = null;
                 if (this.combatEncounterQueue.length > 0) {
                     const id = this.combatEncounterQueue.pop()!;
@@ -2009,9 +2252,10 @@ export class WorldSession {
                 const response: BattleLastResponse = {
                     moveId: playerMoveId, encounter, appendedEncounterId, encounterApplied,
                     combatEncounterQueueAfter: [...this.combatEncounterQueue],
-                    exchange: exchangeResult, endDmTurn: end.summary,
-                    rolls: rolls.slice(0, consumed), draws, exchangeDraws, endTurnDraws,
+                    exchange: exchangeResult, endDmTurn: endSummary,
+                    rolls: rng.values(0, consumed), draws, exchangeDraws, endTurnDraws,
                     battleClosed: this.battle === null,
+                    ...(playerDied ? { playerDied: true } : {}),
                     messages: exchangeResult.actions.flatMap((a) => a.messages).map((m) => ({ ...m })),
                     unsupported: [...new Set([...exchangeResult.unsupported,
                         ...this.unsupported.slice(unsupportedBefore)])],
@@ -2053,16 +2297,37 @@ export class WorldSession {
                     return '战斗响应 RNG 游标与抽签记录不一致';
                 if (this.combatTransactions.length !== txLogBefore)
                     return '战斗响应内层事务被重复记录';
-                if (this.turns !== response.exchange.time.turnsBefore + 1 ||
-                    this.turns !== response.endDmTurn.turnsAfter)
-                    return '战斗响应 EndDMTurn 未推进一次回合';
-                if (response.endDmTurn.turnsBefore !== response.exchange.time.turnsBefore)
-                    return 'EndDMTurn 回合前记录与行动交换不一致';
-                if (JSON.stringify(this.host.date) !== JSON.stringify(response.endDmTurn.dateAfter))
-                    return '战斗响应日期与 EndDMTurn 记录不一致';
-                if (response.endDmTurn.dateBefore.day !== response.exchange.time.dateBefore.day ||
-                    response.endDmTurn.dateBefore.hour !== response.exchange.time.dateBefore.hour)
-                    return '行动交换与 EndDMTurn 日期起点不一致';
+                const playerDied = response.playerDied === true || this.host.alive === false ||
+                    this.host.gameOver != null;
+                if (playerDied) {
+                    if (this.host.alive !== false) return '战斗响应玩家死亡后 alive 仍为 true';
+                    if (!this.host.gameOver || !this.host.gameOver.active)
+                        return '战斗响应玩家死亡后 GameOver 未激活';
+                    if (!response.playerDied) return '玩家死亡响应缺少 playerDied 标记';
+                    if (this.turns !== turnsBefore || this.turns !== response.endDmTurn.turnsAfter)
+                        return '玩家死亡响应不应推进世界回合';
+                    if (JSON.stringify(this.host.date) !== JSON.stringify(response.endDmTurn.dateAfter))
+                        return '玩家死亡响应日期与记录不一致';
+                    if (response.endDmTurn.hours !== 0) return '玩家死亡响应不应执行正常 EndDMTurn';
+                    if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null)
+                        return '玩家死亡响应不应记录战斗回合推进';
+                    if (response.encounter.id !== 0 || response.appendedEncounterId !== 0)
+                        return '玩家死亡后不应追加战斗遭遇 236';
+                } else {
+                    if (this.turns !== response.exchange.time.turnsBefore + 1 ||
+                        this.turns !== response.endDmTurn.turnsAfter)
+                        return '战斗响应 EndDMTurn 未推进一次回合';
+                    if (response.endDmTurn.turnsBefore !== response.exchange.time.turnsBefore)
+                        return 'EndDMTurn 回合前记录与行动交换不一致';
+                    if (JSON.stringify(this.host.date) !== JSON.stringify(response.endDmTurn.dateAfter))
+                        return '战斗响应日期与 EndDMTurn 记录不一致';
+                    if (response.endDmTurn.dateBefore.day !== response.exchange.time.dateBefore.day ||
+                        response.endDmTurn.dateBefore.hour !== response.exchange.time.dateBefore.hour)
+                        return '行动交换与 EndDMTurn 日期起点不一致';
+                    if (JSON.stringify(this.host.date) === dateBefore && response.endDmTurn.hours > 0)
+                        return '战斗响应未推进 0.01h 日期';
+                    if (this.turns !== turnsBefore + 1) return '战斗响应未推进世界回合';
+                }
                 if (response.battleClosed) {
                     if (this.battle !== null) return '退出战斗响应后战场未关闭';
                     if (response.endDmTurn.roundsBefore !== null || response.endDmTurn.roundsAfter !== null)
@@ -2082,13 +2347,11 @@ export class WorldSession {
                     return '空遭遇不应追加';
                 if (response.encounter.id === 236 && !response.encounterApplied)
                     return '战斗遭遇 236 未在 NextEncounter 中应用';
-                if (JSON.stringify(this.host.date) === dateBefore && response.endDmTurn.hours > 0)
-                    return '战斗响应未推进 0.01h 日期';
-                if (this.turns !== turnsBefore + 1) return '战斗响应未推进世界回合';
                 return null;
             },
             restore: () => {
                 this.restoreCombatWorldSnapshot(snapshot);
+                this.restoreSaveRawForRollback(saveRawBefore);
                 if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
                 if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
             },
@@ -2110,12 +2373,20 @@ export class WorldSession {
         };
     }
 
-    confirmBattleResponse(playerMoveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; overrides?: AISelectionOverrides;
+    confirmBattleResponse(playerMoveId: string, rolls?: number[],
+        options: { fault?: string; overrides?: AISelectionOverrides;
             items?: unknown[] } = {}): {
             record: CombatTransactionRecord; response: BattleLastResponse | null; rngCursor: number;
         } {
-        return this.runCombatTransactionCombatResponse(playerMoveId, rolls, options);
+        return this.runCombatTransactionCombatResponse(playerMoveId, rolls === undefined ? this.combatRng : rolls, options);
+    }
+
+    confirmBattleExchange(playerMoveId: string, rolls?: number[],
+        options: { fault?: string; overrides?: AISelectionOverrides;
+            suppressRecord?: boolean } = {}): {
+            record: CombatTransactionRecord; result: BattleExchangeResult | null; rngCursor: number;
+        } {
+        return this.runCombatTransactionExchange(playerMoveId, rolls === undefined ? this.combatRng : rolls, options);
     }
 
         runCombatTransactionMove(creatureId: number, moveId: string): {
@@ -2675,7 +2946,7 @@ export class WorldSession {
         return { targetId: pair.them, targetFaction, actorFaction, delta, before, after, affected, condition504Added };
     }
 
-    runCombatTransactionMovement(actor: 'player' | number, moveId: string, rolls: number[] = [],
+    runCombatTransactionMovement(actor: 'player' | number, moveId: string, rolls: RollInput = [],
         options: { opponentMoveId?: string; fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; skipAvailabilityCheck?: boolean } = {}): {
         record: CombatTransactionRecord; movement: BattleLastMovement | null;
     } {
@@ -2687,7 +2958,7 @@ export class WorldSession {
             movement: BattleLastMovement | null;
             messages: { text: string; color?: number }[]; unsupported: string[];
         };
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
         const messagesBefore = this.messages.length;
         const coreBefore = this.combatCoreFingerprint();
@@ -2771,7 +3042,7 @@ export class WorldSession {
                     if (!allowedChance.includes(vec[1]))
                         return { ok: false, reason: `移动配对条件 ${vec[0]} 的 Succeeds 分支(${vec[1]})尚未结算` };
                 }
-                if (pairVectors.length === 0)
+                if (pairVectors.length === 0 && moveId !== '90.40')
                     return { ok: false, reason: '阶段二十二移动行动必须包含至少一个配对条件（ChangeRange/Trip/ChangeFactionRep）' };
                 let opponentMove: BattleMoveDef | null = null;
                 let opponentMoveAssumed = false;
@@ -3063,7 +3334,7 @@ export class WorldSession {
         return { record: result.record, movement: result.value?.movement ?? null };
     }
 
-    runCombatTransactionBattleExit(actor: 'player' | number, moveId: string, rolls: number[] = [],
+    runCombatTransactionBattleExit(actor: 'player' | number, moveId: string, rolls: RollInput = [],
         options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; skipAvailabilityCheck?: boolean;
             targetId?: string } = {}): {
         record: CombatTransactionRecord; exit: BattleLastExit | null;
@@ -3076,7 +3347,7 @@ export class WorldSession {
             exit: BattleLastExit | null;
             messages: { text: string; color?: number }[]; unsupported: string[];
         };
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
         const messagesBefore = this.messages.length;
         const coreBefore = this.combatCoreFingerprint();
@@ -3641,7 +3912,7 @@ export class WorldSession {
     }
 
     private applyAIDeathSettlement(value: AIDeathPreflightData,
-        draw: () => number): BattleAIDeathSettlement {
+        draw: () => number, fault?: string): BattleAIDeathSettlement {
         const data = this.host.data;
         const inv = this.host.inv;
         const battle = this.battle!;
@@ -3694,6 +3965,7 @@ export class WorldSession {
         });
         const adopt = inv.adoptPlainItems(c.equipment!.inventory, (id) => data.items.get(id), value.aiRootUids);
         if (!adopt.ok) throw Error(`AI 携带物品导入失败: ${adopt.reason}`);
+        if (fault === 'drop-fail') throw Error('AI 死亡掉落失败（故障注入）');
         const aiItems = adopt.adopted.map((uid) => {
             const item = inv.items.get(uid)!;
             return { uid, defId: item.defId, contents: item.contents.length, componentOf: item.componentOf };
@@ -3829,7 +4101,7 @@ export class WorldSession {
     }
 
     runCombatTransactionAIDeath(rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; creatureId?: number } = {}): {
+        options: { fault?: 'apply-throw' | 'validate-fail' | 'drop-fail'; suppressRecord?: boolean; creatureId?: number } = {}): {
             record: CombatTransactionRecord; settlement: BattleAIDeathSettlement | null; rngCursor: number;
         } {
         type AIDeathValue = { pre: AIDeathPreflightData | null; settlement: BattleAIDeathSettlement | null };
@@ -3858,7 +4130,7 @@ export class WorldSession {
             },
             apply: (value, txRng) => {
                 if (!value.pre) throw Error('AI 死亡预检数据缺失');
-                const settlement = this.applyAIDeathSettlement(value.pre, txRng);
+                const settlement = this.applyAIDeathSettlement(value.pre, txRng, options.fault);
                 value.settlement = settlement;
                 settlementForDetail = settlement;
                 if (options.fault === 'apply-throw') throw Error('AI 死亡结算 apply 异常');
@@ -3974,6 +4246,140 @@ export class WorldSession {
         };
     }
 
+    private captureMapState(): PortSaveMapState {
+        return {
+            name: this.mapName,
+            width: this.grid.width,
+            height: this.grid.height,
+            codes: this.grid.tiles.map((t) => t.code),
+        };
+    }
+
+    private restoreMapTerrain(map: PortSaveMapState): void {
+        for (let i = 0; i < this.grid.tiles.length; i++) {
+            const code = map.codes[i];
+            const tile = this.grid.tiles[i];
+            if (tile.code === code) continue;
+            const type = this.host.data.hexTypes.get(code);
+            if (!type) throw Error(`地图地形码 ${code} 未定义`);
+            tile.code = code;
+            tile.type = type;
+        }
+    }
+
+    private validateMapState(mapRaw: unknown): string | null {
+        if (!mapRaw || typeof mapRaw !== 'object') return '存档缺少地图身份/地形状态';
+        const map = mapRaw as Partial<PortSaveMapState>;
+        if (typeof map.name !== 'string' || map.name !== this.mapName)
+            return `存档地图 ${String(map.name)} 与当前世界地图 ${this.mapName} 不兼容`;
+        if (!Number.isInteger(map.width) || !Number.isInteger(map.height) ||
+            map.width !== this.grid.width || map.height !== this.grid.height)
+            return '存档地图尺寸与当前世界不一致';
+        if (!Array.isArray(map.codes) || map.codes.length !== this.grid.totalTiles)
+            return '存档地图地形码数量与地图不一致';
+        for (let i = 0; i < map.codes.length; i++) {
+            const code = map.codes[i];
+            if (!Number.isInteger(code) || !this.host.data.hexTypes.has(code))
+                return `存档地图第 ${i} 格地形码非法`;
+        }
+        return null;
+    }
+
+    private validateSnapshotRestoration(snapRaw: Record<string, unknown>): string | null {
+        const total = this.grid.totalTiles;
+        const current = snapRaw.currentHex as { x?: unknown; y?: unknown } | null | undefined;
+        if (!current || !Number.isInteger(current.x) || !Number.isInteger(current.y) ||
+            !this.grid.getTile(current.x as number, current.y as number))
+            return '存档当前坐标非法';
+        if (!Number.isFinite(snapRaw.playerLeader) || (snapRaw.playerLeader as number) < 0 ||
+            (snapRaw.playerLeader as number) > 1)
+            return '存档玩家领导力非法';
+        if (!Array.isArray(snapRaw.visibleTiles)) return '存档缺少可见格列表';
+        const visibleSeen = new Set<number>();
+        for (const raw of snapRaw.visibleTiles as unknown[]) {
+            const p = raw as { x?: unknown; y?: unknown } | null;
+            if (!p || !Number.isInteger(p.x) || !Number.isInteger(p.y))
+                return '存档可见格坐标非法';
+            const tile = this.grid.getTile(p.x as number, p.y as number);
+            if (!tile) return `存档可见格索引越界 (${String(p.x)},${String(p.y)})`;
+            if (visibleSeen.has(tile.index)) return '存档可见格列表存在重复索引';
+            visibleSeen.add(tile.index);
+        }
+        if (!Array.isArray(snapRaw.exploredTiles)) return '旧版或不完整存档缺少探索状态';
+        const explored = new Map<number, { exploredState: number; visited: boolean }>();
+        for (const raw of snapRaw.exploredTiles as unknown[]) {
+            const e = raw as { index?: unknown; exploredState?: unknown; visited?: unknown } | null;
+            if (!e || !Number.isInteger(e.index) || (e.index as number) < 0 || (e.index as number) >= total)
+                return '存档探索格索引非法';
+            if (explored.has(e.index as number)) return '存档探索格索引重复';
+            if (!Number.isInteger(e.exploredState) || (e.exploredState as number) < 0 ||
+                (e.exploredState as number) > 2) return '存档探索状态值非法';
+            if (typeof e.visited !== 'boolean') return '存档已访问标记非法';
+            explored.set(e.index as number, { exploredState: e.exploredState as number, visited: e.visited });
+        }
+        for (const index of visibleSeen) {
+            if ((explored.get(index)?.exploredState ?? 2) !== 0)
+                return `存档可见格 ${index} 的探索状态不是当前可见`;
+        }
+        if (!Array.isArray(snapRaw.tileScavenge)) return '旧版或不完整存档缺少搜刮状态';
+        const items = (snapRaw.inv as { items?: unknown } | undefined)?.items;
+        const itemUids = new Set<number>();
+        if (Array.isArray(items)) {
+            for (const entry of items) {
+                if (Array.isArray(entry)) itemUids.add(Number(entry[0]));
+            }
+        }
+        const scavKeys = new Set<string>();
+        for (const raw of snapRaw.tileScavenge as unknown[]) {
+            if (!Array.isArray(raw) || raw.length !== 2 || typeof raw[0] !== 'string')
+                return '存档搜刮状态结构非法';
+            const key = raw[0];
+            if (scavKeys.has(key)) return '存档搜刮状态键重复';
+            scavKeys.add(key);
+            const match = /^(\d+),(\d+)$/.exec(key);
+            if (!match || !this.grid.getTile(Number(match[1]), Number(match[2])))
+                return `存档搜刮状态索引非法: ${key}`;
+            const st = raw[1] as { bScavenged?: unknown; lastUpdateHour?: unknown; siteUids?: unknown } | null;
+            if (!st || typeof st.bScavenged !== 'boolean') return `存档搜刮标记非法: ${key}`;
+            if (st.lastUpdateHour !== null && !Number.isFinite(st.lastUpdateHour))
+                return `存档搜刮刷新时间非法: ${key}`;
+            if (!Array.isArray(st.siteUids)) return `存档搜刮站点 UID 列表非法: ${key}`;
+            const seenUids = new Set<number>();
+            for (const uid of st.siteUids as unknown[]) {
+                if (!Number.isInteger(uid) || (uid as number) < 0)
+                    return `存档搜刮站点 UID 非法: ${key}`;
+                if (seenUids.has(uid as number)) return `存档搜刮站点 UID 重复: ${key}`;
+                seenUids.add(uid as number);
+                if (!itemUids.has(uid as number))
+                    return `存档搜刮站点 UID ${String(uid)} 引用的物品不存在`;
+            }
+        }
+        return null;
+    }
+
+    private validateLoadMeta(metaRaw: unknown, snapRaw: Record<string, unknown>): string | null {
+        if (!metaRaw || typeof metaRaw !== 'object') return '存档缺少角色元数据';
+        const meta = metaRaw as Partial<PortSaveGameV1['meta']>;
+        if (typeof meta.playerName !== 'string' || meta.playerName.length === 0)
+            return '存档玩家名称非法';
+        if (!Array.isArray(meta.skills) || !meta.skills.every((v) => typeof v === 'string'))
+            return '存档技能元数据非法';
+        if (!Array.isArray(meta.traits) || !meta.traits.every((v) => typeof v === 'string'))
+            return '存档特质元数据非法';
+        if (!Array.isArray(meta.knownRecipeIds) ||
+            !meta.knownRecipeIds.every((id) => Number.isInteger(id) && this.host.data.recipes.has(id)))
+            return '存档已知配方元数据非法';
+        if (!meta.startHex || !Number.isInteger(meta.startHex.x) || !Number.isInteger(meta.startHex.y) ||
+            !this.grid.getTile(meta.startHex.x, meta.startHex.y))
+            return '存档起始坐标非法';
+        if (JSON.stringify(meta.skills) !== JSON.stringify(snapRaw.skills) ||
+            JSON.stringify(meta.traits) !== JSON.stringify(snapRaw.traits) ||
+            JSON.stringify(meta.knownRecipeIds) !== JSON.stringify(snapRaw.knownRecipeIds) ||
+            JSON.stringify(meta.startHex) !== JSON.stringify(snapRaw.startHex))
+            return '存档元数据与世界快照不一致';
+        return null;
+    }
+
     private serializeCombatSnapshot(snap: CombatWorldSnapshot): Record<string, unknown> {
         const invRaw = snap.inv as unknown as { items: Map<number, ItemInstance>; [key: string]: unknown };
         const inv = {
@@ -4047,6 +4453,7 @@ export class WorldSession {
                 knownRecipeIds: [...(this.host.knownRecipeIds ?? [])],
                 startHex: { ...this.host.startHex },
             },
+            map: this.captureMapState(),
             snapshot: this.serializeCombatSnapshot(snap),
             messages: this.messages.map((m) => ({ ...m })),
             unsupportedWorld: [...this.unsupported],
@@ -4139,8 +4546,11 @@ export class WorldSession {
     } {
         const rng = makeArrayRng([]);
         const snapshotBefore = this.captureCombatWorldSnapshot();
+        const mapBefore = this.captureMapState();
         const messagesBefore = this.messages.map((m) => ({ ...m }));
         const unsupportedBefore = [...this.unsupported];
+        let rawBefore: string | null = null;
+        try { rawBefore = this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null; } catch { rawBefore = null; }
         let payload: PortSaveGameV1 | null = null;
         let rawIn = '';
         let restoreInfo: PortSaveLoad['restored'] | null = null;
@@ -4177,6 +4587,18 @@ export class WorldSession {
                     !Array.isArray(snapRaw.wounds) || !snapRaw.ai ||
                     !Array.isArray((snapRaw.ai as { creatures?: unknown }).creatures))
                     return { ok: false, reason: '存档世界快照结构不完整' };
+                const mapIssue = this.validateMapState(data.map);
+                if (mapIssue) return { ok: false, reason: mapIssue };
+                const snapIssue = this.validateSnapshotRestoration(snapRaw);
+                if (snapIssue) return { ok: false, reason: snapIssue };
+                const metaIssue = this.validateLoadMeta(data.meta, snapRaw);
+                if (metaIssue) return { ok: false, reason: metaIssue };
+                if (data.messages != null && (!Array.isArray(data.messages) ||
+                    !data.messages.every((m) => m && typeof m === 'object' && typeof m.text === 'string')))
+                    return { ok: false, reason: '存档消息记录结构非法' };
+                if (data.unsupportedWorld != null && (!Array.isArray(data.unsupportedWorld) ||
+                    !data.unsupportedWorld.every((v) => typeof v === 'string')))
+                    return { ok: false, reason: '存档未支持记录结构非法' };
                 try {
                     const snapshot = this.deserializeCombatSnapshot(snapRaw);
                     payload = data as PortSaveGameV1;
@@ -4188,6 +4610,7 @@ export class WorldSession {
                 }
             },
             apply: (value) => {
+                this.restoreMapTerrain(value.payload.map);
                 this.restoreCombatWorldSnapshot(value.snapshot);
                 const meta = value.payload.meta;
                 if (meta) {
@@ -4219,15 +4642,26 @@ export class WorldSession {
                 const currentSerialized = this.serializeCombatSnapshot(this.captureCombatWorldSnapshot());
                 if (JSON.stringify(currentSerialized) !== JSON.stringify(value.payload.snapshot))
                     return '读档后世界快照与存档不一致';
+                if (JSON.stringify(this.captureMapState()) !== JSON.stringify(value.payload.map))
+                    return '读档后地图地形与存档不一致';
+                const meta = value.payload.meta;
+                if (JSON.stringify([...(this.host.skills ?? [])]) !== JSON.stringify(meta.skills) ||
+                    JSON.stringify([...(this.host.traits ?? [])]) !== JSON.stringify(meta.traits) ||
+                    JSON.stringify([...(this.host.knownRecipeIds ?? [])]) !== JSON.stringify(meta.knownRecipeIds) ||
+                    JSON.stringify(this.host.startHex) !== JSON.stringify(meta.startHex))
+                    return '读档后角色元数据与存档不一致';
                 const messages = Array.isArray(value.payload.messages) ? value.payload.messages : [];
                 if (JSON.stringify(this.messages) !== JSON.stringify(messages))
                     return '读档后消息记录不一致';
                 return null;
             },
             restore: () => {
+                this.restoreMapTerrain(mapBefore);
                 this.restoreCombatWorldSnapshot(snapshotBefore);
                 this.messages.splice(0, this.messages.length, ...messagesBefore);
                 this.unsupported.splice(0, this.unsupported.length, ...unsupportedBefore);
+                if (this.host.restoreSaveGameRaw) this.host.restoreSaveGameRaw(rawBefore);
+                this.recomputeStats();
             },
             detail: (value) => ({
                 key: 'nsSGv1', bytes: rawIn.length,
@@ -5490,21 +5924,23 @@ export class WorldSession {
             state: c && isAIWoundState(c.wounds) ? c.wounds : null };
     }
 
-    runCombatTransactionPlayerAttack(actor: 'player' | number, moveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; suppressEmit?: boolean; skipAvailabilityCheck?: boolean } = {}): {
+    runCombatTransactionPlayerAttack(actor: 'player' | number, moveId: string, rolls: RollInput = [],
+        options: { fault?: string; suppressRecord?: boolean; suppressEmit?: boolean; skipAvailabilityCheck?: boolean } = {}): {
         record: CombatTransactionRecord; check: BattleLastCheck | null;
-        exchange: BattleLastExchange | null;
+        exchange: BattleLastExchange | null; aiDeath?: BattleAIDeathSettlement | null;
     } {
         type PlayerAttackValue = {
             actorId: 'player'; targetId: string; creatureId: number; moveId: string;
             move: BattleMoveDef; mode: PlayerAttackMode; modeDef: AttackModeDef;
             pair: BattleState['pairs'][number]; us: BattleActor; them: BattleActor;
             outcome: BattleCheckResult | null; check: BattleLastCheck | null;
-            exchange: BattleLastExchange | null;
+            exchange: BattleLastExchange | null; aiDeath: BattleAIDeathSettlement | null;
             messages: { text: string; color?: number }[]; unsupported: string[];
         };
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
+        const unsupportedBefore = this.unsupported.length;
         const coreBefore = this.combatCoreFingerprint();
         const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
         const playerConditionsBefore = JSON.stringify([...this.host.conditions.entries()]
@@ -5611,7 +6047,8 @@ export class WorldSession {
                     return { ok: false, reason: '目标生命体征异常，死亡结算尚未启用' };
                 return { ok: true, value: {
                     actorId: 'player', targetId: them.id, creatureId: c.id, moveId, move, mode, modeDef,
-                    pair, us, them, outcome: null, check: null, exchange: null, messages: [], unsupported: [],
+                    pair, us, them, outcome: null, check: null, exchange: null, aiDeath: null,
+                    messages: [], unsupported: [],
                 } };
             },
             apply: (value, txRng) => {
@@ -5877,6 +6314,18 @@ export class WorldSession {
                 this.battleLastCheck = check;
                 this.battleLastExchange = exchange;
                 this.syncActorCover(us);
+                const targetDead = c.conditions.some((id) => data.conditions.get(id)?.fatal) ||
+                    !(c.vitals.blood > 0);
+                if (targetDead) {
+                    const pre = this.aiDeathPreflight(c.id);
+                    if (!pre.ok) throw Error(`AI 死亡预检失败: ${pre.reason}`);
+                    const settlement = this.applyAIDeathSettlement(pre.value, draw,
+                        options.fault === 'drop-fail' ? 'drop-fail' : undefined);
+                    value.aiDeath = settlement;
+                    exchange.rolls = allRolls;
+                    exchange.draws = allRolls.length;
+                    value.messages.push(...settlement.messages);
+                }
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
             validate: (value) => {
@@ -5884,6 +6333,36 @@ export class WorldSession {
                 if (!value.outcome || !value.check || !value.exchange)
                     return '未记录玩家攻击结果';
                 const c = this.ai.creatures.find((v) => v.id === value.creatureId);
+                if (value.aiDeath) {
+                    if (c) return 'AI 死亡后仍在地图 CreatureWorld';
+                    if (JSON.stringify(this.battleLastAIDeath) !== JSON.stringify(value.aiDeath))
+                        return 'battleLastAIDeath 未写入';
+                    if (this.battleLastCheck !== value.check) return 'battleLastCheck 未写入';
+                    if (this.battleLastExchange !== value.exchange) return 'battleLastExchange 未写入';
+                    if (this.battleLastCheck.success !== value.outcome.success) return '命中结果与记录不一致';
+                    if (this.battleLastCheck.rolls.length !== value.outcome.draws) return '抽签记录数量不一致';
+                    const fx = value.exchange.fatigue;
+                    if (this.sleepDebt !== fx.sleepDebtBefore + fx.applied) return '疲劳睡眠债不一致';
+                    if (JSON.stringify(this.host.wounds.snapshot()) !== playerWoundsBefore)
+                        return '玩家伤口系统被意外修改';
+                    if (JSON.stringify({ blood: this.host.vitals.blood, immune: this.host.vitals.immune,
+                        pain: this.host.vitals.pain, coreTemp: this.host.vitals.coreTemp }) !== playerVitalsBefore)
+                        return '玩家生命体征被意外修改';
+                    if (value.mode.itemUid != null) {
+                        const weapon = this.host.inv.items.get(value.mode.itemUid);
+                        if (!weapon || weapon.durability <= 0)
+                            return '武器耐久耗尽，损坏替换分支尚未结算';
+                    }
+                    if (value.aiDeath.battleAfter.closed) {
+                        if (this.battle !== null) return 'AI 死亡后战场未关闭';
+                        if (this.battleEntry !== null) return 'AI 死亡后 battleEntry 未清除';
+                        if (this.blocked && this.blocked.kind === 'combat') return 'AI 死亡后战斗阻断未清除';
+                    } else {
+                        const them = this.battle?.combatants.find((a) => a.id === value.targetId);
+                        if (them) return 'AI 死亡后仍留在 Battle';
+                    }
+                    return null;
+                }
                 if (!c) return '目标 AI 不存在';
                 if (this.battleLastCheck !== value.check) return 'battleLastCheck 未写入';
                 if (this.battleLastExchange !== value.exchange) return 'battleLastExchange 未写入';
@@ -5919,7 +6398,11 @@ export class WorldSession {
                     return '攻击模式类型非法';
                 return null;
             },
-            restore: () => { this.restoreCombatWorldSnapshot(snapshot); },
+            restore: () => {
+                this.restoreCombatWorldSnapshot(snapshot);
+                this.restoreSaveRawForRollback(saveRawBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            },
             detail: (value) => ({
                 check: value?.check ?? null,
                 exchange: value?.exchange ?? null,
@@ -5933,23 +6416,26 @@ export class WorldSession {
             for (const msg of result.value.messages) this.emit(msg.text, msg.color ?? COLORS.default);
         }
         return { record: result.record, check: result.value?.check ?? null,
-            exchange: result.value?.exchange ?? null };
+            exchange: result.value?.exchange ?? null, aiDeath: result.value?.aiDeath ?? null };
     }
 
-    runCombatTransactionAIAttack(creatureId: number, moveId: string, rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean; skipAvailabilityCheck?: boolean } = {}): {
+    runCombatTransactionAIAttack(creatureId: number, moveId: string, rolls: RollInput = [],
+        options: { fault?: string; suppressRecord?: boolean; skipAvailabilityCheck?: boolean } = {}): {
         record: CombatTransactionRecord; exchange: BattleLastAIAttack | null;
+        playerDeath?: BattlePlayerDeathSettlement | null;
     } {
         type AIAttackValue = {
             actorId: string; targetId: 'player'; moveId: string; creatureId: number;
             move: BattleMoveDef; modeDef: AttackModeDef; pair: BattleState['pairs'][number];
             us: BattleActor; them: BattleActor; outcome: BattleCheckResult | null;
-            exchange: BattleLastAIAttack | null;
+            exchange: BattleLastAIAttack | null; playerDeath: BattlePlayerDeathSettlement | null;
             aiConditionsBefore: string; aiWoundsBefore: string;
             messages: { text: string; color?: number }[]; unsupported: string[];
         };
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
+        const unsupportedBefore = this.unsupported.length;
         const messagesBefore = this.messages.length;
         const coreBefore = this.combatCoreFingerprint();
         const playerWoundsBefore = JSON.stringify(this.host.wounds.snapshot());
@@ -6060,7 +6546,7 @@ export class WorldSession {
                 }
                 return { ok: true, value: {
                     actorId, targetId: 'player', moveId, creatureId, move, modeDef, pair, us, them,
-                    outcome: null, exchange: null,
+                    outcome: null, exchange: null, playerDeath: null,
                     aiConditionsBefore: JSON.stringify(c.conditions),
                     aiWoundsBefore: JSON.stringify(c.wounds),
                     messages: [], unsupported: [],
@@ -6310,6 +6796,24 @@ export class WorldSession {
                 value.exchange = exchange;
                 this.battleLastAIAttack = exchange;
                 this.syncActorCover(us);
+                const playerDead = this.host.alive === false ||
+                    [...this.host.conditions].some(([id, n]) => n > 0 && data.conditions.get(id)?.fatal) ||
+                    !(this.host.vitals.blood > 0);
+                if (playerDead) {
+                    const pre = this.playerDeathPreflight();
+                    if (!pre.ok) throw Error(`玩家死亡预检失败: ${pre.reason}`);
+                    const settlement = this.applyPlayerDeathSettlement(pre.value, allRolls,
+                        options.fault === 'save-delete-fail');
+                    value.playerDeath = settlement;
+                    exchange.finalTarget = {
+                        conditions: [...this.host.conditions].filter(([, n]) => n > 0).map(([id]) => id),
+                        vitals: { ...this.host.vitals },
+                        woundsCount: this.host.wounds.snapshot().length,
+                        fatalConditions: [...this.host.conditions].filter(([, n]) => n > 0)
+                            .map(([id]) => id).filter((id) => data.conditions.get(id)?.fatal),
+                    };
+                    value.messages.push(...settlement.messages);
+                }
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
             validate: (value) => {
@@ -6323,18 +6827,30 @@ export class WorldSession {
                 const fx = value.exchange.fatigue;
                 if (c.sleepDebt !== fx.sleepDebtBefore + fx.applied)
                     return 'AI 疲劳睡眠债不一致';
-                if (this.host.alive === false)
-                    return '玩家在 AI 攻击中死亡，死亡结算尚未启用';
-                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
-                    .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
-                if (playerFatal.length > 0)
-                    return `玩家出现致命状态(${playerFatal.join(',')})，死亡结算尚未启用`;
                 const woundsNow = JSON.stringify(this.host.wounds.snapshot());
                 if (value.exchange.attack?.wound) {
                     if (woundsNow === playerWoundsBefore) return 'AI 命中未产生玩家伤口';
                 } else if (woundsNow !== playerWoundsBefore) {
                     return 'AI 未命中却修改了玩家伤口';
                 }
+                if (value.playerDeath) {
+                    if (this.host.alive !== false) return '玩家死亡后 alive 仍为 true';
+                    if (!this.host.gameOver || !this.host.gameOver.active) return '玩家死亡后 GameOver 未激活';
+                    if (JSON.stringify(this.battleLastPlayerDeath) !== JSON.stringify(value.playerDeath))
+                        return 'battleLastPlayerDeath 未写入';
+                    if (this.battle !== null) return '玩家死亡后战场未关闭';
+                    if (this.battleEntry !== null) return '玩家死亡后 battleEntry 未清除';
+                    if (this.blocked && this.blocked.kind === 'combat') return '玩家死亡后战斗阻断未清除';
+                    if (this.host.gameOver.saveDeleted !== value.playerDeath.save.deleted)
+                        return 'GameOver 存档删除记录不一致';
+                    return null;
+                }
+                if (this.host.alive === false)
+                    return '玩家在 AI 攻击中死亡，但未生成死亡结算';
+                const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
+                    .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
+                if (playerFatal.length > 0)
+                    return `玩家出现致命状态(${playerFatal.join(',')})，死亡结算尚未启用`;
                 const battle = this.battle;
                 if (!battle) return '战场丢失';
                 const pa = battle.combatants.find((a) => a.id === 'player');
@@ -6350,7 +6866,9 @@ export class WorldSession {
             },
             restore: () => {
                 this.restoreCombatWorldSnapshot(snapshot);
+                this.restoreSaveRawForRollback(saveRawBefore);
                 if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
             },
             detail: (value) => ({
                 exchange: value?.exchange ?? null,
@@ -6360,7 +6878,8 @@ export class WorldSession {
             commitReason: '提交 AI 标准基础模式攻击：玩家伤口/生命体征/条件、AI 疲劳与 Actor 同步；死亡、掉落和非致命条件延后',
         });
         if (!options.suppressRecord) this.recordCombatTransaction(result.record);
-        return { record: result.record, exchange: result.value?.exchange ?? null };
+        return { record: result.record, exchange: result.value?.exchange ?? null,
+            playerDeath: result.value?.playerDeath ?? null };
     }
 
     private syncBattlePlayerActor(actor: BattleActor): void {
@@ -6524,8 +7043,8 @@ export class WorldSession {
     // PlayState.EndDMTurn(HOURS_PER_COMBAT_TURN,true,true)). EncounterCheck /
     // NextEncounter / RestockShops / AI exposure and equipment degradation are
     // deliberately left out or refused while unresolved.
-    runCombatTransactionEndDMTurn(rolls: number[] = [],
-        options: { fault?: 'apply-throw' | 'validate-fail'; suppressRecord?: boolean;
+    runCombatTransactionEndDMTurn(rolls: RollInput = [],
+        options: { fault?: string; suppressRecord?: boolean;
             allowWithoutBattle?: boolean } = {}): {
         record: CombatTransactionRecord;
         summary: {
@@ -6538,8 +7057,10 @@ export class WorldSession {
         } | null;
     } {
         const hours = 0.01;
-        const rng = makeArrayRng(rolls);
+        const rng = makeRollRng(rolls);
         const snapshot = this.captureCombatWorldSnapshot();
+        const saveRawBefore = this.captureSaveRawForRollback();
+        const unsupportedBefore = this.unsupported.length;
         const messagesBefore = this.messages.length;
         const coreBefore = this.combatCoreFingerprint();
         type EndDmValue = {
@@ -6550,6 +7071,8 @@ export class WorldSession {
                 aiWounds: { bloodLoss: number; immuneLoss: number; healed: number[] } | null;
                 roundsBefore: number | null; roundsAfter: number | null; rolls: number[];
             };
+            playerDeath: BattlePlayerDeathSettlement | null;
+            aiDeath: BattleAIDeathSettlement | null;
         };
         const result = runCombatTransaction<EndDmValue>({
             kind: 'battle-turn', action: 'end-dm-turn:combat', rng,
@@ -6573,7 +7096,7 @@ export class WorldSession {
                         playerSleepDebtBefore: this.sleepDebt, playerSleepDebtAfter: this.sleepDebt,
                         aiConditionUpdate: null, aiWounds: null,
                         roundsBefore: null, roundsAfter: null, rolls: [],
-                    } } };
+                    }, playerDeath: null, aiDeath: null } };
                 }
                 const pair = battle.pairs.find((p) => p.us === 'player');
                 const them = pair ? battle.combatants.find((a) => a.id === pair.them) : null;
@@ -6615,7 +7138,7 @@ export class WorldSession {
                     aiConditionUpdate: null, aiWounds: null,
                     roundsBefore: battle.roundsResolved, roundsAfter: battle.roundsResolved,
                     rolls: [],
-                } } };
+                }, playerDeath: null, aiDeath: null } };
             },
             apply: (value, txRng) => {
                 const allRolls: number[] = [];
@@ -6632,16 +7155,36 @@ export class WorldSession {
                 this.updateDate(draw);
                 this.centerCameraOnHex(this.currentHex);
                 this.playerEndTurn(hours, this.weather, draw, { inBattle: true });
-                const playerActor = battle?.combatants.find((a) => a.id === 'player');
-                if (playerActor) this.syncBattlePlayerActor(playerActor);
-                const nowMs = this.host.gameNowMs?.() ?? 0;
-                const aiResult = battle && c ? this.aiCombatantEndTurn(c, hours, draw, nowMs) : null;
-                for (const text of aiResult?.unsupported ?? []) {
-                    if (!this.unsupported.includes(text)) this.unsupported.push(text);
+                const playerDeadNow = this.host.alive === false ||
+                    [...this.host.conditions].some(([id, n]) => n > 0 && this.host.data.conditions.get(id)?.fatal) ||
+                    !(this.host.vitals.blood > 0);
+                let aiResult: ReturnType<WorldSession['aiCombatantEndTurn']> | null = null;
+                if (playerDeadNow) {
+                    const pre = this.playerDeathPreflight();
+                    if (!pre.ok) throw Error(`玩家死亡预检失败: ${pre.reason}`);
+                    value.playerDeath = this.applyPlayerDeathSettlement(pre.value, allRolls,
+                        options.fault === 'save-delete-fail');
+                } else {
+                    const playerActor = battle?.combatants.find((a) => a.id === 'player');
+                    if (playerActor) this.syncBattlePlayerActor(playerActor);
+                    const nowMs = this.host.gameNowMs?.() ?? 0;
+                    aiResult = battle && c ? this.aiCombatantEndTurn(c, hours, draw, nowMs) : null;
+                    for (const text of aiResult?.unsupported ?? []) {
+                        if (!this.unsupported.includes(text)) this.unsupported.push(text);
+                    }
+                    const aiActor = battle && c ? battle.combatants.find((a) => a.id === `ai:${c.id}`) : null;
+                    if (aiActor && c) this.syncBattleActorFromCreature(aiActor, c);
+                    const aiDeadNow = !!c && (c.conditions.some((id) => this.host.data.conditions.get(id)?.fatal) ||
+                        !(c.vitals.blood > 0));
+                    if (aiDeadNow) {
+                        const pre = this.aiDeathPreflight(c!.id);
+                        if (!pre.ok) throw Error(`AI 死亡预检失败: ${pre.reason}`);
+                        value.aiDeath = this.applyAIDeathSettlement(pre.value, draw,
+                            options.fault === 'drop-fail' ? 'drop-fail' : undefined);
+                    } else if (battle) {
+                        battle.roundsResolved += 1;
+                    }
                 }
-                const aiActor = battle && c ? battle.combatants.find((a) => a.id === `ai:${c.id}`) : null;
-                if (aiActor && c) this.syncBattleActorFromCreature(aiActor, c);
-                if (battle) battle.roundsResolved += 1;
                 this.host.onEndDMTurnTimeDegrade?.(draw);
                 this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
                 if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {
@@ -6655,14 +7198,37 @@ export class WorldSession {
                     turnsBefore, turnsAfter: this.turns,
                     playerSleepDebtBefore, playerSleepDebtAfter: this.sleepDebt,
                     aiConditionUpdate: aiResult?.conditionUpdate ?? null, aiWounds: aiResult?.wounds ?? null,
-                    roundsBefore, roundsAfter: battle ? battle.roundsResolved : null, rolls: allRolls,
+                    roundsBefore, roundsAfter: this.battle ? this.battle.roundsResolved : null, rolls: allRolls,
                 };
                 if (options.fault === 'apply-throw') throw Error('审计 apply 异常');
             },
             validate: (value) => {
                 if (options.fault === 'validate-fail') return '审计校验失败';
                 if (!value.summary) return '未记录战斗回合 EndDMTurn 结果';
-                if (this.host.alive === false) return '玩家在战斗回合中死亡，死亡结算尚未启用';
+                if (value.playerDeath) {
+                    if (this.host.alive !== false) return '玩家死亡后 alive 仍为 true';
+                    if (!this.host.gameOver || !this.host.gameOver.active) return '玩家死亡后 GameOver 未激活';
+                    if (JSON.stringify(this.battleLastPlayerDeath) !== JSON.stringify(value.playerDeath))
+                        return 'battleLastPlayerDeath 未写入';
+                    if (this.battle !== null) return '玩家死亡后战场未关闭';
+                    if (this.battleEntry !== null) return '玩家死亡后 battleEntry 未清除';
+                    if (this.blocked && this.blocked.kind === 'combat') return '玩家死亡后战斗阻断未清除';
+                    if (this.turns !== value.summary.turnsBefore + 1) return '回合数未推进';
+                    if (value.summary.roundsAfter !== null) return '玩家死亡后不得记录战斗回合推进';
+                    return null;
+                }
+                if (value.aiDeath) {
+                    if (JSON.stringify(this.battleLastAIDeath) !== JSON.stringify(value.aiDeath))
+                        return 'battleLastAIDeath 未写入';
+                    if (this.ai.creatures.some((v) => v.id === value.aiDeath!.creatureId))
+                        return 'AI 死亡后仍在地图 CreatureWorld';
+                    if (this.battle !== null) return 'AI 死亡后战场未关闭';
+                    if (this.battleEntry !== null) return 'AI 死亡后 battleEntry 未清除';
+                    if (this.turns !== value.summary.turnsBefore + 1) return '回合数未推进';
+                    if (value.summary.roundsAfter !== null) return 'AI 死亡后不得记录战斗回合推进';
+                    return null;
+                }
+                if (this.host.alive === false) return '玩家在战斗回合中死亡，但未生成死亡结算';
                 const playerFatal = [...this.host.conditions].filter(([, n]) => n > 0)
                     .map(([id]) => id).filter((id) => this.host.data.conditions.get(id)?.fatal);
                 if (playerFatal.length > 0)
@@ -6689,7 +7255,9 @@ export class WorldSession {
             },
             restore: () => {
                 this.restoreCombatWorldSnapshot(snapshot);
+                this.restoreSaveRawForRollback(saveRawBefore);
                 if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+                if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
             },
             detail: (value) => ({
                 summary: value?.summary ?? null,
@@ -6824,6 +7392,61 @@ export class WorldSession {
     // EncounterTrigger.Triggered for every remaining trigger + DM.EncounterCheck.
     encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true): void {
         if (!hex) return;
+        if (!this.battle && this.host.alive !== false && hex === this.currentHex) {
+            const occupants = this.ai.at(hex);
+            const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
+            if (active.length > 0) {
+                const exclusive = this.findNaturalExclusiveEncounter(active);
+                if (exclusive) {
+                    const enc = this.host.data.encounters.get(exclusive.encounterId);
+                    this.pendingEncounters = [exclusive.encounterId];
+                    this.blocked = {
+                        kind: 'encounter', creatureId: exclusive.creatureId, templateId: exclusive.templateId,
+                        reason: exclusive.reason, encounterId: exclusive.encounterId,
+                        encounterIds: [exclusive.encounterId], triggerIds: [], triggerNames: [],
+                        name: enc?.name ?? '',
+                    };
+                    this.emit(`未实现: 生物专属遭遇 #${exclusive.encounterId}（${enc?.name ?? ''}）已触发，世界在地图内停止结算。`, COLORS.bad);
+                    return;
+                }
+                const equipment = this.ensureNaturalAIEquipment(occupants, Math.random);
+                if (!equipment.ok) {
+                    const c = occupants.find((v) => v.id === equipment.creatureId) ?? occupants[0];
+                    const def = this.host.data.creatures.templates.get(c.templateId);
+                    this.blocked = {
+                        kind: 'combat', creatureId: c.id, templateId: c.templateId,
+                        reason: `AI 初始 treasure、装备与 EquipBestWeapon 未能实例化: ${equipment.reason}`,
+                        encounterId: def?.encounterIds[0] ?? 0, encounterIds: [...(def?.encounterIds ?? [])],
+                        triggerIds: [], triggerNames: [], name: def?.namePublic || def?.namePrivate || String(c.templateId),
+                    };
+                    this.emit(`未实现: 与 ${def?.namePublic || def?.namePrivate || String(c.templateId)} 的接触因 AI 装备未就绪而阻断。`, COLORS.bad);
+                    return;
+                }
+                const created = this.createBattleAtCurrentHex();
+                if (created) {
+                    const first = [...occupants].sort((a, b) => b.leader - a.leader)[0];
+                    const def = this.host.data.creatures.templates.get(first.templateId);
+                    const name = def?.namePublic || def?.namePrivate || String(first.templateId);
+                    this.blocked = {
+                        kind: 'combat', creatureId: first.id, templateId: first.templateId,
+                        reason: '同格真实生物触发战斗', encounterId: def?.encounterIds[0] ?? 0,
+                        encounterIds: [...(def?.encounterIds ?? [])], triggerIds: [], triggerNames: [], name,
+                    };
+                    this.pendingEncounters = [];
+                    this.emit(`遭遇战斗: ${name} (#${first.id})`, COLORS.bad);
+                    return;
+                }
+                const c = occupants[0];
+                const def = this.host.data.creatures.templates.get(c.templateId);
+                this.blocked = {
+                    kind: 'combat', creatureId: c.id, templateId: c.templateId,
+                    reason: 'Battle 初始化失败：同格地形/角色范围无效', encounterId: def?.encounterIds[0] ?? 0,
+                    encounterIds: [...(def?.encounterIds ?? [])], triggerIds: [], triggerNames: [],
+                    name: def?.namePublic || def?.namePrivate || String(c.templateId),
+                };
+                return;
+            }
+        }
         const triggersBefore = [...this.remainingTriggers];
         const consumedBefore = new Set(this.host.consumedTriggers);
         const date = this.host.date;
@@ -7013,14 +7636,6 @@ export class WorldSession {
             this.lastMove = { ...base, result: 'rejected', reason: 'no-ap', message: '本回合没有行动点数了.' };
             return this.lastMove;
         }
-        const contact = this.ai.at(target)[0];
-        if (contact) {
-            this.blockCreature({ kind: 'combat', creatureId: contact.id, templateId: contact.templateId,
-                at: { x: target.col, y: target.row }, reason: '玩家进入生物所在格，需战斗/专属遭遇结算',
-                encounterIds: this.host.data.creatures.templates.get(contact.templateId)?.encounterIds ?? [] });
-            this.lastMove = { ...base, result: 'blocked', reason: 'creature-contact' };
-            return this.lastMove;
-        }
         const cost = target.type.terrainCost;
         // AlignCreatureToHex deposits scent before MovePlayer subtracts terrain cost.
         const scentBeforeMove = this.movesLeft;
@@ -7041,6 +7656,16 @@ export class WorldSession {
         this.encounterCheck(target);
         this.lastMove = { ...base, result: 'moved', to: { x: target.col, y: target.row }, cost };
         return this.lastMove;
+    }
+
+    debugTeleportPlayerForTest(x: number, y: number): boolean {
+        const tile = this.grid.getTile(x, y);
+        if (!tile) return false;
+        tile.visited = true;
+        this.currentHex = tile;
+        this.host.hex = { x: tile.col, y: tile.row };
+        this.centerCameraOnHex(tile);
+        return true;
     }
 
     // Creature.EndTurn + GUIInventoryWound.EndTurn + blood/immune restore.
@@ -7731,6 +8356,10 @@ export class WorldSession {
             this.playerEndTurn(0, this.weather, turnRng);
             this.ai.applyPlan(plan);
             if (plan.steps.length) this.mapVersion++;
+            if (plan.steps.some((step) => step.to === this.currentHex)) {
+                this.encounterCheck(this.currentHex, true);
+                if (this.battle) return;
+            }
             this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
         } finally {
             this.dmRunning = false;
@@ -7771,7 +8400,7 @@ export class WorldSession {
         this.host.onEndDMTurnTimeDegrade?.();
         this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
         if (_creaturesFlag) {
-            const refusal = this.ai.endTurn(hours, this.weather ?? undefined);
+            const refusal = this.ai.endTurn(hours, this.weather ?? undefined, this.host.gameNowMs?.() ?? 0);
             if (refusal) this.noteOnce(`生物 EndTurn 阻断: ${refusal}`);
         }
         if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {

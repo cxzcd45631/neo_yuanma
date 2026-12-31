@@ -739,10 +739,13 @@ export type WorldHost = {
     consumedTriggers: Set<number>;
     messages: WorldMessage[];
     unsupportedWorld: string[];
+    captureUnsupported?(): string[];
+    restoreUnsupported?(values: string[]): void;
     groundFor(x: number, y: number): ItemInstance[];
     message(text: string, color?: number): void;
     noteWorldUnsupported(text: string): void;
     playerName: string;
+    playerLeader?: number;
     startHex: { x: number; y: number };
 };
 

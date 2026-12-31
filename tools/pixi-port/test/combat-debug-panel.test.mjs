@@ -52,6 +52,7 @@ async function setupBattle(page, { rifle = false, range = null } = {}) {
     await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { conditions: [25], asleep: false }), creature.id);
     const created = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.0]));
     assert.equal(created.record.status, 'committed');
+    assert.equal(await page.evaluate(() => window.__neoPort.debugBattleSetLeader(null, null)), false);
     if (range != null) assert.equal(await page.evaluate(([id, r]) => window.__neoPort.debugBattleSetRange(id, r), [creature.id, range]), true);
     return { world: (await state(page)).world, battle: created.battle, creature };
 }
