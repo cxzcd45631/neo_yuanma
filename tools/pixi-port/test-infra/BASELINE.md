@@ -324,3 +324,13 @@
 - 测试：`test/world-s64-trigger-priority.test.mjs` 4 项：筛选/前置条件与 `bUnique=2` 触发器 6 不支持 1737 原子回滚；同格支持 unique 触发器 3/12/17 队列 `[23,67,134]` 顺序、真实面板 134→67→23、审计分离、unique 消费后不再触发及 tension 时钟；同格 3/4/13 含不支持 26 的阻断与回滚审计；creatures-only `stepAutoTurnOnce` 跳过世界触发器。
 - 夹具调整：`combat-r6-03-retreat-clock` 6.03h 触发 112 纳入抽签后严格预期 41→43、62→63；`combat-s55` 混合夹具改到 `43,118`（触发器 3 支持 + 触发器 6 不支持 1737，原触发器 13/70 已受支持）；`creature-ai` 低光 109 夹具改用日期+光照调试设置避免 14 小时回合冻死；完整套件暴露的三个阶段 61 遗留夹具按 AS3 死亡语义更新：`combat-r4-06` 在继续等待前止血并恢复基础生命（避免失血条件 176 致死），`combat-death-audit` 断言血量为 0 的 `UpdateStatus` 会加入致命条件 176 并使 `alive=false` 但审计仍不结算 GameOver，`combat-s60` 在 24h 中毒时序验证前加条件 25 并清零饥渴债务避免冻死/脱水条件 9/32。
 - 边界：审计仅运行期；不支持遭遇继续原子阻断；tension 生成生物装备/营地初始化仍为未实现；跨日补货继续由 EndDMTurn 调用。
+
+
+## 阶段 65（禁区和特殊地图格）
+
+- 当前完整套件：**101 文件 / 377 项**（新增 `world-s65-map-rules` 5；原基线 372 项）。
+- `test-infra/run-shards.mjs` 默认期望 372→377；`categories.json` world 增加 `world-s65-map-rules.test.mjs`；`weights.json` 权重 12000。
+- 实现：`hextypes.vCondIDs` 过滤 0；AI `spawn` 只拒绝空/不可通行/模板 23，barter/forbidden 可通行格允许生成但 AI 寻路仍拒绝；`createTension` 候选按 `DM.as:261` 使用 passable + forbidden<=0；`alignCreatureToTile`/`applyPlan(nowMs)`/`alignPlayerToHex` 处理旧/新地形 `condIds` 与 JustMoved 98，AI 落点同步留气味；战斗退出 `cleanupActor` 对完整 `getHexRing`（含 null）抽签落点；读档恢复 `barterTile`。
+- 阶段 65 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/world-s65-map-rules.test.mjs` 5/5；`combat-r3-search-sight`+`combat-r4-02-pounce` 7/7（夹具移除真实移动带入的瞬时 JustMoved 98 并重算缓存视野，保留严格断言）；`npm run test:fast` 5/5（6280ms）；`npm run test:infra` 5 项自检通过。
+- 阶段 65 最终验证：完整 `npm run test:full:fast` **377/377**（101 文件、0 失败）通过（首次全量暴露 3 项既有视野夹具受 JustMoved 98 影响，按正确 AS3 行为清理瞬时条件后复跑通过）。
+- 边界：AI 营地条件 394 暂未接入；spawn 初始 JustMoved 对齐保持不变；AI 定时条件 `vIDNext` 未实现前 EndTurn 继续原子拒绝；不支持遭遇（1190/26）继续原子阻断。

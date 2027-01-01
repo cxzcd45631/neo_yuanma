@@ -3882,9 +3882,16 @@ export class WorldSession {
                         }
                         let teleportedTo: { x: number; y: number } | null = null;
                         if (teleport) {
+                            // DM.TeleportRange draws over the full GetHexRing array
+                            // (out-of-bounds slots are null and skipped by the scan).
                             const ring = getHexRing(this.grid,
-                                { x: this.currentHex.col, y: this.currentHex.row }, 1)
-                                .filter((t): t is HexTile => !!t);
+                                { x: this.currentHex.col, y: this.currentHex.row }, 1);
+                            const canLand = (tile: HexTile | null): boolean => {
+                                if (!tile) return false;
+                                if (id === 'player') return tile.type.passable;
+                                const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                                return c ? this.ai.canCreatureEnter(c, tile) : false;
+                            };
                             if (ring.length > 0) {
                                 let idx = Math.floor(draw() * ring.length);
                                 if (idx >= ring.length) idx = ring.length - 1;
@@ -3892,27 +3899,25 @@ export class WorldSession {
                                 let chosen = ring[idx];
                                 let guard = 0;
                                 while (guard < ring.length) {
-                                    const can = id === 'player' ? chosen.type.passable : (() => {
-                                        const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
-                                        return c ? this.ai.canCreatureEnter(c, chosen) : false;
-                                    })();
-                                    if (can && chosen !== this.currentHex) break;
+                                    if (canLand(chosen) && chosen !== this.currentHex) break;
                                     idx = (idx + 1) % ring.length;
                                     chosen = ring[idx];
                                     guard++;
                                 }
-                                if (id === 'player') {
-                                    if (chosen.type.passable) {
+                                if (chosen && canLand(chosen) && chosen !== this.currentHex) {
+                                    if (id === 'player') {
                                         this.alignPlayerToHex(chosen, draw);
                                         this.centerCameraOnHex(chosen);
                                         teleportedTo = { x: chosen.col, y: chosen.row };
-                                    }
-                                } else {
-                                    const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
-                                    if (c && this.ai.canCreatureEnter(c, chosen)) {
-                                        c.col = chosen.col;
-                                        c.row = chosen.row;
-                                        teleportedTo = { x: chosen.col, y: chosen.row };
+                                    } else {
+                                        const c = this.ai.creatures.find((v) => `ai:${v.id}` === id);
+                                        if (c) {
+                                            const oldTile = this.grid.getTile(c.col, c.row);
+                                            c.col = chosen.col;
+                                            c.row = chosen.row;
+                                            this.ai.alignCreatureToTile(c, oldTile, chosen, nowMs);
+                                            teleportedTo = { x: chosen.col, y: chosen.row };
+                                        }
                                     }
                                 }
                             }
@@ -5111,6 +5116,10 @@ export class WorldSession {
             if (!type) throw Error(`地图地形码 ${code} 未定义`);
             tile.code = code;
             tile.type = type;
+        }
+        for (const def of this.host.data.barterHexes) {
+            const tile = this.grid.getTile(def.x, def.y);
+            if (tile) tile.barterTile = def.buys ? 1 : 2;
         }
     }
 
@@ -9548,8 +9557,24 @@ export class WorldSession {
         }
     }
 
-    // PlayState.AlignPlayerToHex (map/AP relevant subset)
+    // PlayState.AlignPlayerToHex (AlignCreatureToHex + UpdateCampItems + visibility/degrade)
     private alignPlayerToHex(target: HexTile, roll: () => number = Math.random): void {
+        const oldTile = this.currentHex;
+        for (const id of oldTile?.type.condIds ?? []) {
+            if (id <= 0 || !this.hasCondition(id)) continue;
+            if (this.host.worldRemoveCondition) this.host.worldRemoveCondition(id, roll);
+            else this.rawRemove(id);
+        }
+        for (const id of target.type.condIds) {
+            if (id <= 0) continue;
+            if (this.host.worldAddCondition) this.host.worldAddCondition(id, roll);
+            else this.rawAdd(id);
+        }
+        if (!this.hasCondition(120) && !this.hasCondition(121)) {
+            if (this.host.worldAddCondition) this.host.worldAddCondition(98, roll);
+            else this.rawAdd(98);
+        }
+        this.recomputeStats();
         target.visited = true;
         this.currentHex = target;
         this.host.hex = { x: target.col, y: target.row };
@@ -10099,7 +10124,7 @@ export class WorldSession {
                 }
                 const tile = this.grid.getTile(s.to.col, s.to.row);
                 if (tile && tile.exploredState === 0 && this.playerCanSeeCreatureAt(conds, tile)) {
-                    this.ai.applyPlan(plan);
+                    this.ai.applyPlan(plan, this.host.gameNowMs?.() ?? 0);
                     if (plan.steps.length) this.mapVersion++;
                     this.setResting(false);
                     this.floatyText = '停止休息: 附近有生物.';
@@ -10113,7 +10138,7 @@ export class WorldSession {
         const saveRawBefore = this.captureSaveRawForRollback();
         const messagesBefore = this.messages.length;
         const unsupportedBefore = this.unsupported.length;
-        this.ai.applyPlan(plan);
+        this.ai.applyPlan(plan, this.host.gameNowMs?.() ?? 0);
         if (plan.steps.length) this.mapVersion++;
         if (wakeStep) {
             // PlayState GAMESTATE_DMRUNNING DONE branch: Asleep=false setter attempt after
@@ -10556,7 +10581,7 @@ export class WorldSession {
         this.dmRunning = true;
         try {
             this.playerEndTurn(0, this.weather, turnRng);
-            this.ai.applyPlan(plan);
+            this.ai.applyPlan(plan, this.host.gameNowMs?.() ?? 0);
             if (plan.steps.length) this.mapVersion++;
             const outcome = this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
             if (outcome.contactFailure) contactFailure = outcome;

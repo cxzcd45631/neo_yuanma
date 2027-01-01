@@ -78,6 +78,9 @@ test('R3-02 condition 141 stacks, resets timer, expires and resets cached sight;
     try {
         const info = await enterDefaultBattle(env, page, 2026);
         const cid = info.creature.id;
+        // Stage 65 now applies JustMoved(98) on the real move into battle; clear
+        // the transient condition to isolate condition 141's detection delta.
+        await page.evaluate(() => window.__neoPort.debugWorldRemoveCondition(98));
         const baseStats = await page.evaluate(() => window.__neoPort.debugCharacterMetadata().stats);
         assert.ok(Math.abs(baseStats.m_fBaseDetectionLevel - 0.5) < 1e-9);
         const rolls = Array(600).fill(0.5);
@@ -141,6 +144,10 @@ test('R3-02 seed 6 AI search applies stackable 141 without blocking the turn and
     try {
         const info = await enterDefaultBattle(env, page, 6);
         const cid = info.creature.id;
+        // Stage 65 applies JustMoved(98) on the move into battle; clear it and
+        // recompute cached sight so seed 6's original unseen-player fixture holds.
+        await page.evaluate(() => window.__neoPort.debugWorldRemoveCondition(98));
+        await page.evaluate(() => window.__neoPort.debugResetUsSpotted('player'));
         let w = (await state(page)).world;
         assert.equal(battleSight(w, cid).aiPair.themSpotted, false, 'seed 6 AI starts unable to see the player');
         await clickBattlePanelButton(page, 'move:90.34');

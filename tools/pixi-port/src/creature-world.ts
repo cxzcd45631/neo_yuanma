@@ -302,7 +302,7 @@ export class CreatureWorld {
 
     // DM.StartGame m_nStartingCreatureCount=0 in the checked base. This helper
     // preserves the distinct-position/safe-radius rejection loop for nonzero starts;
-    // full nonzero-spawn equipment and forbidden-hex interactions remain unsupported.
+    // full nonzero-spawn equipment/camp settlement remains unsupported.
     spawnStarting(count: number, rng: () => number = Math.random): MapCreature[] {
         const created: MapCreature[] = [];
         const used = new Set<number>();
@@ -317,8 +317,6 @@ export class CreatureWorld {
             if (used.has(tile.index) || !tile.type.passable ||
                 hexDistance(point(tile), { x: 57, y: 194 }) <= 10) continue;
             used.add(tile.index);
-            // StartGame does not impose the later tension cap; the map model
-            // conservatively still refuses unsafe forbidden/shop tiles.
             for (let i = 0, n = sourceGroupCount(source, rng); i < n; i++) {
                 const c = this.spawn(source.creatureId, tile, rng, source.id);
                 if (c) created.push(c);
@@ -355,7 +353,10 @@ export class CreatureWorld {
 
     spawn(templateId: number, tile: HexTile, rng: () => number = Math.random, sourceId = 0): MapCreature | null {
         const def = this.data.templates.get(templateId);
-        if (!def || !this.canEnter(tile) || templateId === 23) return null; // player template is not AI
+        // Creature.Spawn/PlayState.AddCreature only place the creature; AI pathing
+        // enforces forbidden/shop tiles via CanEnterHex, while tension/start spawns
+        // do not reject barter or forbidden coordinates.
+        if (!def || !tile || !tile.type.passable || templateId === 23) return null; // player template is not AI
         // AICreature.Initialize rolls base conditions independently after the
         // Creature.Initialize detection/leader rolls; duplicates still consume
         // their own rolls even if map-level membership is one boolean.
@@ -491,7 +492,12 @@ export class CreatureWorld {
             if (t.exploredState !== 0) continue;
             for (const neighbor of getHexRing(this.grid, point(t), 1)) {
                 if (!neighbor) continue;
-                if (neighbor.exploredState > 0 && this.canEnter(neighbor)) candidates.push(neighbor);
+                // DM.CreateTension candidates check bPassable + !IsHexForbidden;
+                // shop/barter tiles are not excluded at this step.
+                if (neighbor.exploredState > 0 && neighbor.type.passable &&
+                    (this.forbidden.get(key(neighbor.col, neighbor.row)) ?? 0) <= 0) {
+                    candidates.push(neighbor);
+                }
                 for (const c of this.at(neighbor)) nearbyFactionCounts.set(c.faction, (nearbyFactionCounts.get(c.faction) ?? 0) + 1);
             }
         }
@@ -908,11 +914,47 @@ export class CreatureWorld {
         return { steps, block: null };
     }
 
-    applyPlan(plan: AIPlan): void {
+    // PlayState.AlignCreatureToHex for AICreature: old tile condIds removed,
+    // destination tile condIds added, JustMoved(98) set unless hidden, scent
+    // deposited with the pre-alignment stats/movesLeft. AI camp condition 394
+    // requires AICreature's own camp slot/GetCamp RNG and remains deferred.
+    alignCreatureToTile(c: MapCreature, oldTile: HexTile | null, newTile: HexTile, nowMs: number): void {
+        const stats = computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
+        const divisor = Math.max(1, this.template(c).movesPerTurn + stats.fMovesPerTurnModifier);
+        const scent = stats.m_fScent;
+        const movesLeft = c.movesLeft;
+        for (const id of oldTile?.type.condIds ?? []) {
+            if (id <= 0) continue;
+            const at = c.conditions.indexOf(id);
+            if (at >= 0) {
+                c.conditions.splice(at, 1);
+                if (!c.conditions.includes(id)) delete c.conditionStartMs[id];
+            }
+        }
+        for (const id of newTile.type.condIds) {
+            if (id <= 0) continue;
+            if (!c.conditions.includes(id)) {
+                c.conditions.push(id);
+                const def = this.game.conditions.get(id);
+                if (def && def.duration > 0) c.conditionStartMs[id] = nowMs;
+            } else {
+                const def = this.game.conditions.get(id);
+                if (def && def.duration > 0 && def.resetTimer) c.conditionStartMs[id] = nowMs;
+            }
+        }
+        if (!c.conditions.includes(120) && !c.conditions.includes(121)) {
+            if (!c.conditions.includes(98)) c.conditions.push(98);
+            c.conditionStartMs[98] = nowMs;
+        }
+        this.leaveScent(newTile, `ai:${c.id}`, scent, movesLeft, divisor);
+    }
+
+    applyPlan(plan: AIPlan, nowMs = 0): void {
         if (plan.block) return;
         for (const step of plan.steps) {
             const c = this.creatures.find((e) => e.id === step.id);
             if (!c) continue;
+            const oldTile = this.grid.getTile(c.col, c.row);
             if (step.blur === 'add' && !c.conditions.includes(109)) c.conditions.push(109);
             else if (step.blur === 'remove') c.conditions = c.conditions.filter((id) => id !== 109);
             if (step.home) c.home = { ...step.home };
@@ -926,7 +968,7 @@ export class CreatureWorld {
             c.activity = step.activity;
             if (step.noAlign) continue;
             // AICreature.Move subtracts terrain cost before AlignCreatureToHex.
-            this.leaveScentFor(c, step.to);
+            this.alignCreatureToTile(c, oldTile, step.to, nowMs);
             if (c.lastFailTimer < 0) c.lastFail = null;
         }
     }

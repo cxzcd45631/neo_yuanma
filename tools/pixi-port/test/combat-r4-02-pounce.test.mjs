@@ -206,6 +206,10 @@ test('R4-02 refuses unseen target and out-of-range pounce, rolls back second-act
         const { page, context, pageErrors } = await newPage(env);
         try {
             const info = await enterDefaultBattle(env, page, 6);
+            // Stage 65 applies JustMoved(98) on the move into battle; clear it and
+            // recompute cached sight so the seed 6 unseen-target fixture holds.
+            await page.evaluate(() => window.__neoPort.debugWorldRemoveCondition(98));
+            await page.evaluate(() => window.__neoPort.debugResetUsSpotted('player'));
             assert.equal(await page.evaluate((id) => window.__neoPort.debugBattleSetRange(id, 1), info.creature.id), true);
             const before = worldCheckpoint((await state(page)).world);
             const atk = await page.evaluate(([id, r]) =>

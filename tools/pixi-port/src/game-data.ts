@@ -574,7 +574,7 @@ export function buildGameData(dh: DataHandler): GameData {
             vizIncrease: Number(row.nVizIncrease ?? 0),
             passable: row.bPassable === '1',
             lightLevels: (row.vLightLevels ?? '').split(',').map(Number),
-            condIds: (row.vCondIDs ?? '').split(',').map(Number).filter(Number.isFinite),
+            condIds: (row.vCondIDs ?? '').split(',').map(Number).filter((n) => Number.isFinite(n) && n > 0),
             defaultCampId: Number(row.nDefaultCampID ?? 0),
             scavengeInitialId: Number(row.nScavengeInitialID ?? 0),
             scavengeItemsIdPerHour: Number(row.nScavengeItemsIDPerHour ?? 0),

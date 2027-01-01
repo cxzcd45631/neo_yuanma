@@ -98,5 +98,6 @@
   "combat-s61-death-causes.test.mjs": 9000,
   "world-s62-story-encounters.test.mjs": 9000,
   "world-s63-scavenge-branches.test.mjs": 15000,
-  "world-s64-trigger-priority.test.mjs": 12000
+  "world-s64-trigger-priority.test.mjs": 12000,
+  "world-s65-map-rules.test.mjs": 12000
 }
