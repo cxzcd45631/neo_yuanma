@@ -1,7 +1,7 @@
 import type { AttackModeDef } from './creature-data';
 import { mapCreatureEquipmentReadOnly, type CreatureEquipmentMapping } from './creature-equipment';
 import type { GameData, ItemDef } from './game-data';
-import { InventorySystem, type InventoryHost, type ItemInstance, type PlainInventoryState } from './inventory';
+import { InventorySystem, itemDescriptionMatchesState, type InventoryHost, type ItemInstance, type PlainInventoryState } from './inventory';
 import { chargeSupplyForInstance, generateTreasureLoot, isChargedProfiles, resolveSavedItemDef } from './loot';
 import type { LootRollTrace } from './rng';
 import { WOUND_SLOT_IDS } from './wounds';
@@ -483,7 +483,13 @@ export function validateAIInventoryPlain(state: PlainInventoryState, data?: Game
     for (const item of state.items) {
         if (items.has(item.uid)) errors.push(`duplicate uid ${item.uid}`);
         items.set(item.uid, item);
-        if (data && !resolveSavedItemDef(data, item.defId)) errors.push(`uid ${item.uid} missing def ${item.defId}`);
+        const def = data ? resolveSavedItemDef(data, item.defId) : undefined;
+        if (data && !def) errors.push(`uid ${item.uid} missing def ${item.defId}`);
+        if (typeof item.identified !== 'boolean') errors.push(`uid ${item.uid} invalid identified`);
+        if (typeof item.desc !== 'string') errors.push(`uid ${item.uid} invalid desc`);
+        else if (def && typeof item.identified === 'boolean' &&
+            !itemDescriptionMatchesState(def, item.identified, item.desc))
+            errors.push(`uid ${item.uid} description mismatch`);
         if (![0, 90, 180, 270].includes(item.rotations)) errors.push(`uid ${item.uid} invalid rotation ${String(item.rotations)}`);
     }
     if (state.unplaced.length > 0) errors.push(`unplaced items: ${state.unplaced.join(',')}`);

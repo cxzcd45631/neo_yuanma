@@ -53,7 +53,7 @@ import {
 } from './scavenge';
 import { generateTreasureLoot, resolveSavedItemDef } from './loot';
 import type { LootRollTrace } from './rng';
-import { CAPACITY_PIXEL, INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance, type PlainInventoryState } from './inventory';
+import { CAPACITY_PIXEL, INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, itemDescriptionMatchesState, type ItemInstance, type PlainInventoryState } from './inventory';
 import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
 import { CreatureWorld, canDetect, conditionCountMap, makeArrayRng, makeRngView, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
@@ -6209,8 +6209,16 @@ export class WorldSession {
                 return `存档库存 UID ${uid} 状态非法`;
             if (Number(state.uid) !== uid)
                 return `存档库存 UID ${uid} 与物品字段 uid ${String(state.uid)} 不一致`;
-            if (typeof state.defId !== 'string' || !resolveSavedItemDef(this.host.data, state.defId))
+            if (typeof state.defId !== 'string')
                 return `存档库存 UID ${uid} 物品定义缺失: ${String(state.defId)}`;
+            const def = resolveSavedItemDef(this.host.data, state.defId);
+            if (!def) return `存档库存 UID ${uid} 物品定义缺失: ${String(state.defId)}`;
+            if (typeof state.identified !== 'boolean')
+                return `存档库存 UID ${uid} 的识别状态非法`;
+            if (typeof state.desc !== 'string')
+                return `存档库存 UID ${uid} 的物品描述非法`;
+            if (!itemDescriptionMatchesState(def, state.identified, state.desc))
+                return `存档库存 UID ${uid} 的物品描述与识别状态不一致`;
             items.set(uid, state);
         }
         const intArray = (value: unknown): value is number[] =>

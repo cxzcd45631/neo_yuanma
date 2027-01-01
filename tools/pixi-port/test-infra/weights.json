@@ -111,5 +111,6 @@
   "stage74-inventory-stacking-containers.test.mjs": 16000,
   "combat-s75-weapon-modes-ammo.test.mjs": 14000,
   "stage76-crafting-recipes-tools.test.mjs": 18000,
-  "stage77-shop-pricing-restock.test.mjs": 20000
+  "stage77-shop-pricing-restock.test.mjs": 20000,
+  "stage78-item-identification-description.test.mjs": 28000
 }

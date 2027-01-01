@@ -413,7 +413,7 @@ export class InventoryPanel {
             contextMenu: this.contextMenu,
             imageVersion: this.imageVersion,
             v: this.engine.vitals,
-            items: invSnap.items.map((i) => [i.uid, i.location, i.contents, i.equipped, i.rotations, i.stackCount, i.stackLeaderUid]),
+            items: invSnap.items.map((i) => [i.uid, i.location, i.contents, i.equipped, i.rotations, i.stackCount, i.stackLeaderUid, i.identified, i.desc]),
             slots: invSnap.slots,
             groundKeys: Object.keys(invSnap.ground),
             cond,
@@ -475,7 +475,7 @@ export class InventoryPanel {
             uid: item.uid,
             defId: inst?.defId ?? '',
             name: inst?.def.name ?? '',
-            desc: inst?.def.desc ?? '',
+            desc: inst?.desc ?? '',
             image: item.image,
             x,
             y,
@@ -1243,7 +1243,9 @@ export class InventoryPanel {
     private itemTooltipText(item: RenderedItem): string {
         const inst = this.inv.items.get(item.uid);
         if (!inst) return item.desc;
-        let text = inst.def.desc;
+        // GUIInventory mouseover: Description() runs before GetTotalValue(), so
+        // condition-based lazy identification also updates the displayed value.
+        let text = this.engine.itemDescription(inst.uid);
         const def = inst.def;
         const totalValue = this.engine.itemTotalValue(inst.uid);
         if (totalValue > 0) text += '\n价值: $' + totalValue.toFixed(2);

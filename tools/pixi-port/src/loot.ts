@@ -97,21 +97,7 @@ function treasureGroup(data: GameData, id: number | string) {
 }
 
 function setIdentifiedDeep(inv: InventorySystem, uid: number, value: boolean): void {
-    const inst = inv.items.get(uid);
-    if (!inst) return;
-    if (inst.identified === value) {
-        // ItemInstance setter early-returns when m_bIdentified == value.
-        for (const childUid of inst.contents) setIdentifiedDeep(inv, childUid, value);
-        return;
-    }
-    if (value) {
-        if (inst.def.descAlt !== '') inst.desc = inst.def.descAlt;
-        inst.identified = true;
-    } else {
-        inst.desc = inst.def.desc;
-        inst.identified = false;
-    }
-    for (const childUid of inst.contents) setIdentifiedDeep(inv, childUid, value);
+    inv.setItemIdentifiedDeep(uid, value);
 }
 
 // DataHandler.GetItemDef: handles 7.0 random headlines and 9.0 random recipe

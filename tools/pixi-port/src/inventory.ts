@@ -84,6 +84,15 @@ export type ItemInstance = {
     lastDegradeMs?: number | null;
 };
 
+// ItemInstance.strDesc/m_bIdentified consistency: saved desc is derived from
+// the persisted Identified flag (SaveGameItem.as stores Identified only), while
+// descAlt-empty items (newspapers, recipe hints) may append dynamic suffix text.
+export function itemDescriptionMatchesState(def: ItemDef, identified: boolean, desc: string): boolean {
+    if (typeof identified !== 'boolean' || typeof desc !== 'string') return false;
+    if (def.descAlt !== '') return desc === (identified ? def.descAlt : def.desc);
+    return desc.startsWith(def.desc);
+}
+
 export type PlainItemState = {
     uid: number;
     defId: string;
@@ -745,6 +754,55 @@ export class InventorySystem {
 
     stackCount(uid: number): number {
         return this.stackGroupUids(uid).length;
+    }
+
+    private applyItemIdentified(item: ItemInstance, value: boolean): void {
+        if (item.identified === value) return;
+        if (value) {
+            if (item.def.descAlt !== '') item.desc = item.def.descAlt;
+            item.identified = true;
+        } else {
+            item.desc = item.def.desc;
+            item.identified = false;
+        }
+    }
+
+    // ItemInstance.Identified setter: early-returns when unchanged; otherwise
+    // updates strDesc from strDescAlt/strDesc and propagates to m_vStack.
+    setItemIdentified(uid: number, value: boolean): boolean {
+        const item = this.items.get(uid);
+        if (!item) return false;
+        if (item.identified === value) return true;
+        this.applyItemIdentified(item, value);
+        for (const memberUid of this.stackGroupUids(uid)) {
+            if (memberUid === uid) continue;
+            const member = this.items.get(memberUid);
+            if (member) this.applyItemIdentified(member, value);
+        }
+        return true;
+    }
+
+    // ItemInstance.IdentifyContents(): set Identified=true on the instance and
+    // recursively on every direct content unit (used by TreasureGroup bIdentify).
+    setItemIdentifiedDeep(uid: number, value: boolean): boolean {
+        const item = this.items.get(uid);
+        if (!item) return false;
+        this.setItemIdentified(uid, value);
+        for (const childUid of [...item.contents]) this.setItemIdentifiedDeep(childUid, value);
+        return true;
+    }
+
+    // ItemInstance.Description(): lazily identify when the player has the item's
+    // m_nCondID condition (skills are represented by possess conditions).
+    itemDescription(uid: number, hasCondition: (id: number) => boolean): string {
+        const item = this.items.get(uid);
+        if (!item) return '';
+        if (item.identified) return item.desc;
+        if (item.def.descAlt !== '' && item.def.condId > 0 && hasCondition(item.def.condId)) {
+            this.setItemIdentified(uid, true);
+            return item.desc;
+        }
+        return item.desc;
     }
 
     // GUIInventory.CanStackOnItem: target XML group, target stackLimit > 1,

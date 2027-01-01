@@ -977,6 +977,17 @@ export class EncounterEngine {
         return this.world?.currentHex.barterTile ?? 0;
     }
 
+    // ItemInstance.Description(): the shared UI description path; lazily
+    // identifies when the player has the item's condition (skills included).
+    itemDescription(uid: number): string {
+        return this.inv.itemDescription(uid, (id) => (this.conditions.get(id) ?? 0) > 0);
+    }
+
+    // ItemInstance.Identified setter with stack propagation.
+    setItemIdentified(uid: number, identified: boolean): boolean {
+        return this.inv.setItemIdentified(uid, identified);
+    }
+
     // ItemInstance.GetTotalValue (src/ItemInstance.as:613-643):
     // fMonetaryValue * durability, alt value when Identified && strDescAlt != "",
     // plus direct contents recursively and (when full=true) m_vStack members.
@@ -1495,11 +1506,7 @@ export class EncounterEngine {
     }
 
     debugSetItemIdentifiedForTest(uid: number, identified: boolean): boolean {
-        const it = this.inv.items.get(uid);
-        if (!it) return false;
-        it.identified = identified;
-        it.desc = identified && it.def.descAlt !== '' ? it.def.descAlt : it.def.desc;
-        return true;
+        return this.inv.setItemIdentified(uid, identified);
     }
 
     debugCraftConfirm(options: { fault?: 'apply-throw' | 'validate-fail' } = {}) {
