@@ -27,7 +27,7 @@ export const SAVE_GAME_KEY = 'nsSGv1';
 
 // World-map story encounters with verified XML rows and supported response
 // targets. Trigger 12 -> encounter 67 ("第一片废墟") is the first supported one.
-export const SUPPORTED_WORLD_ENCOUNTER_IDS = new Set<number>([67, 23, 134, 1399, 2215]);
+export const SUPPORTED_WORLD_ENCOUNTER_IDS = new Set<number>([67, 23, 134, 1399, 2215, 70, 2250, 65, 2262, 2263, 840, 841, 869, 2251, 2252]);
 
 export type PoolEntry = {
     key: string;

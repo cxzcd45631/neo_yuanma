@@ -102,6 +102,7 @@
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
     "test/world-encounter-queue.test.mjs",
+    "test/world-s62-story-encounters.test.mjs",
     "test/world-story-encounter.test.mjs"
   ],
   "ui": [

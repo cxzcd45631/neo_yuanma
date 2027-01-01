@@ -293,3 +293,12 @@
 - `test-infra/run-shards.mjs` 默认期望 353→359；`categories.json` combat 增加 `combat-s61-death-causes.test.mjs`；`weights.json` 权重 9000。
 - 阶段 61 定向证据：`npm run build` 成功；`node --test test/combat-s61-death-causes.test.mjs` 6/6；相关死亡/睡眠/医疗回归 26/26；`PIXI_TEST_LEGACY=1` 定向 6/6；`npm run test:fast`、`npm run test:infra` 通过。
 - 边界：玩家死亡在正式 EndTurn（含睡眠/休息自动回合）与战斗死亡事务中自动提交 EndGame/GameOver；`debugWorldAddCondition` 等直接夹具仍保留显式死亡事务入口以兼容既有窄范围测试；AI 饥饿/口渴/感染指针阈值尚未接入 AI EndTurn，AI 尸体掉落沿用既有 `nCorpseID` 事务。
+
+
+## 阶段 62（普通世界事件目录）
+
+- 当前完整套件：**98 文件 / 363 项**（新增 `world-s62-story-encounters` 4）。
+- `test-infra/run-shards.mjs` 默认期望 359→363；`categories.json` world 增加 `world-s62-story-encounters.test.mjs`；`weights.json` 权重 9000。
+- 阶段 62 定向证据：`npm run build` 成功；`node --test test/world-s62-story-encounters.test.mjs` 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；既有世界/存档回归 `world-story-encounter`、`world-encounter-queue`、`save-persistence-audit`、`long-flow-r7` 共 10/10；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
+- 目录：`WORLD-ENCOUNTER-CATALOG.md` 扫描 encounters 2264 条（type 0=2228、1=29、2=1、3=6）、triggers 133 条（loc112/date10/hex19/unique107/repeat25）、127 个被引用遭遇全部 type 0、forbiddenhexes 16、barterhexes 3，并记录全部触发遭遇的 XML 行号、触发器、前置条件、响应目标/概率、奖励/移除 treasure 与支持状态。
+- 边界：阶段 62 新增 10 个普通剧情遭遇（65/70/840/841/869/2250/2251/2252/2262/2263），仍有一批未支持遭遇留给后续阶段；`setPendingWorldEncounterCurrent` 修复响应链替换当前队列表项，保证 70→2250、2251→2252 正确出队并保留同格后续触发器。

@@ -9216,11 +9216,18 @@ export class WorldSession {
     }
 
     // A supported response target that is another supported story encounter.
+    // ConfirmResponse appends the response target to the DM event queue; in the
+    // pending list model this replaces the current top entry so a chained
+    // response (e.g. 70 -> 2250 -> null) pops 2250, not 70 again.
     setPendingWorldEncounterCurrent(id: number): void {
         if (!this.pendingWorldEncounter) return;
-        this.pendingWorldEncounter.currentId = id;
+        const pending = this.pendingWorldEncounter;
+        const idx = pending.encounterIds.lastIndexOf(pending.currentId);
+        if (idx >= 0) pending.encounterIds[idx] = id;
+        else pending.encounterIds.push(id);
+        pending.currentId = id;
         const enc = this.host.data.encounters.get(id);
-        this.pendingWorldEncounter.name = enc?.name ?? this.pendingWorldEncounter.name;
+        pending.name = enc?.name ?? pending.name;
     }
 
     // Opening a supported encounter failed: keep the world safely blocked with

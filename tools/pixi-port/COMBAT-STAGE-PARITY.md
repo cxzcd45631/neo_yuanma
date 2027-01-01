@@ -1956,3 +1956,12 @@
 - **原版依据**：`src/Creature.as:1001-1150,1287-1455,2279-2291`（EndTurn/UpdateStatus 阈值 AddCondition 与 Alive setter）、`src/PlayerCondition.as:214-239`（bFatal 置 Alive=false）、`src/Creature.as:761-790`（KillCreature 移除与消息）、`src/Player.as:147-151`（KillCreature 后 UpdatePlayer）、`src/PlayState.as:1302-1378`（EndGame/LogPlayerStats/CheckPlayerDeath）、`src/GameOverState.as:35-190`（GameOver 文本/复制/返回菜单）。
 - **测试与结果**：新增 `test/combat-s61-death-causes.test.mjs` 6 项：真实 `wait` 回合使食物债越过 168 触发致命条件 2 并自动 GameOver（UI/地图/队列/日志/存档删除/复制/重开一致）；真实 `wait` 使水债越过 72 触发 32；真实 `wait` 的伤口感染免疫损失触发 184；真实 `wait` 的未包扎流血触发 176；真实 `wait` 使条件 193 到期链入 196；真实战斗面板 `90.70` 确认让 AI `90.33` 命中头部越过 0.9 触发 194 并自动清理战斗/AI。`npm run build` 成功；定向 6/6；死亡/睡眠/医疗相关回归 26/26；`PIXI_TEST_LEGACY=1` 定向 6/6；`npm run test:fast`、`npm run test:infra` 通过。
 - **边界**：`debugWorldAddCondition` 直接夹具仍保持显式死亡事务（兼容既有窄范围阻断测试）；AI 的饥饿/口渴/感染指针阈值尚未接入 AI EndTurn；玩家无尸体实体，AI 尸体继续走 `nCorpseID` treasure 与地面/营地掉落事务。
+
+
+### 阶段 62 · 普通世界事件目录
+
+- **实现**：`SUPPORTED_WORLD_ENCOUNTER_IDS` 扩展为 `[67,23,134,1399,2215,70,2250,65,2262,2263,840,841,869,2251,2252]`，新增 10 个普通剧情遭遇：70（XML L2036）→2250（L66927）、65（L1876）→2262（L67304）/2263（L67330）、840（L25169）→841（L25195）/869（L25989）、2251（L66955）→2252（L66989）；修复 `WorldSession.setPendingWorldEncounterCurrent` 以响应目标替换 `pendingWorldEncounter.encounterIds` 当前顶部条目，保证链式响应正确出队并保留同格后续触发器。
+- **目录**：新增 `WORLD-ENCOUNTER-CATALOG.md`，扫描 encounters 2264 条（type 0=2228、type 1=29、type 2=1、type 3=6）、encountertriggers 133 条（loc112/date10/hex19/unique107/repeat25）、127 个被引用遭遇全部 type 0、forbiddenhexes 16 条、barterhexes 3 条；按 XML 行号、触发器、前置条件、响应目标/物品/概率、奖励/移除 treasure 分类列出并标注支持状态。
+- **原版依据**：`data/encounters.xml`（65/70/840/841/869/2250/2251/2252/2262/2263 行号见目录）、`data/encountertriggers.xml`（trigger 11 L180、13 L210、112 L1695、118 L1785 等）、`data/treasuretable.xml`（764 含 90.12/90.119）、`data/conditions.xml`（342 使用犬人诱饵）、`src/DM.as` EncounterCheck/NextEncounter 与 `src/Encounter.as`。
+- **测试与结果**：新增 `test/world-s62-story-encounters.test.mjs` 4 项：真实触发器 13 进入 70→2250、真实触发器 11 进入 65 并分支 90.12→2262/90.119→2263、真实触发器 118 进入 2251→2252（同格 13 时处理 70→2250）、真实触发器 112（夜晚条件 342）进入 840 并分支 0.25→841/0.75→869，均验证 XML 行号、真实 `wait`/遭遇面板点击及响应后存读档持久化。`npm run build` 成功；定向 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；既有世界/存档回归 10/10；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
+- **边界**：当前支持 15 个世界剧情遭遇；目录中其余触发遭遇（如 27→84、135→138/136/137、26 底特律大门、249→237 等）仍为未支持状态，留给后续阶段按前置条件/响应目标/奖励补全。
