@@ -302,3 +302,14 @@
 - 阶段 62 定向证据：`npm run build` 成功；`node --test test/world-s62-story-encounters.test.mjs` 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；既有世界/存档回归 `world-story-encounter`、`world-encounter-queue`、`save-persistence-audit`、`long-flow-r7` 共 10/10；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
 - 目录：`WORLD-ENCOUNTER-CATALOG.md` 扫描 encounters 2264 条（type 0=2228、1=29、2=1、3=6）、triggers 133 条（loc112/date10/hex19/unique107/repeat25）、127 个被引用遭遇全部 type 0、forbiddenhexes 16、barterhexes 3，并记录全部触发遭遇的 XML 行号、触发器、前置条件、响应目标/概率、奖励/移除 treasure 与支持状态。
 - 边界：阶段 62 新增 10 个普通剧情遭遇（65/70/840/841/869/2250/2251/2252/2262/2263），仍有一批未支持遭遇留给后续阶段；`setPendingWorldEncounterCurrent` 修复响应链替换当前队列表项，保证 70→2250、2251→2252 正确出队并保留同格后续触发器。
+
+
+## 阶段 63（搜寻系统完整分支）
+
+- 当前完整套件：**99 文件 / 367 项**（新增 `world-s63-scavenge-branches` 4）。
+- `test-infra/run-shards.mjs` 默认期望 363→367；`categories.json` world 增加 `world-s63-scavenge-branches.test.mjs`；`weights.json` 权重 15000。
+- 阶段 63 定向证据：`npm run build` 成功；`node --test test/world-s63-scavenge-branches.test.mjs` 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；相关既有回归 `stage6`、`stage7`、`save-restore-exploration`、`save-persistence-audit`、`combat-r7-rewards-camps`、`world-encounter-queue`、`long-flow-r7` 共 29/29；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
+- 实现：`currentGameHour` 改为基于 0-based 月份与完整小数小时的连续小时数，跨日/跨时间段的 `UpdateScavengeItems` 小时刷新按 AS3 `Date.getTime()` 语义计算；`ScavengeSession.buildPool` 按 `Creature.GetCamp().GetItems()` 把当前营地内容物递归加入响应池（包含懒创建默认营地）；搜寻警觉按 `HandleScavengeResponse` 扫描当前格+半径 1–4 的 `m_fMoraleHidden >= 0` AI 并重定向 `m_tilHome` 到玩家格，否则调用 `CreateTension`（每个生成生物扣减奖励时钟 30s）；`scavTutorialSeen`（bScavTut）写入世界存档快照/校验并随读档恢复。
+- 测试：`test/world-s63-scavenge-branches.test.mjs` 4 项：真实地图步行到平原地块，初始 5 个站点逐次真实 UI 搜寻耗尽（AP/站点/搜寻标记）、跨日按时间片刷新重新生成 5 个站点并重复搜寻、存读档恢复教程标记/站点/地面物品且新页面不再显示教程；真实营地把撬棍放入当前营地后进入搜寻 51，验证营地物品进入响应池与预览加成，并验证昼夜光照对掉落/事故/生物预览条比例；真实搜寻 61 在地面满容量时保底奖励 26.4 保留为未放置并提示/记录；AI 警觉分支验证附近 AI 回巢目标重定向（不扣生成惩罚）、负 `m_fMoraleHidden` 条件 150 被跳过并触发 `CreateTension` 生成真实生物、每个生成生物扣 30s。
+- 夹具调整：`long-flow-r7` 的 debug 传送路径原先绕过 `UpdateCampItems`，搜寻池按 `GetCamp()` 懒创建默认营地 12.1 后再接收 2215 营地奖励 12.11；测试改为严格断言 `tileCampUids` 含默认营地 12.1 与奖励营地 12.11（长度 2），并继续按 12.11 校验奖励/存读档/移居。`stage6` 原“CreateTension 未模拟”提示断言更新为验证真实生成生物及无未模拟提示。
+- 边界：搜寻仍不是完整事务（沿用原版无事务流程）；`CreateTension` 生成生物的装备/营地/战斗初始化仍记录为未实现并保留地图生物状态；天气对搜寻没有独立分支（搜寻只读取地块 `lightLevels`/时间片、DMC 系数和玩家 MinLightLevel）。

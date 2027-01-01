@@ -1965,3 +1965,11 @@
 - **原版依据**：`data/encounters.xml`（65/70/840/841/869/2250/2251/2252/2262/2263 行号见目录）、`data/encountertriggers.xml`（trigger 11 L180、13 L210、112 L1695、118 L1785 等）、`data/treasuretable.xml`（764 含 90.12/90.119）、`data/conditions.xml`（342 使用犬人诱饵）、`src/DM.as` EncounterCheck/NextEncounter 与 `src/Encounter.as`。
 - **测试与结果**：新增 `test/world-s62-story-encounters.test.mjs` 4 项：真实触发器 13 进入 70→2250、真实触发器 11 进入 65 并分支 90.12→2262/90.119→2263、真实触发器 118 进入 2251→2252（同格 13 时处理 70→2250）、真实触发器 112（夜晚条件 342）进入 840 并分支 0.25→841/0.75→869，均验证 XML 行号、真实 `wait`/遭遇面板点击及响应后存读档持久化。`npm run build` 成功；定向 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；既有世界/存档回归 10/10；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
 - **边界**：当前支持 15 个世界剧情遭遇；目录中其余触发遭遇（如 27→84、135→138/136/137、26 底特律大门、249→237 等）仍为未支持状态，留给后续阶段按前置条件/响应目标/奖励补全。
+
+
+### 阶段 63 · 搜寻系统完整分支
+
+- **实现**：`WorldSession.currentGameHour` 修正为 `Date.UTC(year, month-1, day) + hour*3600000` 连续小时（支持小数小时，匹配 AS3 `Date.getTime()` 的 `UpdateScavengeItems` 刷新计算）；`ScavengeSession.buildPool` 按 `Creature.GetCamp().GetItems()` 递归加入当前营地内容物并允许 `GetCamp()` 懒创建默认营地；`Encounter.HandleScavengeResponse` 生物警觉改为真实行为：扫描当前格+半径 1–4 的 `AICreature`，对 `m_fMoraleHidden >= 0` 者设置 `m_tilHome = 玩家当前格`，否则调用 `CreateTension`（每个生成生物扣减 `m_fLastReward` 30s，写入 `lastRewardMs` 并同步 `ScavengeSession.rewardClockMs`）；`scavTutorialSeen`（`bScavTut`）写入 `CombatWorldSnapshot`、序列化与校验并在读档恢复。
+- **原版依据**：`src/PlayState.as:1954-1974`（PlayerScavenge/42/69/bScavTut）、`src/Encounter.as:448-635`（HandleScavengeResponse 生物警觉与奖励时钟）、`src/DM.as:235-305`（CreateTension 生成与 30s 扣减）、`src/org/flixel/FlxHexTile.as:449-512`（UpdateScavengeItems 时间刷新）、`src/MapUtils.as:245-350`（GetVisibleHexes 触发刷新）、`src/GUIInventory.as:3370-3500`（UpdateEncounterItems 池包含 `GetCamp().GetItems()`）、`src/PlayState.as:3470-3500` 与 `src/SaveGameData.as`（bScavTut 存读档）。
+- **测试与结果**：新增 `test/world-s63-scavenge-branches.test.mjs` 4 项：真实 UI 重复搜寻耗尽 5 站点、跨日刷新后重新生成并重复搜寻、存读档恢复教程标记/站点/地面物品且新页面不再显示教程；营地物品进入搜寻 51 响应池与预览加成、昼夜光照对预览条比例；地面满容量时保底奖励 26.4 保留为未放置并提示；AI 警觉重定向 `home` 到玩家格与负 `m_fMoraleHidden` 触发 `CreateTension` 生成真实生物并扣减奖励时钟。`npm run build` 成功；定向 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；相关既有回归 29/29；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
+- **边界**：搜寻沿用原版无事务流程；CreateTension 生成生物的装备/营地/战斗初始化仍记录为未实现；搜寻不使用独立天气分支（仅地块 `lightLevels`/时间片、DMC 系数与玩家 MinLightLevel）；`long-flow-r7` 因 `GetCamp()` 懒创建默认营地 12.1 更新为严格断言默认营地+奖励营地 12.11 两个条目。

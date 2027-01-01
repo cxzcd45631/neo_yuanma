@@ -461,8 +461,9 @@ test('Accident conditions (67+68) cause real cut/bruise wounds; creature alert i
     w = (await state(page)).world;
     assert.equal(w.scavengeUI.open, false);
 
-    // 2. Creature alert branch: desc warns, CreateTension limitation explicitly reported, no fake creatures.
+    // 2. Creature alert branch: desc warns and CreateTension spawns a real nearby creature.
     await page.evaluate(() => window.__neoPort.debugScavengeEnterRow(51));
+    const creaturesBeforeAlert = (await state(page)).world.creatures.length;
     await page.evaluate(() => {
         const q = [0.99, 0.99, 0.0]; // no accident, no loot, creature chance roll hits
         Math.random = () => (q.length ? q.shift() : 0.5);
@@ -470,8 +471,10 @@ test('Accident conditions (67+68) cause real cut/bruise wounds; creature alert i
     });
     w = (await state(page)).world;
     assert.ok(w.scavengeUI.desc.includes('你的行动可能警醒了附近的生物！'), w.scavengeUI.desc);
+    assert.ok(w.creatures.length > creaturesBeforeAlert, 'CreateTension spawned real map creature(s)');
+    assert.ok(w.creatures.some((c) => c.home.x === c.col && c.home.y === c.row), 'new creature home is its spawn tile');
     assert.ok(w.unsupported.some((u) => u.includes('CreateTension')));
-    assert.ok(w.messages.some((m) => m.text.includes('生物警觉/CreateTension 未模拟')));
+    assert.equal(w.messages.some((m) => m.text.includes('生物警觉/CreateTension 未模拟')), false);
     await page.evaluate(() => window.__neoPort.debugScavengeClose());
 
     // 3. Locked garage intermediate event 1327: type 0 (no bars), crowbar ingredient opens 63, 90.10 returns to 42 without AP/site cost.

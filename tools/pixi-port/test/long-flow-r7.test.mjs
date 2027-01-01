@@ -298,10 +298,16 @@ test('R7-06 long flow 1: move -> world story response -> real scavenge + camp re
         const confirm2215 = await page.evaluate(() => window.__neoPort.debugWorldEncounterConfirm([]));
         assert.equal(confirm2215.ok, true, confirm2215.reason);
         w = await worldState(page);
-        const campUid = w.camp.tileCampUids[0];
+        // Scavenge's Creature.GetCamp().GetItems() lazily creates the tile default camp
+        // (12.1) during teleport fixture; encounter 2215 adds its own camp reward (12.11).
+        assert.equal(w.camp.tileCampUids.length, 2, 'lazy default camp plus encounter 2215 camp reward');
+        const campUid = w.camp.tileCampUids.find((uid) =>
+            w.inventory.items.find((i) => i.uid === uid)?.defId === '12.11');
+        const defaultCampUid = w.camp.tileCampUids.find((uid) => uid !== campUid);
         const groundReward = w.inventory.ground[scavKey].items.find((i) => i.defId === '26.16');
-        assert.ok(campUid && groundReward);
+        assert.ok(campUid && defaultCampUid && groundReward);
         assert.ok(w.inventory.items.some((i) => i.uid === campUid && i.defId === '12.11'));
+        assert.ok(w.inventory.items.some((i) => i.uid === defaultCampUid && i.defId === '12.1'));
         assert.equal(w.texts.money, '$5.00');
 
         // Faulted save vs direct success, then refresh/load and continue with a real map move.
@@ -318,7 +324,9 @@ test('R7-06 long flow 1: move -> world story response -> real scavenge + camp re
             scavengeRewardMs: w.scavengeUI.lastRewardMs,
         };
         assert.equal(savedEvidence.triggers.consumedTriggers.includes(12), true);
-        assert.equal(savedEvidence.camp.tileCampUids.length, 1);
+        assert.equal(savedEvidence.camp.tileCampUids.length, 2);
+        assert.ok(savedEvidence.camp.tileCampUids.includes(campUid));
+        assert.ok(savedEvidence.camp.tileCampUids.includes(defaultCampUid));
         assert.ok(savedEvidence.itemUids.some(([uid]) => uid === campUid));
         assert.ok(savedEvidence.itemUids.some(([uid]) => uid === groundReward.uid));
         assert.ok(savedEvidence.time.tileScavenge[scavKey].lastUpdateHour !== null);

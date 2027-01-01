@@ -515,6 +515,28 @@ export class CreatureWorld {
         return out;
     }
 
+    // Encounter.HandleScavengeResponse lines 592-612: nearby AI creatures
+    // with non-negative hidden morale redirect their home target to the player.
+    alertScavenge(center: HexTile): MapCreature[] {
+        const hit: MapCreature[] = [];
+        const seen = new Set<number>();
+        const tiles: (HexTile | null)[] = [center];
+        for (let radius = 1; radius <= 4; radius++) tiles.push(...getHexRing(this.grid, point(center), radius));
+        for (const tile of tiles) {
+            if (!tile) continue;
+            for (const c of this.at(tile)) {
+                if (seen.has(c.id)) continue;
+                const moraleHidden = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMoraleHidden');
+                if (moraleHidden >= 0) {
+                    c.home = point(center);
+                    seen.add(c.id);
+                    hit.push(c);
+                }
+            }
+        }
+        return hit;
+    }
+
     private template(c: MapCreature): CreatureTemplateDef {
         return this.data.templates.get(c.templateId)!;
     }

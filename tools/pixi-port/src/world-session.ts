@@ -43,6 +43,7 @@ import {
 } from './world-core';
 import type { GameData, TriggerRow } from './game-data';
 import {
+    DM_REWARD_PENALTY_MS,
     hexDmcCoefficient,
     refreshScavengePool,
     type RefreshPoolState,
@@ -155,6 +156,7 @@ export type CombatWorldSnapshot = {
     visibleTiles: { x: number; y: number }[];
     exploredTiles: { index: number; exploredState: number; visited: boolean }[];
     tileScavenge: [string, TileScavengeState][];
+    scavTutorialSeen?: boolean;
     playerLeader: number;
     skills: string[]; traits: string[]; knownRecipeIds: number[]; startHex: { x: number; y: number };
     camera: { sprX: number; sprY: number; scrollX: number; scrollY: number };
@@ -1384,6 +1386,7 @@ export class WorldSession {
                 .map((t) => ({ index: t.index, exploredState: t.exploredState, visited: t.visited })),
             tileScavenge: [...this.tileScavenge.entries()].map(([key, st]) =>
                 [key, { bScavenged: st.bScavenged, lastUpdateHour: st.lastUpdateHour, siteUids: [...st.siteUids] }]),
+            scavTutorialSeen: this.scavTutorialSeen,
             playerLeader: this.playerLeader,
             skills: [...(this.host.skills ?? [])],
             traits: [...(this.host.traits ?? [])],
@@ -1500,6 +1503,7 @@ export class WorldSession {
             this.tileScavenge.set(key, { bScavenged: st.bScavenged, lastUpdateHour: st.lastUpdateHour,
                 siteUids: [...st.siteUids] });
         }
+        this.scavTutorialSeen = snap.scavTutorialSeen === true;
         this.playerLeader = Number.isFinite(snap.playerLeader) ? snap.playerLeader : this.playerLeader;
         this.host.playerLeader = this.playerLeader;
         if (this.host.skills && Array.isArray(snap.skills))
@@ -5092,6 +5096,8 @@ export class WorldSession {
             return '存档缺少库存状态 inv';
         const invIssue = this.validateInventoryRaw(snapRaw.inv as Record<string, unknown>);
         if (invIssue) return invIssue;
+        if (snapRaw.scavTutorialSeen !== undefined && typeof snapRaw.scavTutorialSeen !== 'boolean')
+            return '存档搜寻教程标记非法';
         if (!Array.isArray(snapRaw.tileScavenge)) return '旧版或不完整存档缺少搜刮状态';
         const items = (snapRaw.inv as { items?: unknown } | undefined)?.items;
         const itemUids = new Set<number>();
@@ -8864,11 +8870,21 @@ export class WorldSession {
         return { ok: false, reason };
     }
 
+    // Encounter.HandleScavengeResponse creature alert (lines 592-619):
+    // redirect eligible AIs in rings 0-4 home to the player hex, else CreateTension.
+    alertScavengeCreatures(rng: () => number = Math.random): { redirected: number[]; created: number } {
+        const redirected = this.ai.alertScavenge(this.currentHex).map((c) => c.id);
+        if (redirected.length > 0) return { redirected, created: 0 };
+        const created = this.createTensionNow(rng);
+        return { redirected: [], created };
+    }
+
     createTensionNow(rng: () => number = Math.random): number {
         if (this.blocked || this.host.alive === false) return 0;
         const created = this.ai.createTension(this.visibleTiles, rng);
         if (created.length) {
             this.lastTensionMs = this.monotonicNow();
+            this.lastRewardMs -= DM_REWARD_PENALTY_MS * created.length;
             this.mapVersion++;
             this.noteOnce('CreateTension 生成生物的装备/营地/战斗初始化未实现；仅保留地图生物状态');
             const onPlayer = created.find((c) => c.col === this.currentHex.col && c.row === this.currentHex.row);
@@ -9433,7 +9449,7 @@ export class WorldSession {
 
     currentGameHour(): number {
         const d = this.host.date;
-        return Date.UTC(d.year, d.month, d.day, d.hour) / 3600000;
+        return (Date.UTC(d.year, d.month - 1, d.day) + d.hour * 3600000) / 3600000;
     }
 
     // FlxHexTile.UpdateScavengeItems(date, param2): initial terrain ground loot once

@@ -207,6 +207,17 @@ export class ScavengeSession {
                 pool.push({ key: `inst:${uid}`, id: inst.defId, def: inst.def, uid, supply: chargeSupplyForInstance(this.inv, uid) });
             }
         }
+        // sprPlayer.GetCamp().GetItems(): active camp contents recursively.
+        const camp = this.engine.campService.getCamp(undefined, this.rng);
+        const visitCamp = (uid: number) => {
+            const inst = this.inv.items.get(uid);
+            if (!inst) return;
+            if (!pool.some((r) => r.key === 'inst:' + uid)) {
+                pool.push({ key: `inst:${uid}`, id: inst.defId, def: inst.def, uid, supply: chargeSupplyForInstance(this.inv, uid) });
+            }
+            for (const child of inst.contents) visitCamp(child);
+        };
+        for (const uid of camp.contents) visitCamp(uid);
         // grpSkillSlot.SocketedItem().GetItems(): selected skills as item defs (91.x).
         for (const id of this.engine.skills) {
             const def = this.data.items.get(id);
@@ -577,8 +588,8 @@ export class ScavengeSession {
                     usedCharges: rollResult.usedCharges,
                 };
                 if (rollResult.creatureAlert) {
-                    this.noteWorld('搜寻触发 creatureChance：CreateTension/AI 生物仇恨与 m_tilHome 修改未实现（仅显示原版警觉提示文本）');
-                    this.message('移植提示: 生物警觉/CreateTension 未模拟，未生成新生物。', 0xffc600);
+                    this.world.alertScavengeCreatures(this.rng);
+                    this.rewardClockMs = this.world.lastRewardMs;
                 }
                 outcomeSource = rollResult.accidentId != null ? `搜寻事故#${rollResult.accidentId}` : rollResult.foundLoot ? (rollResult.guaranteedReward ? '搜寻保底掉落' : '搜寻掉落') : '搜寻无掉落';
             }
