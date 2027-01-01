@@ -1,5 +1,6 @@
 import { Application, Container } from 'pixi.js';
-import { loadHtmlImage, ROOT } from './assets';
+import { loadHtmlImage, releasePreloaderResources, ROOT } from './assets';
+import { resources } from './resources';
 import { DataHandler } from './data-handler';
 import { Menu } from './menu';
 import { Preloader } from './preloader';
@@ -30,6 +31,7 @@ async function boot(): Promise<void> {
     };
     const fastLoad = testFlags.__PIXI_TEST_FAST_LOAD__ === true;
     const noRender = testFlags.__PIXI_TEST_NO_RENDER__ === true;
+    (window as unknown as { __neoPortResources?: () => unknown }).__neoPortResources = () => resources.snapshot();
     const app = new Application();
     await app.init({
         canvas,
@@ -249,6 +251,7 @@ async function boot(): Promise<void> {
             },
             screen: lastScreen,
         },
+        resources: resources.snapshot(),
         menu: menu ? menu.snapshot() : null,
         newGame: newGame ? newGame.snapshot() : null,
         encounter: encounter ? encounter.snapshot() : null,
@@ -271,6 +274,11 @@ async function boot(): Promise<void> {
             return snapshot();
         },
         scavengeProbes: probes,
+        resources: () => resources.snapshot(),
+        debugResourcePlayCue: (cue: string) => {
+            resources.playSound(cue);
+            return resources.snapshot();
+        },
         clickButton: (key: string) => {
             // Test helper: click by logical center using the same pointer path.
             const state = snapshot();
@@ -1264,6 +1272,7 @@ async function boot(): Promise<void> {
                 if (dh.bLoadingComplete) {
                     app.stage.removeChild(preloader.root);
                     preloader.root.destroy({ children: true });
+                    releasePreloaderResources();
                     menu = new Menu(canvas, dh, { onPlay: startNewGame });
                     app.stage.addChild(menu.root);
                     canvas.dataset.progress = '100';

@@ -1,36 +1,27 @@
 import { Texture } from 'pixi.js';
+import { ROOT, resources } from './resources';
+
+export { ROOT };
 
 // The port keeps every original resource where it already lives. game.html is
 // served at /tools/pixi-port/, so the repository root is two levels up.
-export const ROOT = new URL('../../', location.href).href;
-
 export const FONT_FILES: Record<string, string> = {
     pixelmid: '179_Preloader_PixelMid_pixelmid.ttf',
     pixeltiny: '169_Preloader_PixelTiny_pixeltiny.ttf',
     pixelsupertiny: '159_Preloader_PixelSuperTiny_pixelsupertiny.ttf',
+    junk_system: '161_org.flixel.FlxGame_junk_system.ttf',
 };
-const fontLoads = new Map<string, Promise<void>>();
+
 export function ensureFont(name: string): Promise<void> {
-    if (!FONT_FILES[name]) return Promise.reject(Error('Unknown font ' + name));
-    if (!fontLoads.has(name)) {
-        const face = new FontFace(name, `url(${ROOT}assets/fonts/${FONT_FILES[name]})`);
-        fontLoads.set(
-            name,
-            face.load().then((loaded) => {
-                document.fonts.add(loaded);
-            }),
-        );
+    if (!FONT_FILES[name]) {
+        resources.recordMissingFont(name);
+        return Promise.reject(Error('Unknown font ' + name));
     }
-    return fontLoads.get(name)!;
+    return resources.loadFont(name, FONT_FILES[name]);
 }
 
 export function loadHtmlImage(url: string): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('image failed: ' + url));
-        img.src = url;
-    });
+    return resources.loadImage(url);
 }
 
 const textures = new Map<string, Texture>();
@@ -40,7 +31,34 @@ export function textureOf(name: string, image: HTMLImageElement | HTMLCanvasElem
     const texture = Texture.from(image);
     texture.source.scaleMode = 'nearest';
     textures.set(name, texture);
+    resources.setTextureCacheSize(textures.size);
     return texture;
+}
+
+export function releaseTexture(name: string): boolean {
+    const texture = textures.get(name);
+    if (!texture) return false;
+    textures.delete(name);
+    texture.destroy(true);
+    resources.noteTextureReleased(1);
+    return true;
+}
+
+export function textureCacheSize(): number {
+    return textures.size;
+}
+
+const PRELOADER_IMAGES = [
+    ['preloader-bg', '163_Preloader_ImgLoadingScreenBG.png'],
+    ['preloader-logo', '157_Preloader_ImgLogo.png'],
+    ['preloader-bar', '177_Preloader_ImgLoadingBar.png'],
+] as const;
+
+export function releasePreloaderResources(): void {
+    for (const [key, file] of PRELOADER_IMAGES) {
+        releaseTexture(key);
+        resources.releaseImage(ROOT + 'assets/images/' + file);
+    }
 }
 
 // Images GUIEscMenu (and the loading screen) actually reads through
@@ -175,7 +193,15 @@ const MENU_BASENAMES = [
     'SkySnow.png',
     'AModePunch.png',
     'btn_amode_dn.png',
+    'btn_amode_dn_dn.png',
+    'btn_amode_dn_over.png',
     'btn_amode_up.png',
+    'btn_amode_up_dn.png',
+    'btn_amode_up_over.png',
+    'btn_font_on.png',
+    'btn_up_on.png',
+    'btn_dn_dn.png',
+    'btn_dn_on.png',
     'btn_font_up.png',
     'btn_font_dn.png',
     'btn_up_off.png',
@@ -194,6 +220,8 @@ export function isMenuImage(name: string): boolean {
 // images are not part of the retained menu/world cache. Names are original PNG
 // filenames in /img (usually prefixed x2_ for the 1360x768 Item.zoom=2 UI).
 const rawTextures = new Map<string, Texture>();
+const rawLoading = new Set<string>();
+const rawFailed = new Set<string>();
 const rawPending = new Map<string, (() => void)[]>();
 const rawBBoxes = new Map<string, { x: number; y: number; w: number; h: number }>();
 
@@ -205,20 +233,28 @@ export function rawX2Name(base: string): string {
 
 export function rawTexture(name: string, onReady?: () => void): Texture | null {
     const cached = rawTextures.get(name);
-    if (cached) return cached;
+    if (cached) {
+        resources.rawCacheHit(name);
+        return cached;
+    }
+    if (rawFailed.has(name)) return null;
     if (onReady) {
         const list = rawPending.get(name);
         if (list) list.push(onReady);
         else rawPending.set(name, [onReady]);
     }
-    if (!rawTextures.has('__loading__' + name)) {
-        rawTextures.set('__loading__' + name, Texture.EMPTY);
+    if (!rawLoading.has(name)) {
+        rawLoading.add(name);
+        const url = ROOT + 'img/' + name;
+        resources.rawStarted(name, url);
         const img = new Image();
         img.onload = () => {
+            rawLoading.delete(name);
+            rawFailed.delete(name);
             const tex = Texture.from(img);
             tex.source.scaleMode = 'nearest';
             rawTextures.set(name, tex);
-            rawTextures.delete('__loading__' + name);
+            resources.rawLoaded(name, url);
             // Compute alpha bounding box for wound hit testing / hover.
             try {
                 const c = document.createElement('canvas');
@@ -240,18 +276,41 @@ export function rawTexture(name: string, onReady?: () => void): Texture | null {
                 }
                 if (maxX >= minX) rawBBoxes.set(name, { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
             } catch {
-                // ignore bbox failure
+                // Bbox failure only affects hover hit testing; the image is still loaded.
             }
             const callbacks = rawPending.get(name) ?? [];
             rawPending.delete(name);
             for (const cb of callbacks) cb();
         };
         img.onerror = () => {
-            rawTextures.delete('__loading__' + name);
+            rawLoading.delete(name);
+            rawFailed.add(name);
+            resources.rawFailed(name, url, 'image failed: ' + url);
+            const callbacks = rawPending.get(name) ?? [];
+            rawPending.delete(name);
+            for (const cb of callbacks) cb();
         };
-        img.src = ROOT + 'img/' + name;
+        img.src = url;
     }
     return null;
+}
+
+export function clearRawTextures(): void {
+    let released = 0;
+    for (const texture of rawTextures.values()) {
+        texture.destroy(true);
+        released++;
+    }
+    rawTextures.clear();
+    rawLoading.clear();
+    rawFailed.clear();
+    rawPending.clear();
+    rawBBoxes.clear();
+    resources.rawReleased(released);
+}
+
+export function rawTextureStats(): { cached: number; pending: number; failed: number } {
+    return { cached: rawTextures.size, pending: rawPending.size, failed: rawFailed.size };
 }
 
 export function rawTextureBBox(name: string): { x: number; y: number; w: number; h: number } | null {

@@ -101,7 +101,7 @@ export function makeTextSprite(spec: TextSpec): FlxTextSprite {
 }
 
 export async function preloadFonts(): Promise<void> {
-    await Promise.all([ensureFont('pixelmid'), ensureFont('pixeltiny')]);
+    await Promise.all([ensureFont('pixelmid'), ensureFont('pixeltiny'), ensureFont('pixelsupertiny')]);
 }
 
 export { textureOf };

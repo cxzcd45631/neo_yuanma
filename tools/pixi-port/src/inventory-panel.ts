@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { DataHandler } from './data-handler';
 import type { EncounterEngine } from './game-state';
 import { rawTexture, rawTextureBBox, rawX2Name, textureOf } from './assets';
+import { resources } from './resources';
 import { FlxTextSprite, type TextSpec } from './text';
 import { bodyStyle, makeGridSprite, number, point, string, tinyStyle, Tooltip } from './ui-kit';
 import {
@@ -1407,6 +1408,7 @@ export class InventoryPanel {
             this.drag = null;
             this.dragSprite.visible = false;
             this.applyDrop(drag, x, y);
+            this.playItemSound(drag.uid, 1);
             return true;
         }
         if (this.pressItem) {
@@ -1464,6 +1466,8 @@ export class InventoryPanel {
         } else if (this.mode === 'camp') {
             const r = this.engine.campService.contextTakeDrop(undefined, uid);
             if (!r.ok && r.message) this.failMessage(r.message);
+            const loc = this.locationOf(uid);
+            this.playItemSound(uid, loc.kind === 'container' && loc.hexKey === this.hexKey() ? 0 : 1);
         } else {
             this.handleDoubleClick(uid);
         }
@@ -1543,6 +1547,11 @@ export class InventoryPanel {
         this.engine.message(text, 0xffc600);
     }
 
+    private playItemSound(uid: number, index: 0 | 1): void {
+        const inst = this.inv.items.get(uid);
+        resources.playSound(inst?.def.sounds[index]);
+    }
+
     private startDrag(item: RenderedItem, px: number, py: number): void {
         const inst = this.inv.items.get(item.uid);
         // UnSocketItem/SwapImage switches the dragged sprite to the stored image
@@ -1570,6 +1579,7 @@ export class InventoryPanel {
         };
         this.pressItem = null;
         this.tooltip.hide();
+        this.playItemSound(item.uid, 0);
     }
 
     private dragMovingUids(uid: number): number[] {
@@ -1898,13 +1908,18 @@ export class InventoryPanel {
         if (this.mode === 'camp') {
             const r = this.engine.campService.contextTakeDrop(undefined, uid);
             if (!r.ok && r.message) this.failMessage(r.message);
+            const loc = this.locationOf(uid);
+            this.playItemSound(uid, loc.kind === 'container' && loc.hexKey === this.hexKey() ? 0 : 1);
             this.sig = '';
             this.sync();
             this.onWorldRefresh();
             return;
         }
         const loc = this.locationOf(uid);
-        if (loc.kind === 'container' && loc.hexKey === this.hexKey()) {
+        const fromGround = loc.kind === 'container' && loc.hexKey === this.hexKey();
+        this.playItemSound(uid, 0);
+        if (!fromGround) this.playItemSound(uid, 1);
+        if (fromGround) {
             if (this.engine.barterModeAtCurrentHex() !== 0) {
                 const bought = this.engine.buyItemFromShop(uid);
                 if (!bought.ok) this.failMessage(bought.message ?? '无法购买该商品。');

@@ -1,0 +1,700 @@
+{
+  "fonts": [
+    "159_Preloader_PixelSuperTiny_pixelsupertiny.ttf",
+    "161_org.flixel.FlxGame_junk_system.ttf",
+    "169_Preloader_PixelTiny_pixeltiny.ttf",
+    "179_Preloader_PixelMid_pixelmid.ttf"
+  ],
+  "sounds": [
+    {
+      "file": "100_NEOScavengerSounds_cueLockpicksShort_NEOScavengerSounds_cueLockpicksShort.mp3",
+      "cue": "cueLockpicksShort"
+    },
+    {
+      "file": "101_NEOScavengerSounds_cueBalaclava_NEOScavengerSounds_cueBalaclava.mp3",
+      "cue": "cueBalaclava"
+    },
+    {
+      "file": "102_NEOScavengerSounds_cueSmallFire1Trim2_NEOScavengerSounds_cueSmallFire1Trim2.mp3",
+      "cue": "cueSmallFire1Trim2"
+    },
+    {
+      "file": "103_NEOScavengerSounds_cueSmallFire1TrimSlow_NEOScavengerSounds_cueSmallFire1TrimSlow.mp3",
+      "cue": "cueSmallFire1TrimSlow"
+    },
+    {
+      "file": "104_NEOScavengerSounds_cueGlassShardsPickup_NEOScavengerSounds_cueGlassShardsPickup.mp3",
+      "cue": "cueGlassShardsPickup"
+    },
+    {
+      "file": "105_NEOScavengerSounds_cueSmallFire1Trim1_NEOScavengerSounds_cueSmallFire1Trim1.mp3",
+      "cue": "cueSmallFire1Trim1"
+    },
+    {
+      "file": "106_NEOScavengerSounds_cueMedkitPutdown_NEOScavengerSounds_cueMedkitPutdown.mp3",
+      "cue": "cueMedkitPutdown"
+    },
+    {
+      "file": "107_NEOScavengerSounds_cueWristStrapPutdownPutOn_NEOScavengerSounds_cueWristStrapPutdownPutOn.mp3",
+      "cue": "cueWristStrapPutdownPutOn"
+    },
+    {
+      "file": "108_NEOScavengerSounds_cueTrolleyWheel3_NEOScavengerSounds_cueTrolleyWheel3.mp3",
+      "cue": "cueTrolleyWheel3"
+    },
+    {
+      "file": "109_NEOScavengerSounds_cueWhiskeyBottlePutDown1_NEOScavengerSounds_cueWhiskeyBottlePutDown1.mp3",
+      "cue": "cueWhiskeyBottlePutDown1"
+    },
+    {
+      "file": "10_cueDMCTrack3_cueDMCTrack3.mp3",
+      "cue": "cueDMCTrack3"
+    },
+    {
+      "file": "110_NEOScavengerSounds_cueTrolleyWheel1_NEOScavengerSounds_cueTrolleyWheel1.mp3",
+      "cue": "cueTrolleyWheel1"
+    },
+    {
+      "file": "111_NEOScavengerSounds_cueWhiskeyBottlePutDown2_NEOScavengerSounds_cueWhiskeyBottlePutDown2.mp3",
+      "cue": "cueWhiskeyBottlePutDown2"
+    },
+    {
+      "file": "112_NEOScavengerSounds_cueUvdPutdown2_NEOScavengerSounds_cueUvdPutdown2.mp3",
+      "cue": "cueUvdPutdown2"
+    },
+    {
+      "file": "113_NEOScavengerSounds_cueElectricityPutdownShort_NEOScavengerSounds_cueElectricityPutdownShort.mp3",
+      "cue": "cueElectricityPutdownShort"
+    },
+    {
+      "file": "114_NEOScavengerSounds_cueBowPutdown1_NEOScavengerSounds_cueBowPutdown1.mp3",
+      "cue": "cueBowPutdown1"
+    },
+    {
+      "file": "115_NEOScavengerSounds_cueNewsPaperPutDown_NEOScavengerSounds_cueNewsPaperPutDown.mp3",
+      "cue": "cueNewsPaperPutDown"
+    },
+    {
+      "file": "116_NEOScavengerSounds_cueBackPackPickup_NEOScavengerSounds_cueBackPackPickup.mp3",
+      "cue": "cueBackPackPickup"
+    },
+    {
+      "file": "117_NEOScavengerSounds_cueWristStrapPickup_NEOScavengerSounds_cueWristStrapPickup.mp3",
+      "cue": "cueWristStrapPickup"
+    },
+    {
+      "file": "118_NEOScavengerSounds_cueMetalSaucePanPickUp_NEOScavengerSounds_cueMetalSaucePanPickUp.mp3",
+      "cue": "cueMetalSaucePanPickUp"
+    },
+    {
+      "file": "119_NEOScavengerSounds_cueBackPackPutdown_NEOScavengerSounds_cueBackPackPutdown.mp3",
+      "cue": "cueBackPackPutdown"
+    },
+    {
+      "file": "11_cueDMCTrack1_cueDMCTrack1.mp3",
+      "cue": "cueDMCTrack1"
+    },
+    {
+      "file": "120_NEOScavengerSounds_cueRifleScope1Putdown_NEOScavengerSounds_cueRifleScope1Putdown.mp3",
+      "cue": "cueRifleScope1Putdown"
+    },
+    {
+      "file": "121_NEOScavengerSounds_cueGasMaskPickup_NEOScavengerSounds_cueGasMaskPickup.mp3",
+      "cue": "cueGasMaskPickup"
+    },
+    {
+      "file": "122_NEOScavengerSounds_cueLargeBatteryCellPutdown_NEOScavengerSounds_cueLargeBatteryCellPutdown.mp3",
+      "cue": "cueLargeBatteryCellPutdown"
+    },
+    {
+      "file": "123_NEOScavengerSounds_cuePlasticPutdown7_NEOScavengerSounds_cuePlasticPutdown7.mp3",
+      "cue": "cuePlasticPutdown7"
+    },
+    {
+      "file": "124_NEOScavengerSounds_cueCloth_NEOScavengerSounds_cueCloth.mp3",
+      "cue": "cueCloth"
+    },
+    {
+      "file": "125_NEOScavengerSounds_cuePlasticPutdown8_NEOScavengerSounds_cuePlasticPutdown8.mp3",
+      "cue": "cuePlasticPutdown8"
+    },
+    {
+      "file": "126_NEOScavengerSounds_cuePlasticPutdown9_NEOScavengerSounds_cuePlasticPutdown9.mp3",
+      "cue": "cuePlasticPutdown9"
+    },
+    {
+      "file": "127_NEOScavengerSounds_cueWoodenSpearPickup_NEOScavengerSounds_cueWoodenSpearPickup.mp3",
+      "cue": "cueWoodenSpearPickup"
+    },
+    {
+      "file": "128_NEOScavengerSounds_cueMetalClangHit2_NEOScavengerSounds_cueMetalClangHit2.mp3",
+      "cue": "cueMetalClangHit2"
+    },
+    {
+      "file": "129_NEOScavengerSounds_cuePlasticPutdown1_NEOScavengerSounds_cuePlasticPutdown1.mp3",
+      "cue": "cuePlasticPutdown1"
+    },
+    {
+      "file": "12_cueDMCTrack4_cueDMCTrack4.mp3",
+      "cue": "cueDMCTrack4"
+    },
+    {
+      "file": "130_NEOScavengerSounds_cuePlasticPutdown2_NEOScavengerSounds_cuePlasticPutdown2.mp3",
+      "cue": "cuePlasticPutdown2"
+    },
+    {
+      "file": "131_NEOScavengerSounds_cuePlasticPutdown3_NEOScavengerSounds_cuePlasticPutdown3.mp3",
+      "cue": "cuePlasticPutdown3"
+    },
+    {
+      "file": "132_NEOScavengerSounds_cueClownHeadPickup_NEOScavengerSounds_cueClownHeadPickup.mp3",
+      "cue": "cueClownHeadPickup"
+    },
+    {
+      "file": "133_NEOScavengerSounds_cuePlasticPutdown4_NEOScavengerSounds_cuePlasticPutdown4.mp3",
+      "cue": "cuePlasticPutdown4"
+    },
+    {
+      "file": "134_NEOScavengerSounds_cuePlasticPutdown5_NEOScavengerSounds_cuePlasticPutdown5.mp3",
+      "cue": "cuePlasticPutdown5"
+    },
+    {
+      "file": "135_NEOScavengerSounds_cuePlasticPutdown6_NEOScavengerSounds_cuePlasticPutdown6.mp3",
+      "cue": "cuePlasticPutdown6"
+    },
+    {
+      "file": "136_NEOScavengerSounds_cueNewsPaperPickUpShort_NEOScavengerSounds_cueNewsPaperPickUpShort.mp3",
+      "cue": "cueNewsPaperPickUpShort"
+    },
+    {
+      "file": "137_NEOScavengerSounds_cueElectricityPickupShort_NEOScavengerSounds_cueElectricityPickupShort.mp3",
+      "cue": "cueElectricityPickupShort"
+    },
+    {
+      "file": "138_NEOScavengerSounds_cueSleepingBag1PickupShort_NEOScavengerSounds_cueSleepingBag1PickupShort.mp3",
+      "cue": "cueSleepingBag1PickupShort"
+    },
+    {
+      "file": "139_NEOScavengerSounds_cueMetalItemPickup_NEOScavengerSounds_cueMetalItemPickup.mp3",
+      "cue": "cueMetalItemPickup"
+    },
+    {
+      "file": "13_cueDMCTrack5_cueDMCTrack5.mp3",
+      "cue": "cueDMCTrack5"
+    },
+    {
+      "file": "140_NEOScavengerSounds_cueShoeDrop3_NEOScavengerSounds_cueShoeDrop3.mp3",
+      "cue": "cueShoeDrop3"
+    },
+    {
+      "file": "141_NEOScavengerSounds_cueShoeDrop2_NEOScavengerSounds_cueShoeDrop2.mp3",
+      "cue": "cueShoeDrop2"
+    },
+    {
+      "file": "142_NEOScavengerSounds_cueBowPickup1_NEOScavengerSounds_cueBowPickup1.mp3",
+      "cue": "cueBowPickup1"
+    },
+    {
+      "file": "143_NEOScavengerSounds_cueHelmetPickup_NEOScavengerSounds_cueHelmetPickup.mp3",
+      "cue": "cueHelmetPickup"
+    },
+    {
+      "file": "144_NEOScavengerSounds_cueCondensedSoupContentsPutdown_NEOScavengerSounds_cueCondensedSoupContentsPutdown.mp3",
+      "cue": "cueCondensedSoupContentsPutdown"
+    },
+    {
+      "file": "145_NEOScavengerSounds_cueMetalDrum2_NEOScavengerSounds_cueMetalDrum2.mp3",
+      "cue": "cueMetalDrum2"
+    },
+    {
+      "file": "146_org.flixel.FlxButton_SndBeep_org.flixel.FlxButton_SndBeep.mp3",
+      "cue": "SndBeep"
+    },
+    {
+      "file": "147_cueSkillSelect_cueSkillSelect.mp3",
+      "cue": "cueSkillSelect"
+    },
+    {
+      "file": "148_cueTitleMusic_cueTitleMusic.mp3",
+      "cue": "cueTitleMusic"
+    },
+    {
+      "file": "149_loopRainLight_loopRainLight.mp3",
+      "cue": "loopRainLight"
+    },
+    {
+      "file": "14_NEOScavengerSounds_cueBagPlasticExpandingTrimmed_NEOScavengerSounds_cueBagPlasticExpandingTrimmed.mp3",
+      "cue": "cueBagPlasticExpandingTrimmed"
+    },
+    {
+      "file": "150_loopCrickets_loopCrickets.mp3",
+      "cue": "loopCrickets"
+    },
+    {
+      "file": "151_loopCityAmbient01_loopCityAmbient01.mp3",
+      "cue": "loopCityAmbient01"
+    },
+    {
+      "file": "152_loopWildernessBirds_loopWildernessBirds.mp3",
+      "cue": "loopWildernessBirds"
+    },
+    {
+      "file": "153_cueEnding01_cueEnding01.mp3",
+      "cue": "cueEnding01"
+    },
+    {
+      "file": "154_cueGameOver_cueGameOver.mp3",
+      "cue": "cueGameOver"
+    },
+    {
+      "file": "15_NEOScavengerSounds_cueBatteriesPickUp_NEOScavengerSounds_cueBatteriesPickUp.mp3",
+      "cue": "cueBatteriesPickUp"
+    },
+    {
+      "file": "16_NEOScavengerSounds_cueHelmetPutdownMix_NEOScavengerSounds_cueHelmetPutdownMix.mp3",
+      "cue": "cueHelmetPutdownMix"
+    },
+    {
+      "file": "17_NEOScavengerSounds_cueBatteriesEmptyOut_NEOScavengerSounds_cueBatteriesEmptyOut.mp3",
+      "cue": "cueBatteriesEmptyOut"
+    },
+    {
+      "file": "18_NEOScavengerSounds_cueMonkeyWrenchPickUp_NEOScavengerSounds_cueMonkeyWrenchPickUp.mp3",
+      "cue": "cueMonkeyWrenchPickUp"
+    },
+    {
+      "file": "19_NEOScavengerSounds_cueCardBoardBoxPutDown1_NEOScavengerSounds_cueCardBoardBoxPutDown1.mp3",
+      "cue": "cueCardBoardBoxPutDown1"
+    },
+    {
+      "file": "1_org.flixel.FlxGame_SndBeep_org.flixel.FlxGame_SndBeep.mp3",
+      "cue": "SndBeep"
+    },
+    {
+      "file": "20_NEOScavengerSounds_cueGlassShivPutdown_NEOScavengerSounds_cueGlassShivPutdown.mp3",
+      "cue": "cueGlassShivPutdown"
+    },
+    {
+      "file": "21_NEOScavengerSounds_cueSwordUnSheathing_NEOScavengerSounds_cueSwordUnSheathing.mp3",
+      "cue": "cueSwordUnSheathing"
+    },
+    {
+      "file": "22_NEOScavengerSounds_cueBookPickupShort_NEOScavengerSounds_cueBookPickupShort.mp3",
+      "cue": "cueBookPickupShort"
+    },
+    {
+      "file": "23_NEOScavengerSounds_cueSaltineCrackersBlinkieCakeWrapper_NEOScavengerSounds_cueSaltineCrackersBlinkieCakeWrapper.mp3",
+      "cue": "cueSaltineCrackersBlinkieCakeWrapper"
+    },
+    {
+      "file": "24_NEOScavengerSounds_cueBoxCartPickupShort_NEOScavengerSounds_cueBoxCartPickupShort.mp3",
+      "cue": "cueBoxCartPickupShort"
+    },
+    {
+      "file": "25_NEOScavengerSounds_cueAmmoDrops4_NEOScavengerSounds_cueAmmoDrops4.mp3",
+      "cue": "cueAmmoDrops4"
+    },
+    {
+      "file": "26_NEOScavengerSounds_cueTinBitsMultiple2_NEOScavengerSounds_cueTinBitsMultiple2.mp3",
+      "cue": "cueTinBitsMultiple2"
+    },
+    {
+      "file": "27_NEOScavengerSounds_cueTinBitsMultiple1_NEOScavengerSounds_cueTinBitsMultiple1.mp3",
+      "cue": "cueTinBitsMultiple1"
+    },
+    {
+      "file": "28_NEOScavengerSounds_cueSmallFire1TailSlow_NEOScavengerSounds_cueSmallFire1TailSlow.mp3",
+      "cue": "cueSmallFire1TailSlow"
+    },
+    {
+      "file": "29_NEOScavengerSounds_cueAsh1_NEOScavengerSounds_cueAsh1.mp3",
+      "cue": "cueAsh1"
+    },
+    {
+      "file": "2_cueExploreTrack2_cueExploreTrack2.mp3",
+      "cue": "cueExploreTrack2"
+    },
+    {
+      "file": "30_NEOScavengerSounds_cueAsh2_NEOScavengerSounds_cueAsh2.mp3",
+      "cue": "cueAsh2"
+    },
+    {
+      "file": "31_NEOScavengerSounds_cueSequenceSaltineCrackersEatingTrim01_NEOScavengerSounds_cueSequenceSaltineCrackersEatingTrim01.mp3",
+      "cue": "cueSequenceSaltineCrackersEatingTrim01"
+    },
+    {
+      "file": "32_NEOScavengerSounds_cueSmallPlasticItemPutDown_NEOScavengerSounds_cueSmallPlasticItemPutDown.mp3",
+      "cue": "cueSmallPlasticItemPutDown"
+    },
+    {
+      "file": "33_NEOScavengerSounds_cueMeatPutdown_NEOScavengerSounds_cueMeatPutdown.mp3",
+      "cue": "cueMeatPutdown"
+    },
+    {
+      "file": "34_NEOScavengerSounds_cueWreckagePutdown_NEOScavengerSounds_cueWreckagePutdown.mp3",
+      "cue": "cueWreckagePutdown"
+    },
+    {
+      "file": "35_NEOScavengerSounds_cueLargeBodyPutdown_NEOScavengerSounds_cueLargeBodyPutdown.mp3",
+      "cue": "cueLargeBodyPutdown"
+    },
+    {
+      "file": "36_NEOScavengerSounds_cueFilmCanisterPutdown_NEOScavengerSounds_cueFilmCanisterPutdown.mp3",
+      "cue": "cueFilmCanisterPutdown"
+    },
+    {
+      "file": "37_NEOScavengerSounds_cueFilmCanisterPickup_NEOScavengerSounds_cueFilmCanisterPickup.mp3",
+      "cue": "cueFilmCanisterPickup"
+    },
+    {
+      "file": "38_NEOScavengerSounds_cueGlassShivPickup_NEOScavengerSounds_cueGlassShivPickup.mp3",
+      "cue": "cueGlassShivPickup"
+    },
+    {
+      "file": "39_NEOScavengerSounds_cueSmallPlasticItemPickUp_NEOScavengerSounds_cueSmallPlasticItemPickUp.mp3",
+      "cue": "cueSmallPlasticItemPickUp"
+    },
+    {
+      "file": "3_cueExploreTrack1_cueExploreTrack1.mp3",
+      "cue": "cueExploreTrack1"
+    },
+    {
+      "file": "40_NEOScavengerSounds_cueTinBits1_NEOScavengerSounds_cueTinBits1.mp3",
+      "cue": "cueTinBits1"
+    },
+    {
+      "file": "41_NEOScavengerSounds_cueTinBits2_NEOScavengerSounds_cueTinBits2.mp3",
+      "cue": "cueTinBits2"
+    },
+    {
+      "file": "42_NEOScavengerSounds_cueClownHeadPutdown2_NEOScavengerSounds_cueClownHeadPutdown2.mp3",
+      "cue": "cueClownHeadPutdown2"
+    },
+    {
+      "file": "43_NEOScavengerSounds_cueGlassShardsPutdown_NEOScavengerSounds_cueGlassShardsPutdown.mp3",
+      "cue": "cueGlassShardsPutdown"
+    },
+    {
+      "file": "44_NEOScavengerSounds_cueFootstepsDirt_NEOScavengerSounds_cueFootstepsDirt.mp3",
+      "cue": "cueFootstepsDirt"
+    },
+    {
+      "file": "45_NEOScavengerSounds_cueBagOpenedTrimmed_NEOScavengerSounds_cueBagOpenedTrimmed.mp3",
+      "cue": "cueBagOpenedTrimmed"
+    },
+    {
+      "file": "46_NEOScavengerSounds_cueMeatPickup_NEOScavengerSounds_cueMeatPickup.mp3",
+      "cue": "cueMeatPickup"
+    },
+    {
+      "file": "47_NEOScavengerSounds_cueMetalItemDrop_NEOScavengerSounds_cueMetalItemDrop.mp3",
+      "cue": "cueMetalItemDrop"
+    },
+    {
+      "file": "48_NEOScavengerSounds_cueThreadShort_NEOScavengerSounds_cueThreadShort.mp3",
+      "cue": "cueThreadShort"
+    },
+    {
+      "file": "49_NEOScavengerSounds_cueMushroomPutdown_NEOScavengerSounds_cueMushroomPutdown.mp3",
+      "cue": "cueMushroomPutdown"
+    },
+    {
+      "file": "4_cueExploreTrack5_cueExploreTrack5.mp3",
+      "cue": "cueExploreTrack5"
+    },
+    {
+      "file": "50_NEOScavengerSounds_cueWreckagePickup_NEOScavengerSounds_cueWreckagePickup.mp3",
+      "cue": "cueWreckagePickup"
+    },
+    {
+      "file": "51_NEOScavengerSounds_cuePlasticSledPutdown_NEOScavengerSounds_cuePlasticSledPutdown.mp3",
+      "cue": "cuePlasticSledPutdown"
+    },
+    {
+      "file": "52_NEOScavengerSounds_cueMedkitPickup_NEOScavengerSounds_cueMedkitPickup.mp3",
+      "cue": "cueMedkitPickup"
+    },
+    {
+      "file": "53_NEOScavengerSounds_cueShorts_NEOScavengerSounds_cueShorts.mp3",
+      "cue": "cueShorts"
+    },
+    {
+      "file": "54_NEOScavengerSounds_cueArrowStickDropOrBowEmptyOut_NEOScavengerSounds_cueArrowStickDropOrBowEmptyOut.mp3",
+      "cue": "cueArrowStickDropOrBowEmptyOut"
+    },
+    {
+      "file": "55_NEOScavengerSounds_cueMonkeyWrenchPutDown_NEOScavengerSounds_cueMonkeyWrenchPutDown.mp3",
+      "cue": "cueMonkeyWrenchPutDown"
+    },
+    {
+      "file": "56_NEOScavengerSounds_cueForestUsing1Trim_NEOScavengerSounds_cueForestUsing1Trim.mp3",
+      "cue": "cueForestUsing1Trim"
+    },
+    {
+      "file": "57_NEOScavengerSounds_cueUvdPickup2_NEOScavengerSounds_cueUvdPickup2.mp3",
+      "cue": "cueUvdPickup2"
+    },
+    {
+      "file": "58_NEOScavengerSounds_cueClothesEnd_NEOScavengerSounds_cueClothesEnd.mp3",
+      "cue": "cueClothesEnd"
+    },
+    {
+      "file": "59_NEOScavengerSounds_cueSepRifleScopePickup_NEOScavengerSounds_cueSepRifleScopePickup.mp3",
+      "cue": "cueSepRifleScopePickup"
+    },
+    {
+      "file": "5_loopMapWild01_loopMapWild01.mp3",
+      "cue": "loopMapWild01"
+    },
+    {
+      "file": "60_NEOScavengerSounds_cueUnHolsteringPistol1_NEOScavengerSounds_cueUnHolsteringPistol1.mp3",
+      "cue": "cueUnHolsteringPistol1"
+    },
+    {
+      "file": "61_NEOScavengerSounds_cueBoxCartPutdownShort_NEOScavengerSounds_cueBoxCartPutdownShort.mp3",
+      "cue": "cueBoxCartPutdownShort"
+    },
+    {
+      "file": "62_NEOScavengerSounds_cuePlasticBottlePutdown_NEOScavengerSounds_cuePlasticBottlePutdown.mp3",
+      "cue": "cuePlasticBottlePutdown"
+    },
+    {
+      "file": "63_NEOScavengerSounds_cuePillsPillbox_NEOScavengerSounds_cuePillsPillbox.mp3",
+      "cue": "cuePillsPillbox"
+    },
+    {
+      "file": "64_NEOScavengerSounds_cueLargeBatteryCellPickup_NEOScavengerSounds_cueLargeBatteryCellPickup.mp3",
+      "cue": "cueLargeBatteryCellPickup"
+    },
+    {
+      "file": "65_NEOScavengerSounds_cueCardBoardBoxPickUp2_NEOScavengerSounds_cueCardBoardBoxPickUp2.mp3",
+      "cue": "cueCardBoardBoxPickUp2"
+    },
+    {
+      "file": "66_NEOScavengerSounds_cueBrokenBottlePickup2_NEOScavengerSounds_cueBrokenBottlePickup2.mp3",
+      "cue": "cueBrokenBottlePickup2"
+    },
+    {
+      "file": "67_NEOScavengerSounds_cueBrokenBottlePickup1_NEOScavengerSounds_cueBrokenBottlePickup1.mp3",
+      "cue": "cueBrokenBottlePickup1"
+    },
+    {
+      "file": "68_NEOScavengerSounds_cueMushroomPickup_NEOScavengerSounds_cueMushroomPickup.mp3",
+      "cue": "cueMushroomPickup"
+    },
+    {
+      "file": "69_NEOScavengerSounds_cuePutdown_NEOScavengerSounds_cuePutdown.mp3",
+      "cue": "cuePutdown"
+    },
+    {
+      "file": "6_cueExploreTrack4_cueExploreTrack4.mp3",
+      "cue": "cueExploreTrack4"
+    },
+    {
+      "file": "70_NEOScavengerSounds_cueTrousersTrim01_NEOScavengerSounds_cueTrousersTrim01.mp3",
+      "cue": "cueTrousersTrim01"
+    },
+    {
+      "file": "71_NEOScavengerSounds_cueMissing_NEOScavengerSounds_cueMissing.mp3",
+      "cue": "cueMissing"
+    },
+    {
+      "file": "72_NEOScavengerSounds_cueHolsteringPistol1_NEOScavengerSounds_cueHolsteringPistol1.mp3",
+      "cue": "cueHolsteringPistol1"
+    },
+    {
+      "file": "73_NEOScavengerSounds_cueShoppingCartRearBasket_NEOScavengerSounds_cueShoppingCartRearBasket.mp3",
+      "cue": "cueShoppingCartRearBasket"
+    },
+    {
+      "file": "74_NEOScavengerSounds_cueGasMaskPutdown2_NEOScavengerSounds_cueGasMaskPutdown2.mp3",
+      "cue": "cueGasMaskPutdown2"
+    },
+    {
+      "file": "75_NEOScavengerSounds_cueWoodenSpearPutdown3_NEOScavengerSounds_cueWoodenSpearPutdown3.mp3",
+      "cue": "cueWoodenSpearPutdown3"
+    },
+    {
+      "file": "76_NEOScavengerSounds_cueWoodenSpearPutdown2_NEOScavengerSounds_cueWoodenSpearPutdown2.mp3",
+      "cue": "cueWoodenSpearPutdown2"
+    },
+    {
+      "file": "77_NEOScavengerSounds_cueForestTwigsBark1_NEOScavengerSounds_cueForestTwigsBark1.mp3",
+      "cue": "cueForestTwigsBark1"
+    },
+    {
+      "file": "78_NEOScavengerSounds_cueWoodenSpearPutdown1_NEOScavengerSounds_cueWoodenSpearPutdown1.mp3",
+      "cue": "cueWoodenSpearPutdown1"
+    },
+    {
+      "file": "79_NEOScavengerSounds_cueCondensedSoupContentsPickup_NEOScavengerSounds_cueCondensedSoupContentsPickup.mp3",
+      "cue": "cueCondensedSoupContentsPickup"
+    },
+    {
+      "file": "7_cueExploreTrack3_cueExploreTrack3.mp3",
+      "cue": "cueExploreTrack3"
+    },
+    {
+      "file": "80_NEOScavengerSounds_cueTrollyPutdown_NEOScavengerSounds_cueTrollyPutdown.mp3",
+      "cue": "cueTrollyPutdown"
+    },
+    {
+      "file": "81_NEOScavengerSounds_cuePlasticMiscPutdown1_NEOScavengerSounds_cuePlasticMiscPutdown1.mp3",
+      "cue": "cuePlasticMiscPutdown1"
+    },
+    {
+      "file": "82_NEOScavengerSounds_cueRiflePickup_NEOScavengerSounds_cueRiflePickup.mp3",
+      "cue": "cueRiflePickup"
+    },
+    {
+      "file": "83_NEOScavengerSounds_cueMetalDrumShort_NEOScavengerSounds_cueMetalDrumShort.mp3",
+      "cue": "cueMetalDrumShort"
+    },
+    {
+      "file": "84_NEOScavengerSounds_cuePlasticSledPickup_NEOScavengerSounds_cuePlasticSledPickup.mp3",
+      "cue": "cuePlasticSledPickup"
+    },
+    {
+      "file": "85_NEOScavengerSounds_cueLargeBodyPickup_NEOScavengerSounds_cueLargeBodyPickup.mp3",
+      "cue": "cueLargeBodyPickup"
+    },
+    {
+      "file": "86_NEOScavengerSounds_cuePlasticBottlePickup_NEOScavengerSounds_cuePlasticBottlePickup.mp3",
+      "cue": "cuePlasticBottlePickup"
+    },
+    {
+      "file": "87_NEOScavengerSounds_cueTarpPickup_NEOScavengerSounds_cueTarpPickup.mp3",
+      "cue": "cueTarpPickup"
+    },
+    {
+      "file": "88_NEOScavengerSounds_cuePillsPillbox2_NEOScavengerSounds_cuePillsPillbox2.mp3",
+      "cue": "cuePillsPillbox2"
+    },
+    {
+      "file": "89_NEOScavengerSounds_cueSleepingBag1PutdownShort_NEOScavengerSounds_cueSleepingBag1PutdownShort.mp3",
+      "cue": "cueSleepingBag1PutdownShort"
+    },
+    {
+      "file": "8_cueExploreTrack8_cueExploreTrack8.mp3",
+      "cue": "cueExploreTrack8"
+    },
+    {
+      "file": "90_NEOScavengerSounds_cueLockpicksShort2_NEOScavengerSounds_cueLockpicksShort2.mp3",
+      "cue": "cueLockpicksShort2"
+    },
+    {
+      "file": "91_NEOScavengerSounds_cueAmmoPickups3_NEOScavengerSounds_cueAmmoPickups3.mp3",
+      "cue": "cueAmmoPickups3"
+    },
+    {
+      "file": "92_NEOScavengerSounds_cueArrowStickPickupAndPutdown_NEOScavengerSounds_cueArrowStickPickupAndPutdown.mp3",
+      "cue": "cueArrowStickPickupAndPutdown"
+    },
+    {
+      "file": "93_NEOScavengerSounds_cuePickup_NEOScavengerSounds_cuePickup.mp3",
+      "cue": "cuePickup"
+    },
+    {
+      "file": "94_NEOScavengerSounds_cueBookPutdown_NEOScavengerSounds_cueBookPutdown.mp3",
+      "cue": "cueBookPutdown"
+    },
+    {
+      "file": "95_NEOScavengerSounds_cueTrollyPickup_NEOScavengerSounds_cueTrollyPickup.mp3",
+      "cue": "cueTrollyPickup"
+    },
+    {
+      "file": "96_NEOScavengerSounds_cueTarpPutdown_NEOScavengerSounds_cueTarpPutdown.mp3",
+      "cue": "cueTarpPutdown"
+    },
+    {
+      "file": "97_NEOScavengerSounds_cueMetalSaucePanPutDown1_NEOScavengerSounds_cueMetalSaucePanPutDown1.mp3",
+      "cue": "cueMetalSaucePanPutDown1"
+    },
+    {
+      "file": "98_NEOScavengerSounds_cueWaterdrop1_NEOScavengerSounds_cueWaterdrop1.mp3",
+      "cue": "cueWaterdrop1"
+    },
+    {
+      "file": "99_NEOScavengerSounds_cueWaterdrop2_NEOScavengerSounds_cueWaterdrop2.mp3",
+      "cue": "cueWaterdrop2"
+    },
+    {
+      "file": "9_cueExploreTrack7_cueExploreTrack7.mp3",
+      "cue": "cueExploreTrack7"
+    }
+  ],
+  "images": 2326,
+  "animations": [
+    {
+      "id": "preloader-progress",
+      "source": "src/Preloader.as:100-140",
+      "kind": "procedural",
+      "assets": [
+        "177_Preloader_ImgLoadingBar.png"
+      ],
+      "status": "ported",
+      "note": "加载进度条按 percent 重绘，四段阈值颜色 0.25/0.5/0.75"
+    },
+    {
+      "id": "title-scroll-parallax",
+      "source": "src/GUIEscMenu.as:260-285,575-600",
+      "kind": "procedural",
+      "assets": [
+        "titleScrollBg.png",
+        "titleScrollMtns.png",
+        "titleScrollIslands.png",
+        "titleScrollMid.png",
+        "titleScrollTrees.png",
+        "titleScrollGrass.png"
+      ],
+      "status": "ported",
+      "note": "六层视差循环，每帧 0.5 * speedFactor 像素"
+    },
+    {
+      "id": "title-sparkle",
+      "source": "src/GUIEscMenu.as:580-582",
+      "kind": "procedural",
+      "assets": [
+        "Sparkle.png"
+      ],
+      "status": "ported",
+      "note": "缩放 cos(timer/60/10) 与角速度 200 度/秒"
+    },
+    {
+      "id": "encounter-button-on",
+      "source": "src/PlayState.as:1122",
+      "kind": "frame-list",
+      "assets": [
+        "btn_inv_menu_respond.png",
+        "btn_inv_menu_respond_on.png"
+      ],
+      "status": "ported",
+      "note": "按钮 on 状态双帧由 ImgButton 切换"
+    },
+    {
+      "id": "weather-sky",
+      "source": "src/WeatherNode.as:258-266,373-460",
+      "kind": "sprite-set",
+      "assets": [
+        "SkyDay.png",
+        "SkyNight.png",
+        "SkyCloud.png",
+        "SkyRain.png",
+        "SkySnow.png"
+      ],
+      "status": "ported",
+      "note": "按天气/时间切换 5 张天空精灵"
+    },
+    {
+      "id": "weather-precip-vfx",
+      "source": "src/WeatherNode.as:560-690",
+      "kind": "particle-system",
+      "assets": [
+        "VFXRain.png",
+        "VFXSnow.png"
+      ],
+      "status": "ported",
+      "note": "100 雨滴/雪花粒子，使用独立视觉随机流，不消耗游戏随机游标"
+    }
+  ]
+}

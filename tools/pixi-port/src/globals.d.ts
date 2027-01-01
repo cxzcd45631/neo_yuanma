@@ -11,3 +11,17 @@ declare const __CONSTANTS__: {
     creditsSource: string;
 };
 declare const __IMAGE_SIZES__: Record<string, [number, number]>;
+
+declare const __RESOURCES__: {
+    fonts: string[];
+    sounds: { file: string; cue: string }[];
+    images: number;
+    animations: {
+        id: string;
+        source: string;
+        kind: string;
+        assets: string[];
+        status: string;
+        note: string;
+    }[];
+};

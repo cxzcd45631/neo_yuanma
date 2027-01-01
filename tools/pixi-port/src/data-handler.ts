@@ -1,4 +1,5 @@
-import { isMenuImage, ROOT } from './assets';
+import { isMenuImage, loadHtmlImage, ROOT } from './assets';
+import { resources } from './resources';
 
 export type Vars = Record<string, string>;
 export type LoaderErrorEvent = { isError: true; text: string; errorID: number };
@@ -430,13 +431,7 @@ export class DataHandler {
     private async fetchAndDecode(name: string, url: string): Promise<HTMLImageElement> {
         if (this.fastTestMode && !isMenuImage(name)) return true as unknown as HTMLImageElement;
         if (isMenuImage(name)) {
-            const img = new Image();
-            await new Promise<void>((resolve, reject) => {
-                img.onload = () => resolve();
-                img.onerror = () => reject(new Error('image failed: ' + url));
-                img.src = url;
-            });
-            return img;
+            return loadHtmlImage(url);
         }
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -452,8 +447,10 @@ export class DataHandler {
             if (image == null) {
                 this.imageMap.delete(name);
                 this.imageErrors.push(name);
-            } else if (isMenuImage(name)) {
-                this.imageMap.set(name, image);
+                resources.noteBulkImage(name, url, false);
+            } else {
+                resources.noteBulkImage(name, url, true);
+                if (isMenuImage(name)) this.imageMap.set(name, image);
             }
         }
         this.debugCounter = this.nDictIMGLoaded;
@@ -545,6 +542,7 @@ export class DataHandler {
         const image = this.imageMap.get(key);
         if (image) return { image, name: key, missing: false };
         this.menuMsg('错误: Unable to retrieve image: ' + key);
+        resources.recordMissingImage(key, this.url('img/' + key));
         return { image: this.missingImage, name: key, missing: true };
     }
 

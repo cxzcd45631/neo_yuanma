@@ -105,4 +105,53 @@ for (const name of readdirSync(imgDir)) {
     imageSizes[name] = [head.readUInt32BE(16), head.readUInt32BE(20)];
 }
 writeFileSync(resolve(out, 'image-sizes.json'), JSON.stringify(imageSizes) + '\n');
-console.log('generated gui-values.json, constants.json and image-sizes.json');
+
+// Resource inventory: fonts, sounds and procedural animation clips used by the
+// port. Sound cues are the embedded class names in src/NEOScavengerSounds.as and
+// the asset filenames keep that cue as their last underscore segment.
+const fontDir = resolve(root, 'assets/fonts');
+const fonts = readdirSync(fontDir).filter((name) => name.toLowerCase().endsWith('.ttf')).sort();
+const soundDir = resolve(root, 'assets/sounds');
+const sounds = readdirSync(soundDir).filter((name) => name.toLowerCase().endsWith('.mp3')).sort().map((file) => {
+    const id = file.replace(/\.mp3$/i, '').split('_').pop();
+    return { file, cue: id };
+});
+const animations = [
+    {
+        id: 'preloader-progress', source: 'src/Preloader.as:100-140', kind: 'procedural',
+        assets: ['177_Preloader_ImgLoadingBar.png'], status: 'ported',
+        note: '加载进度条按 percent 重绘，四段阈值颜色 0.25/0.5/0.75',
+    },
+    {
+        id: 'title-scroll-parallax', source: 'src/GUIEscMenu.as:260-285,575-600', kind: 'procedural',
+        assets: ['titleScrollBg.png', 'titleScrollMtns.png', 'titleScrollIslands.png', 'titleScrollMid.png', 'titleScrollTrees.png', 'titleScrollGrass.png'],
+        status: 'ported', note: '六层视差循环，每帧 0.5 * speedFactor 像素',
+    },
+    {
+        id: 'title-sparkle', source: 'src/GUIEscMenu.as:580-582', kind: 'procedural',
+        assets: ['Sparkle.png'], status: 'ported',
+        note: '缩放 cos(timer/60/10) 与角速度 200 度/秒',
+    },
+    {
+        id: 'encounter-button-on', source: 'src/PlayState.as:1122', kind: 'frame-list',
+        assets: ['btn_inv_menu_respond.png', 'btn_inv_menu_respond_on.png'], status: 'ported',
+        note: '按钮 on 状态双帧由 ImgButton 切换',
+    },
+    {
+        id: 'weather-sky', source: 'src/WeatherNode.as:258-266,373-460', kind: 'sprite-set',
+        assets: ['SkyDay.png', 'SkyNight.png', 'SkyCloud.png', 'SkyRain.png', 'SkySnow.png'], status: 'ported',
+        note: '按天气/时间切换 5 张天空精灵',
+    },
+    {
+        id: 'weather-precip-vfx', source: 'src/WeatherNode.as:560-690', kind: 'particle-system',
+        assets: ['VFXRain.png', 'VFXSnow.png'], status: 'ported',
+        note: '100 雨滴/雪花粒子，使用独立视觉随机流，不消耗游戏随机游标',
+    },
+];
+const imageListText = readFileSync(resolve(root, 'getimages.php'), 'utf8');
+const imageListMatch = /nRows=(\d+)/.exec(imageListText);
+const imagesCount = imageListMatch ? Number(imageListMatch[1]) : readdirSync(imgDir).filter((name) => name.toLowerCase().endsWith('.png')).length;
+writeFileSync(resolve(out, 'resources.json'), JSON.stringify({ fonts, sounds, images: imagesCount, animations }, null, 2) + '\n');
+console.log('generated resources.json');
+
+console.log('generated gui-values.json, constants.json, image-sizes.json and resources.json');

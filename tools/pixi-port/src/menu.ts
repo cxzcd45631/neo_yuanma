@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { ROOT, textureOf } from './assets';
+import { textureOf } from './assets';
+import { resources } from './resources';
 import { DataHandler } from './data-handler';
 import { ImgButton, type ButtonTextures } from './img-button';
 import { makeTextSprite, FlxTextSprite, type TextSpec } from './text';
@@ -145,13 +146,12 @@ export class Menu {
         this.buildCredits();
         this.buildLetterbox();
         this.loadPrefs();
+        this.syncAudioPrefs();
 
-        this.titleMusic = new Audio(ROOT + 'assets/sounds/148_cueTitleMusic_cueTitleMusic.mp3');
-        this.titleMusic.loop = true;
-        this.titleMusic.volume = this.muted ? 0 : this.musicVolume;
+        resources.stopAll();
+        this.titleMusic = resources.playMusic('cueTitleMusic', { loop: true })!;
         // Browsers may reject autoplay before the first user gesture, like the
         // Flash original playing immediately; remember it and retry on press.
-        this.titleMusic.play().catch(() => undefined);
         const onKey = ((e: KeyboardEvent) => {
             if (e.key === 'Enter' || e.key === ' ') this.retryAudio();
         }) as EventListener;
@@ -531,7 +531,16 @@ export class Menu {
     }
 
     private retryAudio(): void {
-        if (this.titleMusic.paused) this.titleMusic.play().catch(() => undefined);
+        resources.resumeMusic('cueTitleMusic');
+    }
+
+    private syncAudioPrefs(): void {
+        resources.setPreferences({
+            master: this.masterVolume,
+            music: this.musicVolume,
+            sound: this.soundVolume,
+            muted: this.muted,
+        });
     }
 
     private showMessage(message: string): void {
@@ -548,6 +557,7 @@ export class Menu {
         button.setOn(false);
         if (this.handlers.onPlay) {
             // GUIEscMenu.Play -> fadeOut title music + FlxG.fade -> StartGame + switchState(PlayState).
+            resources.stop('cueTitleMusic');
             this.handlers.onPlay();
             return;
         }
@@ -575,7 +585,7 @@ export class Menu {
     }
     private onMute(button: ImgButton): void {
         this.muted = button.on;
-        this.titleMusic.volume = this.muted ? 0 : this.musicVolume;
+        this.syncAudioPrefs();
         this.savePrefs();
     }
     private onVolume(button: ImgButton, kind: 'master' | 'music' | 'sound', delta: number): void {
@@ -583,7 +593,7 @@ export class Menu {
         else if (kind === 'music') this.musicVolume = clamp01(round1(this.musicVolume + delta));
         else this.soundVolume = clamp01(round1(this.soundVolume + delta));
         button.setOn(false);
-        this.titleMusic.volume = this.muted ? 0 : this.musicVolume;
+        this.syncAudioPrefs();
         this.updateOptionTexts();
         this.savePrefs();
     }
@@ -884,7 +894,7 @@ export class Menu {
     destroy(): void {
         for (const { target, type, fn } of this.listeners) target.removeEventListener(type, fn);
         this.listeners.length = 0;
-        this.titleMusic.pause();
+        resources.stop('cueTitleMusic');
         this.root.destroy({ children: true });
     }
 

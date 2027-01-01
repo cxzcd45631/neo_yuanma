@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50、第七轮与阶段 51–81 更新：当前完整测试清单为 **117 个测试文件 / 445 项**（`test-infra/run-shards.mjs` 预期 445）；`categories.json`/`weights.json` 已同步阶段 51–81 新增测试（阶段 74 新增 `stage74-inventory-stacking-containers.test.mjs`，2 项；阶段 75 新增 `combat-s75-weapon-modes-ammo.test.mjs`，2 项；阶段 76 新增 `stage76-crafting-recipes-tools.test.mjs`，4 项；阶段 77 新增 `stage77-shop-pricing-restock.test.mjs`，4 项；阶段 78 新增 `stage78-item-identification-description.test.mjs`，4 项；阶段 79 新增 `stage79-world-ui-parity.test.mjs`，4 项；阶段 80 新增 `stage80-battle-ui-parity.test.mjs`，4 项；阶段 81 新增 `stage81-panels-ui-parity.test.mjs`，5 项）。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50、第七轮与阶段 51–82 更新：当前完整测试清单为 **118 个测试文件 / 452 项**（`test-infra/run-shards.mjs` 预期 452）；`categories.json`/`weights.json` 已同步阶段 51–82 新增测试（阶段 74 新增 `stage74-inventory-stacking-containers.test.mjs`，2 项；阶段 75 新增 `combat-s75-weapon-modes-ammo.test.mjs`，2 项；阶段 76 新增 `stage76-crafting-recipes-tools.test.mjs`，4 项；阶段 77 新增 `stage77-shop-pricing-restock.test.mjs`，4 项；阶段 78 新增 `stage78-item-identification-description.test.mjs`，4 项；阶段 79 新增 `stage79-world-ui-parity.test.mjs`，4 项；阶段 80 新增 `stage80-battle-ui-parity.test.mjs`，4 项；阶段 81 新增 `stage81-panels-ui-parity.test.mjs`，5 项；阶段 82 新增 `stage82-resources-audio.test.mjs`，7 项）。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`
@@ -425,3 +425,12 @@
 - 夹具调整：无既有测试断言修改；新测试使用显式固定 rolls、条件与 leader/阵营夹具。
 - 已知限制：正式地图多 AI 接触仍由 `battleExchangeCapabilityIssue` 安全阻断（阶段二十一仅支持单玩家单 AI 行动交换），`Battle.AddCreature/RemoveCreature` 队列通过事务 API/调试入口开放，不自动从正式地图接触或回合处理；AI-vs-AI 敌对队列仅审计并按 `DM.UpdateCreatures` 规则安全阻断，尚未实现 AI 自主选招/移动/攻击/死亡的真实结算；同阵营阻止攻击在范围计算、AI 选招（既有阶段 28/68）与玩家/AI 直接攻击事务生效，AI 对 AI 不同阵营攻击仍拒绝；CloseBattle 不添加 376/500，退出/死亡语义仍走既有 BattleExit/AIDeath/PlayerDeath 事务。
 - 阶段 73 最终验证：完整 `npm run test:full:fast` **416/416**（109 文件、0 失败、0 跳过，452.9s）通过。
+
+## 阶段 82（音效和资源加载）
+
+- 当前完整套件：**118 文件 / 452 项**（新增 `stage82-resources-audio.test.mjs` 7 项；原基线 445 项）。
+- `test-infra/run-shards.mjs` 默认期望 445→452；`categories.json` combat/world/ui 增加 `stage82-resources-audio.test.mjs`；`weights.json` 权重 70000。
+- 实现：新增 `generated/resources.json` 资源清单（4 字体/154 音效/153 cue/2326 图片/6 动画）与 `src/resources.ts` 统一资源管理器（字体/图片/音效缓存、诊断、事件、FlxSound 等价音量、LRU 24、raw 图片与纹理生命周期、环境循环）；`assets.ts`/`data-handler.ts` 接入缓存与失败诊断、释放 preloader 图片与纹理、补齐 HUD 使用图片；`menu.ts`/`new-game.ts`/`game-over.ts`/`inventory-panel.ts`/`world-screen.ts` 接入标题/技能/结束/物品/脚步/天气环境音与雨雪粒子，`world-screen.destroy` 清理 raw 纹理、crop 缓存与根节点；`world-session.ts` 移除旧天气未实现提示；`main.ts` 暴露资源快照并释放 preloader 资源。
+- 测试：`test/stage82-resources-audio.test.mjs` 7 项覆盖冷缓存清单/预加载释放、菜单音量偏好与技能音/热缓存、种子 1 降雨世界粒子/循环/脚步/物品音/raw 缓存与返回菜单释放、标题/raw/物品/字体失败明确诊断、刷新后失败与缓存重置、30 cue LRU 与 3 轮世界循环内存稳定性、GameOver 音效与返回菜单生命周期。
+- 阶段 82 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/stage82-resources-audio.test.mjs` 7/7（56.2s）；`npm run test:fast` 5/5（7.1s）；`npm run test:infra` 5 项自检通过；定向回归 `stage1`/`stage79`/`stage81` 16/16，`stage4` 7/7（补充音乐调度限制提示后），合计 23/23；首次完整套件 446 通过/2 失败（两个单元文件因 Node 单元构建缺少 `__RESOURCES__` 顶层引用失败，浏览器测试含 stage82 7/7 全通过）；`resources.ts` 增加 `typeof __RESOURCES__` 空清单回退后单元 8/8 通过，重跑完整 `PIXI_TEST_LEGACY=1 npm run test:full:fast` **452/452**（118 文件、0 失败、0 跳过，1127.8s）通过；`git diff --check -- tools/pixi-port` 无问题。
+- 已知限制：`cueEnding01` 已入清单但 `EndState` 结局屏未移植；探索/DMC 音乐调度需随机游标未接入；雨雪粒子使用独立视觉 LCG；`debugResourcePlayCue` 仅作缓存夹具。

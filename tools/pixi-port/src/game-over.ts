@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite } from 'pixi.js';
 import type { DataHandler } from './data-handler';
 import type { PlayerGameOverState } from './world-core';
 import { textureOf } from './assets';
+import { resources } from './resources';
 import { ImgButton, type ButtonTextures } from './img-button';
 import { FlxTextSprite, type TextSpec } from './text';
 import { bodyStyle, point, toLogical } from './ui-kit';
@@ -28,6 +29,8 @@ export class GameOverScreen {
         private readonly handlers: { onReturnMenu: () => void },
     ) {
         this.root.addChild(this.bg, this.imageLayer, this.textLayer, this.buttonLayer);
+        resources.stopAll();
+        resources.playMusic('cueGameOver', { loop: false });
         const width = 1360;
         const height = 768;
         this.bg.rect(0, 0, width, height).fill(0x000000);
@@ -146,6 +149,7 @@ export class GameOverScreen {
     }
 
     destroy(): void {
+        resources.stop('cueGameOver');
         for (const { target, type, fn } of this.listeners) target.removeEventListener(type, fn);
         this.listeners.length = 0;
         this.root.destroy({ children: true });

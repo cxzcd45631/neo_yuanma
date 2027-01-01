@@ -1130,8 +1130,8 @@ export class WorldSession {
         // TimeDegrade / EquipDegrade hooks run in EndTurn, AlignPlayerToHex and EndDMTurn.
         this.noteOnce('世界遭遇(战斗/搜索等 Encounter 结算)未实现：触发器命中时阻止继续结算并提示');
         this.noteOnce('生物战斗、装备与掉落、搜刮/营地互动和路径点遭遇未移植；需要这些结算的分支安全停止');
-        this.noteOnce('天气粒子与音效未实现（温度/降水/云量公式按 WeatherNode 实现）');
         this.noteOnce('条件字段中的创伤/配方/债务等副作用字段未应用: ' + (this.ignoredFields.join(', ') || '(无)'));
+        this.noteOnce('探索/DMC 音乐调度(PlayState.UpdateMusic)未接入；天气环境音循环与雨雪粒子已按 WeatherNode 实现');
 
         // StartGame: DM.EncounterCheck(tilCurrentHex,false,false)
         this.encounterCheck(this.currentHex, false, false);

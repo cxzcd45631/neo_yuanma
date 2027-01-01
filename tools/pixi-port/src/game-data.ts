@@ -24,6 +24,7 @@ export type ItemDef = {
     properties: number[];
     slotDepth: number;
     stackLimit: number;
+    sounds: string[];
     durability: number;
     degradePerHour: number;
     degradePerEquipHour: number;
@@ -433,6 +434,10 @@ export function buildGameData(dh: DataHandler): GameData {
             properties,
             slotDepth: Number(row.nSlotDepth ?? 0) || 0,
             stackLimit: Number.isFinite(stackLimit) && stackLimit > 1 ? stackLimit : 1,
+            sounds: (row.aSounds ?? '')
+                .split(',')
+                .map((part) => part.trim())
+                .filter(Boolean),
             durability: Number.isFinite(durability) && durability > 0 ? durability : 1,
             degradePerHour: Number(row.fDegradePerHour ?? 0) || 0,
             degradePerEquipHour: Number(row.fEquipDegradePerHour ?? 0) || 0,

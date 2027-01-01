@@ -1,5 +1,6 @@
 import { Container, Sprite } from 'pixi.js';
 import { textureOf } from './assets';
+import { resources } from './resources';
 import type { DataHandler } from './data-handler';
 import { buildGameData, type GameData, type ItemDef } from './game-data';
 import { ImgButton, type ButtonTextures } from './img-button';
@@ -69,6 +70,7 @@ export class SkillSelectionScreen {
         private readonly handlers: NewGameHandlers,
     ) {
         this.data = buildGameData(dh);
+        resources.playMusic('cueSkillSelect', { loop: false });
         this.root.addChild(
             this.bgLayer,
             this.gridLayer,
@@ -477,6 +479,7 @@ export class SkillSelectionScreen {
     }
 
     destroy(): void {
+        resources.stop('cueSkillSelect');
         for (const { target, type, fn } of this.listeners) target.removeEventListener(type, fn);
         this.listeners.length = 0;
         this.root.destroy({ children: true });

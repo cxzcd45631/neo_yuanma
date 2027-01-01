@@ -1,7 +1,8 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { DataHandler } from './data-handler';
 import type { EncounterEngine } from './game-state';
-import { rawTexture, textureOf } from './assets';
+import { clearRawTextures, rawTexture, textureOf } from './assets';
+import { resources } from './resources';
 import { ImgButton, type ButtonTextures } from './img-button';
 import { FlxTextSprite, type TextSpec } from './text';
 import { bodyStyle, number as guiNumber, point, string as guiString, tinyStyle, toLogical, Tooltip } from './ui-kit';
@@ -13,6 +14,7 @@ import {
     TILE_W,
     getHexRing,
     getHexUnderPoint,
+    getTimeOfDayHour,
     textHeight,
     timeOfDayString,
     weatherTimeString,
@@ -32,6 +34,11 @@ import { ScavengePanel } from './scavenge-panel';
 
 type CropKey = string;
 const cropCache = new Map<CropKey, Texture>();
+
+function clearCropCache(): void {
+    for (const texture of cropCache.values()) texture.destroy(true);
+    cropCache.clear();
+}
 
 function cropTexture(dh: DataHandler, name: string, prefix: string, sx: number, sy: number, w: number, h: number): Texture {
     const key = `${prefix}${name}:${sx},${sy},${w},${h}`;
@@ -277,6 +284,13 @@ export class WorldMapScreen {
         'wound',
     ];
     private readonly skySprites: Record<string, Sprite> = {};
+    private readonly precipLayer = new Container();
+    private precipSprites: Sprite[] = [];
+    private precipParams: { phase: number; fall: number; amp: number }[] = [];
+    private precipKind: 'rain' | 'snow' | null = null;
+    private precipLastAt = 0;
+    private precipRngState = 0x9e3779b9;
+    private readonly precipTextures: { rain: Texture | null; snow: Texture | null } = { rain: null, snow: null };
     private readonly msgTextSprites: FlxTextSprite[] = [];
     private readonly listeners: { target: EventTarget; type: string; fn: EventListener }[] = [];
     private pressedButton: ImgButton | null = null;
@@ -346,10 +360,11 @@ export class WorldMapScreen {
             },
             isUpperPanelOpen: () => this.inventoryPanelObj.panelMode !== 'none' || this.craftPanel.isOpen,
         });
-        this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.craftPanel.root, this.battlePanel, this.tooltip.root);
+        this.root.addChild(this.worldLayer, this.precipLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.craftPanel.root, this.battlePanel, this.tooltip.root);
         this.worldLayer.addChild(this.tileLayer, this.labelLayer, this.highlightSprite, this.creatureLayer);
         this.hudLayer.addChild(this.barsLayer);
         this.buildWorldSprites();
+        this.loadPrecipTextures();
         this.buildHud();
         this.buildMessageWindow();
         this.buildAttackPanel();
@@ -1965,12 +1980,14 @@ export class WorldMapScreen {
                         }
                         else if (routeClick) {
                             const res = this.world.autoWalkPlayer(tile);
+                            if (res.completed.length > 0) resources.playSound('cueFootstepsDirt');
                             if (res.result === 'show-items') {
                                 this.setPanelReason('map:show-items');
                                 this.openInventoryPanel('items');
                             }
                         } else {
                             const res = this.world.movePlayer(tile);
+                            if (res.result === 'moved') resources.playSound('cueFootstepsDirt');
                             if (res.result === 'show-items') {
                                 this.setPanelReason('map:show-items');
                                 this.openInventoryPanel('items');
@@ -2547,6 +2564,131 @@ export class WorldMapScreen {
         this.skySprites.SkyCloud.visible = !hideSky && wx.skyCloud;
         this.skySprites.SkyRain.visible = !hideSky && wx.skyRain;
         this.skySprites.SkySnow.visible = !hideSky && wx.skySnow;
+        const loops: { cue: string; volumeScale: number }[] = [];
+        if (this.world.currentHex.code === 20) loops.push({ cue: 'loopCityAmbient01', volumeScale: 1 });
+        else if (getTimeOfDayHour(this.engine.date.hour) === 5) loops.push({ cue: 'loopCrickets', volumeScale: 1 });
+        else loops.push({ cue: 'loopWildernessBirds', volumeScale: 1 });
+        if (wx.bPrecip) loops.push({ cue: 'loopRainLight', volumeScale: 0.25 });
+        resources.setLoops(loops);
+        this.syncPrecip(wx.strWeather.includes('Snow') && wx.bPrecip ? 'snow' : wx.bPrecip ? 'rain' : null, hideSky);
+    }
+
+    private loadPrecipTextures(): void {
+        const attach = (kind: 'rain' | 'snow', name: string) => {
+            const apply = () => {
+                const texture = rawTexture(name);
+                if (texture) this.precipTextures[kind] = texture;
+                this.world.mapVersion += 1;
+            };
+            const texture = rawTexture(name, apply);
+            if (texture) this.precipTextures[kind] = texture;
+        };
+        attach('rain', 'VFXRain.png');
+        attach('snow', 'VFXSnow.png');
+    }
+
+    private precipRandom(): number {
+        this.precipRngState = (Math.imul(this.precipRngState, 1664525) + 1013904223) >>> 0;
+        return this.precipRngState / 4294967296;
+    }
+
+    private destroyPrecip(): void {
+        for (const sprite of this.precipSprites) {
+            this.precipLayer.removeChild(sprite);
+            sprite.destroy();
+        }
+        this.precipSprites = [];
+        this.precipParams = [];
+        this.precipKind = null;
+    }
+
+    private createPrecip(kind: 'rain' | 'snow'): void {
+        const tex = this.precipTextures[kind];
+        if (!tex) return;
+        const angle = 24 * 2 * Math.PI / 360;
+        this.precipRngState = 0x9e3779b9;
+        const width = 1360;
+        const height = 768;
+        const count = 100;
+        if (kind === 'rain') {
+            const range = width + Math.tan(angle) * height + tex.width;
+            for (let i = 0; i < count; i++) {
+                const sprite = new Sprite(tex);
+                sprite.x = this.precipRandom() * range;
+                sprite.y = -tex.height;
+                sprite.alpha = 0.25 + 0.5 * i / count;
+                this.precipSprites.push(sprite);
+                this.precipLayer.addChild(sprite);
+            }
+        } else {
+            const range = width + Math.tan(angle) * height + tex.width;
+            for (let i = 0; i < count; i++) {
+                this.precipParams.push({
+                    phase: 0.05 + this.precipRandom() * 0.1,
+                    fall: 1 + this.precipRandom() * 3,
+                    amp: 0.1 + this.precipRandom() * 2,
+                });
+                const sprite = new Sprite(tex);
+                sprite.y = this.precipRandom() * 2 * height - height;
+                sprite.x = this.precipRandom() * range;
+                const scale = 0.2 + this.precipRandom();
+                sprite.scale.set(scale);
+                sprite.alpha = 0.1 + this.precipRandom();
+                this.precipSprites.push(sprite);
+                this.precipLayer.addChild(sprite);
+            }
+        }
+        this.precipLastAt = performance.now();
+    }
+
+    private syncPrecip(kind: 'rain' | 'snow' | null, hideSky: boolean): void {
+        if (kind !== this.precipKind) {
+            this.destroyPrecip();
+            this.precipKind = kind;
+            if (kind && this.precipTextures[kind]) this.createPrecip(kind);
+        }
+        this.precipLayer.visible = !hideSky;
+        const now = performance.now();
+        if (!kind || hideSky) {
+            this.precipLastAt = now;
+            return;
+        }
+        if (this.precipTextures[kind] && this.precipSprites.length === 0) this.createPrecip(kind);
+        const frames = Math.min(4, Math.max(0, (now - this.precipLastAt) / (1000 / 60)));
+        this.precipLastAt = now;
+        if (frames <= 0 || this.precipSprites.length === 0) return;
+        const angle = 24 * 2 * Math.PI / 360;
+        const height = 768;
+        const width = 1360;
+        if (kind === 'rain') {
+            const dx = -50 * Math.tan(angle);
+            const dy = 50;
+            const range = width + Math.tan(angle) * height + (this.precipSprites[0]?.texture.width ?? 0);
+            for (let i = 0; i < this.precipSprites.length; i++) {
+                const sprite = this.precipSprites[i];
+                const factor = 0.25 + 0.5 * i / this.precipSprites.length;
+                if (sprite.y > height) {
+                    sprite.y = -sprite.height;
+                    sprite.x = this.precipRandom() * range;
+                } else {
+                    sprite.x += dx * factor * frames;
+                    sprite.y += dy * factor * frames;
+                }
+            }
+        } else {
+            for (let i = 0; i < this.precipSprites.length; i++) {
+                const sprite = this.precipSprites[i];
+                const params = this.precipParams[i];
+                if (sprite.y > height) {
+                    sprite.y = -sprite.height;
+                    const range = width + Math.tan(angle) * (height + sprite.y) + sprite.width;
+                    sprite.x = this.precipRandom() * range;
+                } else {
+                    sprite.x += Math.cos(sprite.y * params.phase) * params.amp * frames;
+                    sprite.y += params.fall * frames;
+                }
+            }
+        }
     }
 
     private layoutMessages(g: { x: number; y: number; w: number; h: number }): void {
@@ -2706,11 +2848,16 @@ export class WorldMapScreen {
     }
 
     destroy(): void {
+        this.destroyPrecip();
+        resources.stopLoops();
         this.craftPanel.destroy();
         this.scavengePanel.destroy();
         for (const l of this.listeners) l.target.removeEventListener(l.type, l.fn);
         this.listeners.length = 0;
         this.tooltip.hide();
+        this.root.destroy({ children: true });
+        clearRawTextures();
+        clearCropCache();
     }
 
     // ---------- snapshot ----------
@@ -2932,6 +3079,15 @@ export class WorldMapScreen {
                 name, image: this.skyImages[name] ?? '', x: sprite.x, y: sprite.y,
                 width: sprite.texture.width, height: sprite.texture.height, visible: sprite.visible,
             })),
+            weatherVfx: {
+                kind: this.precipKind,
+                sprites: this.precipSprites.length,
+                visible: this.precipLayer.visible,
+                texturesLoaded: { rain: !!this.precipTextures.rain, snow: !!this.precipTextures.snow },
+                sample: this.precipSprites[0]
+                    ? { x: this.precipSprites[0].x, y: this.precipSprites[0].y }
+                    : null,
+            },
             attackPanel: {
                 blank: { image: 'GUIBlankBlock.png', x: this.attackBlank.x, y: this.attackBlank.y,
                     width: this.attackBlank.texture.width, height: this.attackBlank.texture.height },
