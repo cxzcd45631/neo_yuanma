@@ -3688,6 +3688,22 @@ export class WorldSession {
         }
     }
 
+    battlePlayerStatus(): string {
+        return this.playerStatus();
+    }
+
+    battleCreatureStatus(c: MapCreature): string {
+        return this.creatureStatus(c);
+    }
+
+    battlePlayerWeaponName(): string {
+        return this.playerWeaponName();
+    }
+
+    battleCreatureWeaponName(c: MapCreature): string {
+        return this.creatureWeaponName(c);
+    }
+
     battleHitPreview(actor: 'player' | number, targetId?: string): {
         actorId: string; targetId: string; pairRange: number; effectiveRange: number;
         type: 0 | 1; branch: 'normal' | 'unspotted' | 'sleep-awake' | 'unresolved';

@@ -79,7 +79,8 @@
     "test/combat-s70-ai-equipment-loot.test.mjs",
     "test/combat-s71-ai-wounds-medical.test.mjs",
     "test/combat-s73-multi-ai-queue.test.mjs",
-    "test/combat-s75-weapon-modes-ammo.test.mjs"
+    "test/combat-s75-weapon-modes-ammo.test.mjs",
+    "test/stage80-battle-ui-parity.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs",
@@ -110,6 +111,7 @@
     "test/stage77-shop-pricing-restock.test.mjs",
     "test/stage78-item-identification-description.test.mjs",
     "test/stage79-world-ui-parity.test.mjs",
+    "test/stage80-battle-ui-parity.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
     "test/world-encounter-queue.test.mjs",
@@ -134,6 +136,7 @@
     "test/stage77-shop-pricing-restock.test.mjs",
     "test/stage78-item-identification-description.test.mjs",
     "test/stage79-world-ui-parity.test.mjs",
+    "test/stage80-battle-ui-parity.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs"
   ]

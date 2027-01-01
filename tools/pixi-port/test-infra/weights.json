@@ -113,5 +113,6 @@
   "stage76-crafting-recipes-tools.test.mjs": 18000,
   "stage77-shop-pricing-restock.test.mjs": 20000,
   "stage78-item-identification-description.test.mjs": 28000,
-  "stage79-world-ui-parity.test.mjs": 30000
+  "stage79-world-ui-parity.test.mjs": 30000,
+  "stage80-battle-ui-parity.test.mjs": 32000
 }

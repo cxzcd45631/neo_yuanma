@@ -4,7 +4,7 @@ import type { EncounterEngine } from './game-state';
 import { rawTexture, textureOf } from './assets';
 import { ImgButton, type ButtonTextures } from './img-button';
 import { FlxTextSprite, type TextSpec } from './text';
-import { bodyStyle, point, tinyStyle, toLogical, Tooltip } from './ui-kit';
+import { bodyStyle, number as guiNumber, point, string as guiString, tinyStyle, toLogical, Tooltip } from './ui-kit';
 import {
     END_TURN_MSG,
     HEX_BLANKS,
@@ -21,6 +21,11 @@ import {
 import type { WorldSession, BarInfo } from './world-session';
 import type { MapCreature } from './creature-world';
 import { isSupportedPlayerMove } from './battle-runtime';
+import {
+    buildBattleScreenModel,
+    coverDescriptor,
+    type BattleScreenModel,
+} from './battle-screen';
 import { InventoryPanel } from './inventory-panel';
 import { CraftingPanel } from './crafting-panel';
 import { ScavengePanel } from './scavenge-panel';
@@ -123,6 +128,84 @@ type BarWidget = {
     arrowState: 'green' | 'red' | 'none';
 };
 
+type BattlePanelButtonAction = 'target' | 'prev-enemy' | 'next-enemy' | 'move' | 'confirm' | 'close';
+
+type BattlePanelButtonSnapshot = {
+    key: string;
+    moveId?: string;
+    action: BattlePanelButtonAction;
+    label: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    enabled: boolean;
+    selected: boolean;
+    pressed: boolean;
+    focused: boolean;
+    hovered: boolean;
+    status: 'normal' | 'pressed' | 'focused' | 'disabled';
+    disabledReason: string;
+};
+
+type BattlePanelActionRecord = {
+    kind: 'select-target' | 'prev-enemy' | 'next-enemy' | 'select-move' | 'confirm' | 'close' | 'focus' | 'reject' | 'cancel';
+    key: string | null;
+    reason: string;
+    at: number;
+    transactionStatus?: string;
+};
+
+type BattleScreenLayoutEntry = { x: number; y: number; width?: number; image?: string };
+type BattleScreenLayout = {
+    panelImage: string;
+    zoom: number;
+    numLines: number;
+    weatherNode: BattleScreenLayoutEntry;
+    playerPanel: BattleScreenLayoutEntry;
+    enemyPanel: BattleScreenLayoutEntry;
+    hex: BattleScreenLayoutEntry;
+    playerName: BattleScreenLayoutEntry;
+    playerFields: BattleScreenLayoutEntry;
+    playerVals: BattleScreenLayoutEntry;
+    playerFields2: BattleScreenLayoutEntry;
+    playerVals2: BattleScreenLayoutEntry;
+    playerVals3: BattleScreenLayoutEntry;
+    playerVs: BattleScreenLayoutEntry;
+    enemyName: BattleScreenLayoutEntry;
+    enemyFields: BattleScreenLayoutEntry;
+    enemyVals: BattleScreenLayoutEntry;
+    enemyFields2: BattleScreenLayoutEntry;
+    enemyVals2: BattleScreenLayoutEntry;
+    enemyVals3: BattleScreenLayoutEntry;
+    enemyVs: BattleScreenLayoutEntry;
+    hexFields: BattleScreenLayoutEntry;
+    hexVals: BattleScreenLayoutEntry;
+    prevEnemy: BattleScreenLayoutEntry;
+    nextEnemy: BattleScreenLayoutEntry;
+    playerImg: BattleScreenLayoutEntry;
+    playerTargetImg: BattleScreenLayoutEntry;
+    playerMoveImg: BattleScreenLayoutEntry;
+    enemy: BattleScreenLayoutEntry;
+    enemyTarget: BattleScreenLayoutEntry;
+    enemyMove: BattleScreenLayoutEntry;
+    enemyPrev: BattleScreenLayoutEntry;
+    enemyNext: BattleScreenLayoutEntry;
+};
+
+type BattlePanelOrderActor = {
+    order: number;
+    actorId: string;
+    name: string;
+    leader: number | null;
+    faction: number;
+    isPlayer: boolean;
+    isTarget: boolean;
+    active: boolean;
+    cover: number;
+    coverDescriptor: string;
+};
+
 export class WorldMapScreen {
     readonly root = new Container();
     private readonly worldLayer = new Container();
@@ -140,8 +223,7 @@ export class WorldMapScreen {
     private readonly battlePanel = new Container();
     private battlePanelText!: FlxTextSprite;
     private readonly battlePanelButtonsLayer = new Container();
-    private battlePanelButtonsSnapshot: { key: string; moveId?: string; label: string; x: number; y: number;
-        width: number; height: number; enabled: boolean; selected: boolean }[] = [];
+    private battlePanelButtonsSnapshot: BattlePanelButtonSnapshot[] = [];
     private battlePanelDescription = '';
     private battlePanelOpen = false;
     private battleSelectedMoveId: string | null = null;
@@ -156,10 +238,28 @@ export class WorldMapScreen {
         wounds: { player: string; ai: { creatureId: number; summary: string }[] };
         conditions: { player: number[]; ai: { creatureId: number; conditions: number[] }[] };
         lastTransactions: { sequence: number; kind: string; action: string; status: string; reason: string }[];
+        screen: BattleScreenModel | null;
+        screenLayout: BattleScreenLayout | null;
+        order: { verified: boolean; actors: BattlePanelOrderActor[] };
+        buttonState: { pressedKey: string | null; focusedKey: string | null; hoveredKey: string | null;
+            lastAction: BattlePanelActionRecord | null; keyboardActive: boolean };
+        battleEnded: boolean;
+        mapInputActive: boolean;
+        textLayout: { x: number; y: number; width: number; height: number; buttonsY: number };
     } = { selectedTargetId: null, sides: [], hitPreview: null, aiSelection: null,
-        wounds: { player: '', ai: [] }, conditions: { player: [], ai: [] }, lastTransactions: [] };
+        wounds: { player: '', ai: [] }, conditions: { player: [], ai: [] }, lastTransactions: [],
+        screen: null, screenLayout: null, order: { verified: false, actors: [] },
+        buttonState: { pressedKey: null, focusedKey: null, hoveredKey: null, lastAction: null, keyboardActive: false },
+        battleEnded: false, mapInputActive: true,
+        textLayout: { x: 15, y: 10, width: 960, height: 0, buttonsY: 440 } };
     private battleUiRolls: number[] | null = null;
     private pressedBattleButton: string | null = null;
+    private battlePanelFocusedKey: string | null = null;
+    private battlePanelHoverKey: string | null = null;
+    private battlePanelLastAction: BattlePanelActionRecord | null = null;
+    private battlePanelKeyboardActive = false;
+    private battlePanelActionSeq = 0;
+    private readonly battlePanelBounds = { x: 180, y: 25, width: 1000, height: 700 };
     private readonly tooltip = new Tooltip();
     private readonly buttons = new Map<string, ImgButton>();
     private readonly buttonTips = new Map<string, string>();
@@ -495,6 +595,11 @@ export class WorldMapScreen {
                     this.craftPanel.close();
                     this.inventoryPanelObj.close();
                     this.battlePanelOpen = false;
+                    this.pressedBattleButton = null;
+                    this.battlePanelFocusedKey = null;
+                    this.battlePanelHoverKey = null;
+                    this.recordBattlePanelAction('close', 'mainMap', '地图按钮关闭');
+                    this.syncBattlePanel();
                     return;
                 }
                 if (def.key === 'encounter' && (this.world.battleEntry || this.world.battle)) {
@@ -668,10 +773,11 @@ export class WorldMapScreen {
     }
 
     private buildBattlePanel(): void {
+        const b = this.battlePanelBounds;
         const background = new Graphics();
-        background.rect(0, 0, 1000, 700).fill({ color: 0x101822, alpha: 0.96 });
-        background.rect(0, 0, 1000, 700).stroke({ color: 0x40566e, width: 1 });
-        this.battlePanel.position.set(180, 25);
+        background.rect(0, 0, b.width, b.height).fill({ color: 0x101822, alpha: 0.96 });
+        background.rect(0, 0, b.width, b.height).stroke({ color: 0x40566e, width: 1 });
+        this.battlePanel.position.set(b.x, b.y);
         this.battlePanel.addChild(background);
         const spec = bodyStyle('', 960, 0xffffff);
         spec.font = 'pixelmid';
@@ -682,6 +788,60 @@ export class WorldMapScreen {
         this.battlePanelButtonsLayer.position.set(15, 440);
         this.battlePanel.addChild(this.battlePanelButtonsLayer);
         this.battlePanel.visible = false;
+    }
+
+    private battleScreenLayout(): BattleScreenLayout {
+        const pos = (key: string): BattleScreenLayoutEntry => {
+            const p = point(`GUIBattleScreen.${key}`);
+            return { x: p.x, y: p.y };
+        };
+        const sized = (key: string, widthKey = key): BattleScreenLayoutEntry => {
+            const p = point(`GUIBattleScreen.${key}`);
+            return { x: p.x, y: p.y, width: guiNumber(`GUIBattleScreen.${widthKey}.width`) };
+        };
+        const playerFields2 = point('GUIBattleScreen.txtPlayerFields2');
+        const playerFields2Width = guiNumber('GUIBattleScreen.txtPlayerFields2.width');
+        const playerVals2Width = guiNumber('GUIBattleScreen.txtPlayerVals2.width');
+        const enemyFields2 = point('GUIBattleScreen.txtEnemyFields2');
+        const enemyFields2Width = guiNumber('GUIBattleScreen.txtEnemyFields2.width');
+        const enemyVals2Width = guiNumber('GUIBattleScreen.txtEnemyVals2.width');
+        const playerPanel = pos('sprPlayerPanel');
+        const enemyPanel = pos('sprEnemyPanel');
+        return {
+            panelImage: guiString('GUIBattleScreen.sprPlayerPanel.image'),
+            zoom: guiNumber('GUIBattleScreen.zoom'),
+            numLines: guiNumber('GUIBattleScreen.NumLines'),
+            weatherNode: pos('WeatherNode'),
+            playerPanel: { ...playerPanel, image: guiString('GUIBattleScreen.sprPlayerPanel.image') },
+            enemyPanel: { ...enemyPanel, image: guiString('GUIBattleScreen.sprPlayerPanel.image') },
+            hex: pos('sprHex'),
+            playerName: sized('txtPlayerName'),
+            playerFields: sized('txtPlayerFields'),
+            playerVals: sized('txtPlayerVals'),
+            playerFields2: sized('txtPlayerFields2'),
+            playerVals2: sized('txtPlayerVals2'),
+            playerVals3: { x: playerFields2.x + playerFields2Width + 2, y: playerFields2.y, width: playerVals2Width },
+            playerVs: { ...pos('txtPlayerVs'), width: playerVals2Width },
+            enemyName: sized('txtEnemyName'),
+            enemyFields: sized('txtEnemyFields'),
+            enemyVals: sized('txtEnemyVals'),
+            enemyFields2: sized('txtEnemyFields2'),
+            enemyVals2: sized('txtEnemyVals2'),
+            enemyVals3: { x: enemyFields2.x + enemyFields2Width + 2, y: enemyFields2.y, width: enemyVals2Width },
+            enemyVs: { ...pos('txtEnemyVs'), width: enemyVals2Width },
+            hexFields: sized('txtHexFields'),
+            hexVals: sized('txtHexVals'),
+            prevEnemy: pos('btnPrevEnemy'),
+            nextEnemy: pos('btnNextEnemy'),
+            playerImg: pos('sprPlayerImg'),
+            playerTargetImg: pos('sprPlayerTargetImg'),
+            playerMoveImg: pos('sprPlayerMoveImg'),
+            enemy: pos('sprEnemy'),
+            enemyTarget: pos('sprEnemyTarget'),
+            enemyMove: pos('sprEnemyMove'),
+            enemyPrev: pos('sprEnemyPrev'),
+            enemyNext: pos('sprEnemyNext'),
+        };
     }
 
     setBattleUiRolls(rolls: number[] | null): void {
@@ -709,6 +869,20 @@ export class WorldMapScreen {
         return `${battle.tile.x},${battle.tile.y}|${battle.combatants.map((a) => a.id).join(',')}|${entry?.creatureId ?? ''}`;
     }
 
+    private battleScreenNeighborId(direction: 'prev' | 'next'): number | null {
+        const battle = this.world.battle;
+        if (!battle || this.battleSelectedTargetId == null) return null;
+        const order = battle.combatants.map((a) => a.id);
+        const playerIndex = order.indexOf('player');
+        const currentIndex = order.indexOf(`ai:${this.battleSelectedTargetId}`);
+        if (currentIndex < 0) return null;
+        let index = direction === 'prev' ? currentIndex - 1 : currentIndex + 1;
+        if (index === playerIndex) index += direction === 'prev' ? -1 : 1;
+        if (index < 0 || index >= order.length) return null;
+        const id = order[index];
+        return id.startsWith('ai:') ? Number(id.slice(3)) : null;
+    }
+
     private currentBattleConfirmMove(): string | null {
         const battle = this.world.battle;
         if (!battle || !this.battleSelectedMoveId) return null;
@@ -721,82 +895,218 @@ export class WorldMapScreen {
         return option && option.status === 'available' ? this.battleSelectedMoveId : null;
     }
 
+    private recordBattlePanelAction(kind: BattlePanelActionRecord['kind'], key: string | null,
+        reason: string, transactionStatus?: string): void {
+        this.battlePanelLastAction = {
+            kind, key, reason, at: ++this.battlePanelActionSeq,
+            ...(transactionStatus ? { transactionStatus } : {}),
+        };
+    }
+
     private rebuildBattlePanelButtons(options: ReturnType<WorldSession['battleOptions']>,
-        targets: { creatureId: number; name: string }[] = [], confirmEnabled = false): void {
+        targets: { creatureId: number; name: string }[] = [], confirmEnabled = false,
+        neighbors: { prev: { creatureId: number; name: string } | null; next: { creatureId: number; name: string } | null } =
+            { prev: null, next: null }, battleEnded = false): void {
         this.battlePanelButtonsLayer.removeChildren();
         this.battlePanelButtonsSnapshot = [];
-        const buttons: { key: string; moveId?: string; label: string; enabled: boolean; selected: boolean }[] = [];
+        const buttons: { key: string; moveId?: string; action: BattlePanelButtonAction; label: string;
+            enabled: boolean; selected: boolean; disabledReason: string }[] = [];
         for (const t of targets) {
             buttons.push({
-                key: `target:${t.creatureId}`,
+                key: `target:${t.creatureId}`, action: 'target',
                 label: `目标 #${t.creatureId} ${t.name}${this.battleSelectedTargetId === t.creatureId ? ' [当前]' : ''}`,
-                enabled: true, selected: this.battleSelectedTargetId === t.creatureId,
+                enabled: true, selected: this.battleSelectedTargetId === t.creatureId, disabledReason: '',
+            });
+        }
+        if (neighbors.prev) {
+            buttons.push({
+                key: 'prevEnemy', action: 'prev-enemy',
+                label: `上一目标 #${neighbors.prev.creatureId} ${neighbors.prev.name}`,
+                enabled: true, selected: false, disabledReason: '',
+            });
+        }
+        if (neighbors.next) {
+            buttons.push({
+                key: 'nextEnemy', action: 'next-enemy',
+                label: `下一目标 #${neighbors.next.creatureId} ${neighbors.next.name}`,
+                enabled: true, selected: false, disabledReason: '',
             });
         }
         for (const opt of options) {
             const tag = opt.move.id === '90.104' ? '（退出战斗）'
                 : opt.move.id === '90.7' ? '（非致死交谈）' : '';
+            const enabled = opt.status === 'available';
             buttons.push({
-                key: `move:${opt.move.id}`, moveId: opt.move.id,
+                key: `move:${opt.move.id}`, moveId: opt.move.id, action: 'move',
                 label: `${opt.move.id} ${opt.move.name}${tag} [${opt.status}]`,
-                enabled: opt.status === 'available',
-                selected: this.battleSelectedMoveId === opt.move.id,
+                enabled, selected: this.battleSelectedMoveId === opt.move.id,
+                disabledReason: enabled ? '' : `${opt.status}${opt.reason ? `:${opt.reason}` : ''}`,
             });
         }
         buttons.push({
-            key: 'confirm', label: this.battleSelectedMoveId && confirmEnabled ? `确认响应 ${this.battleSelectedMoveId}` : '确认响应（未选择）',
+            key: 'confirm', action: 'confirm',
+            label: this.battleSelectedMoveId && confirmEnabled ? `确认响应 ${this.battleSelectedMoveId}` : '确认响应（未选择）',
             enabled: confirmEnabled, selected: false,
+            disabledReason: confirmEnabled ? '' : this.battleSelectedMoveId ? '当前选择不可用' : '未选择动作',
         });
-        const colW = 480;
-        const rowH = 28;
+        buttons.push({
+            key: 'close', action: 'close',
+            label: battleEnded ? '返回地图（战斗结束）' : '返回地图',
+            enabled: true, selected: false, disabledReason: '',
+        });
+        const keys = buttons.map((b) => b.key);
+        if (!this.battlePanel.visible) {
+            this.battlePanelFocusedKey = null;
+            this.battlePanelHoverKey = null;
+            this.pressedBattleButton = null;
+        } else if (battleEnded) {
+            this.battlePanelFocusedKey = 'close';
+        } else if (!this.battlePanelFocusedKey || !keys.includes(this.battlePanelFocusedKey)) {
+            const firstMove = buttons.find((b) => b.enabled && b.action === 'move');
+            const firstEnabled = buttons.find((b) => b.enabled);
+            this.battlePanelFocusedKey = (firstMove ?? firstEnabled ?? buttons[0])?.key ?? null;
+        }
+        if (this.battlePanelHoverKey && !keys.includes(this.battlePanelHoverKey)) this.battlePanelHoverKey = null;
+        if (this.pressedBattleButton && !keys.includes(this.pressedBattleButton)) this.pressedBattleButton = null;
+        const colW = 360;
+        const rowH = 26;
         const perCol = Math.max(1, Math.ceil(buttons.length / 2));
         buttons.forEach((b, i) => {
             const col = i < perCol ? 0 : 1;
             const row = i < perCol ? i : i - perCol;
             const x = col * colW;
             const y = row * rowH;
+            const pressed = this.pressedBattleButton === b.key;
+            const focused = this.battlePanelFocusedKey === b.key;
+            const hovered = this.battlePanelHoverKey === b.key;
+            const status: BattlePanelButtonSnapshot['status'] = !b.enabled ? 'disabled'
+                : pressed ? 'pressed' : focused ? 'focused' : 'normal';
             const bg = new Graphics();
-            const fill = b.selected ? 0x34506e : b.enabled ? 0x1f4d33 : 0x4a2525;
+            const fill = !b.enabled ? 0x4a2525
+                : pressed ? 0x2c6e9f
+                    : b.selected ? 0x34506e
+                        : focused ? 0x2a4a5e
+                            : hovered ? 0x274b3e : 0x1f4d33;
+            const stroke = focused ? 0xffd84d : pressed ? 0xffffff
+                : b.selected ? 0x9fd3ff : hovered ? 0x7fbf9f : 0x555555;
             bg.rect(x, y, colW - 8, rowH - 4).fill({ color: fill, alpha: 0.98 });
-            bg.rect(x, y, colW - 8, rowH - 4).stroke({ color: b.selected ? 0x9fd3ff : 0x555555, width: 1 });
+            bg.rect(x, y, colW - 8, rowH - 4).stroke({ color: stroke, width: 1 });
             this.battlePanelButtonsLayer.addChild(bg);
             const spec = bodyStyle('', colW - 20, b.enabled ? 0xffffff : 0xd8b0b0);
             spec.font = 'pixelmid';
-            spec.size = 14;
+            spec.size = 12;
             const text = new FlxTextSprite(spec);
             text.update({ ...spec, text: b.label });
-            text.sprite.position.set(x + 6, y + 4);
+            text.sprite.position.set(x + 6, y + 5);
             this.battlePanelButtonsLayer.addChild(text.sprite);
             this.battlePanelButtonsSnapshot.push({
-                key: b.key, moveId: b.moveId, label: b.label,
+                key: b.key, moveId: b.moveId, action: b.action, label: b.label,
                 x: this.battlePanel.position.x + this.battlePanelButtonsLayer.position.x + x,
                 y: this.battlePanel.position.y + this.battlePanelButtonsLayer.position.y + y,
                 width: colW - 8, height: rowH - 4, enabled: b.enabled, selected: b.selected,
+                pressed, focused, hovered, status, disabledReason: b.disabledReason,
             });
         });
     }
 
+    private closeBattlePanel(kind: BattlePanelActionRecord['kind'], key: string | null = 'close'): void {
+        this.battlePanelOpen = false;
+        this.pressedBattleButton = null;
+        this.battlePanelHoverKey = null;
+        this.battlePanelFocusedKey = null;
+        this.recordBattlePanelAction(kind, key, kind === 'close' ? '返回地图' : '关闭战斗面板');
+        this.sync();
+    }
+
+    private moveBattleFocus(delta: number): void {
+        const keys = this.battlePanelButtonsSnapshot.map((b) => b.key);
+        if (!keys.length) return;
+        let index = this.battlePanelFocusedKey ? keys.indexOf(this.battlePanelFocusedKey) : -1;
+        if (index < 0) index = delta > 0 ? 0 : keys.length - 1;
+        else index = (index + delta + keys.length) % keys.length;
+        this.battlePanelFocusedKey = keys[index];
+        this.battlePanelKeyboardActive = true;
+        this.recordBattlePanelAction('focus', this.battlePanelFocusedKey, '键盘焦点');
+        this.syncBattlePanel();
+    }
+
+    private cycleBattleTarget(direction: 'prev' | 'next'): boolean {
+        const key = direction === 'prev' ? 'prevEnemy' : 'nextEnemy';
+        const button = this.battlePanelButtonsSnapshot.find((b) => b.key === key);
+        if (!button || !button.enabled) {
+            this.recordBattlePanelAction('reject', key, direction === 'prev' ? '没有上一目标' : '没有下一目标');
+            this.syncBattlePanel();
+            return false;
+        }
+        this.onBattlePanelButton(key);
+        return true;
+    }
+
+    private activateBattleFocused(): void {
+        if (!this.battlePanelFocusedKey) {
+            const first = this.battlePanelButtonsSnapshot.find((b) => b.enabled);
+            this.battlePanelFocusedKey = first?.key ?? null;
+        }
+        if (!this.battlePanelFocusedKey) return;
+        this.onBattlePanelButton(this.battlePanelFocusedKey);
+    }
+
     private onBattlePanelButton(key: string): void {
+        const button = this.battlePanelButtonsSnapshot.find((b) => b.key === key);
+        if (!button) {
+            this.recordBattlePanelAction('reject', key, '按钮不存在');
+            this.syncBattlePanel();
+            return;
+        }
+        if (!button.enabled) {
+            this.recordBattlePanelAction('reject', key, button.disabledReason || '按钮不可用');
+            this.syncBattlePanel();
+            return;
+        }
+        if (key === 'close') {
+            this.closeBattlePanel('close', key);
+            return;
+        }
         if (key.startsWith('target:')) {
             const id = Number(key.slice(7));
             if (!Number.isFinite(id)) return;
             this.battleSelectedTargetId = id;
             this.battleSelectedMoveId = null;
+            this.recordBattlePanelAction('select-target', key, `切换目标 #${id}`);
+            this.sync();
+            return;
+        }
+        if (key === 'prevEnemy' || key === 'nextEnemy') {
+            const id = this.battleScreenNeighborId(key === 'prevEnemy' ? 'prev' : 'next');
+            if (id == null) {
+                this.recordBattlePanelAction('reject', key, key === 'prevEnemy' ? '没有上一目标' : '没有下一目标');
+                this.syncBattlePanel();
+                return;
+            }
+            this.battleSelectedTargetId = id;
+            this.battleSelectedMoveId = null;
+            this.recordBattlePanelAction(key === 'prevEnemy' ? 'prev-enemy' : 'next-enemy', key, `切换目标 #${id}`);
             this.sync();
             return;
         }
         if (key.startsWith('move:')) {
             this.battleSelectedMoveId = key.slice(5);
+            this.recordBattlePanelAction('select-move', key, `选择动作 ${this.battleSelectedMoveId}`);
             this.sync();
             return;
         }
         if (key === 'confirm') {
             const moveId = this.currentBattleConfirmMove();
-            if (!moveId) return;
+            if (!moveId) {
+                this.recordBattlePanelAction('reject', key, '未选择可用动作');
+                this.syncBattlePanel();
+                return;
+            }
             const rolls = this.battleUiRolls;
             this.battleUiRolls = null;
-            if (rolls === null) this.world.confirmBattleResponse(moveId);
-            else this.world.confirmBattleResponse(moveId, [...rolls]);
+            const result = rolls === null ? this.world.confirmBattleResponse(moveId)
+                : this.world.confirmBattleResponse(moveId, [...rolls]);
+            this.recordBattlePanelAction('confirm', key, `确认响应 ${moveId}`, result.record.status);
             this.sync();
         }
     }
@@ -902,13 +1212,85 @@ export class WorldMapScreen {
             sequence: r.sequence, kind: r.kind, action: r.action, status: r.status, reason: r.reason,
         }));
         const aiSelection = w.battleLastAISelection;
+        const playerActorForScreen = battle?.combatants.find((a) => a.id === 'player') ?? null;
+        const targetActor = battle?.combatants.find((a) => a.id === `ai:${creatureId}`) ?? null;
+        const targetCreature = creatureId != null ? w.ai.creatures.find((c) => c.id === creatureId) ?? null : null;
+        const enemyTemplate = targetActor ? data.creatures.templates.get(targetActor.templateId) : null;
+        const neighbor = (direction: 'prev' | 'next'): { creatureId: number; name: string; image: string | null } | null => {
+            const id = this.battleScreenNeighborId(direction);
+            if (id == null) return null;
+            const c = w.ai.creatures.find((v) => v.id === id);
+            const actor = battle?.combatants.find((v) => v.id === `ai:${id}`);
+            return {
+                creatureId: id,
+                name: c ? w.creatureName(c) : templateName(actor?.templateId ?? 0),
+                image: actor ? data.creatures.templates.get(actor.templateId)?.image ?? null : null,
+            };
+        };
+        const prevNeighbor = battle && battle.combatants.length > 2 ? neighbor('prev') : null;
+        const nextNeighbor = battle && battle.combatants.length > 2 ? neighbor('next') : null;
+        const screen = buildBattleScreenModel({
+            range: pair?.range ?? null,
+            battleCover: battle?.cover ?? 0,
+            ground: battle?.ground ?? 0,
+            themSpotted: pair?.themSpotted ?? null,
+            usSpotted: pair?.usSpotted ?? null,
+            player: {
+                name: w.playerName,
+                cover: playerActorForScreen?.cover ?? 0,
+                weapon: w.battlePlayerWeaponName(),
+                status: w.battlePlayerStatus(),
+                image: 'Person.png',
+                targetImage: null,
+                moveImage: null,
+                vsVisible: !!playerActorForScreen?.moveLastId,
+            },
+            enemy: {
+                name: targetCreature ? w.creatureName(targetCreature)
+                    : (enemyTemplate?.namePublic ?? enemyTemplate?.namePrivate ?? '?'),
+                cover: targetActor?.cover ?? 0,
+                weapon: targetCreature ? w.battleCreatureWeaponName(targetCreature) : '',
+                status: targetCreature ? w.battleCreatureStatus(targetCreature) : '',
+                image: pair?.themSpotted ? (enemyTemplate?.image ?? null) : 'CreUnknown.png',
+                targetImage: null,
+                moveImage: null,
+                vsVisible: !!targetActor?.moveLastId,
+            },
+            prevEnemy: prevNeighbor,
+            nextEnemy: nextNeighbor,
+        });
+        const screenLayout = this.battleScreenLayout();
+        const orderActors: BattlePanelOrderActor[] = battle ? battle.combatants.map((a, index) => {
+            const isPlayer = a.id === 'player';
+            const c = isPlayer ? null : w.ai.creatures.find((v) => `ai:${v.id}` === a.id) ?? null;
+            return {
+                order: index + 1,
+                actorId: a.id,
+                name: isPlayer ? w.playerName : c ? w.creatureName(c) : `${templateName(a.templateId)}#${a.creatureId ?? '?'}`,
+                leader: a.leader,
+                faction: a.faction,
+                isPlayer,
+                isTarget: a.id === `ai:${creatureId}`,
+                active: !a.asleep && !a.conditions.includes(18),
+                cover: a.cover,
+                coverDescriptor: coverDescriptor(a.cover),
+            };
+        }) : [];
+        const battleEnded = !battle && !entry && (!!w.battleLastExit || !!w.battleLastResponse?.battleClosed ||
+            !!w.battleLastAIDeath || !!w.battleLastPlayerDeath || !!w.battleLastMovement ||
+            !!w.battleLastOrderAudit || !!w.battleLastDeathAudit);
         const lines = ['战斗入口（只读；未结算）',
             entry ? `目标 #${entry.creatureId} 模板 ${entry.templateId} ${target?.namePublic ?? ''} @${entry.at.x},${entry.at.y}` : '暂无接触目标',
             battle ? `战斗格距离 ${pair?.range ?? '?'}；战斗者 ${battle.combatants.length}；先后手${battle.orderVerified ? '按领导力排序' : '未知（玩家领导力未保存）'}` : '尚未同格，未生成战场或抽取距离',
             `原版回合时长 0.01 小时；已结算 ${battle?.roundsResolved ?? 0} 回合`,
             `玩家模式 ${w.currentAttackMode?.name ?? '未知'}；行动 AP ${w.movesLeft.toFixed(2)}`,
             'UI 说明：只读刷新不消费随机数；选择动作/目标只改面板状态；确认响应才调用 WorldSession 事务 API；本面板不是原版 SWF 像素复刻。',
-            '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。'];
+            '此入口不会消耗随机数、AP 或推进日期；点击地图按钮关闭。',
+            `原版战斗面板：距离 ${screen.rangeText}；隐蔽 ${screen.coverDescriptor}；地形 ${screen.groundDescriptor}；${screen.hexFields.replace(/\n/g, '|')} => ${screen.hexVals.replace(/\n/g, '|')}`,
+            `原版玩家：${screen.player.name} 遮挡 ${screen.player.coverDescriptor} 可见 ${screen.player.spottedText} 武器 ${screen.player.weapon} 状态[${screen.player.statusLines.join(' / ')}]`,
+            `原版敌方：${screen.enemy.name} 遮挡 ${screen.enemy.coverDescriptor} 可见 ${screen.enemy.spottedText} 武器 ${screen.enemy.weapon} 状态[${screen.enemy.statusLines.join(' / ')}]`,
+            `原版状态分栏：玩家[${screen.player.fields2.replace(/\n/g, '|')}][溢出 ${screen.player.vals3.replace(/\n/g, '|')}]；敌方[${screen.enemy.fields2.replace(/\n/g, '|')}][溢出 ${screen.enemy.vals3.replace(/\n/g, '|')}]`,
+            `键盘操作：↑↓/Tab 切换焦点，Enter/空格 执行，←→ 切换目标，Esc/E 返回地图；最近操作 ${this.battlePanelLastAction ? `${this.battlePanelLastAction.kind} ${this.battlePanelLastAction.key ?? ''} ${this.battlePanelLastAction.reason}${this.battlePanelLastAction.transactionStatus ? ` (${this.battlePanelLastAction.transactionStatus})` : ''}` : '无'}`];
         if (sides.length > 0) {
             lines.push('战斗者列表：' + sides.map((s) =>
                 `${s.actorId} ${s.name} 阵营${s.faction} 领导${s.leader ?? '未定'} 模式${s.mode} 弹药/充能${s.ammo} 护甲切${s.armorCut.toFixed(2)}/钝${s.armorBlunt.toFixed(2)}${s.armorResolution === 'unresolved' ? '(未解析)' : ''} 负重${s.encumberance == null ? '未解析' : `${s.encumberance.toFixed(3)}kg`} 条件[${s.conditions.join(',')}] 伤口[${s.wounds}] 掩体${s.cover.toFixed(2)} 士气${s.morale.toFixed(2)}`).join(' | '));
@@ -946,10 +1328,18 @@ export class WorldMapScreen {
                 : 'AI 选招：尚未执行');
             lines.push(`最近伤口：玩家[${playerWoundText}]；${aiWounds.map((a) => `AI#${a.creatureId}[${a.summary}]`).join('；') || 'AI无'}`);
             lines.push(`最近条件：玩家[${playerCondIds.join(',') || '无'}]；${aiConditions.map((a) => `AI#${a.creatureId}[${a.conditions.join(',') || '无'}]`).join('；') || 'AI无'}`);
+            lines.push(`行动顺序：${orderActors.map((a) =>
+                `${a.order}.${a.actorId} ${a.name} 领导${a.leader ?? '未定'}${a.isPlayer ? ' [玩家]' : ''}${a.isTarget ? ' [目标]' : ''}${a.active ? '' : ' [失能]'}`).join(' → ') || '无'}；顺序${battle.orderVerified ? '按领导力' : '未验证'}`);
+            if (battle.combatants.length > 2) {
+                lines.push(`目标切换：上一 ${prevNeighbor ? `#${prevNeighbor.creatureId} ${prevNeighbor.name}` : '无'}；下一 ${nextNeighbor ? `#${nextNeighbor.creatureId} ${nextNeighbor.name}` : '无'}`);
+            }
             if (w.battleLastResponse) {
                 const r = w.battleLastResponse;
                 lines.push(`最近响应 ${r.moveId}：遭遇 ${r.encounter.id}→${r.appendedEncounterId}；应用${r.encounterApplied?.id ?? '无'}；EndDMTurn ${r.endDmTurn.hours}h；抽签 ${r.draws}（交换${r.exchangeDraws}+回合${r.endTurnDraws}）；战场${r.battleClosed ? '已关闭' : '保留'}；轮次${r.exchange.time.roundsBefore ?? '-'}→${r.exchange.time.roundsAfter ?? '-'}`);
             }
+        }
+        if (battleEnded) {
+            lines.push('战斗结束：面板保留最后结算信息；按 Esc 或点击“返回地图”关闭面板并回到地图。');
         }
         const tx = w.combatTransactions;
         if (tx.length) {
@@ -987,6 +1377,18 @@ export class WorldMapScreen {
         this.battlePanel.visible = this.battlePanelOpen &&
             (!!entry || !!battle || !!w.battleLastMovement || !!w.battleLastExit ||
                 !!w.battleLastOrderAudit || !!w.battleLastDeathAudit || !!w.battleLastResponse);
+        const buttonsY = Math.max(440, Math.min(500, this.battlePanelText.height + 24));
+        this.battlePanelButtonsLayer.position.set(15, buttonsY);
+        const targets = aiActors.filter((a) => a.creatureId != null).map((a) => ({
+            creatureId: a.creatureId!, name: templateName(a.templateId),
+        }));
+        this.rebuildBattlePanelButtons(options, targets,
+            !!selected && selected.status === 'available',
+            {
+                prev: prevNeighbor ? { creatureId: prevNeighbor.creatureId, name: prevNeighbor.name } : null,
+                next: nextNeighbor ? { creatureId: nextNeighbor.creatureId, name: nextNeighbor.name } : null,
+            },
+            battleEnded);
         this.battlePanelData = {
             selectedTargetId: targetCreatureId,
             sides,
@@ -995,12 +1397,20 @@ export class WorldMapScreen {
             wounds: { player: playerWoundText, ai: aiWounds },
             conditions: { player: playerCondIds, ai: aiConditions },
             lastTransactions,
+            screen,
+            screenLayout,
+            order: { verified: battle?.orderVerified ?? false, actors: orderActors },
+            buttonState: {
+                pressedKey: this.pressedBattleButton,
+                focusedKey: this.battlePanelFocusedKey,
+                hoveredKey: this.battlePanelHoverKey,
+                lastAction: this.battlePanelLastAction ? { ...this.battlePanelLastAction } : null,
+                keyboardActive: this.battlePanelKeyboardActive,
+            },
+            battleEnded,
+            mapInputActive: !this.battlePanel.visible,
+            textLayout: { x: 15, y: 10, width: 960, height: this.battlePanelText.height, buttonsY },
         };
-        const targets = aiActors.filter((a) => a.creatureId != null).map((a) => ({
-            creatureId: a.creatureId!, name: templateName(a.templateId),
-        }));
-        this.rebuildBattlePanelButtons(options, targets,
-            !!selected && selected.status === 'available');
     }
 
     private combatDebugSummary(): Record<string, unknown> {
@@ -1185,6 +1595,79 @@ export class WorldMapScreen {
         }
     }
 
+    private pointInBattlePanel(x: number, y: number): boolean {
+        const b = this.battlePanelBounds;
+        return x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
+    }
+
+    private battlePanelButtonAt(x: number, y: number): BattlePanelButtonSnapshot | null {
+        return this.battlePanelButtonsSnapshot.find((b) =>
+            x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height) ?? null;
+    }
+
+    private handleBattlePanelKey(ev: KeyboardEvent): boolean {
+        if (ev.code === 'ArrowDown') {
+            ev.preventDefault();
+            this.moveBattleFocus(1);
+            return true;
+        }
+        if (ev.code === 'ArrowUp') {
+            ev.preventDefault();
+            this.moveBattleFocus(-1);
+            return true;
+        }
+        if (ev.code === 'Tab') {
+            ev.preventDefault();
+            this.moveBattleFocus(ev.shiftKey ? -1 : 1);
+            return true;
+        }
+        if (ev.code === 'ArrowLeft') {
+            ev.preventDefault();
+            this.cycleBattleTarget('prev');
+            return true;
+        }
+        if (ev.code === 'ArrowRight') {
+            ev.preventDefault();
+            this.cycleBattleTarget('next');
+            return true;
+        }
+        if (ev.code === 'Home') {
+            ev.preventDefault();
+            const first = this.battlePanelButtonsSnapshot[0];
+            if (first) {
+                this.battlePanelFocusedKey = first.key;
+                this.battlePanelKeyboardActive = true;
+                this.recordBattlePanelAction('focus', first.key, '键盘焦点');
+                this.syncBattlePanel();
+            }
+            return true;
+        }
+        if (ev.code === 'End') {
+            ev.preventDefault();
+            const last = this.battlePanelButtonsSnapshot[this.battlePanelButtonsSnapshot.length - 1];
+            if (last) {
+                this.battlePanelFocusedKey = last.key;
+                this.battlePanelKeyboardActive = true;
+                this.recordBattlePanelAction('focus', last.key, '键盘焦点');
+                this.syncBattlePanel();
+            }
+            return true;
+        }
+        if (ev.code === 'Enter' || ev.code === 'NumpadEnter' || ev.code === 'Space') {
+            ev.preventDefault();
+            this.activateBattleFocused();
+            return true;
+        }
+        if (ev.code === 'Escape' || ev.code === 'KeyE') {
+            ev.preventDefault();
+            this.closeBattlePanel('close', ev.code === 'Escape' ? 'escape' : 'KeyE');
+            return true;
+        }
+        if (ev.code === 'KeyO' || ev.code === 'KeyL') return false;
+        if (ev.code === 'F1') return false;
+        return true;
+    }
+
     private bindInput(): void {
         const on = (target: EventTarget, type: string, fn: EventListener, options?: AddEventListenerOptions) => {
             target.addEventListener(type, fn, options);
@@ -1203,6 +1686,15 @@ export class WorldMapScreen {
                 return;
             }
             if (this.scavengePanel.isOpen) return; // ScavengePanel listener handles hover/tooltip
+            if (this.battlePanel.visible) {
+                const hit = this.battlePanelButtonAt(pt.x, pt.y);
+                const key = hit?.key ?? null;
+                if (key !== this.battlePanelHoverKey) {
+                    this.battlePanelHoverKey = key;
+                    this.syncBattlePanel();
+                }
+                if (hit || this.pointInBattlePanel(pt.x, pt.y)) return;
+            }
             this.updateHover(pt.x, pt.y);
         }) as EventListener);
         on(this.canvas, 'contextmenu', ((ev: Event) => {
@@ -1219,22 +1711,24 @@ export class WorldMapScreen {
                 return;
             }
             if (this.battlePanel.visible) {
-                const hit = this.battlePanelButtonsSnapshot.find((b) =>
-                    pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height);
+                const hit = this.battlePanelButtonAt(pt.x, pt.y);
                 if (hit) {
                     this.pressedBattleButton = hit.key;
+                    this.battlePanelFocusedKey = hit.key;
+                    this.battlePanelKeyboardActive = false;
                     this.pressedButton = null;
                     this.pressedMapTile = null;
                     this.messagePressed = false;
+                    this.syncBattlePanel();
                     return;
                 }
-                const panelX = this.battlePanel.position.x;
-                const panelY = this.battlePanel.position.y;
-                if (pt.x >= panelX && pt.x <= panelX + 760 && pt.y >= panelY && pt.y <= panelY + 600) {
+                const hudButton = ev.button === 0 ? this.buttonAt(pt.x, pt.y) : null;
+                if (!hudButton && this.pointInBattlePanel(pt.x, pt.y)) {
                     this.pressedBattleButton = null;
                     this.pressedButton = null;
                     this.pressedMapTile = null;
                     this.messagePressed = false;
+                    this.syncBattlePanel();
                     return;
                 }
             }
@@ -1282,9 +1776,13 @@ export class WorldMapScreen {
             if (this.pressedBattleButton) {
                 const key = this.pressedBattleButton;
                 this.pressedBattleButton = null;
-                const hit = this.battlePanelButtonsSnapshot.find((b) => b.key === key &&
-                    pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height);
-                if (hit) this.onBattlePanelButton(key);
+                const hit = this.battlePanelButtonAt(pt.x, pt.y);
+                if (hit && hit.key === key) {
+                    this.onBattlePanelButton(key);
+                } else {
+                    this.recordBattlePanelAction('cancel', key, '松开位置不在按钮上');
+                    this.syncBattlePanel();
+                }
                 return;
             }
             if (this.pressedButton) {
@@ -1344,6 +1842,7 @@ export class WorldMapScreen {
             }
         }) as EventListener);
         on(this.canvas, 'pointerleave', (() => {
+            const hadBattlePress = !!this.pressedBattleButton;
             this.pressedBattleButton = null;
             if (this.pressedButton) {
                 this.pressedButton.cancelPress();
@@ -1356,6 +1855,11 @@ export class WorldMapScreen {
             this.craftPanel.pointerLeave();
             this.tooltip.hide();
             this.world.setHovered(null);
+            if (this.battlePanel.visible && (hadBattlePress || this.battlePanelHoverKey)) {
+                this.battlePanelHoverKey = null;
+                if (hadBattlePress) this.recordBattlePanelAction('cancel', null, '指针离开按钮');
+                this.syncBattlePanel();
+            }
         }) as EventListener);
         on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
         on(window, 'wheel', ((ev: WheelEvent) => {
@@ -1379,6 +1883,9 @@ export class WorldMapScreen {
                 ev.preventDefault();
                 this.handlers.onReturnMenu();
                 return;
+            }
+            if (this.battlePanel.visible && !invOpen && !craftOpen && !this.scavengePanel.isOpen) {
+                if (this.handleBattlePanelKey(ev)) return;
             }
             if (this.scavengePanel.isOpen && !invOpen && !craftOpen) {
                 // ScavengePanel's window keydown handler manages Space/Esc/Q/I.
