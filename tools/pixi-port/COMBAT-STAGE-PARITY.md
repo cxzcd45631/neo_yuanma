@@ -1935,3 +1935,10 @@
 - **原版依据**：`src/GUIInventoryWound.as:837-855`（UseItem 无时间消耗）、`src/GUIInventorySlot.as:643-672`、`src/GUIInventory.as` UseItemNew/ReleaseItem、`data/itemtypes.xml`（98.1/4.2/22.0/94.0/94.1）与 `data/conditions.xml`。
 - **测试与结果**：新增 `test/combat-s58-medical-panel.test.mjs` 2 项：真实健康面板选择 104、拖拽 4.2 包扎（staunched/160/槽位）且日期/回合/AP 不变；拖拽 98.1 到非法部位 103 拒绝且无消耗/无状态变化；94.0 缺 94.1 充能材料不提供动作且 `not-charged` 原子拒绝；0 AP 下点击真实医疗动作清洗伤口成功、定时条件 82 剩余时长不变；apply/validate 故障注入完整回滚库存/伤口/条件/审计后正常重试成功。`npm run build` 成功；定向 2/2；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
 - **边界**：AS3 医疗面板本身无时间消耗，故“时间不足”按原版无时间门槛 + 0 AP/定时条件边界验证；复杂手术/战斗医疗与 AI 自救仍不在范围。
+
+### 阶段 59 · 睡眠与惊醒结算
+
+- **实现**：`creature-world.ts` 不再将睡眠玩家邻格接近整回合阻断，而在 AI 计划步标记 `wakesSleepingPlayer` 并在该步后停止后续移动；玩家所在格仍保持 `combat` 阻断。`world-session.ts` 的 `stepAutoTurnOnce` 在应用 AI 计划后按 `PlayState GASESTATE_DMRUNNING DONE` 语义调用 `Asleep=false` 自动惊醒，成功时输出“附近有生物，你惊醒了。”、移除睡眠条件 18、恢复 AP 并结束自动睡眠且不推进小时；失败则继续原有睡眠回合。零遭遇路径点（encounterId 0）到达后消费路径点，不再误阻断。AI 睡眠仍与玩家睡眠区分并保持原子 unresolved 阻断。
+- **原版依据**：`src/PlayState.as:390-412`（MoveCreatures DONE 自动 `Asleep=false`）、`src/Creature.as:1567-1610`（Asleep setter 概率/AP/条件 18）、`src/AICreature.as:1130-1142`（路径点到达入队）、`src/Creature.as:1001-1077`（EndTurn 睡眠债/饥饿/口渴/时间）。
+- **测试与结果**：新增 `test/combat-s59-sleep-wake.test.mjs` 3 项：睡眠固定时钟推进 3 小时、睡眠债下降、饥饿/口渴增加、AP 恢复、跨午夜日期递增；睡眠质量 0.5 vs 1.0 睡眠债衰减公式精确差异、睡眠状态/条件/日期存读档重复加载一致并可继续醒来；同格战斗阻断睡眠、AI 睡眠独立原子阻断。更新 `test/creature-ai.test.mjs` 邻近惊醒用例为新语义（AI 落邻格、玩家醒来、条件 18 移除、AP 恢复、时间不推进）并保留严格断言。`npm run build` 成功；定向 3/3；`creature-ai.test.mjs` 30/30；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
+- **边界**：AI 睡眠/清醒 EndTurn 仍为原子 unresolved 阻断；战斗内睡眠与睡眠中偷窃惊醒仍由既有战斗/遭遇边界处理。

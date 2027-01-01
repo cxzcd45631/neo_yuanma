@@ -9853,25 +9853,26 @@ export class WorldSession {
                 }
             }
         }
-        // If AI movement would merely end the auto-sleep loop by revealing a
-        // nearby creature, the player wake/alert path is not yet fully modeled.
-        // Leave the whole tick untouched rather than claim an exact wake result.
-        const nearbyStep = this.asleep ? plan.steps.find((s) => hexDistance({ x: s.to.col, y: s.to.row },
-            { x: this.currentHex.col, y: this.currentHex.row }) <= 1 && this.visibleTiles.includes(s.to)) : null;
-        if (nearbyStep) {
-            turnRng.restore(snap);
-            const c = this.ai.creatures.find((v) => v.id === nearbyStep.id)!;
-            this.blockCreature({ kind: 'unresolved', creatureId: c.id, templateId: c.templateId,
-                at: { x: nearbyStep.to.col, y: nearbyStep.to.row }, reason: '睡眠时邻近生物出现，惊醒/察觉与战斗边界尚未结算', encounterIds: [] });
-            return { advanced: false, stillActive: false, reason: 'blocked' };
-        }
+        const wakeStep = this.asleep ? plan.steps.find((s) => s.wakesSleepingPlayer) : null;
         const worldBefore = this.captureCombatWorldSnapshot();
         const saveRawBefore = this.captureSaveRawForRollback();
         const messagesBefore = this.messages.length;
         const unsupportedBefore = this.unsupported.length;
         this.ai.applyPlan(plan);
         if (plan.steps.length) this.mapVersion++;
-        if (this.asleep) this.setAsleep(false, turnRng);
+        if (wakeStep) {
+            // PlayState GAMESTATE_DMRUNNING DONE branch: Asleep=false setter attempt after
+            // MoveCreatures; a successful wake ends auto-sleep without advancing the hour.
+            this.setAsleep(false, turnRng);
+            if (!this.asleep) {
+                this.floatyText = '附近有生物，你惊醒了。';
+                this.emit('附近有生物，你惊醒了。', COLORS.important);
+                if (ownsProduction) this.commitProductionRng();
+                return { advanced: false, stillActive: false, reason: 'woken-nearby' };
+            }
+        } else if (this.asleep) {
+            this.setAsleep(false, turnRng);
+        }
         const rollbackContact = (contact: EncounterCheckOutcome): { advanced: boolean; stillActive: boolean; reason?: string } => {
             this.restoreCombatWorldSnapshot(worldBefore);
             this.restoreSaveRawForRollback(saveRawBefore);

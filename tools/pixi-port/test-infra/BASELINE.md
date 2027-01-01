@@ -269,3 +269,11 @@
 - `test-infra/run-shards.mjs` 默认期望 346→348；`categories.json` combat 增加 `combat-s58-medical-panel.test.mjs`；`weights.json` 权重 8000。
 - 阶段 58 定向证据：`npm run build` 成功；`node --test test/combat-s58-medical-panel.test.mjs` 2/2（6.6s）；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
 - 边界：AS3 医疗使用无时间消耗；复杂手术/战斗医疗/AI 自救未移植。
+
+
+## 阶段 59（睡眠与惊醒结算）
+
+- 当前完整套件：**95 文件 / 350 项**（新增 `combat-s59-sleep-wake` 3；更新 `creature-ai` 邻近惊醒用例）。
+- `test-infra/run-shards.mjs` 默认期望 348→350；`categories.json` combat 增加 `combat-s59-sleep-wake.test.mjs`；`weights.json` 权重 8000。
+- 阶段 59 定向证据：`npm run build` 成功；`node --test test/combat-s59-sleep-wake.test.mjs` 3/3（12.2s）；`creature-ai.test.mjs` 30/30；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
+- 边界：AI 睡眠/清醒 EndTurn 仍原子阻断；同格战斗阻断睡眠保留。

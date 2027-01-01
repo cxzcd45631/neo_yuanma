@@ -142,7 +142,8 @@ export function simulateAIInitialWound(conditions: number[], bluntRaw: number, c
 export type AIBlock = { kind: 'combat' | 'encounter' | 'unresolved'; creatureId: number; templateId: number; at: { x: number; y: number }; reason: string; encounterIds: number[] };
 export type AIPlan = { steps: { id: number; from: HexTile; to: HexTile; cost: number; activity: string;
     home?: { x: number; y: number }; blur?: 'add' | 'remove'; fatigue?: number;
-    headHomeSleep?: boolean; noAlign?: boolean; setMovesLeftZero?: boolean }[]; block: AIBlock | null };
+    headHomeSleep?: boolean; noAlign?: boolean; setMovesLeftZero?: boolean;
+    wakesSleepingPlayer?: boolean; arrivedWaypoint?: boolean }[]; block: AIBlock | null };
 const key = (x: number, y: number) => `${x},${y}`;
 const point = (t: HexTile) => ({ x: t.col, y: t.row });
 const roll = (rng: () => number) => Math.min(0.9999999999999999, Math.max(0, rng()));
@@ -796,7 +797,8 @@ export class CreatureWorld {
                 } else if (waypoint) {
                     const destination = this.grid.getTile(waypoint.x, waypoint.y);
                     if (!destination) return block(c, from, 'unresolved', '路径点位于地图外', [waypoint.encounterId]);
-                    if (destination === from) return block(c, from, 'encounter', '路径点触发专属遭遇尚未移植', [waypoint.encounterId]);
+                    if (destination === from && waypoint.encounterId > 0)
+                        return block(c, from, 'encounter', '路径点触发专属遭遇尚未移植', [waypoint.encounterId]);
                     to = this.stepToward(from, destination, passable);
                     specific = true;
                     activity = this.heading(from, to);
@@ -850,13 +852,18 @@ export class CreatureWorld {
                 if (c.conditions.includes(494) && to.col === homeAfter.x && to.row === homeAfter.y) {
                     return block(c, to, 'unresolved', '生物回巢存取战利品；物品所有权未移植');
                 }
-                if (playerAsleep && hexDistance(point(to), point(player)) <= 1 && playerVisibleTiles.includes(to)) {
-                    return block(c, to, 'unresolved', '睡眠时生物接近玩家邻格，惊醒/察觉与战斗边界尚未结算');
+                const wakesSleepingPlayer = playerAsleep && to !== player &&
+                    hexDistance(point(to), point(player)) === 1 && playerVisibleTiles.includes(to);
+                if (playerAsleep && to === player) {
+                    return block(c, to, 'combat', '睡眠时生物进入玩家所在格，战斗边界尚未结算', def.encounterIds);
                 }
+                let arrivedWaypoint = false;
                 if (waypoint) {
                     const destination = this.grid.getTile(waypoint.x, waypoint.y);
                     if (destination && to === destination) {
-                        return block(c, to, 'encounter', '路径点到达触发专属遭遇尚未移植', [waypoint.encounterId]);
+                        if (waypoint.encounterId > 0)
+                            return block(c, to, 'encounter', '路径点到达触发专属遭遇尚未移植', [waypoint.encounterId]);
+                        arrivedWaypoint = true;
                     }
                 }
                 // No progress is possible, but staying on the same tile still spends its terrain cost.
@@ -865,10 +872,13 @@ export class CreatureWorld {
                 }
                 const cost = to.type.terrainCost;
                 steps.push({ id: c.id, from, to, cost, activity, home: stepHome, blur,
-                    fatigue: stats.m_fFatigueModifier, headHomeSleep: stepHeadHomeSleep });
+                    fatigue: stats.m_fFatigueModifier, headHomeSleep: stepHeadHomeSleep,
+                    ...(wakesSleepingPlayer ? { wakesSleepingPlayer: true } : {}),
+                    ...(arrivedWaypoint ? { arrivedWaypoint: true } : {}) });
                 positions.set(c.id, to);
                 from = to;
                 ap -= cost;
+                if (wakesSleepingPlayer) { ap = 0; break; }
                 if (to === player) break;
             }
             if (guard >= 32 && ap > 0) return block(c, from, 'unresolved', '生物单回合移动安全上限触发');
@@ -887,6 +897,7 @@ export class CreatureWorld {
             c.movesLeft -= step.cost;
             if (step.setMovesLeftZero) c.movesLeft = 0;
             if (step.headHomeSleep) c.headHomeSleep = true;
+            if (step.arrivedWaypoint) c.waypoints.shift();
             if (step.cost && step.fatigue) c.sleepDebt += step.cost * step.fatigue;
             c.col = step.to.col;
             c.row = step.to.row;

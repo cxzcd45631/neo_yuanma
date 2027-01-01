@@ -772,7 +772,7 @@ test('EndDMTurn AI clock refills AP, resets detection and decays scent alongside
     } finally { await context.close(); }
 });
 
-test('Sleeping player: adjacent AI approach blocks before wake or time advance', async () => {
+test('Sleeping player: adjacent AI approach wakes player without advancing time', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w = await openWorld(page);
@@ -816,17 +816,23 @@ test('Sleeping player: adjacent AI approach blocks before wake or time advance',
         }), { id: c.id, x: adj.col, y: adj.row });
         const before = (await state(page)).world;
         const sleep = await page.evaluate(() => window.__neoPort.debugPlayerSleep(true));
-        assert.equal(sleep.reason, 'blocked');
+        assert.equal(sleep.reason, 'woken-nearby');
         assert.equal(sleep.hoursAdvanced, 0);
+        assert.equal(sleep.asleep, false);
         const after = (await state(page)).world;
-        assert.equal(after.blocked.kind, 'unresolved');
-        assert.match(after.blocked.reason, /惊醒/);
-        assert.equal(after.blocked.creatureId, c.id);
-        assert.deepEqual(after.date, before.date);
+        assert.equal(after.blocked, null);
+        assert.equal(after.player.asleep, false, 'adjacent AI approach wakes the sleeping player');
+        assert.equal(after.state.activeConditionIds.includes(18), false, 'sleep condition 18 removed on wake');
+        assert.deepEqual(after.date, before.date, 'successful wake ends auto-sleep without advancing the hour');
         assert.equal(after.turns, before.turns);
-        assert.equal(after.player.ap.left, before.player.ap.left);
+        assert.equal(after.player.ap.left, after.player.ap.movesPerTurn + after.player.ap.modifier,
+            'Creature.Asleep=false restores AP to full moves per turn');
         assert.deepEqual(after.inventory, before.inventory);
-        assert.deepEqual([after.creatures[0].col, after.creatures[0].row], [layout.x, layout.y]);
+        const afterAi = after.creatures[0];
+        const afterPlayer = after.player.hex;
+        assert.equal(distance(afterPlayer, { x: afterAi.col, y: afterAi.row }), 1,
+            'AI step to adjacent tile is committed before waking the player');
+        assert.equal(afterAi.col === afterPlayer.x && afterAi.row === afterPlayer.y, false, 'AI stays on adjacent tile, not player tile');
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
