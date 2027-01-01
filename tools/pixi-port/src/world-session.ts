@@ -10285,7 +10285,8 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = prepared ?? this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo(),
+                (tile) => this.host.groundTotalValue?.(tile.col, tile.row) ?? 0);
         if (plan.block) {
             turnRng.restore(snap);
             const multi = this.multiAIContactIssue(plan.block) != null;
@@ -10373,7 +10374,8 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const firstPlan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo(),
+                (tile) => this.host.groundTotalValue?.(tile.col, tile.row) ?? 0);
         if (firstPlan.block) {
             turnRng.restore(snap);
             const multi = this.multiAIContactIssue(firstPlan.block) != null;
@@ -10431,7 +10433,8 @@ export class WorldSession {
         if (!this.asleep) {
             const snap = turnRng.snapshot();
             const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, true, turnRng,
-                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo(),
+                (tile) => this.host.groundTotalValue?.(tile.col, tile.row) ?? 0);
             if (preflight.block) {
                 turnRng.restore(snap);
                 const multi = this.multiAIContactIssue(preflight.block) != null;
@@ -10474,7 +10477,8 @@ export class WorldSession {
         if (!this.resting) {
             const snap = turnRng.snapshot();
             const preflight = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep, turnRng,
-                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
+                (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo(),
+                (tile) => this.host.groundTotalValue?.(tile.col, tile.row) ?? 0);
             if (preflight.block) {
                 turnRng.restore(snap);
                 const multi = this.multiAIContactIssue(preflight.block) != null;
@@ -10749,7 +10753,8 @@ export class WorldSession {
         const turnRng = this.turnRng(rng);
         const snap = turnRng.snapshot();
         const plan = this.ai.planTurn(this.currentHex, this.host.conditions, this.timeOfDay, this.asleep,
-            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo());
+            turnRng, (tile) => this.host.groundFor(tile.col, tile.row).length > 0, this.host.date.hour, this.playerName, this.aiPlayerInfo(),
+                (tile) => this.host.groundTotalValue?.(tile.col, tile.row) ?? 0);
         if (plan.block) {
             turnRng.restore(snap);
             this.blockCreature(plan.block);

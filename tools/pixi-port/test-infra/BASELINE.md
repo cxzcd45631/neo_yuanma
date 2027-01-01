@@ -357,3 +357,15 @@
 - 阶段 67 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/world-s67-movement-route.test.mjs` 5/5；相关回归 `stage4`、`world-s65-map-rules`、`world-s66-weather-visibility`、`save-persistence-audit`、`combat-natural-contact` + 新测试共 29/29；`npm run test:fast` 5/5（6101ms）；`npm run test:infra` 5 项自检通过。
 - 阶段 67 最终验证：完整 `npm run test:full:fast` **386/386**（103 文件、0 失败、0 跳过，451.8s）通过。
 - 边界：路线按地形成本选路，不绕开 AI/触发器/商店格；每步独立提交/回滚；`lastRoute` 不写入存档；原版无多步自动行走，Shift+点击为移植扩展。
+
+
+
+## 阶段 68（AI 目标选择）
+
+- 当前完整套件：**104 文件 / 391 项**（新增 `creature-s68-ai-targeting` 5；原基线 386 项）。
+- `test-infra/run-shards.mjs` 默认期望 386→391；`categories.json` ai 增加 `creature-s68-ai-targeting.test.mjs`；`weights.json` 权重 12000。
+- 实现：`planTurn` 按 AS3 `AICreature.Move` 重写可见格/占用者顺序扫描，包含 367/464 强制玩家目标、同阵营计数与领袖选择/记录高领袖 3 格回退/条件 495、敌对 AI/玩家双向 `canDetect` 与 morale/mode morale（151）/距离修正/符号计分/候选替换、`tileHostileScore<=0` 门控气味追踪与最后合格格胜出、`moraleSituHidden` 与 engaging/following/fleeing 决策、条件 494 地面总值目标选择（`WorldHost.groundTotalValue`/`EncounterEngine.groundTotalValue` 经 `itemTotalValue` 汇总）、`heading` 原始 `getHexRing`（含 null）索引。
+- 阶段 68 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/creature-s68-ai-targeting.test.mjs` 5/5；`PIXI_TEST_LEGACY=1 node --test test/creature-ai.test.mjs` 30/30；`npm run test:fast` 5/5（6063ms）；`npm run test:infra` 5 项自检通过。
+- 夹具调整：`creature-ai.test.mjs` 的 `Other-faction AI detection blocks only when CanSeeCreature succeeds` 给观察者增加条件 392（+0.6 morale）以匹配 AS3 目标计分后的接触路径，保留严格阻断断言；新测试使用固定随机序列与显式视野/条件夹具。
+- 边界：条件 494 搜刮/离巢存取/回巢 `DepositLoot` 与装备容量仍整回合原子阻断；AI 营地 394、`Move(false)` 出生完整流程、`HandleEncounter`、商店与战斗结算不在本阶段范围；`lastRoute` 等既有运行期状态不受影响。
+- 阶段 68 最终验证：完整 `npm run test:full:fast` **391/391**（104 文件、0 失败、0 跳过，472.9s）通过。

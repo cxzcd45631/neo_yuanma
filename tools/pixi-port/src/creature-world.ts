@@ -570,9 +570,10 @@ export class CreatureWorld {
         return n ? ring[n - 1]! : from;
     }
 
-    // AICreature.GetHeading: vDirections index in [currentHex] + ring1 (0 = staying put).
+    // AICreature.GetHeading: vDirections index in [currentHex] + raw ring1 slots
+    // (including null slots produced by GetHexRing on even rows).
     private heading(center: HexTile, destination: HexTile): string {
-        const ring = [center, ...getHexRing(this.grid, point(center), 1).filter((t): t is HexTile => !!t)];
+        const ring: (HexTile | null)[] = [center, ...getHexRing(this.grid, point(center), 1)];
         return DIRECTIONS[ring.indexOf(destination)] ?? "can't tell";
     }
 
@@ -611,7 +612,8 @@ export class CreatureWorld {
     // the WHOLE turn before AP, scent, date, player sleep or inventories change.
     planTurn(player: HexTile, playerConditions: Map<number, number>, timeOfDay: number, playerAsleep: boolean,
         rng: () => number = Math.random, hasGround?: (tile: HexTile) => boolean, hour = 6, playerName = '',
-        playerInfo?: { morale?: number; modeMorale?: number; detection?: number }): AIPlan {
+        playerInfo?: { morale?: number; modeMorale?: number; detection?: number },
+        groundValue?: (tile: HexTile) => number): AIPlan {
         const steps: AIPlan['steps'] = [];
         const positions = new Map(this.creatures.map((c) => [c.id, this.grid.getTile(c.col, c.row)!]));
         const playerStats = computePlayerStats(this.game, playerConditions).stats;
@@ -666,124 +668,163 @@ export class CreatureWorld {
                 const midRaw = roll(rng);
                 const midV = 2 * midRaw - 1;
                 const midRoll = 0.5 * midV * midV * midV + 0.5;
-                const playerVisible = visible.includes(player) && canDetect(
-                    { asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel, minLight: stats.fMinLightLevel },
-                    { visibility: playerStats.m_fVisibility, light: playerStats.m_fLightLevel, tile: player }, timeOfDay,
-                );
                 const has367 = c.conditions.includes(367);
                 const has464 = c.conditions.includes(464);
-                const forcedPlayerTarget = has367 ? !has(136) : has464 && has(461) && playerAsleep;
-                const ignoresPlayer = has367 ? has(136) : has464 ? !(has(461) && playerAsleep) : false;
-                for (const other of this.creatures) {
-                    if (other.id === c.id || other.faction === c.faction) continue;
-                    if (c.conditions.includes(367)) continue;
-                    if (c.conditions.includes(464) && (!other.conditions.includes(460) || !other.asleep)) continue;
-                    const otherTile = positions.get(other.id)!;
-                    if (!visible.includes(otherTile) || factionRep(c, other.faction) > 0) continue;
-                    const otherStats = computePlayerStats(this.game, new Map(other.conditions.map((id) => [id, 1]))).stats;
-                    if (canDetect({ asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel,
-                        minLight: stats.fMinLightLevel }, { visibility: otherStats.m_fVisibility, light: otherStats.m_fLightLevel,
-                        tile: otherTile }, timeOfDay)) {
-                        return block(c, from, 'combat', '发现其他阵营生物；战斗结算未移植', def.encounterIds);
-                    }
-                }
-                // Scent tracking scan runs for every visible tile before target branches;
-                // the last qualifying tile wins (src/AICreature.as:1044-1050).
-                let trail: HexTile | null = null;
-                for (const tile of visible) {
-                    if (!tile) continue;
-                    const owner = tile.scentOwner;
-                    const ownerFaction = owner === 'player' ? 0 : this.creatures.find((x) => `ai:${x.id}` === owner)?.faction;
-                    const sameFactionOwner = ownerFaction != null && ownerFaction === c.faction;
-                    if (tile.scent > 0 && !sameFactionOwner && tile.scent >= stats.m_fTrackingThreshold && roll(rng) < 0.85) trail = tile;
-                }
-                const observe = (x: MapCreature) => {
-                    if (c.conditions.includes(367)) return false;
-                    if (c.conditions.includes(464) && !x.asleep) return false;
-                    return true;
-                };
-                const visibleSameFaction = visible.flatMap((t) => t ? this.at(t) : [])
-                    .filter((x) => x.id !== c.id && x.faction === c.faction && observe(x));
+                type HostileTarget = { kind: 'player' } | { kind: 'ai'; creature: MapCreature };
+                let target: HostileTarget | null = null;
+                let targetScore = 0;
+                let sameFactionCount = 1;
+                let positiveRep = 0;
+                let hostileRep = 0;
                 let leader: MapCreature | undefined;
                 let adoptedHome: { x: number; y: number } | undefined;
-                if (!c.conditions.includes(495)) {
-                    leader = visibleSameFaction.filter((x) => x.leader > c.leader).sort((a, b) => b.leader - a.leader)[0];
-                    if (!leader && visibleSameFaction.length === 0) {
-                        leader = this.creatures.filter((x) => x.id !== c.id && x.faction === c.faction && x.leader > c.leader &&
-                            hexDistance(point(positions.get(x.id)!), point(from)) <= 3).sort((a, b) => b.leader - a.leader)[0];
-                    }
-                    if (leader) adoptedHome = { ...leader.home };
+                let trail: HexTile | null = null;
+                let lootTarget: HexTile | null = null;
+                let lootValue = 0;
+                // AICreature.Move lines 958-974: forced player target for conditions 367/464.
+                if (has367) {
+                    if (!has(136)) target = { kind: 'player' };
+                } else if (has464 && has(461) && playerAsleep) {
+                    target = { kind: 'player' };
                 }
+                // AICreature.Move lines 975-1066: visible-tile/occupant order drives
+                // same-faction leader selection, hostile target scoring, and gated
+                // scent tracking (the last qualifying scent tile wins).
+                for (const tile of visible) {
+                    if (!tile) continue;
+                    let tileHostileScore = 0;
+                    const occupants: HostileTarget[] = [];
+                    if (tile === player) occupants.push({ kind: 'player' });
+                    for (const other of this.at(tile)) occupants.push({ kind: 'ai', creature: other });
+                    for (const occ of occupants) {
+                        const isAi = occ.kind === 'ai';
+                        if (isAi && occ.creature.id === c.id) continue;
+                        if (has367 && (isAi || has(136))) continue;
+                        if (has464) {
+                            if (isAi) {
+                                if (occ.creature.conditions.includes(460) || !occ.creature.asleep) continue;
+                            } else if (has(460) || !playerAsleep) continue;
+                        }
+                        const occFaction = isAi ? occ.creature.faction : 0;
+                        if (occFaction === c.faction) {
+                            sameFactionCount++;
+                            if (isAi && occ.creature.leader > c.leader &&
+                                (!leader || occ.creature.leader > leader.leader) &&
+                                !c.conditions.includes(495)) {
+                                leader = occ.creature;
+                                adoptedHome = { ...occ.creature.home };
+                            }
+                            continue;
+                        }
+                        let seen = false;
+                        let targetCanSeeC = false;
+                        let occMorale = 0;
+                        let occModeMorale = 0;
+                        if (isAi) {
+                            const occStats = computePlayerStats(this.game, conditionCountMap(occ.creature.conditions)).stats;
+                            seen = canDetect(
+                                { asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel, minLight: stats.fMinLightLevel },
+                                { visibility: occStats.m_fVisibility, light: occStats.m_fLightLevel, tile }, timeOfDay,
+                            );
+                            targetCanSeeC = canDetect(
+                                { asleep: occ.creature.asleep, detection: occStats.m_fBaseDetectionLevel + occ.creature.detectionLevel,
+                                    minLight: occStats.fMinLightLevel },
+                                { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile: from }, timeOfDay,
+                            );
+                            occMorale = this.fieldTotal(conditionCountMap(occ.creature.conditions), 'm_fMorale');
+                            occModeMorale = occ.creature.equipment?.equippedAttackMode?.morale ?? 0;
+                        } else {
+                            seen = canDetect(
+                                { asleep: c.asleep, detection: stats.m_fBaseDetectionLevel + c.detectionLevel, minLight: stats.fMinLightLevel },
+                                { visibility: playerStats.m_fVisibility, light: playerStats.m_fLightLevel, tile }, timeOfDay,
+                            );
+                            targetCanSeeC = canDetect(
+                                { asleep: playerAsleep, detection: playerStats.m_fBaseDetectionLevel + (playerInfo?.detection ?? 0.25),
+                                    minLight: playerStats.fMinLightLevel },
+                                { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile: from }, timeOfDay,
+                            );
+                            occMorale = playerInfo?.morale ?? this.fieldTotal(playerConditions, 'm_fMorale');
+                            occModeMorale = playerInfo?.modeMorale ?? 0;
+                        }
+                        if (!seen) continue;
+                        if (factionRep(c, occFaction) > 0) {
+                            positiveRep++;
+                            continue;
+                        }
+                        hostileRep++;
+                        const dist = hexDistance(point(tile), point(from));
+                        let score = c.conditions.includes(151) ? occModeMorale : occMorale;
+                        if (!targetCanSeeC) score -= 1;
+                        let mod = 1 + Math.max(3 - dist, 0) / 3;
+                        if (score < 0) mod = -mod;
+                        score *= 1 + mod;
+                        tileHostileScore = score;
+                        if ((score > targetScore && isAi) || target === null) {
+                            target = isAi ? { kind: 'ai', creature: occ.creature } : { kind: 'player' };
+                            targetScore = score;
+                        }
+                    }
+                    if (tileHostileScore <= 0) {
+                        const homeNow = adoptedHome ?? c.home;
+                        if (c.conditions.includes(494) && groundValue && (tile.col !== homeNow.x || tile.row !== homeNow.y)) {
+                            const value = groundValue(tile);
+                            if (value > lootValue) { lootTarget = tile; lootValue = value; }
+                        }
+                        const owner = tile.scentOwner;
+                        const ownerFaction = owner === 'player' ? 0 : this.creatures.find((x) => `ai:${x.id}` === owner)?.faction;
+                        const sameFactionOwner = ownerFaction != null && ownerFaction === c.faction;
+                        if (tile.scent > 0 && !sameFactionOwner && tile.scent >= stats.m_fTrackingThreshold && roll(rng) < 0.85) {
+                            trail = tile;
+                        }
+                    }
+                }
+                // AICreature.Move lines 1067-1086: fallback leader search when no
+                // same-faction ally was visible, counting record-high leaders in order.
+                if (sameFactionCount === 1) {
+                    for (const other of this.creatures) {
+                        if (other.id === c.id || other.faction !== c.faction) continue;
+                        if (other.leader > c.leader && (!leader || other.leader > leader.leader) &&
+                            !c.conditions.includes(495) &&
+                            hexDistance(point(positions.get(other.id)!), point(from)) <= 3) {
+                            leader = other;
+                            adoptedHome = { ...other.home };
+                            sameFactionCount++;
+                        }
+                    }
+                }
+                const morale = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMorale');
+                const moraleHidden = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMoraleHidden');
+                const modeMorale = c.equipment?.equippedAttackMode?.morale ?? 0;
+                const moraleSituHidden = morale + modeMorale + sameFactionCount * 0.2 +
+                    positiveRep * 0.1 - hostileRep * 0.1 + moraleHidden + (midRoll - 0.5) * 0.5;
                 const ring = getHexRing(this.grid, point(from), 1).filter((t): t is HexTile => !!t);
                 const passable = ring.filter((t) => this.canCreatureEnter(c, t));
                 let to: HexTile | null = null;
                 let specific = false;
                 let stepHome: { x: number; y: number } | undefined = adoptedHome;
                 let stepHeadHomeSleep: boolean | undefined;
-                // AICreature.Move target/morale decision (src/AICreature.as:970-1150):
-                // same-faction/positive-rep/hostile counts feed moraleSituHidden;
-                // a detected hostile target is scored from its morale and visibility.
                 let targetTo: HexTile | null = null;
                 let targetActivity: string | null = null;
                 let targetSetMovesLeftZero = false;
-                if ((playerVisible && !ignoresPlayer) || forcedPlayerTarget) {
-                    const rep = factionRep(c, 0);
-                    const visibleSame = visibleSameFaction.length;
-                    let sameFactionCount = 1 + visibleSame;
-                    if (visibleSame === 0 && !c.conditions.includes(495)) {
-                        for (const x of this.creatures) {
-                            if (x.id === c.id || x.faction !== c.faction || x.leader <= c.leader) continue;
-                            const xt = positions.get(x.id)!;
-                            if (hexDistance(point(xt), point(from)) <= 3) sameFactionCount++;
-                        }
-                    }
-                    let positiveRep = 0;
-                    let hostileRep = 0;
-                    let targetScore = 0;
-                    let targetExists = false;
-                    if (rep > 0) {
-                        positiveRep = 1;
-                    } else {
-                        hostileRep = 1;
-                        targetExists = true;
-                        let score = c.conditions.includes(151)
-                            ? (playerInfo?.modeMorale ?? 0)
-                            : (playerInfo?.morale ?? this.fieldTotal(playerConditions, 'm_fMorale'));
-                        const playerSees = canDetect(
-                            { asleep: playerAsleep, detection: playerStats.m_fBaseDetectionLevel + (playerInfo?.detection ?? 0.25),
-                                minLight: playerStats.fMinLightLevel },
-                            { visibility: stats.m_fVisibility, light: stats.m_fLightLevel, tile: from }, timeOfDay,
-                        );
-                        if (!playerSees) score -= 1;
-                        const dist = hexDistance(point(from), point(player));
-                        let mod = 1 + Math.max(3 - dist, 0) / 3;
-                        if (score < 0) mod = -mod;
-                        score *= 1 + mod;
-                        targetScore = score;
-                    }
-                    const morale = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMorale');
-                    const moraleHidden = this.fieldTotal(conditionCountMap(c.conditions), 'm_fMoraleHidden');
-                    const modeMorale = c.equipment?.equippedAttackMode?.morale ?? 0;
-                    const moraleSituHidden = morale + modeMorale + sameFactionCount * 0.2 +
-                        positiveRep * 0.1 - hostileRep * 0.1 + moraleHidden + (midRoll - 0.5) * 0.5;
-                    if (targetExists) {
-                        if (moraleSituHidden - targetScore >= 0) {
-                            if (from === player) {
-                                targetTo = from;
-                                targetActivity = 'engaging ' + playerName;
-                                targetSetMovesLeftZero = true;
-                            } else {
-                                targetTo = this.stepToward(from, player, passable);
-                                targetActivity = 'following ' + playerName;
-                            }
+                if (target) {
+                    const targetTile = target.kind === 'player' ? player : positions.get(target.creature.id)!;
+                    const targetName = target.kind === 'player' ? playerName : this.template(target.creature).namePublic;
+                    if (moraleSituHidden - targetScore >= 0) {
+                        if (targetTile === from) {
+                            targetTo = from;
+                            targetActivity = 'engaging ' + targetName;
+                            targetSetMovesLeftZero = true;
                         } else {
-                            targetTo = this.stepToward(from, player, passable, true);
-                            if (targetTo === from) {
-                                const pick = roll(rng);
-                                targetTo = passable.length ? passable[Math.floor(pick * passable.length)] : from;
-                            }
-                            targetActivity = 'fleeing ' + playerName;
+                            targetTo = this.stepToward(from, targetTile, passable);
+                            targetActivity = 'following ' + targetName;
                         }
+                    } else {
+                        targetTo = this.stepToward(from, targetTile, passable, true);
+                        if (targetTo === from) {
+                            const pick = roll(rng);
+                            targetTo = passable.length ? passable[Math.floor(pick * passable.length)] : from;
+                        }
+                        targetActivity = 'fleeing ' + targetName;
                     }
                 }
                 // AICreature.TimeToSleep (src/AICreature.as:1410-1437): >144 always,
@@ -849,6 +890,10 @@ export class CreatureWorld {
                     specific = true;
                     const ownerName = this.ownerName(trail.scentOwner, playerName);
                     activity = 'following tracks' + (ownerName ? ` of ${ownerName}` : '');
+                } else if (c.conditions.includes(494) && lootTarget) {
+                    to = this.stepToward(from, lootTarget, passable);
+                    specific = true;
+                    activity = this.heading(from, to);
                 } else if (c.conditions.includes(494) && c.headHomeLoot) {
                     const homeCoords = adoptedHome ?? c.home;
                     const home = this.grid.getTile(homeCoords.x, homeCoords.y);
@@ -896,7 +941,7 @@ export class CreatureWorld {
                 }
                 // No progress is possible, but staying on the same tile still spends its terrain cost.
                 if ([...positions].some(([id, t]) => id !== c.id && t === to && this.creatures.find((x) => x.id === id)?.faction !== c.faction)) {
-                    return block(c, to, 'combat', '进入异阵营生物所在格将触发战斗', def.encounterIds);
+                    return block(c, to, 'combat', '进入其他阵营生物所在格将触发战斗', def.encounterIds);
                 }
                 const cost = to.type.terrainCost;
                 steps.push({ id: c.id, from, to, cost, activity, home: stepHome, blur,

@@ -929,6 +929,12 @@ export class EncounterEngine {
         return this.inv.groundInstances(`${x},${y}`);
     }
 
+    groundTotalValue(x: number, y: number): number {
+        let total = 0;
+        for (const item of this.groundFor(x, y)) total += this.itemTotalValue(item.uid);
+        return total;
+    }
+
     inventorySnapshot(): ReturnType<InventorySystem['snapshot']> {
         return this.inv.snapshot();
     }

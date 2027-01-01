@@ -53,6 +53,13 @@
 - **`EquipBestWeapon` 只读规则**：`previewEquipBestWeaponReadOnly` 复现条件 151 门槛（模板 1 无 151 → 立即返回；模板 2 基础条件 `151=1` 必定满足）、基础模式 0 为当前模式、远程模式在 `pairRange===0` 时跳过、候选按 `damageCut+damageBlunt` 严格大于当前伤害才替换；候选标注 `no-charge-profiles` / `assumed-loaded` / `unknown-ammo`。当更高伤害候选需要未实例化弹药或最高伤害并列（背包顺序未知）时返回 `deterministic=false`、`deterministicWinnerModeId=null`，不猜赢家。`AI equipment read-only mapping covers treasure, attack modes, charge profiles and EquipBestWeapon` 校验模板 1/2 与 XML 行、嵌套 60.1 步枪/30.0 手枪/21.0 刀具、4 号充能配置、`pairRange=0` 跳过与假定装填分支，并断言调用前后世界快照不变。
 - **仍未实例化**：真实 `GenerateTreasure(HasCondition(535))` 随机装备、`TakeItem`/`DropItem` 背包顺序、弹药堆叠数量、容器/槽位占用、护甲与 `EquipBestWeapon` 实际搬移物品仍未执行；`tryBattleMove` 继续在副作用前原子拒绝，不因映射存在而宣称装备或战斗可结算。
 
+## 阶段八：AI 目标选择（阶段 68）
+
+- **目标选择与计分（`AICreature.Move` `src/AICreature.as:958-1120`）**：按可见格及格内占用者顺序扫描；367 观察者强制玩家目标（带 136 跳过），464 只观察带 460/461 的睡眠目标；同阵营占用者计入 `sameFactionCount` 并选可见最高 leader，条件 495 禁止跟随；敌对 AI/玩家用双向 `canDetect`、友好声望 `factionRep>0` 计数与 `m_fMorale`（条件 151 用当前攻击模式 morale）计分，目标看不见观察者时 -1，距离修正 `1+max(3-dist,0)/3` 且负分翻转符号，仅当 `score>targetScore` 且为 AI 或首个目标时替换候选；`moraleSituHidden = morale + modeMorale + sameFactionCount*0.2 + positiveRep*0.1 - hostileRep*0.1 + moraleHidden + (midRoll-0.5)*0.5`，与 `targetScore` 比较决定 engaging/following/fleeing，不可接近时再抽随机可通行格。
+- **气味与搜寻（`src/AICreature.as:1044-1058`）**：仅当 `tileHostileScore<=0` 才扫描气味，按可见格顺序对 `scent>=m_fTrackingThreshold` 且非本阵营所有者抽 `<0.85`，最后通过格成为追踪目标；条件 494 选择可见格中非巢穴且地面总值最高者并接近，`EncounterEngine.groundTotalValue` 用 `itemTotalValue` 递归汇总地面物品；494 踏入搜刮格/离巢/回巢仍整回合 `unresolved` 原子阻断。
+- **领袖回退与方向**：无可见同阵营时按 `this.creatures` 顺序在 3 格内选记录高 leader 并继承 `m_tilHome`；`GetHeading` 用原始 `getHexRing`（含 null 槽）匹配 `vDirections` 索引；低光 109/AP 钳制与 `lastFail` 门控沿用阶段二/三。
+- **测试**：`test/creature-s68-ai-targeting.test.mjs` 5 项固定随机流覆盖目标计分替换/等分顺序、逃离/暗处可见集与 109、领袖优先级/495、气味候选顺序、494 地面总值接近与原子阻断；`creature-ai.test.mjs` 30/30 保持通过。测试使用显式视野/条件夹具，不冒充自然战斗结算。
+
 ## 明确未移植/近似项
 
 - 生物 **真实起始装备、宝物归属、容器容量、医疗/伤口/死亡与战后掉落** 未实现。`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 显式保留此事实；不会生成假敌人或硬编码战利品。初始伤口只保留 `initialWound` 未解析记录并阻断，不创建真实伤口实例。中断时保留的 `InventorySystem.releaseItemToUnplaced` 暂不用于 AI 搜刮，以免制造无法核对的所有权转移。

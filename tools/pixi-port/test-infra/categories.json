@@ -78,7 +78,8 @@
     "test/combat-s61-death-causes.test.mjs"
   ],
   "ai": [
-    "test/creature-ai.test.mjs"
+    "test/creature-ai.test.mjs",
+    "test/creature-s68-ai-targeting.test.mjs"
   ],
   "world": [
     "test/http-security.test.mjs",

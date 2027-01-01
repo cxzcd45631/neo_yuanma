@@ -430,7 +430,9 @@ test('Other-faction AI detection blocks only when CanSeeCreature succeeds', asyn
         const target = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), spots.b);
         await page.evaluate((a) => {
             const w = window.__neoPort;
-            w.debugCreaturePatch(a.o, { movesLeft: 1, conditions: [], sleepDebt: 0, detectionLevel: -999 });
+            // Condition 392 (+0.6 morale) makes moraleSituHidden exceed the
+            // hostile target score so AICreature.Move approaches into contact.
+            w.debugCreaturePatch(a.o, { movesLeft: 1, conditions: [392], sleepDebt: 0, detectionLevel: -999 });
             w.debugCreaturePatch(a.t, { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 });
         }, { o: observer.id, t: target.id });
         const before = structuredClone((await state(page)).world);

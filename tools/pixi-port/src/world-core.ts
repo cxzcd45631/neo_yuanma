@@ -858,6 +858,7 @@ export type WorldHost = {
     captureUnsupported?(): string[];
     restoreUnsupported?(values: string[]): void;
     groundFor(x: number, y: number): ItemInstance[];
+    groundTotalValue?(x: number, y: number): number;
     message(text: string, color?: number): void;
     noteWorldUnsupported(text: string): void;
     playerName: string;
