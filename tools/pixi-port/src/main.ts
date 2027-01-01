@@ -418,17 +418,49 @@ async function boot(): Promise<void> {
             if (!engine) return null;
             return engine.debugInventoryInvariants();
         },
-        debugMoveItemToContainer: (uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}) => {
+        debugMoveItemToContainer: (uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean; wholeStack?: boolean; count?: number; rotations?: number } = {}) => {
             if (!engine) return null;
             return engine.debugMoveItemToContainer(uid, containerUid, opts);
         },
-        debugMoveItemToSlot: (uid: number, slotIndex: number) => {
+        debugMoveItemToSlot: (uid: number, slotIndex: number, opts: { wholeStack?: boolean; count?: number; rotations?: number } = {}) => {
             if (!engine) return null;
-            return engine.debugMoveItemToSlot(uid, slotIndex);
+            return engine.debugMoveItemToSlot(uid, slotIndex, opts);
         },
-        debugMoveItemToGround: (uid: number, hexKey?: string) => {
+        debugMoveItemToGround: (uid: number, hexKey?: string, opts: { wholeStack?: boolean; count?: number; rotations?: number } = {}) => {
             if (!engine) return null;
-            return engine.debugMoveItemToGround(uid, hexKey);
+            return engine.debugMoveItemToGround(uid, hexKey, opts);
+        },
+        debugRotateItem: (uid: number, delta = 90, opts: { wholeStack?: boolean } = {}) => {
+            if (!engine) return null;
+            return engine.debugRotateItem(uid, delta, opts);
+        },
+        debugSetItemRotation: (uid: number, rotation: number, opts: { wholeStack?: boolean } = {}) => {
+            if (!engine) return null;
+            return engine.debugSetItemRotation(uid, rotation, opts);
+        },
+        debugCanStackOnItem: (movingUid: number, targetUid: number) => {
+            if (!engine) return 0;
+            return engine.debugCanStackOnItem(movingUid, targetUid);
+        },
+        debugStackGroup: (uid: number) => {
+            if (!engine) return null;
+            return engine.debugStackGroup(uid);
+        },
+        debugStackCount: (uid: number) => {
+            if (!engine) return 0;
+            return engine.debugStackCount(uid);
+        },
+        debugSplitStack: (uid: number, count: number, dest?: { containerUid: number; x?: number; y?: number; auto?: boolean } | { slotIndex: number }) => {
+            if (!engine) return null;
+            return engine.debugSplitStack(uid, count, dest);
+        },
+        debugMergeStack: (uid: number, targetUid: number) => {
+            if (!engine) return null;
+            return engine.debugMergeStack(uid, targetUid);
+        },
+        debugContainerFit: (containerUid: number, uid: number, pos: { x: number; y: number } | null = null, opts: { movingUids?: number[]; rotations?: number } = {}) => {
+            if (!engine) return null;
+            return engine.debugContainerFit(containerUid, uid, pos, opts);
         },
         debugMapAudit: () => (worldScreen ? worldScreen.debugMapAudit() : null),
         debugCharacterMetadata: () => {

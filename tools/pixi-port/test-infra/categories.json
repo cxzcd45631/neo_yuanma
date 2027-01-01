@@ -98,6 +98,7 @@
     "test/stage-crippled.test.mjs",
     "test/stage-restock-shops.test.mjs",
     "test/stage-shop-barter.test.mjs",
+    "test/stage74-inventory-stacking-containers.test.mjs",
     "test/stage2.test.mjs",
     "test/stage3.test.mjs",
     "test/stage4.test.mjs",

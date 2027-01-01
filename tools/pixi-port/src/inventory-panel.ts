@@ -12,8 +12,12 @@ import {
     itemImageIndex,
     itemImageName,
     itemSize,
+    normalizeRotation,
+    GUIFIT_CANNOT_FIT,
     GUIFIT_CAN_SOCKET,
     GUIFIT_CAN_SOCKET_SWAP,
+    GUIFIT_CAN_STACK_FULL,
+    GUIFIT_CAN_STACK_PARTIAL,
     type ItemInstance,
     type InventorySystem,
 } from './inventory';
@@ -40,6 +44,9 @@ type RenderedItem = {
     source: 'ground' | 'slot' | 'container';
     slotIndex?: number;
     containerUid?: number;
+    rotations: number;
+    stackCount: number;
+    stackLeaderUid: number;
 };
 
 type CapBoxMeta = {
@@ -140,7 +147,10 @@ export type InventoryPanelSnapshot = {
     bars: { key: string; label: string; x: number; y: number; fill: number }[];
     warning: { text: string; x: number; y: number; visible: boolean } | null;
     texts: Record<string, { text: string; x: number; y: number; visible: boolean }>;
-    drag: { uid: number; x: number; y: number; topLeftX: number; topLeftY: number; valid: boolean } | null;
+    drag: {
+        uid: number; x: number; y: number; topLeftX: number; topLeftY: number; valid: boolean;
+        rotations: number; wholeStack: boolean; stackCount: number;
+    } | null;
     hoverItem: number | null;
     hoverWound: number | null;
     tooltip: { visible: boolean; text: string };
@@ -235,7 +245,11 @@ export class InventoryPanel {
         warning: null as { text: string; x: number; y: number; visible: boolean } | null,
         texts: {} as Record<string, { text: string; x: number; y: number; visible: boolean }>,
     };
-    private drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number } | null = null;
+    private drag: {
+        uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number;
+        rotations: number; wholeStack: boolean;
+    } | null = null;
+    private shiftHeld = false;
     private hoverItem: number | null = null;
     private hoverWound: number | null = null;
     private lastClick: { uid: number; time: number } | null = null;
@@ -354,11 +368,23 @@ export class InventoryPanel {
         return sprite;
     }
 
-    private addRaw(baseName: string, x: number, y: number, opts: { alpha?: number; mirrored?: boolean } = {}): Sprite | null {
+    private addRaw(
+        baseName: string,
+        x: number,
+        y: number,
+        opts: { alpha?: number; mirrored?: boolean; rotation?: number } = {},
+    ): Sprite | null {
         const tex = this.image(baseName);
         if (!tex) return null;
         const sprite = new Sprite(tex);
-        if (opts.mirrored) {
+        const rotation = normalizeRotation(opts.rotation ?? 0);
+        if (rotation !== 0) {
+            const rotatedW = rotation % 180 === 90 ? tex.height : tex.width;
+            const rotatedH = rotation % 180 === 90 ? tex.width : tex.height;
+            sprite.anchor.set(0.5, 0.5);
+            sprite.angle = rotation;
+            sprite.position.set(x + rotatedW / 2, y + rotatedH / 2);
+        } else if (opts.mirrored) {
             sprite.scale.x = -1;
             sprite.position.set(x + tex.width, y);
         } else {
@@ -387,7 +413,7 @@ export class InventoryPanel {
             contextMenu: this.contextMenu,
             imageVersion: this.imageVersion,
             v: this.engine.vitals,
-            items: invSnap.items.map((i) => [i.uid, i.location, i.contents, i.equipped]),
+            items: invSnap.items.map((i) => [i.uid, i.location, i.contents, i.equipped, i.rotations, i.stackCount, i.stackLeaderUid]),
             slots: invSnap.slots,
             groundKeys: Object.keys(invSnap.ground),
             cond,
@@ -427,22 +453,29 @@ export class InventoryPanel {
     }
 
     private itemSpriteRectPlacement(
-        item: { uid: number; image: string; width: number; height: number },
+        item: {
+            uid: number; image: string; width: number; height: number;
+            rotations?: number; stackCount?: number; stackLeaderUid?: number;
+        },
         source: RenderedItem['source'],
         x: number,
         y: number,
         extra: { slotIndex?: number; containerUid?: number } = {},
     ): void {
+        const inst = this.inv.items.get(item.uid);
+        const rotations = normalizeRotation(item.rotations ?? inst?.rotations ?? 0);
+        const stackCount = item.stackCount ?? this.inv.stackCount(item.uid);
+        const stackLeaderUid = item.stackLeaderUid ?? this.inv.stackLeaderUid(item.uid);
         const rawName = rawX2Name(item.image);
-        const bbox = rawTextureBBox(rawName);
+        const bbox = rotations === 0 ? rawTextureBBox(rawName) : null;
         const hit = bbox
             ? { x: x + bbox.x, y: y + bbox.y, w: bbox.w, h: bbox.h }
             : { x, y, w: item.width, h: item.height };
         const entry: RenderedItem = {
             uid: item.uid,
-            defId: this.inv.items.get(item.uid)?.defId ?? '',
-            name: this.inv.items.get(item.uid)?.def.name ?? '',
-            desc: this.inv.items.get(item.uid)?.def.desc ?? '',
+            defId: inst?.defId ?? '',
+            name: inst?.def.name ?? '',
+            desc: inst?.def.desc ?? '',
             image: item.image,
             x,
             y,
@@ -455,13 +488,33 @@ export class InventoryPanel {
             source,
             slotIndex: extra.slotIndex,
             containerUid: extra.containerUid,
+            rotations,
+            stackCount,
+            stackLeaderUid,
         };
         this.meta.items.push(entry);
         if (this.drag && this.drag.uid === item.uid) return; // floating drag sprite handles it
-        this.addRaw(item.image, x, y);
+        if (stackCount > 1 && item.uid !== stackLeaderUid) return;
+        this.addRaw(item.image, x, y, { rotation: rotations });
+        if (stackCount > 1) {
+            this.addText(
+                `stackCount_${item.uid}`,
+                tinyStyle(String(stackCount), 14, 0xffffff, 'right'),
+                x + item.width - 11,
+                y + item.height - 8,
+            );
+        }
     }
 
-    private drawCapBox(box: Rect, containerUid: number, children: { uid: number; image: string; width: number; height: number; x: number; y: number }[], slotIndex: number | null): CapBoxMeta {
+    private drawCapBox(
+        box: Rect,
+        containerUid: number,
+        children: {
+            uid: number; image: string; width: number; height: number; x: number; y: number;
+            rotations?: number; stackCount?: number; stackLeaderUid?: number;
+        }[],
+        slotIndex: number | null,
+    ): CapBoxMeta {
         const grid = makeGridSprite(this.dh, box.x, box.y, box.w, box.h, 2);
         this.staticLayer.addChild(grid);
         const meta: CapBoxMeta = { slotIndex, containerUid, x: box.x, y: box.y, w: box.w, h: box.h, items: [] };
@@ -528,7 +581,10 @@ export class InventoryPanel {
             this.staticLayer.addChild(grid);
             for (const child of ground.items) {
                 this.itemSpriteRectPlacement(
-                    { uid: child.uid, image: child.image, width: child.width, height: child.height },
+                    {
+                        uid: child.uid, image: child.image, width: child.width, height: child.height,
+                        rotations: child.rotations, stackCount: child.stackCount, stackLeaderUid: child.stackLeaderUid,
+                    },
                     'ground',
                     box.x + child.x,
                     box.y + child.y,
@@ -584,6 +640,9 @@ export class InventoryPanel {
                             height: c.height,
                             x: c.location.x ?? 0,
                             y: c.location.y ?? 0,
+                            rotations: c.rotations,
+                            stackCount: c.stackCount,
+                            stackLeaderUid: c.stackLeaderUid,
                         }));
                     capBox = this.drawCapBox({ x: cp.x, y: cp.y, w: cap.w, h: cap.h }, top.uid, children, slotIndex);
                     this.addRaw('btn_inv_sort.png', cp.x + cap.w, cp.y);
@@ -722,7 +781,10 @@ export class InventoryPanel {
             const c = itemByUid.get(childUid);
             if (!c) continue;
             this.itemSpriteRectPlacement(
-                { uid: childUid, image: c.image, width: c.width, height: c.height },
+                {
+                    uid: childUid, image: c.image, width: c.width, height: c.height,
+                    rotations: c.rotations, stackCount: c.stackCount, stackLeaderUid: c.stackLeaderUid,
+                },
                 'ground',
                 gBox.x + (c.location.x ?? 0),
                 gBox.y + (c.location.y ?? 0),
@@ -756,7 +818,11 @@ export class InventoryPanel {
             const children = active.contents
                 .map((cuid) => itemByUid.get(cuid))
                 .filter((c): c is NonNullable<typeof c> => !!c)
-                .map((c) => ({ uid: c.uid, image: c.image, width: c.width, height: c.height, x: c.location.x ?? 0, y: c.location.y ?? 0 }));
+                .map((c) => ({
+                    uid: c.uid, image: c.image, width: c.width, height: c.height,
+                    x: c.location.x ?? 0, y: c.location.y ?? 0,
+                    rotations: c.rotations, stackCount: c.stackCount, stackLeaderUid: c.stackLeaderUid,
+                }));
             campBox = this.drawCapBox({ x: campCapPos.x, y: campCapPos.y, w: cap.w, h: cap.h }, active.uid, children, 208);
             this.addRaw('btn_inv_sort.png', campCapPos.x + cap.w, campCapPos.y);
             campSortRect = { x: campCapPos.x + cap.w, y: campCapPos.y, w: 20, h: 20 };
@@ -779,7 +845,11 @@ export class InventoryPanel {
         const availChildren = avail.contents
             .map((cuid) => itemByUid.get(cuid))
             .filter((c): c is NonNullable<typeof c> => !!c)
-            .map((c) => ({ uid: c.uid, image: c.image, width: c.width, height: c.height, x: c.location.x ?? 0, y: c.location.y ?? 0 }));
+            .map((c) => ({
+                uid: c.uid, image: c.image, width: c.width, height: c.height,
+                x: c.location.x ?? 0, y: c.location.y ?? 0,
+                rotations: c.rotations, stackCount: c.stackCount, stackLeaderUid: c.stackLeaderUid,
+            }));
         const availBox = this.drawCapBox({ x: aPos.x, y: aPos.y, w: aCap.w, h: aCap.h }, avail.uid, availChildren, 209);
 
         const gText = point('GUIInventory.txtGroundAvail');
@@ -851,6 +921,9 @@ export class InventoryPanel {
                     hitH: h,
                     source: 'slot',
                     slotIndex: ws.id,
+                    rotations: normalizeRotation(inst.rotations),
+                    stackCount: this.inv.stackCount(uid),
+                    stackLeaderUid: this.inv.stackLeaderUid(uid),
                 });
             }
         }
@@ -1194,8 +1267,9 @@ export class InventoryPanel {
     }
 
     // ---- input (routed from WorldMapScreen when panel is open) ----
-    pointerMove(x: number, y: number): void {
+    pointerMove(x: number, y: number, shiftKey?: boolean): void {
         if (this.mode === 'none') return;
+        if (shiftKey != null) this.shiftHeld = shiftKey;
         if (this.drag) {
             this.drag.pointerX = x;
             this.drag.pointerY = y;
@@ -1240,8 +1314,9 @@ export class InventoryPanel {
         this.tooltip.hide();
     }
 
-    pointerDown(x: number, y: number, button: number): boolean {
+    pointerDown(x: number, y: number, button: number, shiftKey?: boolean): boolean {
         if (this.mode === 'none') return false;
+        if (shiftKey != null) this.shiftHeld = shiftKey;
         if (button === 2) {
             this.consumedPress = true;
             const hit = this.itemAt(x, y);
@@ -1303,8 +1378,9 @@ export class InventoryPanel {
         return true;
     }
 
-    pointerUp(x: number, y: number, button: number): boolean {
+    pointerUp(x: number, y: number, button: number, shiftKey?: boolean): boolean {
         if (this.mode === 'none') return false;
+        if (shiftKey != null) this.shiftHeld = shiftKey;
         if (this.consumedPress) {
             this.consumedPress = false;
             if (this.drag) { this.drag = null; this.dragSprite.visible = false; }
@@ -1401,6 +1477,29 @@ export class InventoryPanel {
         this.onWorldRefresh();
     }
 
+    keyDown(code: string, key?: string): boolean {
+        if (this.mode === 'none' || !this.drag) return false;
+        if (code === 'KeyA' || code === 'ArrowLeft' || key === 'a' || key === 'A') {
+            return this.rotateDragging(-90);
+        }
+        if (code === 'KeyD' || code === 'ArrowRight' || key === 'd' || key === 'D') {
+            return this.rotateDragging(90);
+        }
+        return false;
+    }
+
+    pointerWheel(deltaY: number): boolean {
+        if (this.mode === 'none' || !this.drag || deltaY === 0) return false;
+        return this.rotateDragging(deltaY < 0 ? -90 : 90);
+    }
+
+    private rotateDragging(delta: number): boolean {
+        if (!this.drag) return false;
+        this.drag.rotations = normalizeRotation(this.drag.rotations + delta);
+        this.syncDrag();
+        return true;
+    }
+
     pointerLeave(): void {
         if (this.drag) return;
         this.consumedPress = false;
@@ -1421,23 +1520,54 @@ export class InventoryPanel {
         // (60x40 for the gown instead of the 484x600 worn image). Use the stored
         // dimensions for the floating drag ghost and grab offset; if the click
         // offset exceeds them, center the item under the cursor (StartDragging).
-        const stored = inst ? itemSize(inst.def, { hasContents: inst.contents.length > 0 }) : { w: item.w, h: item.h };
+        const rotations = normalizeRotation(inst?.rotations ?? item.rotations ?? 0);
+        const stored = inst
+            ? itemSize(inst.def, { hasContents: inst.contents.length > 0, rotations })
+            : { w: item.w, h: item.h };
         let grabDX = px - item.x;
         let grabDY = py - item.y;
         if (grabDX > stored.w || grabDY > stored.h || grabDX < 0 || grabDY < 0) {
             grabDX = stored.w / 2;
             grabDY = stored.h / 2;
         }
-        this.drag = { uid: item.uid, grabDX, grabDY, pointerX: px, pointerY: py };
+        this.drag = {
+            uid: item.uid,
+            grabDX,
+            grabDY,
+            pointerX: px,
+            pointerY: py,
+            rotations,
+            wholeStack: !this.shiftHeld,
+        };
         this.pressItem = null;
         this.tooltip.hide();
     }
 
+    private dragMovingUids(uid: number): number[] {
+        if (this.drag && this.drag.uid === uid && this.drag.wholeStack) {
+            const group = this.inv.stackGroupUids(uid);
+            return group.length > 0 ? group : [uid];
+        }
+        return [uid];
+    }
+
+    private dragRotations(uid: number): number {
+        const inst = this.inv.items.get(uid);
+        if (this.drag && this.drag.uid === uid) return normalizeRotation(this.drag.rotations);
+        return normalizeRotation(inst?.rotations ?? 0);
+    }
+
     private dropTargetValidity(uid: number, x: number, y: number): { target: string; valid: boolean } {
+        const movingUids = this.dragMovingUids(uid);
+        const rotations = this.dragRotations(uid);
+        const grabDX = this.drag && this.drag.uid === uid ? this.drag.grabDX : 0;
+        const grabDY = this.drag && this.drag.uid === uid ? this.drag.grabDY : 0;
+        const topLeftX = x - grabDX;
+        const topLeftY = y - grabDY;
+        const inst = this.inv.items.get(uid);
         if (this.mode === 'camp') {
             const cu = this.meta.campUI;
             const avail = this.inv.availCampContainer(false);
-            const inst = this.inv.items.get(uid);
             const inAvail = !!avail && inst?.parentUid === avail.uid;
             const inSlotBtn = !!cu && x >= cu.campSlotRect.x && x < cu.campSlotRect.x + cu.campSlotRect.w && y >= cu.campSlotRect.y && y < cu.campSlotRect.y + cu.campSlotRect.h;
             if (cu) {
@@ -1448,42 +1578,64 @@ export class InventoryPanel {
             }
             const g = this.meta.groundBox;
             if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
-                return { target: 'ground', valid: this.inv.acceptsContainerItem(g.containerUid, uid) };
+                const fit = this.inv.containerFitStackAware(g.containerUid, uid, {
+                    x: topLeftX - g.x, y: topLeftY - g.y,
+                }, { movingUids, rotations });
+                return { target: 'ground', valid: fit.result !== GUIFIT_CANNOT_FIT };
             }
             if (cu?.campBox && x >= cu.campBox.x && x < cu.campBox.x + cu.campBox.w && y >= cu.campBox.y && y < cu.campBox.y + cu.campBox.h) {
-                return { target: 'camp', valid: this.inv.acceptsContainerItem(cu.campBox.containerUid, uid) };
+                const fit = this.inv.containerFitStackAware(cu.campBox.containerUid, uid, {
+                    x: topLeftX - cu.campBox.x, y: topLeftY - cu.campBox.y,
+                }, { movingUids, rotations });
+                return { target: 'camp', valid: fit.result !== GUIFIT_CANNOT_FIT };
             }
             if (cu && inSlotBtn) {
-                return { target: 'camp-slot', valid: !!cu.activeCampUid && uid !== cu.activeCampUid && this.inv.acceptsContainerItem(cu.activeCampUid, uid) };
+                const fit = cu.activeCampUid
+                    ? this.inv.containerFitStackAware(cu.activeCampUid, uid, null, { movingUids, rotations })
+                    : { result: GUIFIT_CANNOT_FIT };
+                return { target: 'camp-slot', valid: !!cu.activeCampUid && uid !== cu.activeCampUid && fit.result !== GUIFIT_CANNOT_FIT };
             }
             return { target: 'none', valid: false };
         }
         if (this.mode === 'health') {
             const wslot = this.woundSlotAt(x, y);
             if (wslot) {
-                const inst = this.inv.items.get(uid);
                 if (inst) {
                     if (inst.def.useSlots.includes(wslot.id)) {
                         return { target: 'wound-use-' + wslot.id, valid: this.engine.preflightUseItem(uid, wslot.id).ok };
                     }
-                    const fit = this.inv.fitSocketSlot(uid, wslot.id);
-                    const valid = fit.result === GUIFIT_CAN_SOCKET || fit.result === GUIFIT_CAN_SOCKET_SWAP;
+                    const fit = this.inv.fitSocketSlot(uid, wslot.id, movingUids.length);
+                    const valid = fit.result !== GUIFIT_CANNOT_FIT;
                     return { target: 'wound-slot-' + wslot.id, valid };
                 }
             }
         }
         const g = this.meta.groundBox;
         if (g && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h) {
-            return { target: 'ground', valid: this.inv.acceptsContainerItem(g.containerUid, uid) };
+            const localX = Math.round((topLeftX - g.x) / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const localY = Math.round((topLeftY - g.y) / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const sameSpot = inst?.parentUid === g.containerUid && inst.offsetX === localX && inst.offsetY === localY;
+            if (sameSpot) return { target: 'ground', valid: true };
+            const fit = this.inv.containerFitStackAware(g.containerUid, uid, { x: topLeftX - g.x, y: topLeftY - g.y }, {
+                movingUids, rotations,
+            });
+            return { target: 'ground', valid: fit.result !== GUIFIT_CANNOT_FIT };
         }
         const cap = this.capBoxAt(x, y, true);
         if (cap) {
-            return { target: 'cap', valid: this.inv.acceptsContainerItem(cap.containerUid, uid) };
+            const localX = Math.round((topLeftX - cap.x) / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const localY = Math.round((topLeftY - cap.y) / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const sameSpot = inst?.parentUid === cap.containerUid && inst.offsetX === localX && inst.offsetY === localY;
+            if (sameSpot) return { target: 'cap', valid: true };
+            const fit = this.inv.containerFitStackAware(cap.containerUid, uid, { x: topLeftX - cap.x, y: topLeftY - cap.y }, {
+                movingUids, rotations,
+            });
+            return { target: 'cap', valid: fit.result !== GUIFIT_CANNOT_FIT };
         }
         const slot = this.slotAt(x, y);
         if (slot) {
-            const fit = this.inv.fitSocketSlot(uid, slot.slotIndex);
-            return { target: 'slot', valid: fit.result !== 0 || this.slotContains(slot.slotIndex, uid) };
+            const fit = this.inv.fitSocketSlot(uid, slot.slotIndex, movingUids.length);
+            return { target: 'slot', valid: fit.result !== GUIFIT_CANNOT_FIT || this.slotContains(slot.slotIndex, uid) };
         }
         return { target: 'none', valid: false };
     }
@@ -1513,15 +1665,30 @@ export class InventoryPanel {
             this.dragSprite.visible = false;
             return;
         }
+        const rotation = normalizeRotation(this.drag.rotations);
+        const size = inst
+            ? itemSize(inst.def, { hasContents: inst.contents.length > 0, rotations: rotation })
+            : { w: snap.width, h: snap.height };
         this.dragSprite.texture = tex;
         this.dragSprite.visible = true;
         this.dragSprite.alpha = 0.85;
-        this.dragSprite.position.set(this.drag.pointerX - this.drag.grabDX, this.drag.pointerY - this.drag.grabDY);
+        if (rotation !== 0) {
+            this.dragSprite.anchor.set(0.5, 0.5);
+            this.dragSprite.angle = rotation;
+            this.dragSprite.position.set(
+                this.drag.pointerX - this.drag.grabDX + size.w / 2,
+                this.drag.pointerY - this.drag.grabDY + size.h / 2,
+            );
+        } else {
+            this.dragSprite.anchor.set(0, 0);
+            this.dragSprite.angle = 0;
+            this.dragSprite.position.set(this.drag.pointerX - this.drag.grabDX, this.drag.pointerY - this.drag.grabDY);
+        }
         const val = this.dropTargetValidity(this.drag.uid, this.drag.pointerX, this.drag.pointerY);
         this.dragSprite.tint = val.valid ? 0x90ff90 : 0xff8080;
     }
 
-    private applyDrop(drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number }, x: number, y: number): void {
+    private applyDrop(drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number; rotations: number; wholeStack: boolean }, x: number, y: number): void {
         if (this.mode === 'camp') {
             this.applyDropCamp(drag, x, y);
             return;
@@ -1558,6 +1725,9 @@ export class InventoryPanel {
                     x: topLeftX - g.x,
                     y: topLeftY - g.y,
                     auto: false,
+                    wholeStack: drag.wholeStack,
+                    count: drag.wholeStack ? undefined : 1,
+                    rotations: drag.rotations,
                 });
             }
         } else {
@@ -1576,17 +1746,27 @@ export class InventoryPanel {
                         x: topLeftX - cap.x,
                         y: topLeftY - cap.y,
                         auto: false,
+                        wholeStack: drag.wholeStack,
+                        count: drag.wholeStack ? undefined : 1,
+                        rotations: drag.rotations,
                     });
                 }
             } else if (slot) {
                 if (curLoc.kind === 'slot' && curLoc.slotIndex === slot.slotIndex) {
-                    outcome = null; // no-op
+                    const inst = this.inv.items.get(drag.uid);
+                    outcome = inst && normalizeRotation(inst.rotations) !== normalizeRotation(drag.rotations)
+                        ? this.inv.setItemRotation(drag.uid, drag.rotations, { wholeStack: drag.wholeStack })
+                        : null;
                 } else if (this.engine.barterModeAtCurrentHex() !== 0 && curLoc.kind === 'container' && curLoc.hexKey === this.hexKey()) {
                     const bought = this.engine.buyItemFromShop(drag.uid, { type: 'slot', slotIndex: slot.slotIndex });
                     outcome = { ok: bought.ok, uid: drag.uid, reason: bought.reason, message: bought.message };
                     if (bought.ok) this.engine.message(bought.message ?? '', 0xffffff);
                 } else {
-                    outcome = this.inv.moveToSlot(drag.uid, slot.slotIndex);
+                    outcome = this.inv.moveToSlot(drag.uid, slot.slotIndex, {
+                        wholeStack: drag.wholeStack,
+                        count: drag.wholeStack ? undefined : 1,
+                        rotations: drag.rotations,
+                    });
                 }
             } else {
                 outcome = null;
@@ -1600,7 +1780,7 @@ export class InventoryPanel {
         }
     }
 
-    private applyDropCamp(drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number }, x: number, y: number): void {
+    private applyDropCamp(drag: { uid: number; grabDX: number; grabDY: number; pointerX: number; pointerY: number; rotations: number; wholeStack: boolean }, x: number, y: number): void {
         const topLeftX = x - drag.grabDX;
         const topLeftY = y - drag.grabDY;
         const cu = this.meta.campUI;
@@ -1617,17 +1797,36 @@ export class InventoryPanel {
             }
         } else if (this.meta.groundBox && inRect(this.meta.groundBox)) {
             const g = this.meta.groundBox;
-            const out = this.inv.moveToContainer(drag.uid, g.containerUid, { x: topLeftX - g.x, y: topLeftY - g.y, auto: false });
+            const out = this.inv.moveToContainer(drag.uid, g.containerUid, {
+                x: topLeftX - g.x,
+                y: topLeftY - g.y,
+                auto: false,
+                wholeStack: drag.wholeStack,
+                count: drag.wholeStack ? undefined : 1,
+                rotations: drag.rotations,
+            });
             if (!out.ok) this.failMessage(out.message ?? '无法放置该物品。');
             handled = true;
         } else if (cu?.campBox && inRect(cu.campBox)) {
             const cb = cu.campBox;
-            const out = this.inv.moveToContainer(drag.uid, cb.containerUid, { x: topLeftX - cb.x, y: topLeftY - cb.y, auto: false });
+            const out = this.inv.moveToContainer(drag.uid, cb.containerUid, {
+                x: topLeftX - cb.x,
+                y: topLeftY - cb.y,
+                auto: false,
+                wholeStack: drag.wholeStack,
+                count: drag.wholeStack ? undefined : 1,
+                rotations: drag.rotations,
+            });
             if (!out.ok) this.failMessage(out.message ?? '无法放入营地容器。');
             handled = true;
         } else if (cu && inRect(cu.campSlotRect) && cu.activeCampUid && drag.uid !== cu.activeCampUid) {
             // AddItemToSlot onto slot 208 button defaults into slot's active camp container.
-            const out = this.inv.moveToContainer(drag.uid, cu.activeCampUid, { auto: true });
+            const out = this.inv.moveToContainer(drag.uid, cu.activeCampUid, {
+                auto: true,
+                wholeStack: drag.wholeStack,
+                count: drag.wholeStack ? undefined : 1,
+                rotations: drag.rotations,
+            });
             if (!out.ok) this.failMessage(out.message ?? '无法放入当前营地。');
             handled = true;
         }
@@ -1700,6 +1899,9 @@ export class InventoryPanel {
                 topLeftX,
                 topLeftY,
                 valid: val.valid,
+                rotations: normalizeRotation(this.drag.rotations),
+                wholeStack: this.drag.wholeStack,
+                stackCount: this.inv.stackCount(this.drag.uid),
             };
         }
         const tip = this.tooltip.snapshot();

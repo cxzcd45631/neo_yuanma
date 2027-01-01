@@ -484,6 +484,7 @@ export function validateAIInventoryPlain(state: PlainInventoryState, data?: Game
         if (items.has(item.uid)) errors.push(`duplicate uid ${item.uid}`);
         items.set(item.uid, item);
         if (data && !data.items.has(item.defId)) errors.push(`uid ${item.uid} missing def ${item.defId}`);
+        if (![0, 90, 180, 270].includes(item.rotations)) errors.push(`uid ${item.uid} invalid rotation ${String(item.rotations)}`);
     }
     if (state.unplaced.length > 0) errors.push(`unplaced items: ${state.unplaced.join(',')}`);
     const placed = new Set<number>();

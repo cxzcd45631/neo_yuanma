@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50、第七轮与阶段 51–73 更新：当前完整测试清单为 **109 个测试文件 / 416 项**（`test-infra/run-shards.mjs` 预期 416）；`categories.json`/`weights.json` 已同步阶段 51–73 新增测试。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50、第七轮与阶段 51–74 更新：当前完整测试清单为 **110 个测试文件 / 418 项**（`test-infra/run-shards.mjs` 预期 418）；`categories.json`/`weights.json` 已同步阶段 51–74 新增测试（阶段 74 新增 `stage74-inventory-stacking-containers.test.mjs`，2 项）。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`

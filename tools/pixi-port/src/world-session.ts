@@ -53,7 +53,7 @@ import {
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
 import type { LootRollTrace } from './rng';
-import { INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance, type PlainInventoryState } from './inventory';
+import { CAPACITY_PIXEL, INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance, type PlainInventoryState } from './inventory';
 import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
 import { CreatureWorld, canDetect, conditionCountMap, makeArrayRng, makeRngView, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
@@ -6216,6 +6216,15 @@ export class WorldSession {
             if (componentOf !== null && componentOf !== undefined && !Number.isInteger(componentOf))
                 return `存档库存 UID ${uid} 的 componentOf 非法: ${String(componentOf)}`;
             if (typeof state.unplaced !== 'boolean') return `存档库存 UID ${uid} 的 unplaced 字段非法`;
+            const rotations = state.rotations;
+            if (!Number.isInteger(rotations) || ![0, 90, 180, 270].includes(rotations as number))
+                return `存档库存 UID ${uid} 的 rotations 非法: ${String(rotations)}`;
+            const offsetX = state.offsetX;
+            const offsetY = state.offsetY;
+            if (!Number.isInteger(offsetX) || !Number.isInteger(offsetY) ||
+                (offsetX as number) < 0 || (offsetY as number) < 0 ||
+                (offsetX as number) % CAPACITY_PIXEL !== 0 || (offsetY as number) % CAPACITY_PIXEL !== 0)
+                return `存档库存 UID ${uid} 的 offset 非法: (${String(offsetX)},${String(offsetY)})`;
             if (!intArray(state.contents)) return `存档库存 UID ${uid} 的 contents 列表非法`;
             if (!intArray(state.components)) return `存档库存 UID ${uid} 的 components 列表非法`;
             if (parentUid != null && !items.has(parentUid as number))

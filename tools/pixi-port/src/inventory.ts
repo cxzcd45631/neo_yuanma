@@ -142,13 +142,23 @@ export type ItemSnapshot = {
     unplaced: boolean;
     components: number[];
     componentOf: number | null;
+    rotations: number;
+    stackCount: number;
+    stackLeaderUid: number;
+    group: number;
+    sub: number;
+    stackLimit: number;
+    ignoreSubGroupWhenStacking: boolean;
     hintRecipeId?: number;
 };
 
 export type GroundSnapshot = {
     containerUid: number;
     capacity: { w: number; h: number } | null;
-    items: { uid: number; defId: string; name: string; width: number; height: number; x: number; y: number; image: string }[];
+    items: {
+        uid: number; defId: string; name: string; width: number; height: number; x: number; y: number; image: string;
+        rotations: number; stackCount: number; stackLeaderUid: number;
+    }[];
 };
 
 export type MoveOutcome = {
@@ -157,8 +167,36 @@ export type MoveOutcome = {
     message?: string;
     result?: number;
     uid: number;
+    movedUids?: number[];
+    stackTargetUid?: number;
+    stackCount?: number;
+    splitRemainingUids?: number[];
     oldLocation?: LocationSnapshot;
     newLocation?: LocationSnapshot;
+};
+
+export type MoveToContainerOptions = {
+    x?: number; y?: number; auto?: boolean;
+    wholeStack?: boolean;
+    count?: number;
+    rotations?: number;
+};
+
+export type MoveToSlotOptions = {
+    wholeStack?: boolean;
+    count?: number;
+    rotations?: number;
+};
+
+type ContainerFit = {
+    result: number;
+    x?: number;
+    y?: number;
+    stackTargetUid?: number;
+    stackTargetUids?: number[];
+    stackFree?: number;
+    targetContainerUid?: number;
+    nestedContainerUid?: number;
 };
 
 export type InventoryHost = {
@@ -206,8 +244,16 @@ export function itemImageName(def: ItemDef, imageIndex?: number): string {
     return def.imageNames[idx] ?? def.imageNames[0] ?? 'blank.png';
 }
 
-export function itemSize(def: ItemDef, opts: { slotIndex?: number | null; hasContents?: boolean } = {}): { w: number; h: number } {
-    return imageSizeForSize(def, itemImageIndex(def, opts));
+export function normalizeRotation(angle: number): number {
+    if (!Number.isFinite(angle)) return 0;
+    const quarter = Math.round(angle / 90) * 90;
+    return ((quarter % 360) + 360) % 360;
+}
+
+export function itemSize(def: ItemDef, opts: { slotIndex?: number | null; hasContents?: boolean; rotations?: number } = {}): { w: number; h: number } {
+    const base = imageSizeForSize(def, itemImageIndex(def, opts));
+    if (normalizeRotation(opts.rotations ?? 0) % 180 === 90) return { w: base.h, h: base.w };
+    return base;
 }
 
 function rectsOverlap(ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number): boolean {
@@ -622,12 +668,102 @@ export class InventorySystem {
         return out;
     }
 
+    private canStackDefsOn(movingDef: ItemDef, targetDef: ItemDef): boolean {
+        return movingDef.group === targetDef.group && targetDef.stackLimit > 1 &&
+            (movingDef.ignoreSubGroupWhenStacking || targetDef.sub === movingDef.sub);
+    }
+
+    private stackClassCompatible(a: ItemDef, b: ItemDef): boolean {
+        return a.group === b.group && a.stackLimit > 1 && b.stackLimit > 1 &&
+            (this.canStackDefsOn(a, b) || this.canStackDefsOn(b, a));
+    }
+
+    // Stack members remain independent ItemInstances; grouping is derived from
+    // shared location (container + offset, or a stack-allowing slot level) and
+    // the item XML group/subgroup/stackLimit rules.
+    stackGroupUids(uid: number): number[] {
+        const item = this.items.get(uid);
+        if (!item || item.unplaced || item.componentOf != null) return item ? [uid] : [];
+        if (item.parentUid != null) {
+            const parent = this.items.get(item.parentUid);
+            if (!parent) return [uid];
+            const bucket = parent.contents
+                .map((childUid) => this.items.get(childUid))
+                .filter((it): it is ItemInstance => !!it && it.offsetX === item.offsetX && it.offsetY === item.offsetY);
+            if (bucket.length <= 1) return bucket.length === 1 ? [bucket[0].uid] : [uid];
+            const anchor = bucket.find((cand) => this.stackClassCompatible(cand.def, item.def)) ?? item;
+            if (!this.stackClassCompatible(anchor.def, item.def)) return [uid];
+            const group = bucket
+                .filter((cand) => this.stackClassCompatible(anchor.def, cand.def))
+                .map((cand) => cand.uid);
+            return group.length > 0 ? group : [uid];
+        }
+        if (item.slotIndex != null && (item.slotIndex === 20 || item.slotIndex === 21)) {
+            const arr = this.slots.get(item.slotIndex)?.[item.slotDepth] ?? [];
+            const bucket = arr
+                .map((childUid) => this.items.get(childUid))
+                .filter((it): it is ItemInstance => !!it);
+            if (bucket.length <= 1) return bucket.length === 1 ? [bucket[0].uid] : [uid];
+            const anchor = bucket.find((cand) => this.stackClassCompatible(cand.def, item.def)) ?? item;
+            if (!this.stackClassCompatible(anchor.def, item.def)) return [uid];
+            const group = bucket
+                .filter((cand) => this.stackClassCompatible(anchor.def, cand.def))
+                .map((cand) => cand.uid);
+            return group.length > 0 ? group : [uid];
+        }
+        return [uid];
+    }
+
+    stackLeaderUid(uid: number): number {
+        const item = this.items.get(uid);
+        const group = this.stackGroupUids(uid);
+        if (group.length === 0) return uid;
+        if (item?.slotIndex != null && (item.slotIndex === 20 || item.slotIndex === 21)) {
+            return group[group.length - 1];
+        }
+        return group[0];
+    }
+
+    stackCount(uid: number): number {
+        return this.stackGroupUids(uid).length;
+    }
+
+    // GUIInventory.CanStackOnItem: target XML group, target stackLimit > 1,
+    // moving ignoreSubGroupWhenStacking or equal subgroup; returns remaining room.
+    canStackOnItem(movingUid: number, targetUid: number): number {
+        if (movingUid === targetUid) return 0;
+        const moving = this.items.get(movingUid);
+        const target = this.items.get(targetUid);
+        if (!moving || !target) return 0;
+        const movingGroup = this.stackGroupUids(movingUid);
+        if (movingGroup.includes(targetUid)) return 0;
+        const leader = this.items.get(this.stackLeaderUid(targetUid));
+        if (!leader) return 0;
+        if (leader.def.group !== moving.def.group || leader.def.stackLimit <= 1) return 0;
+        if (!(moving.def.ignoreSubGroupWhenStacking || leader.def.sub === moving.def.sub)) return 0;
+        return Math.max(0, leader.def.stackLimit - this.stackCount(leader.uid));
+    }
+
     weightPlusContents(uid: number): number {
         const item = this.items.get(uid);
         if (!item) return 0;
         let total = item.def.weight;
         for (const childUid of item.contents) total += this.weightPlusContents(childUid);
         return total;
+    }
+
+    stackWeightPlusContents(uid: number): number {
+        let total = 0;
+        for (const memberUid of this.stackGroupUids(uid)) total += this.weightPlusContents(memberUid);
+        return total;
+    }
+
+    private itemStoredSize(item: ItemInstance): { w: number; h: number } {
+        return itemSize(item.def, { hasContents: item.contents.length > 0, rotations: item.rotations });
+    }
+
+    private itemDisplaySize(item: ItemInstance, slotIndex: number | null): { w: number; h: number } {
+        return itemSize(item.def, { slotIndex, hasContents: item.contents.length > 0, rotations: item.rotations });
     }
 
     encumberance(): number {
@@ -996,36 +1132,236 @@ export class InventorySystem {
         return true;
     }
 
-    containerFit(containerUid: number, uid: number, pos: { x: number; y: number } | null, ignoreUid?: number): { result: number; x?: number; y?: number } {
-        const container = this.items.get(containerUid);
+    containerFit(
+        containerUid: number,
+        uid: number,
+        pos: { x: number; y: number } | null,
+        ignoreUid?: number,
+        opts: { allowStack?: boolean; allowSub?: boolean; movingUids?: number[]; rotations?: number } = {},
+    ): ContainerFit {
         const item = this.items.get(uid);
-        if (!container || !item) return { result: GUIFIT_CANNOT_FIT };
-        if (!this.acceptsContainerItem(containerUid, uid)) return { result: GUIFIT_CANNOT_FIT };
-        const cap = capacityPx(container.def)!;
-        let x: number;
-        let y: number;
-        if (pos) {
-            x = Math.round(pos.x / CAPACITY_PIXEL) * CAPACITY_PIXEL;
-            y = Math.round(pos.y / CAPACITY_PIXEL) * CAPACITY_PIXEL;
-        } else {
-            const found = this.findSpaceInContainer(containerUid, uid, ignoreUid);
-            if (!found) return { result: GUIFIT_CANNOT_FIT };
-            x = found.x;
-            y = found.y;
+        if (!item) return { result: GUIFIT_CANNOT_FIT };
+        const movingUids = opts.movingUids ? [...opts.movingUids] : [uid];
+        const ignore = new Set<number>(movingUids);
+        if (ignoreUid != null) ignore.add(ignoreUid);
+        return this.containerFitInternal(containerUid, movingUids, uid, pos, {
+            allowStack: opts.allowStack ?? false,
+            allowSub: opts.allowSub ?? false,
+            rotationOverride: opts.rotations,
+            ignoreUids: ignore,
+            depth: 0,
+        });
+    }
+
+    containerFitStackAware(
+        containerUid: number,
+        uid: number,
+        pos: { x: number; y: number } | null,
+        opts: { movingUids?: number[]; rotations?: number } = {},
+    ): ContainerFit {
+        const movingUids = opts.movingUids ? [...opts.movingUids] : [uid];
+        return this.containerFitInternal(containerUid, movingUids, uid, pos, {
+            allowStack: true,
+            allowSub: true,
+            rotationOverride: opts.rotations,
+            ignoreUids: new Set(movingUids),
+            depth: 0,
+        });
+    }
+
+    private containerFitInternal(
+        containerUid: number,
+        movingUids: number[],
+        primaryUid: number,
+        pos: { x: number; y: number } | null,
+        opts: {
+            allowStack: boolean;
+            allowSub: boolean;
+            rotationOverride?: number;
+            ignoreUids: Set<number>;
+            depth: number;
+        },
+    ): ContainerFit {
+        const container = this.items.get(containerUid);
+        const primary = this.items.get(primaryUid);
+        if (!container || !primary || opts.depth > 8) return { result: GUIFIT_CANNOT_FIT };
+        if (!this.acceptsContainerItem(containerUid, primaryUid)) return { result: GUIFIT_CANNOT_FIT };
+        const cap = capacityPx(container.def);
+        if (!cap) return { result: GUIFIT_CANNOT_FIT };
+        const size = itemSize(primary.def, {
+            hasContents: primary.contents.length > 0,
+            rotations: opts.rotationOverride ?? primary.rotations,
+        });
+        if (pos == null) {
+            if (opts.allowStack) {
+                const stackFit = this.autoStackFit(container, movingUids, primaryUid, size, opts);
+                if (stackFit) return stackFit;
+            }
+            for (let y = 0; y <= cap.h; y += CAPACITY_PIXEL) {
+                for (let x = 0; x <= cap.w; x += CAPACITY_PIXEL) {
+                    const fit = this.explicitContainerFit(container, movingUids, primary, size, { x, y }, {
+                        ...opts,
+                        allowStack: false,
+                        allowSub: false,
+                    });
+                    if (fit.result === GUIFIT_CAN_FIT) return fit;
+                }
+            }
+            if (opts.allowSub) {
+                const movingSet = new Set(movingUids);
+                for (const childUid of container.contents) {
+                    if (movingSet.has(childUid) || opts.ignoreUids.has(childUid)) continue;
+                    const child = this.items.get(childUid);
+                    if (!child || !capacityPx(child.def)) continue;
+                    if (!this.acceptsContainerItem(child.uid, primaryUid)) continue;
+                    const nested = this.containerFitInternal(child.uid, movingUids, primaryUid, null, {
+                        ...opts,
+                        depth: opts.depth + 1,
+                    });
+                    if (nested.result !== GUIFIT_CANNOT_FIT) {
+                        return { ...nested, nestedContainerUid: child.uid, targetContainerUid: child.uid };
+                    }
+                }
+            }
+            return { result: GUIFIT_CANNOT_FIT };
         }
-        const size = itemSize(item.def, { hasContents: item.contents.length > 0 });
-        if (x < 0 || y < 0 || x + size.w > cap.w || y + size.h > cap.h) return { result: GUIFIT_CANNOT_FIT };
+        return this.explicitContainerFit(container, movingUids, primary, size, pos, opts);
+    }
+
+    private explicitContainerFit(
+        container: ItemInstance,
+        movingUids: number[],
+        primary: ItemInstance,
+        size: { w: number; h: number },
+        pos: { x: number; y: number },
+        opts: {
+            allowStack: boolean;
+            allowSub: boolean;
+            rotationOverride?: number;
+            ignoreUids: Set<number>;
+            depth: number;
+        },
+    ): ContainerFit {
+        const cap = capacityPx(container.def);
+        if (!cap) return { result: GUIFIT_CANNOT_FIT };
+        const x = Math.round(pos.x / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+        const y = Math.round(pos.y / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+        if (x < 0 || y < 0 || x + size.w > cap.w || y + size.h > cap.h) {
+            return { result: GUIFIT_CANNOT_FIT };
+        }
+        const movingSet = new Set(movingUids);
+        const overlaps: ItemInstance[] = [];
         for (const otherUid of container.contents) {
-            if (otherUid === uid || otherUid === ignoreUid) continue;
+            if (movingSet.has(otherUid) || opts.ignoreUids.has(otherUid)) continue;
             const other = this.items.get(otherUid);
             if (!other) continue;
-            const os = itemSize(other.def, { hasContents: other.contents.length > 0 });
-            const otherPlaceholder = this.itemOffsetFor(container, otherUid);
-            if (rectsOverlap(x, y, size.w, size.h, otherPlaceholder.x, otherPlaceholder.y, os.w, os.h)) {
-                return { result: GUIFIT_CANNOT_FIT };
+            const os = this.itemStoredSize(other);
+            if (rectsOverlap(x, y, size.w, size.h, other.offsetX, other.offsetY, os.w, os.h)) {
+                overlaps.push(other);
             }
         }
-        return { result: GUIFIT_CAN_FIT, x, y };
+        if (overlaps.length === 0) return { result: GUIFIT_CAN_FIT, x, y };
+        if (!opts.allowStack && !opts.allowSub) return { result: GUIFIT_CANNOT_FIT };
+        for (const other of overlaps) {
+            if (
+                opts.allowSub && opts.depth < 8 && capacityPx(other.def) &&
+                !movingSet.has(other.uid) && this.acceptsContainerItem(other.uid, primary.uid)
+            ) {
+                const nested = this.containerFitInternal(other.uid, movingUids, primary.uid, null, {
+                    ...opts,
+                    depth: opts.depth + 1,
+                });
+                if (nested.result !== GUIFIT_CANNOT_FIT) {
+                    return { ...nested, nestedContainerUid: other.uid, targetContainerUid: other.uid };
+                }
+            }
+            if (opts.allowStack) {
+                const free = this.canStackOnItem(primary.uid, other.uid);
+                if (free <= 0) continue;
+                const leaderUid = this.stackLeaderUid(other.uid);
+                const leader = this.items.get(leaderUid);
+                if (!leader) continue;
+                const targetUids = this.stackGroupUids(leaderUid).filter((u) => !movingSet.has(u));
+                if (targetUids.length === 0) continue;
+                const targetSet = new Set(targetUids);
+                const tx = Math.round(leader.offsetX / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+                const ty = Math.round(leader.offsetY / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+                if (tx < 0 || ty < 0 || tx + size.w > cap.w || ty + size.h > cap.h) continue;
+                let blocked = false;
+                for (const checkUid of container.contents) {
+                    if (movingSet.has(checkUid) || targetSet.has(checkUid) || opts.ignoreUids.has(checkUid)) continue;
+                    const chk = this.items.get(checkUid);
+                    if (!chk) continue;
+                    const cs = this.itemStoredSize(chk);
+                    if (rectsOverlap(tx, ty, size.w, size.h, chk.offsetX, chk.offsetY, cs.w, cs.h)) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (blocked) continue;
+                return {
+                    result: free >= movingUids.length ? GUIFIT_CAN_STACK_FULL : GUIFIT_CAN_STACK_PARTIAL,
+                    x: tx,
+                    y: ty,
+                    stackTargetUid: leaderUid,
+                    stackTargetUids: targetUids,
+                    stackFree: free,
+                    targetContainerUid: container.uid,
+                };
+            }
+        }
+        return { result: GUIFIT_CANNOT_FIT };
+    }
+
+    private autoStackFit(
+        container: ItemInstance,
+        movingUids: number[],
+        primaryUid: number,
+        size: { w: number; h: number },
+        opts: { allowStack: boolean; allowSub: boolean; ignoreUids: Set<number>; depth: number },
+    ): ContainerFit | null {
+        const cap = capacityPx(container.def);
+        if (!cap) return null;
+        const movingSet = new Set(movingUids);
+        const seen = new Set<number>();
+        for (const otherUid of container.contents) {
+            if (movingSet.has(otherUid) || opts.ignoreUids.has(otherUid)) continue;
+            const leaderUid = this.stackLeaderUid(otherUid);
+            if (seen.has(leaderUid) || movingSet.has(leaderUid)) continue;
+            seen.add(leaderUid);
+            const free = this.canStackOnItem(primaryUid, leaderUid);
+            if (free <= 0) continue;
+            const leader = this.items.get(leaderUid);
+            if (!leader) continue;
+            const targetUids = this.stackGroupUids(leaderUid).filter((u) => !movingSet.has(u));
+            if (targetUids.length === 0) continue;
+            const targetSet = new Set(targetUids);
+            const tx = Math.round(leader.offsetX / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const ty = Math.round(leader.offsetY / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            if (tx < 0 || ty < 0 || tx + size.w > cap.w || ty + size.h > cap.h) continue;
+            let blocked = false;
+            for (const checkUid of container.contents) {
+                if (movingSet.has(checkUid) || targetSet.has(checkUid) || opts.ignoreUids.has(checkUid)) continue;
+                const chk = this.items.get(checkUid);
+                if (!chk) continue;
+                const cs = this.itemStoredSize(chk);
+                if (rectsOverlap(tx, ty, size.w, size.h, chk.offsetX, chk.offsetY, cs.w, cs.h)) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (blocked) continue;
+            return {
+                result: free >= movingUids.length ? GUIFIT_CAN_STACK_FULL : GUIFIT_CAN_STACK_PARTIAL,
+                x: tx,
+                y: ty,
+                stackTargetUid: leaderUid,
+                stackTargetUids: targetUids,
+                stackFree: free,
+                targetContainerUid: container.uid,
+            };
+        }
+        return null;
     }
 
     private itemOffsetFor(container: ItemInstance, uid: number): { x: number; y: number } {
@@ -1039,7 +1375,6 @@ export class InventorySystem {
         if (!container || !item) return null;
         const cap = capacityPx(container.def);
         if (!cap) return null;
-        const size = itemSize(item.def, { hasContents: item.contents.length > 0 });
         // FindSpaceInCapBox scans y outer, x inner, stepping CapacityPixel.
         for (let y = 0; y <= cap.h; y += CAPACITY_PIXEL) {
             for (let x = 0; x <= cap.w; x += CAPACITY_PIXEL) {
@@ -1050,7 +1385,7 @@ export class InventorySystem {
         return null;
     }
 
-    fitSocketSlot(uid: number, slotIndex: number): { result: number; existingUid?: number } {
+    fitSocketSlot(uid: number, slotIndex: number, movingCount = 1): { result: number; existingUid?: number; stackFree?: number } {
         const item = this.items.get(uid);
         if (!item) return { result: GUIFIT_CANNOT_FIT };
         if (!this.acceptsSlot(item, slotIndex)) return { result: GUIFIT_CANNOT_FIT };
@@ -1061,10 +1396,21 @@ export class InventorySystem {
         const depth = this.slotDepthFor(slotIndex, item);
         if (depth < 0 || depth >= levels.length) return { result: GUIFIT_CANNOT_FIT };
         const arr = levels[depth];
-        if (arr.length === 0 || (arr.length === 1 && arr[0] === uid)) return { result: GUIFIT_CAN_SOCKET };
-        const existingUid = arr[arr.length - 1];
+        const others = arr.filter((u) => u !== uid);
+        if (others.length === 0) return { result: GUIFIT_CAN_SOCKET };
+        const existingUid = arr[arr.length - 1] === uid ? others[others.length - 1] : arr[arr.length - 1];
         const existing = this.items.get(existingUid);
         if (!existing) return { result: GUIFIT_CAN_SOCKET };
+        if (slotIndex === 20 || slotIndex === 21) {
+            const free = this.canStackOnItem(uid, existingUid);
+            if (free > 0) {
+                return {
+                    result: free >= movingCount ? GUIFIT_CAN_STACK_FULL : GUIFIT_CAN_STACK_PARTIAL,
+                    existingUid,
+                    stackFree: free,
+                };
+            }
+        }
         if (existing.def.socketLocked) return { result: GUIFIT_CANNOT_FIT };
         return { result: GUIFIT_CAN_SOCKET_SWAP, existingUid };
     }
@@ -1077,25 +1423,107 @@ export class InventorySystem {
         if (newSlot != null) this.applyEquipConditions(item, newSlot, true);
     }
 
-    moveToSlot(uid: number, slotIndex: number): MoveOutcome {
+    moveToSlot(uid: number, slotIndex: number, opts: MoveToSlotOptions = {}): MoveOutcome {
         const item = this.items.get(uid);
         if (!item) return this.fail('moveToSlot', uid, 'missing-item', '物品不存在。');
         if (!this.acceptsSlot(item, slotIndex)) {
             return this.fail('moveToSlot', uid, 'slot-reject', `无法将 ${item.def.name} 放入该槽位。`);
         }
-        const fit = this.fitSocketSlot(uid, slotIndex);
+        const rotationOverride = opts.rotations != null ? normalizeRotation(opts.rotations) : undefined;
+        if (item.slotIndex === slotIndex) {
+            if (rotationOverride != null && rotationOverride !== item.rotations) {
+                const rotated = this.rotateItem(uid, rotationOverride - item.rotations, { wholeStack: opts.wholeStack });
+                return rotated.ok ? { ...rotated, result: GUIFIT_CAN_SOCKET } : rotated;
+            }
+            const loc = this.locationOf(uid);
+            return { ok: true, uid, result: GUIFIT_CAN_SOCKET, oldLocation: loc, newLocation: loc };
+        }
+        const holdSlot = slotIndex === 20 || slotIndex === 21;
+        let movingUids = holdSlot ? this.selectStackUids(uid, opts) : [uid];
+        let fit = this.fitSocketSlot(uid, slotIndex, movingUids.length);
+        if (movingUids.length > 1 && fit.result !== GUIFIT_CAN_STACK_FULL &&
+            fit.result !== GUIFIT_CAN_STACK_PARTIAL && fit.result !== GUIFIT_CAN_SOCKET) {
+            movingUids = [uid];
+            fit = this.fitSocketSlot(uid, slotIndex, 1);
+        }
         if (fit.result === GUIFIT_CANNOT_FIT) {
             const existing = this.topItemInSlot(slotIndex);
             const msg = existing ? `该槽位已被 ${existing.def.name} 占用或物品不可交换。` : `无法将 ${item.def.name} 放入该槽位。`;
             return this.fail('moveToSlot', uid, 'slot-occupied', msg);
         }
-        if (fit.result === GUIFIT_CAN_SOCKET) {
+        if (fit.result === GUIFIT_CAN_STACK_FULL || fit.result === GUIFIT_CAN_STACK_PARTIAL) {
+            const existingUid = fit.existingUid!;
+            const existing = this.items.get(existingUid)!;
+            const free = fit.stackFree ?? this.canStackOnItem(uid, existingUid);
+            const mergeCount = Math.min(movingUids.length, Math.max(0, free));
+            if (mergeCount <= 0) {
+                return this.fail('moveToSlot', uid, 'stack-full', `该槽位堆叠已满。`);
+            }
+            const mergeUids = movingUids.slice(0, mergeCount);
+            const remainder = movingUids.slice(mergeCount);
             const oldLoc = this.locationOf(uid);
-            const old = this.detach(uid);
-            this.attachSlot(uid, slotIndex);
-            this.commitEquipChange(uid, old.slotIndex, slotIndex);
+            const movedUids: number[] = [];
+            for (const mu of mergeUids) {
+                const it = this.items.get(mu);
+                if (!it) continue;
+                const oldSlot = it.slotIndex;
+                this.detach(mu);
+                this.attachSlot(mu, slotIndex);
+                it.rotations = existing.rotations;
+                this.commitEquipChange(mu, oldSlot, slotIndex);
+                movedUids.push(mu);
+            }
             this.changed();
-            return { ok: true, uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+            return {
+                ok: true,
+                uid,
+                result: fit.result,
+                movedUids,
+                stackTargetUid: existing.uid,
+                stackCount: this.stackCount(existing.uid),
+                splitRemainingUids: remainder,
+                oldLocation: oldLoc,
+                newLocation: this.locationOf(uid),
+            };
+        }
+        if (fit.result === GUIFIT_CAN_SOCKET) {
+            if (movingUids.length > 1) {
+                const leader = this.items.get(movingUids[movingUids.length - 1])!;
+                if (leader.def.stackLimit <= 1 || movingUids.length > leader.def.stackLimit) {
+                    return this.fail('moveToSlot', uid, 'stack-limit', '物品不可堆叠或超过堆叠上限。');
+                }
+                for (const mu of movingUids) {
+                    const it = this.items.get(mu);
+                    if (!it) return this.fail('moveToSlot', uid, 'missing-item', '物品不存在。');
+                    if (!this.stackClassCompatible(it.def, leader.def)) {
+                        return this.fail('moveToSlot', uid, 'stack-mismatch', '堆叠物品定义不一致。');
+                    }
+                }
+            }
+            const oldLoc = this.locationOf(uid);
+            const oldSlots = new Map<number, number | null>();
+            for (const mu of movingUids) {
+                const it = this.items.get(mu);
+                if (!it) continue;
+                oldSlots.set(mu, it.slotIndex);
+                this.detach(mu);
+            }
+            for (const mu of movingUids) {
+                const it = this.items.get(mu);
+                if (!it) continue;
+                this.attachSlot(mu, slotIndex);
+                if (rotationOverride != null) it.rotations = rotationOverride;
+                this.commitEquipChange(mu, oldSlots.get(mu) ?? null, slotIndex);
+            }
+            this.changed();
+            return {
+                ok: true,
+                uid,
+                result: GUIFIT_CAN_SOCKET,
+                movedUids: movingUids,
+                oldLocation: oldLoc,
+                newLocation: this.locationOf(uid),
+            };
         }
         // CAN_SOCKET_SWAP: the occupied item is unsocketed and must fit into the
         // source location; otherwise the swap is rolled back without losing state.
@@ -1105,6 +1533,7 @@ export class InventorySystem {
         const old = this.detach(uid);
         const oldExisting = this.detach(existingUid);
         this.attachSlot(uid, slotIndex);
+        if (rotationOverride != null) item.rotations = rotationOverride;
         let placedExisting = false;
         const oldSlotForMoved = old.slotIndex;
         if (old.slotIndex != null) {
@@ -1138,7 +1567,7 @@ export class InventorySystem {
         this.commitEquipChange(uid, oldSlotForMoved, slotIndex);
         if (old.slotIndex != null) this.applyEquipConditions(existing, old.slotIndex, true);
         this.changed();
-        return { ok: true, uid, result: GUIFIT_CAN_SOCKET_SWAP, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+        return { ok: true, uid, result: GUIFIT_CAN_SOCKET_SWAP, movedUids: [uid], oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
     // GUIInventorySlot.SocketItem when the target depth is free (no swap/stack).
@@ -1165,7 +1594,7 @@ export class InventorySystem {
     // Hold slots (20/21) hold one stack leader plus its stack members; our
     // representation stores each generated unit separately, so a stack group
     // occupies one hold slot as a unit list (leader last to match SocketedItem).
-    socketStackNoSwap(uids: number[], slotIndex: number): MoveOutcome {
+    socketStackNoSwap(uids: number[], slotIndex: number, opts: { rotations?: number } = {}): MoveOutcome {
         if (uids.length === 0) return this.fail('socketStackNoSwap', 0, 'empty-stack', '堆叠物品为空。');
         const leader = this.items.get(uids[uids.length - 1]);
         const first = this.items.get(uids[0]);
@@ -1178,7 +1607,7 @@ export class InventorySystem {
             for (const uid of uids) {
                 const it = this.items.get(uid);
                 if (!it) return this.fail('socketStackNoSwap', uid, 'missing-item', '物品不存在。');
-                if (it.defId !== leader.defId) return this.fail('socketStackNoSwap', uid, 'stack-mismatch', '堆叠物品定义不一致。');
+                if (!this.canStackDefsOn(it.def, leader.def)) return this.fail('socketStackNoSwap', uid, 'stack-mismatch', '堆叠物品定义不一致。');
             }
         }
         const depth = this.slotDepthFor(slotIndex, leader);
@@ -1194,13 +1623,18 @@ export class InventorySystem {
             if (uid === leader.uid) oldLeaderSlot = it.slotIndex;
             this.detach(uid);
         }
-        for (const uid of uids) this.attachSlot(uid, slotIndex);
+        const targetRotation = opts.rotations != null ? normalizeRotation(opts.rotations) : leader.rotations;
+        for (const uid of uids) {
+            const it = this.items.get(uid)!;
+            this.attachSlot(uid, slotIndex);
+            it.rotations = targetRotation;
+        }
         this.commitEquipChange(leader.uid, oldLeaderSlot, slotIndex);
         this.changed();
-        return { ok: true, uid: leader.uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(leader.uid) };
+        return { ok: true, uid: leader.uid, result: GUIFIT_CAN_SOCKET, movedUids: [...uids], oldLocation: oldLoc, newLocation: this.locationOf(leader.uid) };
     }
 
-    // Removes a whole socketed stack group (all same-definition units in the
+    // Removes a whole socketed stack group (all compatible units in the
     // same slot level) and returns its uids; ordinary slots yield one uid.
     unsocketStack(leaderUid: number, force = false): { ok: boolean; uids: number[]; reason?: string; message?: string } {
         const item = this.items.get(leaderUid);
@@ -1210,10 +1644,12 @@ export class InventorySystem {
         const slotIndex = item.slotIndex;
         const levels = this.slots.get(slotIndex);
         const arr = levels?.[item.slotDepth] ?? [];
-        const uids = arr.filter((uid) => {
-            const it = this.items.get(uid);
-            return !!it && it.defId === item.defId;
-        });
+        const uids = (slotIndex === 20 || slotIndex === 21)
+            ? this.stackGroupUids(leaderUid)
+            : arr.filter((uid) => {
+                const it = this.items.get(uid);
+                return !!it && it.defId === item.defId;
+            });
         if (uids.length === 0) uids.push(leaderUid);
         for (const uid of uids) this.detach(uid);
         this.commitEquipChange(leaderUid, slotIndex, null);
@@ -1237,37 +1673,311 @@ export class InventorySystem {
         return { ok: true, uid, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
-    moveToContainer(uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}): MoveOutcome {
+    private selectStackUids(uid: number, opts: { wholeStack?: boolean; count?: number }): number[] {
+        const group = this.stackGroupUids(uid);
+        if (group.length === 0) return [];
+        let count = 1;
+        if (opts.count != null && Number.isFinite(opts.count)) {
+            count = Math.max(1, Math.min(group.length, Math.trunc(opts.count)));
+        } else if (opts.wholeStack) {
+            count = group.length;
+        }
+        if (count >= group.length) return [...group];
+        const ordered = [uid, ...group.filter((u) => u !== uid)];
+        return ordered.slice(0, count);
+    }
+
+    private findDirectSpaceForGroup(
+        containerUid: number,
+        movingUids: number[],
+        primaryUid: number,
+        rotationOverride?: number,
+    ): { x: number; y: number } | null {
+        const container = this.items.get(containerUid);
+        const primary = this.items.get(primaryUid);
+        if (!container || !primary) return null;
+        const cap = capacityPx(container.def);
+        if (!cap) return null;
+        const movingSet = new Set(movingUids);
+        const size = itemSize(primary.def, {
+            hasContents: primary.contents.length > 0,
+            rotations: rotationOverride ?? primary.rotations,
+        });
+        for (let y = 0; y <= cap.h; y += CAPACITY_PIXEL) {
+            for (let x = 0; x <= cap.w; x += CAPACITY_PIXEL) {
+                if (x + size.w > cap.w || y + size.h > cap.h) continue;
+                let blocked = false;
+                for (const childUid of container.contents) {
+                    if (movingSet.has(childUid)) continue;
+                    const chk = this.items.get(childUid);
+                    if (!chk) continue;
+                    const cs = this.itemStoredSize(chk);
+                    if (rectsOverlap(x, y, size.w, size.h, chk.offsetX, chk.offsetY, cs.w, cs.h)) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (!blocked) return { x, y };
+            }
+        }
+        return null;
+    }
+
+    moveToContainer(uid: number, containerUid: number, opts: MoveToContainerOptions = {}): MoveOutcome {
         const item = this.items.get(uid);
         const container = this.items.get(containerUid);
         if (!item || !container) return this.fail('moveToContainer', uid, 'missing-item', '物品或容器不存在。');
         if (!this.acceptsContainerItem(containerUid, uid)) {
             return this.fail('moveToContainer', uid, 'container-reject', `无法将 ${item.def.name} 放入 ${container.def.name}。`);
         }
+        const movingUids = this.selectStackUids(uid, opts);
+        if (movingUids.length === 0) return this.fail('moveToContainer', uid, 'missing-item', '物品或容器不存在。');
+        const movingSet = new Set(movingUids);
+        const rotationOverride = opts.rotations != null ? normalizeRotation(opts.rotations) : undefined;
         const explicit = !opts.auto && opts.x != null && opts.y != null;
-        const fit = this.containerFit(containerUid, uid, explicit ? { x: opts.x!, y: opts.y! } : null, uid);
-        if (fit.result !== GUIFIT_CAN_FIT) {
+        const oldLoc = this.locationOf(uid);
+        if (explicit && item.parentUid === containerUid) {
+            const rx = Math.round(opts.x! / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const ry = Math.round(opts.y! / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            if (rx === item.offsetX && ry === item.offsetY) {
+                const rotationSame = movingUids.every((mu) => {
+                    const it = this.items.get(mu);
+                    return !!it && (rotationOverride == null || it.rotations === rotationOverride);
+                });
+                if (rotationSame) {
+                    return { ok: true, uid, result: GUIFIT_CAN_FIT, movedUids: [], oldLocation: oldLoc, newLocation: oldLoc };
+                }
+            }
+        }
+        const fit = this.containerFitStackAware(containerUid, uid, explicit ? { x: opts.x!, y: opts.y! } : null, {
+            movingUids,
+            rotations: rotationOverride,
+        });
+        if (fit.result === GUIFIT_CANNOT_FIT) {
             return this.fail('moveToContainer', uid, 'no-space', `没有足够的空间放置 ${item.def.name}。`);
         }
-        const oldLoc = this.locationOf(uid);
-        const old = this.detach(uid);
-        this.attachContainer(uid, containerUid, fit.x!, fit.y!);
-        if (old.slotIndex != null) this.commitEquipChange(uid, old.slotIndex, null);
+        const targetContainerUid = fit.targetContainerUid ?? containerUid;
+        if (!this.items.has(targetContainerUid)) {
+            return this.fail('moveToContainer', uid, 'missing-item', '物品或容器不存在。');
+        }
+        if (fit.result === GUIFIT_CAN_STACK_FULL || fit.result === GUIFIT_CAN_STACK_PARTIAL) {
+            const leaderUid = fit.stackTargetUid;
+            const leader = leaderUid != null ? this.items.get(leaderUid) : undefined;
+            if (!leader) return this.fail('moveToContainer', uid, 'no-space', `没有足够的空间放置 ${item.def.name}。`);
+            const free = fit.stackFree ?? this.canStackOnItem(uid, leader.uid);
+            const mergeCount = Math.min(movingUids.length, Math.max(0, free));
+            if (mergeCount <= 0) {
+                return this.fail('moveToContainer', uid, 'no-space', `没有足够的空间放置 ${item.def.name}。`);
+            }
+            const mergeUids = movingUids.slice(0, mergeCount);
+            const remainderUids = movingUids.slice(mergeCount);
+            let remainderPos: { x: number; y: number } | null = null;
+            if (remainderUids.length > 0) {
+                const sourceGroupSize = this.stackGroupUids(uid).length;
+                const subsetSplit = movingUids.length < sourceGroupSize;
+                if (item.parentUid === targetContainerUid || subsetSplit) {
+                    remainderPos = null;
+                } else {
+                    remainderPos = this.findDirectSpaceForGroup(
+                        targetContainerUid,
+                        remainderUids,
+                        remainderUids[0],
+                        rotationOverride,
+                    );
+                    if (!remainderPos) {
+                        return this.fail('moveToContainer', uid, 'no-space', `没有足够的空间放置 ${item.def.name}。`);
+                    }
+                }
+            }
+            const movedUids: number[] = [];
+            for (const mu of mergeUids) {
+                const it = this.items.get(mu);
+                if (!it) continue;
+                const oldSlot = it.slotIndex;
+                this.detach(mu);
+                this.attachContainer(mu, targetContainerUid, leader.offsetX, leader.offsetY);
+                it.rotations = leader.rotations;
+                if (oldSlot != null) this.commitEquipChange(mu, oldSlot, null);
+                movedUids.push(mu);
+            }
+            if (remainderPos) {
+                for (const ru of remainderUids) {
+                    const it = this.items.get(ru);
+                    if (!it) continue;
+                    const oldSlot = it.slotIndex;
+                    this.detach(ru);
+                    this.attachContainer(ru, targetContainerUid, remainderPos.x, remainderPos.y);
+                    if (rotationOverride != null) it.rotations = rotationOverride;
+                    if (oldSlot != null) this.commitEquipChange(ru, oldSlot, null);
+                    movedUids.push(ru);
+                }
+            }
+            this.changed();
+            return {
+                ok: true,
+                uid,
+                result: fit.result,
+                movedUids,
+                stackTargetUid: leader.uid,
+                stackCount: this.stackCount(leader.uid),
+                splitRemainingUids: remainderUids.filter((u) => !movedUids.includes(u)),
+                oldLocation: oldLoc,
+                newLocation: this.locationOf(uid),
+            };
+        }
+        const movedUids: number[] = [];
+        for (const mu of movingUids) {
+            const it = this.items.get(mu);
+            if (!it) continue;
+            const oldSlot = it.slotIndex;
+            this.detach(mu);
+            this.attachContainer(mu, targetContainerUid, fit.x!, fit.y!);
+            if (rotationOverride != null) it.rotations = rotationOverride;
+            if (oldSlot != null) this.commitEquipChange(mu, oldSlot, null);
+            movedUids.push(mu);
+        }
+        void movingSet;
         this.changed();
-        return { ok: true, uid, result: GUIFIT_CAN_FIT, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+        const result = fit.nestedContainerUid != null && fit.result === GUIFIT_CAN_FIT ? GUIFIT_CAN_FIT_SUB : fit.result;
+        return { ok: true, uid, result, movedUids, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
-    moveToSlotOrGround(uid: number, target: { type: 'slot'; slotIndex: number } | { type: 'ground'; hexKey: string; x?: number; y?: number; auto?: boolean }): MoveOutcome {
-        if (target.type === 'slot') return this.moveToSlot(uid, target.slotIndex);
+    splitStack(
+        uid: number,
+        count: number,
+        dest?: { containerUid: number; x?: number; y?: number; auto?: boolean } | { slotIndex: number },
+    ): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('splitStack', uid, 'missing-item', '物品不存在。');
+        const group = this.stackGroupUids(uid);
+        if (group.length <= 1) return this.fail('splitStack', uid, 'not-stack', `${item.def.name} 不在堆叠中。`);
+        if (!Number.isFinite(count) || Math.trunc(count) < 1 || Math.trunc(count) >= group.length) {
+            return this.fail('splitStack', uid, 'invalid-count', `拆分数量必须小于堆叠数量 ${group.length}。`);
+        }
+        const c = Math.trunc(count);
+        if (dest && 'containerUid' in dest) {
+            return this.moveToContainer(uid, dest.containerUid, {
+                x: dest.x,
+                y: dest.y,
+                auto: dest.auto,
+                count: c,
+                wholeStack: false,
+            });
+        }
+        if (dest && 'slotIndex' in dest) {
+            return this.moveToSlot(uid, dest.slotIndex, { count: c, wholeStack: false });
+        }
+        return this.fail('splitStack', uid, 'no-destination', '拆分需要目标容器或槽位。');
+    }
+
+    mergeStack(uid: number, targetUid: number): MoveOutcome {
+        const source = this.items.get(uid);
+        const target = this.items.get(targetUid);
+        if (!source || !target) return this.fail('mergeStack', uid, 'missing-item', '物品不存在。');
+        if (this.stackGroupUids(uid).includes(targetUid)) {
+            const loc = this.locationOf(uid);
+            return { ok: true, uid, result: GUIFIT_CAN_STACK_FULL, movedUids: [], oldLocation: loc, newLocation: loc };
+        }
+        const free = this.canStackOnItem(uid, targetUid);
+        if (free <= 0) {
+            return this.fail('mergeStack', uid, 'stack-reject', `无法将 ${source.def.name} 合并到 ${target.def.name}。`);
+        }
+        if (target.parentUid != null) {
+            return this.moveToContainer(uid, target.parentUid, {
+                x: target.offsetX,
+                y: target.offsetY,
+                auto: false,
+                wholeStack: true,
+            });
+        }
+        if (target.slotIndex != null && (target.slotIndex === 20 || target.slotIndex === 21)) {
+            return this.moveToSlot(uid, target.slotIndex, { wholeStack: true });
+        }
+        return this.fail('mergeStack', uid, 'stack-reject', `无法将 ${source.def.name} 合并到 ${target.def.name}。`);
+    }
+
+    rotateItem(uid: number, delta = 90, opts: { wholeStack?: boolean } = {}): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('rotateItem', uid, 'missing-item', '物品不存在。');
+        void opts;
+        // ItemInstance stack members share the leader's angle.
+        const movingUids = this.stackGroupUids(uid);
+        const targetRotation = normalizeRotation(item.rotations + delta);
+        const oldLoc = this.locationOf(uid);
+        if (targetRotation === item.rotations && movingUids.every((mu) => this.items.get(mu)?.rotations === targetRotation)) {
+            return { ok: true, uid, result: GUIFIT_CAN_FIT, movedUids: [], oldLocation: oldLoc, newLocation: oldLoc };
+        }
+        if (item.parentUid != null) {
+            const parent = this.items.get(item.parentUid);
+            const cap = parent ? capacityPx(parent.def) : null;
+            if (!parent || !cap) return this.fail('rotateItem', uid, 'no-space', `没有足够的空间旋转 ${item.def.name}。`);
+            const movingSet = new Set(movingUids);
+            const size = itemSize(item.def, {
+                hasContents: item.contents.length > 0,
+                rotations: targetRotation,
+            });
+            const x = Math.round(item.offsetX / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            const y = Math.round(item.offsetY / CAPACITY_PIXEL) * CAPACITY_PIXEL;
+            if (x < 0 || y < 0 || x + size.w > cap.w || y + size.h > cap.h) {
+                return this.fail('rotateItem', uid, 'no-space', `没有足够的空间旋转 ${item.def.name}。`);
+            }
+            for (const otherUid of parent.contents) {
+                if (movingSet.has(otherUid)) continue;
+                const other = this.items.get(otherUid);
+                if (!other) continue;
+                const os = this.itemStoredSize(other);
+                if (rectsOverlap(x, y, size.w, size.h, other.offsetX, other.offsetY, os.w, os.h)) {
+                    return this.fail('rotateItem', uid, 'no-space', `没有足够的空间旋转 ${item.def.name}。`);
+                }
+            }
+        }
+        for (const mu of movingUids) {
+            const it = this.items.get(mu);
+            if (it) it.rotations = targetRotation;
+        }
+        this.changed();
+        return { ok: true, uid, result: GUIFIT_CAN_FIT, movedUids: movingUids, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
+    }
+
+    setItemRotation(uid: number, rotation: number, opts: { wholeStack?: boolean } = {}): MoveOutcome {
+        const item = this.items.get(uid);
+        if (!item) return this.fail('setItemRotation', uid, 'missing-item', '物品不存在。');
+        const target = normalizeRotation(rotation);
+        return this.rotateItem(uid, target - item.rotations, opts);
+    }
+
+    moveToSlotOrGround(
+        uid: number,
+        target:
+            | { type: 'slot'; slotIndex: number; wholeStack?: boolean; count?: number; rotations?: number }
+            | {
+                type: 'ground'; hexKey: string; x?: number; y?: number; auto?: boolean;
+                wholeStack?: boolean; count?: number; rotations?: number;
+            },
+    ): MoveOutcome {
+        if (target.type === 'slot') {
+            return this.moveToSlot(uid, target.slotIndex, {
+                wholeStack: target.wholeStack,
+                count: target.count,
+                rotations: target.rotations,
+            });
+        }
         const container = this.groundContainer(target.hexKey, true);
         if (!container) return this.fail('moveToGround', uid, 'no-ground', '当前地块没有地面容器。');
         const auto = target.auto ?? (target.x == null || target.y == null);
-        return this.moveToContainer(uid, container.uid, { x: target.x, y: target.y, auto });
+        return this.moveToContainer(uid, container.uid, {
+            x: target.x,
+            y: target.y,
+            auto,
+            wholeStack: target.wholeStack,
+            count: target.count,
+            rotations: target.rotations,
+        });
     }
 
     // Right-click Take/Drop on a carried item: moves it to current hex ground.
-    dropToGround(uid: number, hexKey: string): MoveOutcome {
-        return this.moveToSlotOrGround(uid, { type: 'ground', hexKey, auto: true });
+    dropToGround(uid: number, hexKey: string, opts: { wholeStack?: boolean; count?: number; rotations?: number } = {}): MoveOutcome {
+        return this.moveToSlotOrGround(uid, { type: 'ground', hexKey, auto: true, ...opts });
     }
 
     // Double-click / ContextTakeDrop on a ground item: auto-socket into first
@@ -1277,15 +1987,19 @@ export class InventorySystem {
         if (!item) return this.fail('takeAuto', uid, 'missing-item', '物品不存在。');
         for (const slotIndex of INV_SLOT_ORDER) {
             const fit = this.fitSocketSlot(uid, slotIndex);
-            if (fit.result === GUIFIT_CAN_SOCKET) return this.moveToSlot(uid, slotIndex);
+            if (fit.result === GUIFIT_CAN_SOCKET ||
+                fit.result === GUIFIT_CAN_STACK_FULL || fit.result === GUIFIT_CAN_STACK_PARTIAL) {
+                return this.moveToSlot(uid, slotIndex);
+            }
             // AddItemToSlot default branch tries the socketed item's capacity;
             // if it cannot fit, it leaves the ground item in place.
             if (fit.result === GUIFIT_CAN_SOCKET_SWAP) {
                 const top = this.topItemInSlot(slotIndex);
                 if (top && capacityPx(top.def)) {
-                    const capped = this.containerFit(top.uid, uid, null, uid);
-                    if (capped.result === GUIFIT_CAN_FIT) {
-                        return this.moveToContainer(uid, top.uid, { auto: true });
+                    const capped = this.containerFitStackAware(top.uid, uid, null, { movingUids: [uid] });
+                    if (capped.result !== GUIFIT_CANNOT_FIT) {
+                        const moved = this.moveToContainer(uid, top.uid, { auto: true });
+                        if (moved.ok) return moved;
                     }
                 }
             }
@@ -1294,12 +2008,23 @@ export class InventorySystem {
     }
 
     // GUIInventory.ArrangeItemsInCapBox / SortItems: descending by m_nSize
-    // (width + height) then first-fit placement from the top-left.
+    // (width + height) then first-fit placement from the top-left. Stack groups
+    // are sorted and placed as one logical unit so their shared offset survives.
     sortContainer(containerUid: number): boolean {
         const container = this.items.get(containerUid);
         if (!container) return false;
         const children = container.contents.slice();
         if (children.length <= 1) return true;
+        const groups: { uids: number[]; primaryUid: number }[] = [];
+        const seen = new Set<number>();
+        for (const childUid of children) {
+            if (seen.has(childUid)) continue;
+            const group = this.stackGroupUids(childUid);
+            const uids = group.length > 0 ? group : [childUid];
+            for (const uid of uids) seen.add(uid);
+            groups.push({ uids, primaryUid: uids[0] });
+        }
+        if (groups.length <= 1) return true;
         const old = children.map((uid) => ({ uid, x: this.items.get(uid)!.offsetX, y: this.items.get(uid)!.offsetY }));
         for (const uid of children) {
             const item = this.items.get(uid)!;
@@ -1309,34 +2034,39 @@ export class InventorySystem {
             item.offsetX = 0;
             item.offsetY = 0;
         }
-        const sorted = children
-            .map((uid) => this.items.get(uid)!)
-            .sort((a, b) => {
-                const sa = itemSize(a.def, { hasContents: a.contents.length > 0 });
-                const sb = itemSize(b.def, { hasContents: b.contents.length > 0 });
-                const na = sa.w + sa.h;
-                const nb = sb.w + sb.h;
-                if (na > nb) return -1;
-                if (na < nb) return 1;
-                return a.uid - b.uid;
-            });
-        const placed: { uid: number; x: number; y: number }[] = [];
+        const sorted = groups.slice().sort((a, b) => {
+            const ia = this.items.get(a.primaryUid)!;
+            const ib = this.items.get(b.primaryUid)!;
+            const sa = this.itemStoredSize(ia);
+            const sb = this.itemStoredSize(ib);
+            const na = sa.w + sa.h;
+            const nb = sb.w + sb.h;
+            if (na > nb) return -1;
+            if (na < nb) return 1;
+            return ia.uid - ib.uid;
+        });
+        const placedUids: number[] = [];
         let failed = false;
-        for (const item of sorted) {
-            const fit = this.containerFit(containerUid, item.uid, null);
+        for (const group of sorted) {
+            const fit = this.containerFit(containerUid, group.primaryUid, null, undefined, {
+                movingUids: group.uids,
+                allowStack: false,
+                allowSub: false,
+            });
             if (fit.result !== GUIFIT_CAN_FIT) {
                 failed = true;
                 break;
             }
-            this.attachContainer(item.uid, containerUid, fit.x!, fit.y!);
-            placed.push({ uid: item.uid, x: fit.x!, y: fit.y! });
+            for (const uid of group.uids) {
+                this.attachContainer(uid, containerUid, fit.x!, fit.y!);
+                placedUids.push(uid);
+            }
         }
         if (failed) {
-            // restore original order/offsets
-            for (const p of placed) {
-                const idx = container.contents.indexOf(p.uid);
+            for (const uid of placedUids) {
+                const idx = container.contents.indexOf(uid);
                 if (idx >= 0) container.contents.splice(idx, 1);
-                const inst = this.items.get(p.uid)!;
+                const inst = this.items.get(uid)!;
                 inst.parentUid = null;
             }
             for (const o of old) {
@@ -1371,27 +2101,24 @@ export class InventorySystem {
         const container = this.items.get(containerUid);
         const item = this.items.get(uid);
         if (!container || !item || containerUid === uid) return false;
-        // CanStackOnItem: same group/stackable def, group count below stackLimit.
+        if (!this.acceptsContainerItem(containerUid, uid)) return false;
+        // CanStackOnItem: same group/subgroup rules, target stackLimit room.
         if (item.def.stackLimit > 1) {
-            const stacks = new Map<string, number[]>();
+            const seen = new Set<number>();
             for (const childUid of container.contents) {
-                const child = this.items.get(childUid);
-                if (!child) continue;
-                const key = child.offsetX + ',' + child.offsetY;
-                let arr = stacks.get(key);
-                if (!arr) { arr = []; stacks.set(key, arr); }
-                arr.push(childUid);
-            }
-            for (const groupUids of stacks.values()) {
-                if (groupUids.length === 0 || groupUids.length >= item.def.stackLimit) continue;
-                const first = this.items.get(groupUids[0]);
-                if (!first || first.defId !== item.defId) continue;
+                if (childUid === uid) continue;
+                const leaderUid = this.stackLeaderUid(childUid);
+                if (seen.has(leaderUid)) continue;
+                seen.add(leaderUid);
+                if (this.canStackOnItem(uid, leaderUid) <= 0) continue;
+                const leader = this.items.get(leaderUid);
+                if (!leader) continue;
                 this.detach(uid);
-                this.attachContainer(uid, containerUid, first.offsetX, first.offsetY);
+                this.attachContainer(uid, containerUid, leader.offsetX, leader.offsetY);
+                item.rotations = leader.rotations;
                 return true;
             }
         }
-        if (!this.acceptsContainerItem(containerUid, uid)) return false;
         const space = this.findSpaceInContainer(containerUid, uid, uid);
         if (space) {
             this.detach(uid);
@@ -1739,6 +2466,9 @@ export class InventorySystem {
         }
         for (const [uid, item] of this.items) {
             if (item.uid !== uid) errors.push(`item key ${uid} != uid ${item.uid}`);
+            if (![0, 90, 180, 270].includes(item.rotations)) {
+                errors.push(`uid ${uid} has invalid rotation ${String(item.rotations)}`);
+            }
             if (item.parentUid != null) {
                 const parent = this.items.get(item.parentUid);
                 if (!parent) errors.push(`uid ${uid} has missing parent ${item.parentUid}`);
@@ -1773,6 +2503,20 @@ export class InventorySystem {
                 if (!child) errors.push(`uid ${uid} contains missing child ${childUid}`);
                 else if (child.parentUid !== uid) errors.push(`child ${childUid} parentUid ${child.parentUid} != ${uid}`);
             }
+            const group = this.stackGroupUids(uid);
+            if (group.length > 1) {
+                const leaderUid = this.stackLeaderUid(uid);
+                if (leaderUid === uid) {
+                    const leader = this.items.get(leaderUid);
+                    if (leader && group.length > leader.def.stackLimit) {
+                        errors.push(`uid ${uid} stack group ${group.length} exceeds stackLimit ${leader.def.stackLimit}`);
+                    }
+                }
+                const leader = this.items.get(leaderUid);
+                if (leader && group.some((mu) => this.items.get(mu)?.rotations !== leader.rotations)) {
+                    errors.push(`uid ${uid} stack group has mismatched rotations`);
+                }
+            }
         }
         for (const [slotIndex, levels] of this.slots) {
             const all = new Set<number>();
@@ -1803,9 +2547,16 @@ export class InventorySystem {
         const items: ItemSnapshot[] = [];
         for (const item of this.items.values()) {
             const loc = this.locationOf(item.uid);
-            const sizeOpts = { slotIndex: loc.kind === 'slot' ? loc.slotIndex! : null, hasContents: item.contents.length > 0 };
+            const sizeOpts = {
+                slotIndex: loc.kind === 'slot' ? loc.slotIndex! : null,
+                hasContents: item.contents.length > 0,
+                rotations: item.rotations,
+            };
             const size = itemSize(item.def, sizeOpts);
-            const storedSize = itemSize(item.def, { hasContents: item.contents.length > 0 });
+            const storedSize = this.itemStoredSize(item);
+            const group = this.stackGroupUids(item.uid);
+            const stackCount = group.length;
+            const stackLeaderUid = this.stackLeaderUid(item.uid);
             items.push({
                 uid: item.uid,
                 defId: item.defId,
@@ -1816,8 +2567,8 @@ export class InventorySystem {
                 storedWidth: storedSize.w,
                 storedHeight: storedSize.h,
                 image: itemImageName(item.def, itemImageIndex(item.def, sizeOpts)),
-                weight: item.def.weight,
-                weightWithContents: this.weightPlusContents(item.uid),
+                weight: item.def.weight * stackCount,
+                weightWithContents: this.stackWeightPlusContents(item.uid),
                 durability: item.durability,
                 equipped: item.equipped,
                 location: loc,
@@ -1825,6 +2576,13 @@ export class InventorySystem {
                 unplaced: item.unplaced,
                 components: [...item.components],
                 componentOf: item.componentOf,
+                rotations: item.rotations,
+                stackCount,
+                stackLeaderUid,
+                group: item.def.group,
+                sub: item.def.sub,
+                stackLimit: item.def.stackLimit,
+                ignoreSubGroupWhenStacking: item.def.ignoreSubGroupWhenStacking,
                 ...(item.hintRecipeId !== undefined ? { hintRecipeId: item.hintRecipeId } : {}),
             });
         }
@@ -1843,7 +2601,8 @@ export class InventorySystem {
                     .map((uid) => this.items.get(uid))
                     .filter((i): i is ItemInstance => !!i)
                     .map((i) => {
-                        const st = itemSize(i.def, { hasContents: i.contents.length > 0 });
+                        const st = this.itemStoredSize(i);
+                        const group = this.stackGroupUids(i.uid);
                         return {
                             uid: i.uid,
                             defId: i.defId,
@@ -1853,6 +2612,9 @@ export class InventorySystem {
                             x: i.offsetX,
                             y: i.offsetY,
                             image: itemImageName(i.def, itemImageIndex(i.def, { hasContents: i.contents.length > 0 })),
+                            rotations: i.rotations,
+                            stackCount: group.length,
+                            stackLeaderUid: this.stackLeaderUid(i.uid),
                         };
                     }),
             };

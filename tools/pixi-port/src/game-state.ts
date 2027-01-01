@@ -12,7 +12,7 @@ import {
 import type { SkillSelection } from './new-game';
 import { WorldSession, type MoveResult } from './world-session';
 import { computePlayerStats, hexDistance, type PlayerGameOverState, type PlayerGameStats, type SaveDeleteResult, type WorldHost, type WorldMessage } from './world-core';
-import { GUIFIT_CAN_SOCKET, GUIFIT_CAN_SOCKET_SWAP, INV_SLOT_ORDER, InventorySystem, type ItemInstance, type InventoryHost } from './inventory';
+import { GUIFIT_CAN_SOCKET, GUIFIT_CAN_SOCKET_SWAP, INV_SLOT_ORDER, InventorySystem, type ItemInstance, type InventoryHost, type MoveToContainerOptions, type MoveToSlotOptions } from './inventory';
 import { WOUND_SLOT_IDS, WoundSystem } from './wounds';
 import { generateTreasureLoot, applyToolWearAndDischarge, chargeSupplyForInstance, dischargeInstance, isChargedProfiles, spawnFullItem } from './loot';
 import { CampService, type CampHost, type CampHexRef } from './camps';
@@ -963,7 +963,7 @@ export class EncounterEngine {
         return this.inv.moveToSlotOrGround(uid, { type: 'ground', hexKey: hexKey ?? this.hexKey(), ...opts });
     }
 
-    moveItemToContainer(uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}) {
+    moveItemToContainer(uid: number, containerUid: number, opts: MoveToContainerOptions = {}) {
         return this.inv.moveToContainer(uid, containerUid, opts);
     }
 
@@ -1432,12 +1432,61 @@ export class EncounterEngine {
         return this.inv.checkInvariants();
     }
 
-    debugMoveItemToContainer(uid: number, containerUid: number, opts: { x?: number; y?: number; auto?: boolean } = {}) {
+    debugMoveItemToContainer(uid: number, containerUid: number, opts: MoveToContainerOptions = {}) {
         return this.inv.moveToContainer(uid, containerUid, opts);
     }
 
-    debugMoveItemToSlot(uid: number, slotIndex: number) {
-        return this.inv.moveToSlot(uid, slotIndex);
+    debugMoveItemToSlot(uid: number, slotIndex: number, opts: MoveToSlotOptions = {}) {
+        return this.inv.moveToSlot(uid, slotIndex, opts);
+    }
+
+    debugRotateItem(uid: number, delta = 90, opts: { wholeStack?: boolean } = {}) {
+        return this.inv.rotateItem(uid, delta, opts);
+    }
+
+    debugSetItemRotation(uid: number, rotation: number, opts: { wholeStack?: boolean } = {}) {
+        return this.inv.setItemRotation(uid, rotation, opts);
+    }
+
+    debugCanStackOnItem(movingUid: number, targetUid: number): number {
+        return this.inv.canStackOnItem(movingUid, targetUid);
+    }
+
+    debugStackGroup(uid: number) {
+        const uids = this.inv.stackGroupUids(uid);
+        const leaderUid = this.inv.stackLeaderUid(uid);
+        const leader = this.inv.items.get(leaderUid);
+        return {
+            uids,
+            count: uids.length,
+            leaderUid,
+            remainingCapacity: leader ? Math.max(0, leader.def.stackLimit - uids.length) : 0,
+        };
+    }
+
+    debugStackCount(uid: number): number {
+        return this.inv.stackCount(uid);
+    }
+
+    debugSplitStack(
+        uid: number,
+        count: number,
+        dest?: { containerUid: number; x?: number; y?: number; auto?: boolean } | { slotIndex: number },
+    ) {
+        return this.inv.splitStack(uid, count, dest);
+    }
+
+    debugMergeStack(uid: number, targetUid: number) {
+        return this.inv.mergeStack(uid, targetUid);
+    }
+
+    debugContainerFit(
+        containerUid: number,
+        uid: number,
+        pos: { x: number; y: number } | null = null,
+        opts: { movingUids?: number[]; rotations?: number } = {},
+    ) {
+        return this.inv.containerFitStackAware(containerUid, uid, pos, opts);
     }
 
     debugToolWearForTest(uid: number, durability: number, uses: number, hours: number) {
@@ -1458,8 +1507,8 @@ export class EncounterEngine {
         return true;
     }
 
-    debugMoveItemToGround(uid: number, hexKey?: string) {
-        return this.inv.dropToGround(uid, hexKey ?? this.hexKey());
+    debugMoveItemToGround(uid: number, hexKey?: string, opts: { wholeStack?: boolean; count?: number; rotations?: number } = {}) {
+        return this.inv.dropToGround(uid, hexKey ?? this.hexKey(), opts);
     }
 
     message(text: string, color = 0xffffff): void {

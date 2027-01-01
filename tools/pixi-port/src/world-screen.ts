@@ -1104,8 +1104,8 @@ export class WorldMapScreen {
     }
 
     private bindInput(): void {
-        const on = (target: EventTarget, type: string, fn: EventListener) => {
-            target.addEventListener(type, fn);
+        const on = (target: EventTarget, type: string, fn: EventListener, options?: AddEventListenerOptions) => {
+            target.addEventListener(type, fn, options);
             this.listeners.push({ target, type, fn });
         };
         on(this.canvas, 'pointermove', ((ev: PointerEvent) => {
@@ -1113,7 +1113,7 @@ export class WorldMapScreen {
             const pt = toLogical(this.canvas, ev);
             this.pointer = pt;
             if (this.inventoryPanelObj.panelMode !== 'none') {
-                this.inventoryPanelObj.pointerMove(pt.x, pt.y);
+                this.inventoryPanelObj.pointerMove(pt.x, pt.y, ev.shiftKey);
                 return;
             }
             if (this.craftPanel.isOpen) {
@@ -1181,7 +1181,7 @@ export class WorldMapScreen {
             this.pressedButton = null;
             if (this.inventoryPanelObj.panelMode !== 'none') {
                 this.pressedMapTile = null;
-                this.inventoryPanelObj.pointerDown(pt.x, pt.y, ev.button);
+                this.inventoryPanelObj.pointerDown(pt.x, pt.y, ev.button, ev.shiftKey);
                 return;
             }
             if (this.craftPanel.isOpen) {
@@ -1219,7 +1219,7 @@ export class WorldMapScreen {
             }
             if (this.inventoryPanelObj.panelMode !== 'none') {
                 this.pressedMapTile = null;
-                this.inventoryPanelObj.pointerUp(pt.x, pt.y, ev.button);
+                this.inventoryPanelObj.pointerUp(pt.x, pt.y, ev.button, ev.shiftKey);
                 return;
             }
             if (this.craftPanel.isOpen) {
@@ -1273,6 +1273,12 @@ export class WorldMapScreen {
             this.world.setHovered(null);
         }) as EventListener);
         on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
+        on(window, 'wheel', ((ev: WheelEvent) => {
+            if (this.inputBlocked) return;
+            if (this.inventoryPanelObj.panelMode !== 'none') {
+                if (this.inventoryPanelObj.pointerWheel(ev.deltaY)) ev.preventDefault();
+            }
+        }) as EventListener, { passive: false });
         on(window, 'keydown', ((ev: KeyboardEvent) => {
             if (this.inputBlocked) return;
             const invOpen = this.inventoryPanelObj.panelMode !== 'none';
@@ -1318,6 +1324,10 @@ export class WorldMapScreen {
                 return;
             }
             if (invOpen) {
+                if (this.inventoryPanelObj.keyDown(ev.code, ev.key)) {
+                    ev.preventDefault();
+                    return;
+                }
                 if (ev.code === 'KeyX') {
                     ev.preventDefault();
                     this.inventoryPanelObj.close();
