@@ -837,9 +837,8 @@ export class InventorySystem {
             });
         }
         if (included.size > 0) {
-            const minUid = Math.min(...included);
             const maxUid = Math.max(...included);
-            if (this.nextUid > minUid) this.nextUid = Math.max(this.nextUid, maxUid + 1);
+            if (this.nextUid <= maxUid) this.nextUid = maxUid + 1;
         }
         return { ok: true, adopted: [...included] };
     }
@@ -1630,6 +1629,37 @@ export class InventorySystem {
 
     // Debug/test invariant audit: every child/parent, slot and unplaced link
     // must stay reciprocal and point at existing instances.
+    ownershipAudit(): {
+        ok: boolean; invariants: string[]; itemCount: number; nextUid: number; maxUid: number;
+        duplicateUids: number[]; danglingParents: number[]; danglingChildren: number[];
+        danglingComponents: number[]; unplacedCount: number; groundContainers: number; siteContainers: number;
+    } {
+        const invariants = this.checkInvariants();
+        const uids = [...this.items.keys()];
+        const seen = new Set<number>();
+        const duplicateUids: number[] = [];
+        for (const uid of uids) {
+            if (seen.has(uid)) duplicateUids.push(uid);
+            seen.add(uid);
+        }
+        const maxUid = uids.length > 0 ? Math.max(...uids) : 0;
+        if (this.nextUid <= maxUid) invariants.push(`nextUid ${this.nextUid} <= maxUid ${maxUid}`);
+        const danglingParents: number[] = [];
+        const danglingChildren: number[] = [];
+        const danglingComponents: number[] = [];
+        for (const item of this.items.values()) {
+            if (item.parentUid != null && !this.items.has(item.parentUid)) danglingParents.push(item.uid);
+            for (const child of item.contents) if (!this.items.has(child)) danglingChildren.push(child);
+            for (const comp of item.components) if (!this.items.has(comp)) danglingComponents.push(comp);
+        }
+        return {
+            ok: invariants.length === 0, invariants, itemCount: uids.length, nextUid: this.nextUid, maxUid,
+            duplicateUids, danglingParents, danglingChildren, danglingComponents,
+            unplacedCount: this.unplaced.length, groundContainers: this.groundContainers.size,
+            siteContainers: this.siteContainers.size,
+        };
+    }
+
     checkInvariants(): string[] {
         const errors: string[] = [];
         const rootContainerUids = new Set<number>([...this.groundContainers.values(), ...this.siteContainers.values()]);

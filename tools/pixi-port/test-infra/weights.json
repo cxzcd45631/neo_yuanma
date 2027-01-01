@@ -89,5 +89,6 @@
   "combat-s52-loot-rng.test.mjs": 18000,
   "combat-s53-natural-weapon-entry.test.mjs": 10000,
   "combat-s54-natural-victory.test.mjs": 30000,
-  "combat-s55-post-combat-encounters.test.mjs": 12000
+  "combat-s55-post-combat-encounters.test.mjs": 12000,
+  "combat-s56-reward-ownership.test.mjs": 8000
 }

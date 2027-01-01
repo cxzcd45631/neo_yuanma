@@ -371,6 +371,44 @@ async function boot(): Promise<void> {
             return true;
         },
         debugCraftSessionSnapshot: () => (engine ? engine.getCraftSession().snapshot() : null),
+        debugRewardOwnershipAudit: () => {
+            if (!engine) return null;
+            const inv = engine.inv.ownershipAudit();
+            const w = engine.world;
+            const death = w?.battleLastAIDeath ?? null;
+            const invalidDrops: { uid: number; reason: string }[] = [];
+            if (death) {
+                const seenDrop = new Set<number>();
+                for (const drop of death.drops) {
+                    if (seenDrop.has(drop.uid)) invalidDrops.push({ uid: drop.uid, reason: 'duplicate drop uid' });
+                    seenDrop.add(drop.uid);
+                    const item = engine.inv.items.get(drop.uid);
+                    if (!item) { invalidDrops.push({ uid: drop.uid, reason: 'missing drop item' }); continue; }
+                    const container = engine.inv.items.get(drop.containerUid);
+                    if (!container) invalidDrops.push({ uid: drop.uid, reason: 'missing drop container' });
+                    else if (!container.contents.includes(drop.uid))
+                        invalidDrops.push({ uid: drop.uid, reason: 'drop missing from container.contents' });
+                    if (item.parentUid !== drop.containerUid)
+                        invalidDrops.push({ uid: drop.uid, reason: `parentUid ${item.parentUid} != ${drop.containerUid}` });
+                    if (!Number.isFinite(item.durability))
+                        invalidDrops.push({ uid: drop.uid, reason: 'non-finite durability' });
+                }
+                for (const entry of [...death.corpseTreasure.generatedUids, ...death.aiItems.rootUids]) {
+                    if (!seenDrop.has(entry)) invalidDrops.push({ uid: entry, reason: 'root uid missing from drops' });
+                }
+            }
+            return {
+                ok: inv.ok && invalidDrops.length === 0,
+                inventory: inv,
+                lastAIDeath: death ? {
+                    creatureId: death.creatureId, templateId: death.templateId, corpseId: death.corpseId,
+                    dropCount: death.drops.length,
+                    generatedUids: [...death.corpseTreasure.generatedUids],
+                    aiRootUids: [...death.aiItems.rootUids],
+                    invalidDrops,
+                } : null,
+            };
+        },
         debugInventoryInvariants: () => {
             if (!engine) return null;
             return engine.debugInventoryInvariants();

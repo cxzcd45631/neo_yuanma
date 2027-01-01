@@ -245,3 +245,11 @@
 - 阶段 55 定向证据：`npm run build` 成功；新增 `node --test test/combat-s55-post-combat-encounters.test.mjs` 8/8（23.6s）；定向回归 53/53（88.8s）与 24/24（84.8s）通过；`test/combat-r6-03-retreat-clock.test.mjs` 一处显式 rolls 夹具 400→410（断言不变，匹配 encounterCheck 事务 RNG 抽签）；`test/creature-ai.test.mjs` 两处用例 4 个 `rngCursor` 断言计入 6 次 EncounterCheck 触发器抽签（断言保持严格等值）。
 - 阶段 55 最终验证：`npm run test:full:fast` **342/342**（91 文件、0 失败、0 跳过，414.1s）；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s55-post-combat-encounters.test.mjs` 8/8；`git diff --check -- tools/pixi-port` 无问题。
 - 边界：搜寻 45/战斗类型 2 世界触发器未接入；AI 专属 1399 仍沿用现有剧情面板（分类为 `ai-exclusive`）；睡眠 1542/伏击 13 未扩展；阶段 55 胜利/受伤/死亡/AI 死亡测试使用明确调试夹具验证入口分流，不冒充阶段 54 自然胜利。
+
+
+## 阶段 56（战斗奖励和宝物归属）
+
+- 当前完整套件：**92 文件 / 344 项**（新增 `combat-s56-reward-ownership` 2）。
+- `test-infra/run-shards.mjs` 默认期望 342→344；`categories.json` combat 增加 `combat-s56-reward-ownership.test.mjs`；`weights.json` 权重 8000。
+- 阶段 56 定向证据：`npm run build` 成功；`node --test test/combat-s56-reward-ownership.test.mjs` 2/2（7.7s）；修复 `adoptPlainItems` 的 `nextUid` 推进缺陷；`PIXI_TEST_LEGACY=1` 定向 2/2；`npm run test:fast`、`npm run test:infra` 通过。
+- 边界：AI LootHex/DepositLoot 搜刮未实现；模板 2+ 复杂装备/护甲继续阻断。
