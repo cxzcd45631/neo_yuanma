@@ -358,9 +358,9 @@ async function boot(): Promise<void> {
         },
         debugFindUnknownHint: () => (engine ? engine.debugFindUnknownHintForTest() : null),
         debugSetItemDurabilityForTest: (uid: number, d: number) => (engine ? engine.debugSetItemDurabilityForTest(uid, d) : false),
-        debugCraftConfirm: () => {
+        debugCraftConfirm: (options?: { fault?: 'apply-throw' | 'validate-fail' }) => {
             if (!engine) return null;
-            const r = engine.getCraftSession().confirmCraft();
+            const r = engine.getCraftSession().confirmCraft(options);
             worldScreen?.debugCraftRefresh();
             return r;
         },

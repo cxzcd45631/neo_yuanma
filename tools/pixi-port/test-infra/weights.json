@@ -109,5 +109,6 @@
   "world-s72-ai-encounters.test.mjs": 14000,
   "combat-s73-multi-ai-queue.test.mjs": 14000,
   "stage74-inventory-stacking-containers.test.mjs": 16000,
-  "combat-s75-weapon-modes-ammo.test.mjs": 14000
+  "combat-s75-weapon-modes-ammo.test.mjs": 14000,
+  "stage76-crafting-recipes-tools.test.mjs": 18000
 }

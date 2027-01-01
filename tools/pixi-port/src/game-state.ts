@@ -1416,8 +1416,8 @@ export class EncounterEngine {
         return true;
     }
 
-    debugCraftConfirm() {
-        return this.getCraftSession().confirmCraft();
+    debugCraftConfirm(options: { fault?: 'apply-throw' | 'validate-fail' } = {}) {
+        return this.getCraftSession().confirmCraft(options);
     }
 
     debugCraftAddKey(key: string) {
@@ -2106,8 +2106,8 @@ export class EncounterEngine {
             movesLeft: () => (this.world ? this.world.movesLeft : 0),
             setMovesLeft: (v) => { if (this.world) this.world.movesLeft = v; },
             hexKey: () => (this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey()),
-            isBattleOnHex: () => false, // Combat m_objBattle not ported; battle crafting separately unimplemented.
-            isBarterHex: () => false,   // Barter hexes not ported; shops unimplemented.
+            isBattleOnHex: () => !!(this.world && (this.world.battle || this.world.battleEntry)),
+            isBarterHex: () => false, // Barter hexes not ported; shops are stage 77.
             environmentBlock: () => {
                 if (this.world && this.world.blocked) {
                     return `当前有未结算的世界遭遇「${this.world.blocked.name}」，已暂停制造.`;

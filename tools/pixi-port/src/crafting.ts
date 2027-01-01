@@ -701,8 +701,22 @@ export class CraftSession {
         if (dropped) this.checkRecipe();
     }
 
+    private liveStagedCandidate(c: CraftCandidate): CraftCandidate {
+        if (c.uid == null) return { ...c, inIngredients: true };
+        const real = this.inv.items.get(c.uid);
+        if (!real) return { ...c, inIngredients: true };
+        return {
+            ...c,
+            def: real.def,
+            durability: real.durability,
+            identified: real.identified,
+            socketedProxy: real.slotIndex != null,
+            inIngredients: true,
+        };
+    }
+
     private allStagedCandidates(): CraftCandidate[] {
-        return this.staged.map((s) => ({ ...s.cand, inIngredients: true }));
+        return this.staged.map((s) => this.liveStagedCandidate(s.cand));
     }
 
     // Add candidate to 205 staging box (auto or explicit position), then CheckRecipe.
@@ -801,8 +815,20 @@ export class CraftSession {
             const camp = this.inv.topItemInSlot(208);
             for (const y of items) {
                 if (y.kind === 'tool-preview') continue; // m_objProxy != null excluded in SetYieldItems
-                const uids = this.inv.createInstance(y.defId, Math.max(1, y.count)).map((i) => i.uid);
-                for (const u of uids) {
+                const units = this.inv.createInstance(y.defId, Math.max(1, y.count));
+                for (const unit of units) {
+                    if (y.hasContents) {
+                        // Simulate a non-empty container so itemSize uses the filled
+                        // image footprint; restored by the snapshot below.
+                        const child = this.inv.createInstance('86.8', 1)[0];
+                        if (child) {
+                            unit.contents.push(child.uid);
+                            child.parentUid = unit.uid;
+                            child.offsetX = 0;
+                            child.offsetY = 0;
+                        }
+                    }
+                    const u = unit.uid;
                     // Default TestItemInCapBox param4 excludes RESULT_CAN_FIT_SUB -> direct box fit only.
                     let ok = this.inv.placeManyAuto(ground.uid, [u], { allowSub: false }).placed.includes(u);
                     if (!ok && camp && this.inv.items.has(camp.uid)) {
@@ -1058,7 +1084,7 @@ export class CraftSession {
     }
 
     // ConfirmCraft (GUIInventory.as:3694-3872), atomic with preflight + rollback.
-    confirmCraft(): { ok: boolean; reason?: string; message?: string; recipeId?: number; hours?: number; outputIds?: string[]; outputUids?: number[]; consumedUids?: number[]; toolUids?: number[] } {
+    confirmCraft(options: { fault?: 'apply-throw' | 'validate-fail' } = {}): { ok: boolean; reason?: string; message?: string; recipeId?: number; hours?: number; outputIds?: string[]; outputUids?: number[]; consumedUids?: number[]; toolUids?: number[] } {
         this.lastFailure = null;
         const fail = (reason: string, message: string, note = false) => {
             this.lastFailure = { reason, message };
@@ -1074,11 +1100,33 @@ export class CraftSession {
         const invSnap = this.inv.captureState();
         const engSnap = this.host.captureState();
         const movesBefore = this.host.movesLeft();
+        const stagedSnap = this.staged.map((s) => ({ cand: { ...s.cand }, x: s.x, y: s.y }));
+        const yieldDisplaySnap = this.yieldDisplay.map((y) => ({ ...y }));
+        const yieldPagesSnap = this.yieldPages.map((pg) => ({
+            items: pg.items.map((y) => ({ ...y })), recipe: pg.recipe, reverseTemp: pg.reverseTemp,
+        }));
+        const yieldIndexSnap = this.yieldIndex;
+        const yieldDisplayGhostedSnap = this.yieldDisplayGhosted;
+        const objRecipeSnap = this.objCurrentRecipe;
+        const reverseTempSnap = this.reverseTemp;
+        const spaceWarningSnap = this.spaceWarning;
+        const historyLenSnap = this.confirmHistory.length;
 
         const rollback = (reason: string, message: string, note = true) => {
             this.inv.restoreState(invSnap);
             this.host.restoreState(engSnap);
             this.host.setMovesLeft(movesBefore);
+            this.staged = stagedSnap.map((s) => ({ cand: { ...s.cand }, x: s.x, y: s.y }));
+            this.yieldDisplay = yieldDisplaySnap.map((y) => ({ ...y }));
+            this.yieldPages = yieldPagesSnap.map((pg) => ({
+                items: pg.items.map((y) => ({ ...y })), recipe: pg.recipe, reverseTemp: pg.reverseTemp,
+            }));
+            this.yieldIndex = yieldIndexSnap;
+            this.yieldDisplayGhosted = yieldDisplayGhostedSnap;
+            this.objCurrentRecipe = objRecipeSnap;
+            this.reverseTemp = reverseTempSnap;
+            this.spaceWarning = spaceWarningSnap;
+            if (this.confirmHistory.length > historyLenSnap) this.confirmHistory.splice(historyLenSnap);
             this.host.onStatusChanged();
             return fail(reason, message, note);
         };
@@ -1304,6 +1352,9 @@ export class CraftSession {
             this.host.setMovesLeft(this.host.movesLeft() - r.hours);
             this.host.onStatusChanged();
 
+            if (options.fault === 'apply-throw') throw Error('制造 apply 异常（故障注入）');
+            if (options.fault === 'validate-fail') throw Error('制造校验失败（故障注入）');
+
             this.spaceWarning = '';
             this.yieldDisplay = yieldLayout;
             this.yieldDisplayGhosted = false; // non-ghosted items in yield box -> btnCraftClear shown
@@ -1371,19 +1422,20 @@ export class CraftSession {
         const cap = this.ingBoxCap();
         void cap;
         const staged = this.staged.map((s) => {
-            const fp = candidateFootprint(s.cand);
+            const live = this.liveStagedCandidate(s.cand);
+            const fp = candidateFootprint(live);
             return {
-                key: s.cand.key,
-                uid: s.cand.uid,
-                defId: s.cand.def.id,
-                name: s.cand.def.name,
-                image: s.cand.def.image,
-                durability: s.cand.durability,
+                key: live.key,
+                uid: live.uid,
+                defId: live.def.id,
+                name: live.def.name,
+                image: live.def.image,
+                durability: live.durability,
                 x: s.x,
                 y: s.y,
                 w: fp.w,
                 h: fp.h,
-                fromSkill: !!s.cand.skillId,
+                fromSkill: !!live.skillId,
             };
         });
         const availItems = (this.availPages[this.availPage] ?? []).map((a) => {
