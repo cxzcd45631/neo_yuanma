@@ -112,6 +112,12 @@ test('stage 60 raw meat spoils into XML degraded item over time, spoiled food ap
         assert.equal(itemByUid(w, spoiled.uid), undefined, 'spoiled item consumed');
 
         // Poison 77 duration 24h transitions into 78/65/607 using XML chanceNext.
+        // Keep the fixture warm/fed so AS3 fatal condition 9/32 do not kill it during
+        // the 24h advancement (this assertion is about poison timing).
+        await page.evaluate(() => {
+            window.__neoPort.debugWorldAddCondition(25);
+            window.__neoPort.debugSetVitalsForTest({ foodDebt: 0, waterDebt: 0 });
+        });
         await fixedRandom(page, 0);
         await page.evaluate(() => window.__neoPort.debugAdvanceWorldTurns(24));
         const timed = await page.evaluate(() => window.__neoPort.debugTimedConditionUpdate(0));

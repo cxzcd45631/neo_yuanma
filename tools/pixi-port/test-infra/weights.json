@@ -97,5 +97,6 @@
   "combat-s60-food-water-consumables.test.mjs": 8000,
   "combat-s61-death-causes.test.mjs": 9000,
   "world-s62-story-encounters.test.mjs": 9000,
-  "world-s63-scavenge-branches.test.mjs": 15000
+  "world-s63-scavenge-branches.test.mjs": 15000,
+  "world-s64-trigger-priority.test.mjs": 12000
 }

@@ -310,6 +310,10 @@ async function boot(): Promise<void> {
             (engine ? engine.buyItemFromShop(uid, dest, options) : null),
         debugRestockShops: (rolls: number[] = [], options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
             (engine ? engine.debugRestockShopsForTest(rolls, options) : null),
+        debugLastTriggerScreening: () => engine?.world?.lastTriggerScreening
+            ? JSON.parse(JSON.stringify(engine.world.lastTriggerScreening)) : null,
+        debugLastEncounterQueueAudit: () => engine?.world?.lastEncounterQueueAudit
+            ? JSON.parse(JSON.stringify(engine.world.lastEncounterQueueAudit)) : null,
         debugEncounterKind: (id: number) => (engine ? engine.encounterKind(id) : null),
         debugEncounterQueueKind: (id: number) => (engine ? engine.encounterQueueKind(id) : null),
         debugWorldEncounterIssue: (id: number) => (engine ? engine.worldEncounterIssue(id) : null),

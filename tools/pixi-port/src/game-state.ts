@@ -321,8 +321,9 @@ export class EncounterEngine {
         // 0-based arguments passed to new Date(year, month, day, hour).
         const c = this.date;
         const jsMonth = c.month - 1;
+        const hour = Math.floor(c.hour);
         return (
-            c.hour >= minH && c.hour <= maxH &&
+            hour >= minH && hour <= maxH &&
             c.day >= minD && c.day <= maxD &&
             jsMonth >= minM && jsMonth <= maxM &&
             c.year >= minY && c.year <= maxY

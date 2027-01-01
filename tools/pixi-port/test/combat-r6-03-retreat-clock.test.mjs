@@ -75,7 +75,7 @@ async function runClockScenario(offset, faults, { immediate = false, loadClock =
         const tx = w.battleDebug.lastTransaction;
         assert.equal(tx.status, 'committed', tx.reason);
         const expectedCreatures = offset > 60000 ? 2 : 1;
-        const expectedDraws = offset > 60000 ? 62 : 41;
+        const expectedDraws = offset > 60000 ? 63 : 43;
         assert.equal(tx.rngDraws, expectedDraws);
         assert.deepEqual(w.player.hex, { x: 21, y: 162 });
         assert.equal(w.battle, null);
@@ -153,13 +153,13 @@ test('R6-03 strict >60s boundary: 59999/60000ms do not spawn tension; 60001ms sp
     const at60 = await runClockScenario(60000, []);
     const over60 = await runClockScenario(60001, []);
     for (const result of [before60, at60]) {
-        assert.equal(result.draws, 41);
+        assert.equal(result.draws, 43);
         assert.equal(result.expectedCreatures, 1);
         assert.equal(result.failures.length, 0);
         assert.deepEqual(result.clockAfter, { nowMs: result.clockAfter.nowMs, lastTensionMs: 100000, elapsedMs: result.clockAfter.elapsedMs });
     }
     assert.equal(before60.snapshot, at60.snapshot, '59999ms and exactly 60000ms produce the same world');
-    assert.equal(over60.draws, 62);
+    assert.equal(over60.draws, 63);
     assert.equal(over60.expectedCreatures, 2);
     assert.equal(over60.failures.length, 0);
 });
@@ -170,7 +170,7 @@ test('R6-03 long-clock retreat validate-fail once/twice retry matches direct suc
     for (const [label, faults] of [['one', ['validate-fail']], ['two', ['validate-fail', 'validate-fail']]]) {
         const result = await runClockScenario(60001, faults, { immediate: true, loadClock: true });
         assert.equal(result.failures.length, faults.length, label);
-        assert.ok(result.failures.every((f) => f.draws === 62 && /审计校验失败/.test(f.reason)), label);
+        assert.ok(result.failures.every((f) => f.draws === 63 && /审计校验失败/.test(f.reason)), label);
         assert.equal(result.draws, direct.draws, label);
         assert.equal(result.callsDelta, direct.callsDelta, label);
         assert.equal(result.snapshot, direct.snapshot, `${label}: saved snapshot matches direct`);

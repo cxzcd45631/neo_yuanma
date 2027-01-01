@@ -422,10 +422,11 @@ test('stage 55 post-combat mixed supported/unsupported triggers block without co
     try {
         await openWorldSeeded(env, page, 2026);
         const audit = await page.evaluate(() => window.__neoPort.debugMapAudit());
-        const mixedTile = audit.tiles.find((t) => t.passable && !t.barterTile &&
-            !RUIN_CODES.has(t.code) && hexDistance([t.col, t.row], [57, 191]) <= 10);
-        assert.ok(mixedTile, 'found passable tile inside trigger 13 area');
+        const mixedTile = audit.tiles.find((t) => t.col === 43 && t.row === 118);
+        assert.ok(mixedTile && mixedTile.passable && !mixedTile.barterTile && !RUIN_CODES.has(mixedTile.code),
+            'Bone Valley tile has supported trigger 3 plus unique unsupported trigger 6');
         const { creature } = await setupBattleAt(page, { col: mixedTile.col, row: mixedTile.row, date22: true });
+        await page.evaluate(() => window.__neoPort.debugWorldAddCondition(633));
         let w = (await state(page)).world;
         const remainingBefore = w.remainingTriggerCount;
         const consumedBefore = [...w.consumedTriggers];

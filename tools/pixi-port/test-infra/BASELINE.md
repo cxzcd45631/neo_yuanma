@@ -313,3 +313,14 @@
 - 测试：`test/world-s63-scavenge-branches.test.mjs` 4 项：真实地图步行到平原地块，初始 5 个站点逐次真实 UI 搜寻耗尽（AP/站点/搜寻标记）、跨日按时间片刷新重新生成 5 个站点并重复搜寻、存读档恢复教程标记/站点/地面物品且新页面不再显示教程；真实营地把撬棍放入当前营地后进入搜寻 51，验证营地物品进入响应池与预览加成，并验证昼夜光照对掉落/事故/生物预览条比例；真实搜寻 61 在地面满容量时保底奖励 26.4 保留为未放置并提示/记录；AI 警觉分支验证附近 AI 回巢目标重定向（不扣生成惩罚）、负 `m_fMoraleHidden` 条件 150 被跳过并触发 `CreateTension` 生成真实生物、每个生成生物扣 30s。
 - 夹具调整：`long-flow-r7` 的 debug 传送路径原先绕过 `UpdateCampItems`，搜寻池按 `GetCamp()` 懒创建默认营地 12.1 后再接收 2215 营地奖励 12.11；测试改为严格断言 `tileCampUids` 含默认营地 12.1 与奖励营地 12.11（长度 2），并继续按 12.11 校验奖励/存读档/移居。`stage6` 原“CreateTension 未模拟”提示断言更新为验证真实生成生物及无未模拟提示。
 - 边界：搜寻仍不是完整事务（沿用原版无事务流程）；`CreateTension` 生成生物的装备/营地/战斗初始化仍记录为未实现并保留地图生物状态；天气对搜寻没有独立分支（搜寻只读取地块 `lightLevels`/时间片、DMC 系数和玩家 MinLightLevel）。
+
+
+## 阶段 64（世界触发器优先级）
+
+- 当前完整套件：**100 文件 / 372 项**（新增 `world-s64-trigger-priority` 4；原基线 368 项）。
+- `test-infra/run-shards.mjs` 默认期望 368→372；`categories.json` world 增加 `world-s64-trigger-priority.test.mjs`；`weights.json` 权重 12000。
+- 阶段 64 定向证据：`npm run build` 成功；`node --test test/world-s64-trigger-priority.test.mjs` 4/4；`PIXI_TEST_LEGACY=1` 定向 4/4；相关回归 11 文件 70/70；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过；完整 `npm run test:full:fast` **372/372 项、100 文件、0 失败**（`PASS: 372/372 tests, 100 files`）。
+- 实现：触发器布尔列按 AS3 `StrToBoolean`（非 `"0"` 即 true，修复 `bUnique=2`）；日期比较使用整数小时（`Math.floor(date.hour)`）并同步开场触发器；`conditionsSatisfiedBy` 仅在 `price > 0` 时检查金钱；`EncounterCheck` `creatures=true` 跳过世界触发器；无遭遇 tension 判断跟踪最后触发遭遇（含 null 遭遇 1）。新增独立 `lastTriggerScreening` 与 `lastEncounterQueueAudit` 运行期记录并通过世界状态与调试 API 暴露，不写入存档，回滚时清空。
+- 测试：`test/world-s64-trigger-priority.test.mjs` 4 项：筛选/前置条件与 `bUnique=2` 触发器 6 不支持 1737 原子回滚；同格支持 unique 触发器 3/12/17 队列 `[23,67,134]` 顺序、真实面板 134→67→23、审计分离、unique 消费后不再触发及 tension 时钟；同格 3/4/13 含不支持 26 的阻断与回滚审计；creatures-only `stepAutoTurnOnce` 跳过世界触发器。
+- 夹具调整：`combat-r6-03-retreat-clock` 6.03h 触发 112 纳入抽签后严格预期 41→43、62→63；`combat-s55` 混合夹具改到 `43,118`（触发器 3 支持 + 触发器 6 不支持 1737，原触发器 13/70 已受支持）；`creature-ai` 低光 109 夹具改用日期+光照调试设置避免 14 小时回合冻死；完整套件暴露的三个阶段 61 遗留夹具按 AS3 死亡语义更新：`combat-r4-06` 在继续等待前止血并恢复基础生命（避免失血条件 176 致死），`combat-death-audit` 断言血量为 0 的 `UpdateStatus` 会加入致命条件 176 并使 `alive=false` 但审计仍不结算 GameOver，`combat-s60` 在 24h 中毒时序验证前加条件 25 并清零饥渴债务避免冻死/脱水条件 9/32。
+- 边界：审计仅运行期；不支持遭遇继续原子阻断；tension 生成生物装备/营地初始化仍为未实现；跨日补货继续由 EndDMTurn 调用。

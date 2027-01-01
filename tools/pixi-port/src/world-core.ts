@@ -806,7 +806,7 @@ export function conditionsSatisfiedBy(
     conditions: Map<number, number>,
     money: number,
 ): boolean {
-    if (money < enc.price) return false;
+    if (enc.price > 0 && money < enc.price) return false;
     for (const cond of enc.preconditions) {
         if (cond === 0) continue;
         const present = (conditions.get(Math.abs(cond)) ?? 0) > 0;

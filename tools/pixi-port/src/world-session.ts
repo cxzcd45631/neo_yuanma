@@ -102,6 +102,86 @@ export type BarInfo = { label: string; fill: number; width: number; color: numbe
 
 export type TileScavengeState = { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] };
 
+export type TriggerScreeningChecks = {
+    hex: boolean | null;
+    date: boolean | null;
+    location: boolean | null;
+    chance: boolean | null;
+    preconditions: boolean | null;
+};
+
+export type TriggerScreeningEntry = {
+    triggerId: number;
+    name: string;
+    encounterId: number;
+    unique: boolean;
+    locBased: boolean;
+    dateBased: boolean;
+    hexBased: boolean;
+    aiPassable: boolean;
+    area: { x: number; y: number; radius: number };
+    hexTypes: number[] | null;
+    dateMin: string | null;
+    dateMax: string | null;
+    chance: number;
+    checks: TriggerScreeningChecks;
+    roll: number | null;
+    triggered: boolean;
+    queued: boolean;
+    uniqueConsumed: boolean;
+    reason: string;
+};
+
+export type TriggerScreeningAudit = {
+    hex: { col: number; row: number; code: number; hexTypeId: number; name: string };
+    date: { year: number; month: number; day: number; hour: number; jsMonth: number; dateCheckHour: number };
+    remainingTriggerIds: number[];
+    entries: TriggerScreeningEntry[];
+    triggeredEncounterIds: number[];
+    nullEncounterTriggerIds: number[];
+    uniqueMatchedTriggerIds: number[];
+};
+
+export type EncounterQueueSnapshot = {
+    pendingWorldEncounter: {
+        encounterIds: number[]; triggerIds: number[]; triggerNames: string[]; name: string; currentId: number;
+    } | null;
+    pendingEncounters: number[];
+    combatEncounterQueue: number[];
+    blocked: unknown | null;
+    remainingTriggerIds: number[];
+    consumedTriggers: number[];
+};
+
+export type EncounterQueueKindAudit = {
+    encounterId: number;
+    kind: string;
+    supported: boolean;
+    issue: string | null;
+};
+
+export type EncounterQueueRollbackAudit = {
+    restoredRemainingTriggerIds: number[];
+    restoredConsumedTriggers: number[];
+    uniqueForbiddenRemoved: boolean;
+    screeningRollsConsumed: number;
+    reason: string;
+};
+
+export type EncounterQueueAudit = {
+    outcome: 'queued' | 'blocked' | 'empty' | 'skipped';
+    reason: string | null;
+    triggerIds: number[];
+    encounterIds: number[];
+    uniqueMatchedTriggerIds: number[];
+    uniqueConsumedTriggerIds: number[];
+    queueKinds: EncounterQueueKindAudit[];
+    before: EncounterQueueSnapshot;
+    after: EncounterQueueSnapshot;
+    rollback: EncounterQueueRollbackAudit | null;
+    tension: { checked: boolean; elapsedMs: number | null; created: boolean };
+};
+
 // Full mutable world snapshot used by combat transaction rollback. It covers
 // every state category combat settlement may touch: date/time, player AP and
 // sleep/rest flags, conditions/vitals, full nested inventory, player wounds,
@@ -803,6 +883,8 @@ export class WorldSession {
     messageCollapsed = true;
     blocked: { triggerIds: number[]; encounterIds: number[]; encounterId: number; name: string; triggerNames: string[]; kind?: string; creatureId?: number; templateId?: number; reason?: string; combatPreview?: CombatPreview } | null = null;
     pendingWorldEncounter: { encounterIds: number[]; triggerIds: number[]; triggerNames: string[]; name: string; currentId: number } | null = null;
+    lastTriggerScreening: TriggerScreeningAudit | null = null;
+    lastEncounterQueueAudit: EncounterQueueAudit | null = null;
     battle: BattleState | null = null;
     battleEntry: { creatureId: number; templateId: number; at: { x: number; y: number }; reason: string } | null = null;
     battleLastAttempt: { creatureId: number; templateId: number; action: string; at: { x: number; y: number }; reason: string } | null = null;
@@ -1481,6 +1563,8 @@ export class WorldSession {
         for (const [faction, value] of snap.playerFactionRep) this.playerFactionRep.set(faction, value);
         this.blocked = clone(snap.blocked);
         this.pendingWorldEncounter = clone(snap.pendingWorldEncounter ?? null);
+        this.lastTriggerScreening = null;
+        this.lastEncounterQueueAudit = null;
         this.pendingEncounters = [...snap.pendingEncounters];
         this.remainingTriggers.splice(0, this.remainingTriggers.length, ...snap.remainingTriggers);
         this.host.consumedTriggers.clear();
@@ -8988,12 +9072,60 @@ export class WorldSession {
             ? 'unsupported' : 'story';
     }
 
+    private encounterQueueSnapshot(): EncounterQueueSnapshot {
+        return {
+            pendingWorldEncounter: this.pendingWorldEncounter ? {
+                encounterIds: [...this.pendingWorldEncounter.encounterIds],
+                triggerIds: [...this.pendingWorldEncounter.triggerIds],
+                triggerNames: [...this.pendingWorldEncounter.triggerNames],
+                name: this.pendingWorldEncounter.name,
+                currentId: this.pendingWorldEncounter.currentId,
+            } : null,
+            pendingEncounters: [...this.pendingEncounters],
+            combatEncounterQueue: [...this.combatEncounterQueue],
+            blocked: this.blocked ? JSON.parse(JSON.stringify(this.blocked)) as unknown : null,
+            remainingTriggerIds: this.remainingTriggers.map((t) => t.id),
+            consumedTriggers: [...this.host.consumedTriggers],
+        };
+    }
+
+    private setSkippedEncounterAudit(reason: string): void {
+        const snap = this.encounterQueueSnapshot();
+        this.lastTriggerScreening = null;
+        this.lastEncounterQueueAudit = {
+            outcome: 'skipped', reason,
+            triggerIds: [], encounterIds: [],
+            uniqueMatchedTriggerIds: [], uniqueConsumedTriggerIds: [],
+            queueKinds: [], before: snap, after: snap,
+            rollback: null, tension: { checked: false, elapsedMs: null, created: false },
+        };
+    }
+
+    private triggerQueueKinds(ids: number[]): EncounterQueueKindAudit[] {
+        return ids.map((id) => {
+            const kind = this.worldEncounterQueueKind(id);
+            let issue: string | null = null;
+            if (kind === 'scavenge') issue = `遭遇 #${id} 类型 1（搜寻）尚未接入世界遭遇队列`;
+            else if (kind === 'combat') issue = `遭遇 #${id} 类型 2（战斗）尚未接入世界遭遇队列`;
+            else if (kind === 'unsupported')
+                issue = this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : `世界遭遇 #${id} 尚未移植`;
+            else issue = this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : null;
+            return { encounterId: id, kind, supported: issue == null, issue };
+        });
+    }
+
     // EncounterTrigger.Triggered for every remaining trigger + DM.EncounterCheck.
-    encounterCheck(hex: HexTile, _creatures = false, _dailyRestock = true,
+    encounterCheck(hex: HexTile, creatures = false, _dailyRestock = true,
         rng: () => number = Math.random, options: { skipWorldTriggers?: boolean } = {}): EncounterCheckOutcome {
         if (!hex) return { contactFailure: false };
-        if (this.pendingWorldEncounter) return { contactFailure: false };
-        if (this.host.alive === false) return { contactFailure: false };
+        if (this.pendingWorldEncounter) {
+            this.setSkippedEncounterAudit('pending-world-encounter');
+            return { contactFailure: false };
+        }
+        if (this.host.alive === false) {
+            this.setSkippedEncounterAudit('player-dead');
+            return { contactFailure: false };
+        }
         const triggerRng = rng;
         if (this.battle) {
             // DM.EncounterCheck: when a battle is still active and the tail of
@@ -9001,12 +9133,14 @@ export class WorldSession {
             const lastId = this.combatEncounterQueue[this.combatEncounterQueue.length - 1];
             const lastType = lastId != null ? this.host.data.encounters.get(lastId)?.type : undefined;
             if (lastType !== 2) this.combatEncounterQueue.push(236);
+            this.setSkippedEncounterAudit('battle-active');
             return { contactFailure: false };
         }
         if (hex === this.currentHex) {
             const occupants = this.ai.at(hex);
             const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
             if (active.length > 0) {
+                this.setSkippedEncounterAudit('same-hex-contact');
                 const exclusive = this.findNaturalExclusiveEncounter(active);
                 const exclusiveIssue = exclusive
                     ? (this.host.worldEncounterIssue ? this.host.worldEncounterIssue(exclusive.encounterId) : `世界遭遇 #${exclusive.encounterId} 尚未移植`)
@@ -9088,49 +9222,128 @@ export class WorldSession {
                     encounterId: def?.encounterIds[0] ?? 0 };
             }
         }
-        if (options.skipWorldTriggers) return { contactFailure: false };
+        // DM.EncounterCheck param2 returns before world trigger evaluation; the
+        // DMRUNNING DONE tick calls it with creatures=true (PlayState.as:425).
+        if (creatures || options.skipWorldTriggers) {
+            this.setSkippedEncounterAudit(creatures ? 'creatures-only' : 'skip-world-triggers');
+            return { contactFailure: false };
+        }
         const triggersBefore = [...this.remainingTriggers];
         const consumedBefore = new Set(this.host.consumedTriggers);
+        const queueBefore = this.encounterQueueSnapshot();
         const date = this.host.date;
         const jsMonth = date.month - 1;
+        const dateCheckHour = Math.floor(date.hour);
+        const entries: TriggerScreeningEntry[] = [];
         const triggered: number[] = [];
+        const nullEncounterTriggerIds: number[] = [];
         const uniqueMatched: TriggerRow[] = [];
+        let lastEncounterId = 1;
         for (const trigger of this.remainingTriggers) {
+            const checks: TriggerScreeningChecks = {
+                hex: null, date: null, location: null, chance: null, preconditions: null,
+            };
+            const entry: TriggerScreeningEntry = {
+                triggerId: trigger.id, name: trigger.name, encounterId: trigger.encounterId, unique: trigger.unique,
+                locBased: trigger.locBased, dateBased: trigger.dateBased, hexBased: trigger.hexBased,
+                aiPassable: trigger.aiPassable,
+                area: { ...trigger.area },
+                hexTypes: trigger.hexBased ? [...trigger.hexTypes] : null,
+                dateMin: trigger.dateBased ? trigger.dateMin : null,
+                dateMax: trigger.dateBased ? trigger.dateMax : null,
+                chance: trigger.chance, checks, roll: null,
+                triggered: false, queued: false, uniqueConsumed: false, reason: '',
+            };
             let hexOk = true;
             let dateOk = true;
             let locOk = true;
-            if (trigger.hexBased) hexOk = trigger.hexTypes.includes(hex.code + 1);
+            if (trigger.hexBased) {
+                hexOk = trigger.hexTypes.includes(hex.code + 1);
+                checks.hex = hexOk;
+            }
             if (trigger.dateBased) {
-                const p = (s: string) => s.split('-').map(Number);
+                const p = (v: string) => v.split('-').map(Number);
                 const [minY, minM, minD, minH] = p(trigger.dateMin);
                 const [maxY, maxM, maxD, maxH] = p(trigger.dateMax);
                 dateOk =
-                    date.hour >= minH && date.hour <= maxH &&
+                    dateCheckHour >= minH && dateCheckHour <= maxH &&
                     date.day >= minD && date.day <= maxD &&
                     jsMonth >= minM && jsMonth <= maxM &&
                     date.year >= minY && date.year <= maxY;
+                checks.date = dateOk;
             }
-            if (trigger.locBased) locOk = hexDistance({ x: hex.col, y: hex.row }, trigger.area) <= trigger.area.radius;
-            if (!(hexOk && locOk && dateOk)) continue;
-            if (!(triggerRng() < trigger.chance)) continue;
+            if (trigger.locBased) {
+                locOk = hexDistance({ x: hex.col, y: hex.row }, trigger.area) <= trigger.area.radius;
+                checks.location = locOk;
+            }
+            if (!(hexOk && dateOk && locOk)) {
+                entry.reason = !hexOk ? 'hex-mismatch' : !dateOk ? 'date-out-of-range' : 'location-out-of-range';
+                entries.push(entry);
+                continue;
+            }
+            const roll = triggerRng();
+            entry.roll = roll;
+            const chanceOk = roll < trigger.chance;
+            checks.chance = chanceOk;
+            if (!chanceOk) {
+                entry.reason = 'chance-failed';
+                entries.push(entry);
+                continue;
+            }
             const target = this.host.data.encounters.get(trigger.encounterId);
-            if (!target || !this.conditionsSatisfied(target)) continue;
+            if (!target) {
+                entry.reason = 'encounter-missing';
+                entries.push(entry);
+                continue;
+            }
+            const preOk = this.conditionsSatisfied(target);
+            checks.preconditions = preOk;
+            if (!preOk) {
+                entry.reason = 'preconditions-failed';
+                entries.push(entry);
+                continue;
+            }
+            entry.triggered = true;
+            lastEncounterId = trigger.encounterId;
             if (trigger.encounterId !== 1) triggered.push(trigger.encounterId);
+            else nullEncounterTriggerIds.push(trigger.id);
             if (trigger.unique) uniqueMatched.push(trigger);
+            entry.reason = trigger.encounterId === 1 ? 'null-encounter' : 'triggered';
+            entries.push(entry);
         }
+        const screening: TriggerScreeningAudit = {
+            hex: { col: hex.col, row: hex.row, code: hex.code, hexTypeId: hex.code + 1, name: hex.type.name },
+            date: { year: date.year, month: date.month, day: date.day, hour: date.hour, jsMonth, dateCheckHour },
+            remainingTriggerIds: triggersBefore.map((t) => t.id),
+            entries,
+            triggeredEncounterIds: [...triggered],
+            nullEncounterTriggerIds,
+            uniqueMatchedTriggerIds: uniqueMatched.map((t) => t.id),
+        };
+        this.lastTriggerScreening = screening;
+        const markConsumed = (ids: number[]) => {
+            const set = new Set(ids);
+            for (const entry of entries) if (set.has(entry.triggerId)) entry.uniqueConsumed = true;
+        };
+        const consumeUnique = (): number[] => {
+            const ids = uniqueMatched.map((t) => t.id);
+            for (const t of uniqueMatched) {
+                const idx = this.remainingTriggers.indexOf(t);
+                if (idx >= 0) this.remainingTriggers.splice(idx, 1);
+                this.ai?.changeTriggerForbidden(t, -1);
+                this.host.consumedTriggers.add(t.id);
+            }
+            markConsumed(ids);
+            return ids;
+        };
+        let outcome: 'queued' | 'blocked' | 'empty' = 'empty';
+        let reason: string | null = null;
+        let kindAudit: EncounterQueueKindAudit[] = [];
+        let consumedIds: number[] = [];
+        let rollback: EncounterQueueRollbackAudit | null = null;
         if (triggered.length > 0) {
-            const issues = triggered
-                .map((id) => {
-                    const kind = this.worldEncounterQueueKind(id);
-                    if (kind === 'scavenge')
-                        return { id, issue: `遭遇 #${id} 类型 1（搜寻）尚未接入世界遭遇队列` };
-                    if (kind === 'combat')
-                        return { id, issue: `遭遇 #${id} 类型 2（战斗）尚未接入世界遭遇队列` };
-                    if (kind === 'unsupported')
-                        return { id, issue: this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : `世界遭遇 #${id} 尚未移植` };
-                    return { id, issue: this.host.worldEncounterIssue ? this.host.worldEncounterIssue(id) : null };
-                })
-                .filter((entry) => entry.issue != null);
+            kindAudit = this.triggerQueueKinds(triggered);
+            const issues = kindAudit.filter((entry) => !entry.supported);
             if (issues.length === 0) {
                 // Supported story encounter(s): queue them for the real encounter
                 // panel (DM.NextEncounter pops from the tail), consume unique
@@ -9144,54 +9357,74 @@ export class WorldSession {
                     name: enc?.name ?? '',
                     currentId,
                 };
-                for (const t of uniqueMatched) {
-                    const idx = this.remainingTriggers.indexOf(t);
-                    if (idx >= 0) this.remainingTriggers.splice(idx, 1);
-                    this.ai?.changeTriggerForbidden(t, -1);
-                    this.host.consumedTriggers.add(t.id);
+                consumedIds = consumeUnique();
+                for (const entry of entries) {
+                    if (entry.triggered && entry.encounterId !== 1) entry.queued = true;
                 }
+                outcome = 'queued';
                 this.emit(`遭遇 #${currentId}「${enc?.name ?? ''}」`, COLORS.important);
-                return { contactFailure: false };
+            } else {
+                // Unsupported world encounters: block only the settlement that would
+                // have opened them, never fake a result. Do not consume unique triggers
+                // or remove their dynamic forbidden rings yet.
+                this.remainingTriggers.splice(0, this.remainingTriggers.length, ...triggersBefore);
+                for (const id of [...this.host.consumedTriggers]) {
+                    if (!consumedBefore.has(id)) this.host.consumedTriggers.delete(id);
+                }
+                for (const id of consumedBefore) this.host.consumedTriggers.add(id);
+                const first = triggered[triggered.length - 1];
+                const enc = this.host.data.encounters.get(first);
+                this.pendingEncounters = triggered;
+                this.blocked = {
+                    triggerIds: uniqueMatched.map((t) => t.id),
+                    encounterIds: triggered,
+                    encounterId: first,
+                    name: enc?.name ?? '',
+                    triggerNames: uniqueMatched.map((t) => t.name),
+                    reason: issues.map((entry) => `#${entry.encounterId}: ${entry.issue}`).join('; '),
+                };
+                reason = this.blocked.reason ?? null;
+                outcome = 'blocked';
+                rollback = {
+                    restoredRemainingTriggerIds: this.remainingTriggers.map((t) => t.id),
+                    restoredConsumedTriggers: [...this.host.consumedTriggers],
+                    uniqueForbiddenRemoved: false,
+                    screeningRollsConsumed: entries.filter((entry) => entry.roll != null).length,
+                    reason: 'unsupported-encounter-batch',
+                };
+                const label = `世界遭遇 #${first}「${enc?.name ?? ''}」`;
+                this.emit(`未实现: ${label}已触发，世界地图在此停止结算。`, COLORS.bad);
+                this.noteOnce(
+                    `世界遭遇未实现: ${label} (触发器 #${uniqueMatched.map((t) => t.id).join(', ') || '非unique'}); 已阻止本次结算`,
+                );
             }
-            // Unsupported world encounters: block only the settlement that would
-            // have opened them, never fake a result. Do not consume unique triggers
-            // or remove their dynamic forbidden rings yet.
-            this.remainingTriggers.splice(0, this.remainingTriggers.length, ...triggersBefore);
-            for (const id of [...this.host.consumedTriggers]) {
-                if (!consumedBefore.has(id)) this.host.consumedTriggers.delete(id);
-            }
-            for (const id of consumedBefore) this.host.consumedTriggers.add(id);
-            const first = triggered[triggered.length - 1];
-            const enc = this.host.data.encounters.get(first);
-            this.pendingEncounters = triggered;
-            this.blocked = {
-                triggerIds: uniqueMatched.map((t) => t.id),
-                encounterIds: triggered,
-                encounterId: first,
-                name: enc?.name ?? '',
-                triggerNames: uniqueMatched.map((t) => t.name),
-                reason: issues.map((entry) => `#${entry.id}: ${entry.issue}`).join('; '),
-            };
-            const label = `世界遭遇 #${first}「${enc?.name ?? ''}」`;
-            this.emit(`未实现: ${label}已触发，世界地图在此停止结算。`, COLORS.bad);
-            this.noteOnce(
-                `世界遭遇未实现: ${label} (触发器 #${uniqueMatched.map((t) => t.id).join(', ') || '非unique'}); 已阻止本次结算`,
-            );
         } else {
             // Unique triggers whose encounter is already safely ignored (the
             // original encounter id 1 path) may be consumed now. Any trigger
             // that would have opened an unresolved encounter was handled above.
-            for (const t of uniqueMatched) {
-                const idx = this.remainingTriggers.indexOf(t);
-                if (idx >= 0) this.remainingTriggers.splice(idx, 1);
-                this.ai?.changeTriggerForbidden(t, -1);
-                this.host.consumedTriggers.add(t.id);
-            }
+            consumedIds = consumeUnique();
+            outcome = 'empty';
         }
-        if (triggered.length === 0 && this.monotonicNow() - this.lastTensionMs > 60_000 && !this.blocked) {
-            // DM.EncounterCheck checks real elapsed tension time only after no encounter.
+        const elapsedMs = this.monotonicNow() - this.lastTensionMs;
+        const tensionChecked = lastEncounterId === 1 && outcome !== 'blocked';
+        let tensionCreated = false;
+        if (tensionChecked && elapsedMs > 60_000 && !this.blocked) {
+            // DM.EncounterCheck checks real elapsed tension time after the trigger loop.
             this.createTensionNow(triggerRng);
+            tensionCreated = true;
         }
+        this.lastEncounterQueueAudit = {
+            outcome, reason,
+            triggerIds: outcome === 'blocked' ? uniqueMatched.map((t) => t.id) : consumedIds,
+            encounterIds: [...triggered],
+            uniqueMatchedTriggerIds: [...screening.uniqueMatchedTriggerIds],
+            uniqueConsumedTriggerIds: consumedIds,
+            queueKinds: kindAudit,
+            before: queueBefore,
+            after: this.encounterQueueSnapshot(),
+            rollback,
+            tension: { checked: tensionChecked, elapsedMs, created: tensionCreated },
+        };
         return { contactFailure: false };
     }
 

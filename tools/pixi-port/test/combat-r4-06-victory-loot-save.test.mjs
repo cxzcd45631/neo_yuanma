@@ -50,6 +50,19 @@ test('R4-06 weapon+conditions fixture: fixed-seed real panel victory drops carry
         const { rounds, finalResponse } = await playPriorityVictoryBattle(page, {
             creatureId: creature.id, priority: PRIORITY, maxRounds: MAX_ROUNDS,
         });
+        // AS3 wound bleeding would legitimately kill this wounded fixture during
+        // the post-reload wait; stabilize wounds/vitals before the continuation check.
+        w = (await state(page)).world;
+        for (const wound of w.wounds) {
+            if (wound.bleed > 0 || !wound.staunched) {
+                const patched = await page.evaluate((id) => window.__neoPort.debugSetWoundFieldsForTest(id, { bleed: 0, staunched: true }), wound.id);
+                assert.equal(patched, true, `wound ${wound.id} stabilized`);
+            }
+        }
+        const base = w.state.vitalsBase;
+        await page.evaluate((b) => window.__neoPort.debugSetVitalsForTest({
+            blood: b.blood, immune: b.immune, foodDebt: 0, waterDebt: 0,
+        }), base);
         await verifyVictoryLootSaveContinuation(env, page, {
             seed: 2026, creatureId: creature.id, rounds, finalResponse, weaponUid,
         });

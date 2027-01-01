@@ -1184,7 +1184,10 @@ test('AICreature.Move low-light blur 109 and GetHeading direction parity', async
         await openWorld(page);
         // 20h -> timeOfDay 4, forest light 0.25 < fMinLightLevel 0.5 (dark).
         // Staying at hour <= 21 avoids the date-based "首次黄昏" encounter trigger.
-        await page.evaluate(() => window.__neoPort.debugAdvanceWorldTurns(14));
+        await page.evaluate(() => {
+            window.__neoPort.debugAdvanceDateHours(14);
+            window.__neoPort.debugSetSunlightEnv(false, 4);
+        });
         const forest = await page.evaluate(() => {
             for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
                 const t = window.__neoPort.debugCreatureTile(x, y);
@@ -1204,7 +1207,10 @@ test('AICreature.Move low-light blur 109 and GetHeading direction parity', async
         assert.ok(directions.includes(snap.activity) || snap.activities.includes(snap.activity),
             'GetHeading returns vDirections or the Move activity roll');
         // Dawn on a plain hex (code+1 = 4, light 0.57 >= fMinLightLevel 0.5) removes 109.
-        await page.evaluate(() => window.__neoPort.debugAdvanceWorldTurns(10));
+        await page.evaluate(() => {
+            window.__neoPort.debugAdvanceDateHours(10);
+            window.__neoPort.debugSetSunlightEnv(false, 0);
+        });
         const plain = await page.evaluate(() => {
             for (let y = 20; y < 160; y++) for (let x = 2; x < 45; x++) {
                 const t = window.__neoPort.debugCreatureTile(x, y);

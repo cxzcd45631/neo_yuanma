@@ -175,7 +175,12 @@ test('death audit reports player fatal condition, AI fatal condition, and nonpos
             assert.equal(res.audit.ai.wouldDie, true);
             assert.ok(res.audit.ai.triggers.includes('blood-nonpositive'));
             assert.deepEqual(checkpoint((await state(page)).world), before);
-            assert.equal(w.state.alive, true);
+            // AS3 PlayerCondition.ApplyConditionEffects sets Alive=false as soon as
+            // UpdateStatus adds fatal condition 176 for blood 0; the audit itself
+            // still never settles GameOver.
+            assert.equal(w.state.alive, false);
+            assert.ok(w.state.activeConditionIds.includes(176), 'blood 0 UpdateStatus adds fatal condition 176');
+            assert.equal(w.state.gameOver, null, 'audit does not settle GameOver');
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }

@@ -104,6 +104,7 @@
     "test/world-encounter-queue.test.mjs",
     "test/world-s62-story-encounters.test.mjs",
     "test/world-s63-scavenge-branches.test.mjs",
+    "test/world-s64-trigger-priority.test.mjs",
     "test/world-story-encounter.test.mjs"
   ],
   "ui": [
