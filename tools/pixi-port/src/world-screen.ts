@@ -15,9 +15,11 @@ import {
     getHexUnderPoint,
     textHeight,
     timeOfDayString,
+    weatherTimeString,
     type HexTile,
 } from './world-core';
 import type { WorldSession, BarInfo } from './world-session';
+import type { MapCreature } from './creature-world';
 import { isSupportedPlayerMove } from './battle-runtime';
 import { InventoryPanel } from './inventory-panel';
 import { CraftingPanel } from './crafting-panel';
@@ -54,7 +56,7 @@ function rawButtonTextures(dh: DataHandler, dn: string, off: string, over: strin
         off: imageTexture(dh, off, prefix),
         over: imageTexture(dh, over, prefix),
         on: imageTexture(dh, on, prefix),
-        names: { dn, off, over, on },
+        names: { dn: prefix + dn, off: prefix + off, over: prefix + over, on: prefix + on },
     };
 }
 
@@ -117,6 +119,7 @@ type BarWidget = {
     arrow: Sprite;
     y: number;
     prevFill: number;
+    prevTimeKey: string;
     arrowState: 'green' | 'red' | 'none';
 };
 
@@ -183,7 +186,12 @@ export class WorldMapScreen {
     private messageSig = '';
     private mapSig = '';
     private tileSprites: Sprite[] = [];
-    private labelVisibleKeys = new Set<string>();
+    private tileIcons: { kind: string; image: string; col: number; row: number; x: number; y: number; width: number; height: number }[] = [];
+    private readonly labelSprites = new Map<string, { flx: FlxTextSprite; spec: TextSpec }>();
+    private readonly skyImages: Record<string, string> = {};
+    private attackModeImage = 'x2_AModePunch.png';
+    private msgScrollOffset = 0;
+    private msgLayout: { flx: FlxTextSprite; relY: number; height: number }[] = [];
     private pointer = { x: -1, y: -1 };
     private hideUsesUnhide = false;
     private msgBgCollapsed!: Sprite;
@@ -195,6 +203,8 @@ export class WorldMapScreen {
     private msgCollapseButton!: ImgButton;
     private attackModeUp!: ImgButton;
     private attackModeDn!: ImgButton;
+    private attackBlank!: Sprite;
+    private attackFrame!: Sprite;
     private attackModeIcon!: Sprite;
     private attackModeText!: FlxTextSprite;
     private attackChargesText!: FlxTextSprite;
@@ -258,24 +268,48 @@ export class WorldMapScreen {
             this.gownSprite.visible = false;
         }
         // RevealHex labels (grpLabels): tiny font, width 180, at hex.x / hex.y + 35.
-        for (const [key, label] of this.world.labels) {
-            const [x, y] = key.split(',').map(Number);
-            const tile = this.world.grid.getTile(x, y);
-            if (!tile) continue;
-            const spec = tinyStyle(label, 180, 0xffffff);
-            const flx = new FlxTextSprite(spec);
-            flx.sprite.position.set(tile.x, tile.y + 35);
-            this.labelLayer.addChild(flx.sprite);
-            this.labelVisibleKeys.add(key);
-        }
+        this.syncLabels();
         // World sky sprites on HUD (x2_ prefix, WeatherNode.SetRes).
         const sky = point('WeatherNode');
         for (const name of ['SkyDay', 'SkyNight', 'SkyCloud', 'SkyRain', 'SkySnow']) {
+            const file = 'x2_' + name + '.png';
             const sprite = new Sprite(imageTexture(this.dh, name + '.png', 'x2_'));
             sprite.position.set(sky.x, sky.y);
             sprite.visible = false;
             this.skySprites[name] = sprite;
+            this.skyImages[name] = file;
             this.hudLayer.addChild(sprite);
+        }
+    }
+
+    private syncLabels(): void {
+        const w = this.world;
+        const seen = new Set<string>();
+        for (const [key, label] of w.labels) {
+            seen.add(key);
+            const [x, y] = key.split(',').map(Number);
+            const tile = w.grid.getTile(x, y);
+            if (!tile) continue;
+            let entry = this.labelSprites.get(key);
+            if (!entry) {
+                const spec = tinyStyle(label, 180, 0xffffff);
+                const flx = new FlxTextSprite(spec);
+                this.labelLayer.addChild(flx.sprite);
+                entry = { flx, spec };
+                this.labelSprites.set(key, entry);
+            } else if (entry.spec.text !== label) {
+                const spec = { ...entry.spec, text: label };
+                entry.spec = spec;
+                entry.flx.update(spec);
+            }
+            entry.flx.sprite.position.set(tile.x, tile.y + 35);
+            entry.flx.sprite.visible = tile.exploredState < 2;
+        }
+        for (const [key, entry] of [...this.labelSprites.entries()]) {
+            if (seen.has(key)) continue;
+            if (entry.flx.sprite.parent) entry.flx.sprite.parent.removeChild(entry.flx.sprite);
+            entry.flx.sprite.destroy();
+            this.labelSprites.delete(key);
         }
     }
 
@@ -301,7 +335,25 @@ export class WorldMapScreen {
             w.mapVersion,
             w.timeOfDay,
             w.labels.size,
+            w.mapVisualVersion,
+            this.iconSignature(),
         ].join('|');
+    }
+
+    private iconSignature(): string {
+        const w = this.world;
+        const parts: string[] = [];
+        for (const tile of w.visibleTiles) {
+            if (!tile || tile.exploredState !== 0) continue;
+            const key = `${tile.col},${tile.row}`;
+            const groundValue = this.engine.groundTotalValue(tile.col, tile.row) > 0 ? 1 : 0;
+            const site = w.siteItemUids(key).length > 0 ? 1 : 0;
+            const tracks = tile.scent > 0 && tile.scent > w.stats.stats.m_fTrackingThreshold
+                ? Math.min(4, Math.round(tile.scent)) : -1;
+            const camp = this.engine.inv.campMarkers.has(tile.index) ? 1 : 0;
+            parts.push(`${key}:${tile.visited ? 1 : 0}:${groundValue}:${site}:${tracks}:${camp}`);
+        }
+        return parts.join(';');
     }
 
     private rebuildTiles(): void {
@@ -309,6 +361,7 @@ export class WorldMapScreen {
             if (sprite.parent) sprite.parent.removeChild(sprite);
         }
         this.tileSprites = [];
+        this.tileIcons = [];
         const w = this.world;
         const grid = w.grid;
         const sx = w.camera.scrollX;
@@ -327,26 +380,40 @@ export class WorldMapScreen {
                 this.tileLayer.addChild(sprite);
                 this.tileSprites.push(sprite);
                 if (tile.exploredState === 0) {
-                    const ground = this.engine.groundFor(tile.col, tile.row);
-                    if (ground.length > 0) {
-                        const icon = new Sprite(imageTexture(this.dh, tile.visited ? 'IcoOldItems.png' : 'IcoNewItems.png'));
-                        icon.position.set(tile.x + 15, tile.y + 22);
-                        this.tileLayer.addChild(icon);
-                        this.tileSprites.push(icon);
+                    const key = `${tile.col},${tile.row}`;
+                    if (this.engine.groundTotalValue(tile.col, tile.row) > 0) {
+                        const image = tile.visited ? 'IcoOldItems.png' : 'IcoNewItems.png';
+                        this.addTileIcon(tile, 'items', image, tile.x + 15, tile.y + 22, imageTexture(this.dh, image));
+                    }
+                    if (w.siteItemUids(key).length > 0) {
+                        this.addTileIcon(tile, 'search', 'IcoSearch.png', tile.x + 15, tile.y + 43,
+                            imageTexture(this.dh, 'IcoSearch.png'));
+                    }
+                    if (tile.scent > 0 && tile.scent > w.stats.stats.m_fTrackingThreshold) {
+                        const index = Math.min(4, Math.max(0, Math.round(tile.scent)));
+                        const image = `IcoTracks0${index + 1}.png`;
+                        this.addTileIcon(tile, 'tracks', image, tile.x + 65, tile.y + 22,
+                            imageTexture(this.dh, image));
                     }
                     if (this.engine.inv.campMarkers.has(tile.index)) {
                         // FlxHexmap: ptIcon (x+65, y+22) then x += 5, y += bmpCamp.height - 9 (20-9=11).
                         const campTex = rawTexture('IcoCamp.png', () => { this.world.mapVersion += 1; });
                         if (campTex) {
-                            const icon = new Sprite(campTex);
-                            icon.position.set(tile.x + 70, tile.y + 33);
-                            this.tileLayer.addChild(icon);
-                            this.tileSprites.push(icon);
+                            this.addTileIcon(tile, 'camp', 'IcoCamp.png', tile.x + 70, tile.y + 33, campTex);
                         }
                     }
                 }
             }
         }
+    }
+
+    private addTileIcon(tile: HexTile, kind: string, image: string, x: number, y: number, texture: Texture): void {
+        const icon = new Sprite(texture);
+        icon.position.set(x, y);
+        this.tileLayer.addChild(icon);
+        this.tileSprites.push(icon);
+        this.tileIcons.push({ kind, image, col: tile.col, row: tile.row, x, y,
+            width: icon.texture.width, height: icon.texture.height });
     }
 
     // ---------- HUD ----------
@@ -460,7 +527,7 @@ export class WorldMapScreen {
             const arrow = new Sprite(imageTexture(this.dh, 'GUINBarArrowGreen.png'));
             arrow.position.set(0, labelY + 19);
             this.hudLayer.addChild(arrow);
-            this.bars.push({ label, labelSpec: spec, bg, fill, overlay, arrow, y: labelY, prevFill: 0, arrowState: 'green' });
+            this.bars.push({ label, labelSpec: spec, bg, fill, overlay, arrow, y: labelY, prevFill: 0, prevTimeKey: '', arrowState: 'none' });
         }
 
         // SetRes coordinates (GUIValues res '2').
@@ -553,9 +620,11 @@ export class WorldMapScreen {
         const blank = new Sprite(imageTexture(this.dh, 'GUIBlankBlock.png'));
         blank.position.set(corner.x, corner.y);
         this.attackLayer.addChild(blank);
+        this.attackBlank = blank;
         const frame = new Sprite(imageTexture(this.dh, 'AModeFrame_1360x768.png'));
         frame.position.set(bgPos.x, bgPos.y);
         this.attackLayer.addChild(frame);
+        this.attackFrame = frame;
         this.attackModeIcon = new Sprite(imageTexture(this.dh, 'AModePunch.png', 'x2_'));
         this.attackModeIcon.position.set(bgPos.x, bgPos.y + (frame.height - this.attackModeIcon.height) / 2);
         this.attackLayer.addChild(this.attackModeIcon);
@@ -591,11 +660,10 @@ export class WorldMapScreen {
         const tp = point('PlayState.txtAttackMode');
         this.attackModeText.sprite.position.set(tp.x, tp.y);
         this.attackLayer.addChild(this.attackModeText.sprite);
-        const charges = bodyStyle('', 80, 0xffffff);
+        const charges = bodyStyle('', 48, 0xffffff);
         charges.font = 'pixelmid';
         charges.size = 24;
         this.attackChargesText = new FlxTextSprite(charges);
-        this.attackChargesText.sprite.position.set(bgPos.x + 150, bgPos.y + 38);
         this.attackLayer.addChild(this.attackChargesText.sprite);
     }
 
@@ -1260,7 +1328,10 @@ export class WorldMapScreen {
                         this.world.mapVersion += 1;
                         this.world.emitMessageFromSession(inv.campMarkers.has(tile.index) ? '已标记营地标志。' : '已取消营地标志。');
                     } else if (this.pressedMapButton === 0) {
-                        if (this.world.spyMode) this.world.spyClick(tile);
+                        if (this.world.spyMode) {
+                            const hitCreature = this.creatureAtScreen(pt.x, pt.y);
+                            this.world.spyClick(tile, hitCreature?.id);
+                        }
                         else if (routeClick) {
                             const res = this.world.autoWalkPlayer(tile);
                             if (res.result === 'show-items') this.inventoryPanelObj.open('items');
@@ -1291,6 +1362,13 @@ export class WorldMapScreen {
             if (this.inputBlocked) return;
             if (this.inventoryPanelObj.panelMode !== 'none') {
                 if (this.inventoryPanelObj.pointerWheel(ev.deltaY)) ev.preventDefault();
+                return;
+            }
+            if (this.craftPanel.isOpen || this.scavengePanel.isOpen) return;
+            if (ev.deltaY < 0) {
+                if (this.scrollMessagesUp()) ev.preventDefault();
+            } else if (ev.deltaY > 0) {
+                if (this.scrollMessagesDown()) ev.preventDefault();
             }
         }) as EventListener, { passive: false });
         on(window, 'keydown', ((ev: KeyboardEvent) => {
@@ -1459,7 +1537,26 @@ export class WorldMapScreen {
         return x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h;
     }
 
+    private spriteContains(sprite: Sprite, wx: number, wy: number): boolean {
+        return wx >= sprite.x && wx < sprite.x + sprite.texture.width &&
+            wy >= sprite.y && wy < sprite.y + sprite.texture.height;
+    }
+
+    private creatureAtScreen(x: number, y: number): MapCreature | null {
+        const wp = this.world.screenToWorld(x, y);
+        for (const c of [...this.world.ai.creatures].reverse()) {
+            const sprite = this.aiSprites.get(c.id);
+            if (!sprite || !sprite.visible) continue;
+            if (this.spriteContains(sprite, wp.x, wp.y)) return c;
+        }
+        return null;
+    }
+
     private tooltipAt(x: number, y: number): string | null {
+        const wp = this.world.screenToWorld(x, y);
+        const hoverCreature = this.creatureAtScreen(x, y);
+        if (hoverCreature) return this.world.creaturePopupText(hoverCreature);
+        if (this.spriteContains(this.playerSprite, wp.x, wp.y)) return this.world.playerPopupText();
         const msgBtn = this.messageButtonAt(x, y);
         if (msgBtn) return this.buttonTips.get(msgBtn.key) ?? null;
         const btn = this.buttonAt(x, y);
@@ -1493,8 +1590,8 @@ export class WorldMapScreen {
         const weatherPos = point('WeatherNode');
         const w = this.world;
         if (w.weather && x > weatherPos.x && y > weatherPos.y && x < weatherPos.x + 82 && y < weatherPos.y + 82) {
-            let text = w.weather.popup + '\n' + timeOfDayString(this.engine.date);
-            if (this.engine.conditions.has(836)) text += '\n室外温度: ' + w.weather.fTemp.toFixed(2) + 'F';
+            let text = w.weather.popup + '\n' + weatherTimeString(this.engine.date, w.hasCondition(572));
+            if (w.hasCondition(836)) text += '\n室外温度: ' + w.weather.fTemp.toFixed(2) + 'F';
             return text;
         }
         return null;
@@ -1517,7 +1614,7 @@ export class WorldMapScreen {
         let text = '你感觉很舒服.';
         if (temp < adj.fAdjMinSafeTemp) text = '你被冻的浑身发抖.';
         else if (temp > adj.fAdjMaxSafeTemp) text = '你热的大汗淋漓.';
-        if (this.engine.conditions.has(836)) text += '\n(室外温度: ' + temp.toFixed(2) + 'F)';
+        if (w.hasCondition(836)) text += '\n(室外温度: ' + temp.toFixed(2) + 'F)';
         return text;
     }
 
@@ -1527,19 +1624,14 @@ export class WorldMapScreen {
         this.scavengePanel.sync();
         this.inventoryPanelObj.sync();
         this.craftPanel.sync();
+        w.syncMapReveals();
         this.worldLayer.position.set(-w.camera.scrollX, -w.camera.scrollY);
         const sig = this.mapSignature();
         if (sig !== this.mapSig) {
             this.mapSig = sig;
             this.rebuildTiles();
         }
-        // Labels visibility: labels sit in grpLabels on the main camera.
-        for (const [key, label] of w.labels) {
-            const [x, y] = key.split(',').map(Number);
-            const tile = w.grid.getTile(x, y);
-            void label;
-            void tile;
-        }
+        this.syncLabels();
         this.syncPlayer();
         this.syncCreatures();
         this.syncHighlight();
@@ -1613,7 +1705,8 @@ export class WorldMapScreen {
         this.setText('movesLeft', movesText, 0, 26, 59);
         const version = this.textWidgets.get('version')!;
         const vh = version.flx.height;
-        this.setText('version', dhVersion(this.dh), 0, 768 - vh - 14, 59);
+        // Reference map2 capture: version top y=716 (FlxText height 37 + 15).
+        this.setText('version', dhVersion(this.dh), 0, 768 - vh - 15, 59);
         this.setText('money', '$' + this.engine.money.toFixed(2), 0, 260, 680);
         const reserve = Math.max(0, Math.ceil(w.reserveRemaining)) + '/' + Math.max(0, w.stats.stats.m_fMoveReserve).toFixed(0);
         this.setText('reserve', reserve, 63, 314, 30);
@@ -1627,11 +1720,21 @@ export class WorldMapScreen {
         const image = mode.image || 'AModePunch.png';
         const found = this.dh.getImage(image, 'x2_');
         const texture = textureOf(found.name, found.image);
+        this.attackModeImage = found.name;
         if (this.attackModeIcon.texture !== texture) this.attackModeIcon.texture = texture;
         const bg = point('PlayState.sprAttackModeBG');
-        this.attackModeIcon.position.set(bg.x, bg.y + (60 - this.attackModeIcon.height) / 2);
-        this.attackChargesText.update({ ...this.attackChargesText.spec,
-            text: mode.chargeProfileIds.length ? (mode.chargesLeft == null ? 'x?' : 'x' + mode.chargesLeft) : '' });
+        const frameH = this.attackFrame.texture.height;
+        this.attackModeIcon.position.set(bg.x, Math.floor(bg.y + (frameH - this.attackModeIcon.height) / 2));
+        const chargesSpec = { ...this.attackChargesText.spec, width: 48,
+            text: mode.chargeProfileIds.length ? (mode.chargesLeft == null ? 'x?' : 'x' + mode.chargesLeft) : '' };
+        this.attackChargesText.update(chargesSpec);
+        if (mode.chargeProfileIds.length) {
+            this.attackChargesText.sprite.visible = true;
+            this.attackChargesText.sprite.position.set(1360 - 4 - this.attackChargesText.width,
+                768 - 4 - this.attackChargesText.height);
+        } else {
+            this.attackChargesText.sprite.visible = false;
+        }
         const enabled = (!this.world.blocked || (this.world.blocked.kind === 'combat' && !!this.world.battle)) &&
             !this.world.pendingWorldEncounter && this.engine.alive && !this.world.asleep;
         this.attackModeUp.visible = enabled;
@@ -1652,44 +1755,34 @@ export class WorldMapScreen {
     private syncBars(): void {
         const w = this.world;
         const info = w.bars();
+        const date = this.engine.date;
+        const timeKey = `${date.year}-${date.month}-${date.day}-${date.hour}`;
         for (let i = 0; i < this.bars.length; i++) {
             const key = this.barOrder[i];
             const bar = this.bars[i];
             const value: BarInfo = info[key];
             const spec = { ...bar.labelSpec, text: value.label };
+            bar.labelSpec = spec;
             bar.label.update(spec);
-            const prevTotal = bar.prevFill;
             const pct = value.fill / (value.width || 1);
-            if (pct > prevTotal + 1e-9) bar.arrowState = 'green';
-            else if (pct < prevTotal - 1e-9) bar.arrowState = 'red';
-            else if (bar.arrowState === 'none' && pct === 0) bar.arrowState = 'none';
-            else if (bar.arrowState !== 'green' && bar.arrowState !== 'red') bar.arrowState = pct > 0 ? 'green' : 'none';
-            // track whether value actually changed for arrow alpha semantics
-            const lastKey = `${value.label}|${value.fill}|${value.color}`;
-            if (this.lastBarStrings[key] === lastKey) {
-                // no change -> arrow alpha hidden after first comparison (source UpdateBars)
-                if (bar.arrowState !== 'none') {
-                    // keep first-time green when initialised; subsequent identical frames hide
-                    if (this.world.turns > 0 || this.lastBarStrings[key + ':init'] === '1') bar.arrowState = 'none';
+            // GUITintBar.UpdateBars: arrow only recalculated when the clock or ratio changes.
+            if (timeKey !== bar.prevTimeKey || Math.abs(pct - bar.prevFill) > 1e-9) {
+                bar.arrow.alpha = 1;
+                if (pct > bar.prevFill) {
+                    bar.arrow.texture = imageTexture(this.dh, 'GUINBarArrowGreen.png');
+                    bar.arrowState = 'green';
+                } else if (pct < bar.prevFill) {
+                    bar.arrow.texture = imageTexture(this.dh, 'GUINBarArrowRed.png');
+                    bar.arrowState = 'red';
+                } else {
+                    bar.arrow.alpha = 0;
+                    bar.arrowState = 'none';
                 }
-                this.lastBarStrings[key + ':init'] = '1';
-            } else {
-                this.lastBarStrings[key] = lastKey;
-                if (this.lastBarStrings[key + ':init'] === '1' && bar.arrowState === 'none') bar.arrowState = 'green';
-                else if (bar.arrowState === 'none') bar.arrowState = pct > 0 ? 'green' : 'none';
+                bar.prevFill = pct;
+                bar.prevTimeKey = timeKey;
             }
-            bar.prevFill = pct;
             bar.fill.clear();
             bar.fill.rect(0, 0, value.fill, 8).fill({ color: value.color & 0xffffff, alpha: 1 });
-            if (bar.arrowState === 'green') {
-                bar.arrow.texture = imageTexture(this.dh, 'GUINBarArrowGreen.png');
-                bar.arrow.alpha = 1;
-            } else if (bar.arrowState === 'red') {
-                bar.arrow.texture = imageTexture(this.dh, 'GUINBarArrowRed.png');
-                bar.arrow.alpha = 1;
-            } else {
-                bar.arrow.alpha = 0;
-            }
         }
     }
 
@@ -1785,13 +1878,40 @@ export class WorldMapScreen {
         this.skySprites.SkySnow.visible = !hideSky && wx.skySnow;
     }
 
+    private layoutMessages(g: { x: number; y: number; w: number; h: number }): void {
+        for (const entry of this.msgLayout) {
+            entry.flx.sprite.position.set(g.x + 2, g.y + entry.relY + this.msgScrollOffset);
+        }
+    }
+
+    private scrollMessagesUp(): boolean {
+        if (!this.msgLayout.length) return false;
+        const first = this.msgLayout[0];
+        if (first.relY + this.msgScrollOffset >= 0) return false;
+        this.msgScrollOffset += first.height;
+        this.layoutMessages(this.msgGeometry());
+        return true;
+    }
+
+    private scrollMessagesDown(): boolean {
+        if (!this.msgLayout.length) return false;
+        const last = this.msgLayout[this.msgLayout.length - 1];
+        const g = this.msgGeometry();
+        if (last.relY + last.height + this.msgScrollOffset <= g.h + 4) return false;
+        this.msgScrollOffset -= last.height;
+        this.layoutMessages(g);
+        return true;
+    }
+
     private syncMessages(): void {
         const w = this.world;
         const collapsed = w.messageCollapsed;
         const g = this.msgGeometry();
-        const sig = [collapsed, this.messageFontBig, w.messages.length, w.messages.map((m) => m.text).join('\u0001')].join('|');
+        const sig = [collapsed, this.messageFontBig, w.messages.length,
+            w.messages.map((m) => `${m.text}\u0002${m.color}`).join('\u0001')].join('|');
         if (sig !== this.messageSig) {
             this.messageSig = sig;
+            this.msgScrollOffset = 0;
             this.msgBgCollapsed.visible = collapsed;
             this.msgBgExpanded.visible = !collapsed;
             this.msgBgCollapsed.position.set(g.x, g.y);
@@ -1800,6 +1920,7 @@ export class WorldMapScreen {
                 if (s.sprite.parent) s.sprite.parent.removeChild(s.sprite);
             }
             this.msgTextSprites.length = 0;
+            this.msgLayout = [];
             const shown = w.messages.slice(-22);
             const font = this.messageFontBig ? 'pixelmid' : 'pixeltiny';
             const size = this.messageFontBig ? 32 : 16;
@@ -1812,32 +1933,29 @@ export class WorldMapScreen {
                 totalBottom = y + heights[i];
                 y += heights[i] - 2;
             }
-            if (shown.length > 0) {
-                const offset = g.h - totalBottom;
-                for (let i = 0; i < shown.length; i++) {
-                    const m = shown[i];
-                    const spec: TextSpec = {
-                        text: m.text,
-                        width: 899,
-                        font,
-                        size,
-                        color: m.color,
-                        align: 'left',
-                    };
-                    const flx = new FlxTextSprite(spec);
-                    flx.sprite.position.set(g.x + 2, g.y + ys[i] + offset);
-                    if (ys[i] + offset + heights[i] <= 0 || ys[i] + offset >= g.h) {
-                        continue;
-                    }
-                    this.msgTextContainer.addChild(flx.sprite);
-                    this.msgTextSprites.push(flx);
-                }
+            const offset = g.h - totalBottom;
+            for (let i = 0; i < shown.length; i++) {
+                const m = shown[i];
+                const spec: TextSpec = {
+                    text: m.text,
+                    width: 899,
+                    font,
+                    size,
+                    color: m.color,
+                    align: 'left',
+                };
+                const flx = new FlxTextSprite(spec);
+                this.msgTextContainer.addChild(flx.sprite);
+                this.msgTextSprites.push(flx);
+                this.msgLayout.push({ flx, relY: ys[i] + offset, height: heights[i] });
             }
+            this.layoutMessages(g);
             this.msgMask.clear();
             this.msgMask.rect(g.x, g.y, g.w, g.h).fill({ color: 0x000000, alpha: 1 });
         } else {
             this.msgBgCollapsed.position.set(g.x, g.y);
             this.msgBgExpanded.position.set(g.x, g.y);
+            this.layoutMessages(g);
         }
         // font button texture toggles via ImgButton.on semantics; keep off state
         this.msgFontButton.visible = !this.scavengePanel.isOpen;
@@ -2025,6 +2143,8 @@ export class WorldMapScreen {
                 width: w.grid.width,
                 height: w.grid.height,
                 totalTiles: w.grid.totalTiles,
+                tileWidth: TILE_W,
+                tileHeight: TILE_H,
                 terrainCounts: counts,
                 exploredTiles: explored,
                 visibleTiles: visibleCount,
@@ -2049,6 +2169,10 @@ export class WorldMapScreen {
                 spriteY: cur.y + (TILE_H - 77) / 2,
                 screenX: cur.x - w.camera.scrollX,
                 screenY: cur.y - w.camera.scrollY,
+                spriteScreenX: this.playerSprite.x - w.camera.scrollX,
+                spriteScreenY: this.playerSprite.y - w.camera.scrollY,
+                spriteWidth: this.playerSprite.texture.width,
+                spriteHeight: this.playerSprite.texture.height,
                 ap: {
                     left: w.movesLeft,
                     total: w.totalMovesPerTurn,
@@ -2087,6 +2211,14 @@ export class WorldMapScreen {
             hover: hover ? tileBrief(hover) : null,
             highlight: w.highlightInfo(),
             labels: [...w.labels.entries()].map(([key, label]) => ({ key, label })),
+            labelWidgets: [...this.labelSprites.entries()].map(([key, entry]) => ({
+                key, text: entry.spec.text, x: entry.flx.sprite.x, y: entry.flx.sprite.y,
+                screenX: entry.flx.sprite.x - w.camera.scrollX,
+                screenY: entry.flx.sprite.y - w.camera.scrollY,
+                width: entry.spec.width, height: entry.flx.height, visible: entry.flx.sprite.visible,
+            })),
+            tileIcons: this.tileIcons.map((icon) => ({ ...icon,
+                screenX: icon.x - w.camera.scrollX, screenY: icon.y - w.camera.scrollY })),
             revealedHexes: [...this.engine.revealedHexes],
             groundByHex,
             inventory: invSnap,
@@ -2101,9 +2233,60 @@ export class WorldMapScreen {
                 hexInfoY: this.textWidgets.get('hexInfo')!.flx.sprite.y,
                 movesLeftLines: this.textWidgets.get('movesLeft')!.flx.height,
             },
+            textLayout: Object.fromEntries([...this.textWidgets.entries()].map(([key, widget]) => [key, {
+                text: widget.spec.text, x: widget.flx.sprite.x, y: widget.flx.sprite.y,
+                width: widget.spec.width, height: widget.flx.height, font: widget.spec.font ?? '',
+                size: widget.spec.size ?? 0, visible: widget.flx.sprite.visible,
+            }])),
             bars: barSnap,
+            barWidgets: this.bars.map((bar, i) => {
+                const key = this.barOrder[i];
+                const value = barSnap[key];
+                return {
+                    key,
+                    label: { text: bar.labelSpec.text, x: bar.label.sprite.x, y: bar.label.sprite.y,
+                        width: bar.labelSpec.width, height: bar.label.height, font: bar.labelSpec.font ?? '',
+                        size: bar.labelSpec.size ?? 0 },
+                    bg: { x: 0, y: bar.y + 19, width: 59, height: 10 },
+                    fill: { x: bar.fill.position.x, y: bar.fill.position.y, width: value.fill, height: 8,
+                        color: value.color },
+                    overlay: { image: 'GUINBar.png', x: bar.overlay.x, y: bar.overlay.y,
+                        width: bar.overlay.texture.width, height: bar.overlay.texture.height },
+                    arrow: { image: bar.arrowState === 'red' ? 'GUINBarArrowRed.png' : 'GUINBarArrowGreen.png',
+                        x: bar.arrow.x, y: bar.arrow.y, width: bar.arrow.texture.width,
+                        height: bar.arrow.texture.height, alpha: bar.arrow.alpha, state: bar.arrowState },
+                };
+            }),
+            sky: Object.entries(this.skySprites).map(([name, sprite]) => ({
+                name, image: this.skyImages[name] ?? '', x: sprite.x, y: sprite.y,
+                width: sprite.texture.width, height: sprite.texture.height, visible: sprite.visible,
+            })),
+            attackPanel: {
+                blank: { image: 'GUIBlankBlock.png', x: this.attackBlank.x, y: this.attackBlank.y,
+                    width: this.attackBlank.texture.width, height: this.attackBlank.texture.height },
+                frame: { image: 'AModeFrame_1360x768.png', x: this.attackFrame.x, y: this.attackFrame.y,
+                    width: this.attackFrame.texture.width, height: this.attackFrame.texture.height },
+                icon: { image: this.attackModeImage, x: this.attackModeIcon.x, y: this.attackModeIcon.y,
+                    width: this.attackModeIcon.texture.width, height: this.attackModeIcon.texture.height },
+                text: { text: this.attackModeText.spec.text, x: this.attackModeText.sprite.x,
+                    y: this.attackModeText.sprite.y, width: this.attackModeText.spec.width,
+                    height: this.attackModeText.height },
+                charges: { text: this.attackChargesText.spec.text, x: this.attackChargesText.sprite.x,
+                    y: this.attackChargesText.sprite.y, width: this.attackChargesText.width,
+                    height: this.attackChargesText.height, visible: this.attackChargesText.sprite.visible },
+            },
             messages: w.messages.map((m) => ({ text: m.text, color: m.color })),
-            messageWindow: { collapsed: w.messageCollapsed, x: g.x, y: g.y, width: g.w, height: g.h, fontBig: this.messageFontBig },
+            messageWindow: {
+                collapsed: w.messageCollapsed, x: g.x, y: g.y, width: g.w, height: g.h, fontBig: this.messageFontBig,
+                frameImage: 'GUIMessageFrameBig_1360x768.png', sourceHeight: 343,
+                scrollOffset: this.msgScrollOffset, textCount: this.msgLayout.length,
+                firstTextY: this.msgLayout.length ? this.msgLayout[0].relY + this.msgScrollOffset : null,
+                lastTextBottom: this.msgLayout.length
+                    ? this.msgLayout[this.msgLayout.length - 1].relY +
+                        this.msgLayout[this.msgLayout.length - 1].height + this.msgScrollOffset : null,
+                visibleTextCount: this.msgLayout.filter((e) =>
+                    e.relY + this.msgScrollOffset + e.height > 0 && e.relY + this.msgScrollOffset < g.h).length,
+            },
             buttons,
             blocked: w.blocked ? { ...w.blocked } : null,
             pendingWorldEncounter: w.pendingWorldEncounter ? { ...w.pendingWorldEncounter, encounterIds: [...w.pendingWorldEncounter.encounterIds] } : null,
@@ -2135,11 +2318,19 @@ export class WorldMapScreen {
             battleDebug: this.combatDebugSummary(),
             playerFactionRep: Object.fromEntries(w.playerFactionRep),
             pendingEncounters: [...w.pendingEncounters],
-            creatures: w.ai.creatures.map((c) => ({ ...c, home: { ...c.home }, conditions: [...c.conditions],
-                factionRep: Object.fromEntries(c.factionRep), waypoints: c.waypoints.map((p) => ({ ...p })),
-                visible: this.aiSprites.get(c.id)?.visible ?? false,
-                name: this.engine.data.creatures.templates.get(c.templateId)?.namePublic ?? '',
-            })),
+            creatures: w.ai.creatures.map((c) => {
+                const sprite = this.aiSprites.get(c.id);
+                return { ...c, home: { ...c.home }, conditions: [...c.conditions],
+                    factionRep: Object.fromEntries(c.factionRep), waypoints: c.waypoints.map((p) => ({ ...p })),
+                    visible: sprite?.visible ?? false,
+                    seesPlayer: w.creatureSeesPlayer(c),
+                    screenX: sprite ? sprite.x - w.camera.scrollX : null,
+                    screenY: sprite ? sprite.y - w.camera.scrollY : null,
+                    spriteWidth: sprite?.texture.width ?? 0,
+                    spriteHeight: sprite?.texture.height ?? 0,
+                    name: this.engine.data.creatures.templates.get(c.templateId)?.namePublic ?? '',
+                };
+            }),
             lastMove: w.lastMove ? { ...w.lastMove } : null,
             lastRoute: w.lastRoute ? JSON.parse(JSON.stringify(w.lastRoute)) : null,
             turns: w.turns,

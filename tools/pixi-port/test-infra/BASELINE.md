@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50、第七轮与阶段 51–78 更新：当前完整测试清单为 **114 个测试文件 / 432 项**（`test-infra/run-shards.mjs` 预期 432）；`categories.json`/`weights.json` 已同步阶段 51–78 新增测试（阶段 74 新增 `stage74-inventory-stacking-containers.test.mjs`，2 项；阶段 75 新增 `combat-s75-weapon-modes-ammo.test.mjs`，2 项；阶段 76 新增 `stage76-crafting-recipes-tools.test.mjs`，4 项；阶段 77 新增 `stage77-shop-pricing-restock.test.mjs`，4 项；阶段 78 新增 `stage78-item-identification-description.test.mjs`，4 项）。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50、第七轮与阶段 51–79 更新：当前完整测试清单为 **115 个测试文件 / 436 项**（`test-infra/run-shards.mjs` 预期 436）；`categories.json`/`weights.json` 已同步阶段 51–78 新增测试（阶段 74 新增 `stage74-inventory-stacking-containers.test.mjs`，2 项；阶段 75 新增 `combat-s75-weapon-modes-ammo.test.mjs`，2 项；阶段 76 新增 `stage76-crafting-recipes-tools.test.mjs`，4 项；阶段 77 新增 `stage77-shop-pricing-restock.test.mjs`，4 项；阶段 78 新增 `stage78-item-identification-description.test.mjs`，4 项；阶段 79 新增 `stage79-world-ui-parity.test.mjs`，4 项）。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`

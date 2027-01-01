@@ -27,6 +27,7 @@ export type MapCreature = {
     activity: string;
     activities: string[];
     leader: number;
+    spied: boolean;
     asleep: boolean;
     hoursSlept: number;
     detectionLevel: number;
@@ -378,7 +379,7 @@ export class CreatureWorld {
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             reserveRemaining: 1 + initialStats.m_fMoveReserveRemainingMod,
             conditions, conditionStartMs: {}, immunities: [], factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
-            activity: '', activities: [...def.activities], leader, asleep: false,
+            activity: '', activities: [...def.activities], leader, spied: false, asleep: false,
             hoursSlept: 0, detectionLevel: dmRand(DM_RAND.LOW, detectionRoll), waypoints: [], encounterQueue: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
             initialWound: null, headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
@@ -427,6 +428,7 @@ export class CreatureWorld {
                 waypoints: c.waypoints.map((p) => ({ ...p })),
                 encounterQueue: [...c.encounterQueue],
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
+                spied: c.spied === true,
                 initialWound: c.initialWound ? { ...c.initialWound } : null,
                 vitals: { ...c.vitals },
                 wounds: c.wounds ? JSON.parse(JSON.stringify(c.wounds)) as Record<string, unknown> : null,
@@ -450,6 +452,7 @@ export class CreatureWorld {
                 waypoints: c.waypoints.map((p) => ({ ...p })),
                 encounterQueue: [...c.encounterQueue],
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
+                spied: c.spied === true,
                 initialWound: c.initialWound ? { ...c.initialWound } : null,
                 vitals: { ...c.vitals },
                 wounds: c.wounds ? JSON.parse(JSON.stringify(c.wounds)) as Record<string, unknown> : null,
@@ -1037,6 +1040,8 @@ export class CreatureWorld {
 
     applyPlan(plan: AIPlan, nowMs = 0): void {
         if (plan.block) return;
+        // AICreature.Move resets m_bSpied at the start of each creature's turn.
+        for (const c of this.creatures) c.spied = false;
         for (const step of plan.steps) {
             const c = this.creatures.find((e) => e.id === step.id);
             if (!c) continue;

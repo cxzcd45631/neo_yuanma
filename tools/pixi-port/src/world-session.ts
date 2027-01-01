@@ -908,6 +908,7 @@ export class WorldSession {
     readonly remainingTriggers: TriggerRow[];
     readonly ai: CreatureWorld;
     readonly labels = new Map<string, string>();
+    mapVisualVersion = 0;
     readonly weatherSim: WeatherSim;
     weather: WeatherState | null = null;
     timeOfDay = 0;
@@ -1865,6 +1866,7 @@ export class WorldSession {
                 siteUids: [...st.siteUids] });
         }
         this.scavTutorialSeen = snap.scavTutorialSeen === true;
+        this.syncMapReveals();
         this.playerLeader = Number.isFinite(snap.playerLeader) ? snap.playerLeader : this.playerLeader;
         this.host.playerLeader = this.playerLeader;
         if (this.host.skills && Array.isArray(snap.skills))
@@ -1910,7 +1912,7 @@ export class WorldSession {
                 sleepDebt: c.sleepDebt, foodDebt: c.foodDebt, waterDebt: c.waterDebt, asleep: c.asleep,
                 vitals: c.vitals, wounds: c.wounds, initialWoundUnresolved: c.initialWoundUnresolved,
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
-                lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
+                lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader, spied: c.spied === true,
                 factionRep: [...c.factionRep.entries()].sort((a, b) => a[0] - b[0]),
                 home: c.home, waypoints: c.waypoints, encounterQueue: [...c.encounterQueue],
                 equipmentUnresolved: c.equipmentUnresolved, startingTreasureUnresolved: c.startingTreasureUnresolved,
@@ -6066,6 +6068,8 @@ export class WorldSession {
                 !c.immunities.every((id) => Number.isInteger(id) && id > 0) ||
                 new Set(c.immunities).size !== c.immunities.length))
                 return `存档 AI 生物 ${String(c.id)} 免疫列表非法`;
+            if (c.spied != null && typeof c.spied !== 'boolean')
+                return `存档 AI 生物 ${String(c.id)} 侦查状态非法`;
             if (!Array.isArray(c.factionRep) ||
                 !c.factionRep.every((entry) => Array.isArray(entry) && entry.length === 2 &&
                     Number.isInteger(entry[0]) && Number.isFinite(entry[1])))
@@ -11864,14 +11868,129 @@ export class WorldSession {
         this.spyMode = !this.spyMode;
     }
 
-    spyClick(hex: HexTile): boolean {
+    syncMapReveals(): void {
+        let changed = false;
+        for (const key of this.host.revealedHexes) {
+            const [x, y] = key.split(',').map(Number);
+            const tile = this.grid.getTile(x, y);
+            if (tile && tile.exploredState === 2) {
+                tile.exploredState = 1;
+                changed = true;
+            }
+        }
+        const next = new Map<string, string>();
+        for (const [key, label] of this.host.mapLabels) {
+            if (label !== '') next.set(key, label);
+        }
+        for (const key of [...this.labels.keys()]) {
+            if (!next.has(key)) {
+                this.labels.delete(key);
+                changed = true;
+            }
+        }
+        for (const [key, label] of next) {
+            if (this.labels.get(key) !== label) {
+                this.labels.set(key, label);
+                changed = true;
+            }
+        }
+        if (changed) this.mapVisualVersion += 1;
+    }
+
+    creatureName(c: MapCreature): string {
+        const def = this.host.data.creatures.templates.get(c.templateId);
+        if (!def) return '';
+        return c.conditions.includes(504) ? def.namePrivate : def.namePublic;
+    }
+
+    private creatureStatus(c: MapCreature): string {
+        const counts = conditionCountMap(c.conditions);
+        const lines: string[] = [];
+        for (const [id, count] of counts) {
+            if (count <= 0) continue;
+            const def = this.host.data.conditions.get(id);
+            if (def?.displayOther) lines.push(def.name);
+        }
+        return lines.join('\n');
+    }
+
+    private playerStatus(): string {
+        const lines: string[] = [];
+        for (const [id, count] of this.host.conditions) {
+            if (count <= 0) continue;
+            const def = this.host.data.conditions.get(id);
+            if (def?.displayOther) lines.push(def.name);
+        }
+        return lines.join('\n');
+    }
+
+    private playerWeaponName(): string {
+        const mode = this.currentAttackMode;
+        if (!mode) return '';
+        if (mode.itemUid != null) {
+            const item = this.host.inv.items.get(mode.itemUid);
+            if (item) return item.desc;
+        }
+        return mode.name;
+    }
+
+    private creatureWeaponName(c: MapCreature): string {
+        const eq = c.equipment;
+        const mode = eq ? (eq.attackModes[eq.currentAttackModeIndex] ?? eq.equippedAttackMode) : null;
+        if (mode) {
+            if (mode.itemUid != null) {
+                const item = eq?.inventory.items.find((it) => it.uid === mode.itemUid);
+                if (item?.desc) return item.desc;
+            }
+            return mode.name;
+        }
+        const def = this.host.data.creatures.templates.get(c.templateId);
+        const baseId = def?.attackModeIds[0];
+        const base = baseId != null ? this.host.data.creatures.attackModes.get(baseId) : null;
+        return base?.name ?? '';
+    }
+
+    creatureSeesPlayer(c: MapCreature): boolean {
+        return this.aiSeesPlayer(c);
+    }
+
+    playerPopupText(): string {
+        const status = this.playerStatus();
+        const weapon = this.playerWeaponName();
+        const hidden = this.hasCondition(120) || this.hasCondition(121);
+        return this.playerName
+            + '\n当前状态:  ' + status
+            + '\n当前武器: ' + weapon
+            + '\n潜行： ' + (hidden ? 'true' : 'false');
+    }
+
+    creaturePopupText(c: MapCreature): string {
+        const name = this.creatureName(c);
+        if (!c.spied) return name;
+        const detailed = hexDistance({ x: c.col, y: c.row }, { x: this.currentHex.col, y: this.currentHex.row }) <= 1 ||
+            this.hasCondition(34) || this.hasCondition(35);
+        let text = name;
+        if (detailed) {
+            text += '\n当前状态:  ' + this.creatureStatus(c);
+            text += '\n当前武器: ' + this.creatureWeaponName(c);
+        }
+        text += '\nActivity: ' + c.activity;
+        if (detailed) text += '\nSees Player: ' + (this.aiSeesPlayer(c) ? 'Yes' : 'Not yet');
+        return text;
+    }
+
+    spyClick(hex: HexTile, creatureId?: number): boolean {
         if (!this.spyMode || this.blocked) return false;
         if (hex.exploredState !== 0) return false;
-        if (this.ai.at(hex).length) {
-            const c = this.ai.at(hex)[0];
-            this.blockCreature({ kind: 'unresolved', creatureId: c.id, templateId: c.templateId,
-                at: { x: hex.col, y: hex.row }, reason: '侦查生物的装备/状态与后续反应未可靠结算', encounterIds: [] });
-            return false;
+        if (creatureId != null) {
+            const c = this.ai.at(hex).find((v) => v.id === creatureId);
+            if (c) {
+                this.movesLeft -= 1;
+                c.spied = true;
+                this.spyMode = false;
+                this.emit('玩家侦测 ' + this.creatureName(c) + '.');
+                return true;
+            }
         }
         this.movesLeft -= 1;
         this.spyMode = false;

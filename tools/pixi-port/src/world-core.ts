@@ -478,6 +478,11 @@ export function timeOfDayString(date: DateParts): string {
 export function monthName(month: number): string {
     return MONTHS[month - 1] ?? '';
 }
+export function weatherTimeString(date: DateParts, showClock: boolean): string {
+    if (!showClock) return timeOfDayString(date);
+    const hour = String(Math.trunc(date.hour)).padStart(2, '0');
+    return `${hour}:00\n${monthName(date.month)} ${date.day}`;
+}
 
 export type WeatherState = {
     fTemp: number;
