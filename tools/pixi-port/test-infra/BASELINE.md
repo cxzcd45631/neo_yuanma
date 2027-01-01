@@ -369,3 +369,15 @@
 - 夹具调整：`creature-ai.test.mjs` 的 `Other-faction AI detection blocks only when CanSeeCreature succeeds` 给观察者增加条件 392（+0.6 morale）以匹配 AS3 目标计分后的接触路径，保留严格阻断断言；新测试使用固定随机序列与显式视野/条件夹具。
 - 边界：条件 494 搜刮/离巢存取/回巢 `DepositLoot` 与装备容量仍整回合原子阻断；AI 营地 394、`Move(false)` 出生完整流程、`HandleEncounter`、商店与战斗结算不在本阶段范围；`lastRoute` 等既有运行期状态不受影响。
 - 阶段 68 最终验证：完整 `npm run test:full:fast` **391/391**（104 文件、0 失败、0 跳过，472.9s）通过。
+
+
+
+## 阶段 69（AI 路径和阻挡）
+
+- 当前完整套件：**105 文件 / 396 项**（新增 `creature-s69-path-blocking` 5；原基线 391 项）。
+- `test-infra/run-shards.mjs` 默认期望 391→396；`categories.json` ai 增加 `creature-s69-path-blocking.test.mjs`；`weights.json` 权重 12000。
+- 实现：`planTurn` 的可见格占用者扫描改用计划位置表 `positions`，使同回合先行动 AI 的落点对后续 AI 的领袖/敌对目标/占用判断生效（对齐 AS3 `DM.MoveCreatures` 逐生物 `AlignCreatureToHex` 顺序）；保留单步 `ApproachHex` 六方向/地形成本/疲劳、商店格/动态禁区/`lastFail` 门控、`lastFailTimer` 倒计时与负计时清除、其他阵营占用格整回合阻断、多 AI 接触正式 `wait` 原子回滚与旁观者不变。
+- 阶段 69 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/creature-s69-path-blocking.test.mjs` 5/5；`npm run test:fast` 5/5（5828ms）；`npm run test:infra` 5 项自检通过。
+- 夹具调整：无既有测试修改；新测试使用显式固定随机序列与位置/条件夹具。
+- 边界：AI 保留 AS3 `GetHexRing`/`ApproachHex` 单步行为（偶数行空槽），不复用玩家加权多步路线；整回合预检阻断不提交部分步骤；条件 500 停战、`HandleEncounter`、搜刮/存放、商店/战斗结算仍为既有边界。
+- 阶段 69 最终验证：完整 `npm run test:full:fast` **396/396**（105 文件、0 失败、0 跳过，475.3s）通过。

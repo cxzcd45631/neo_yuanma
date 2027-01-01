@@ -60,6 +60,13 @@
 - **领袖回退与方向**：无可见同阵营时按 `this.creatures` 顺序在 3 格内选记录高 leader 并继承 `m_tilHome`；`GetHeading` 用原始 `getHexRing`（含 null 槽）匹配 `vDirections` 索引；低光 109/AP 钳制与 `lastFail` 门控沿用阶段二/三。
 - **测试**：`test/creature-s68-ai-targeting.test.mjs` 5 项固定随机流覆盖目标计分替换/等分顺序、逃离/暗处可见集与 109、领袖优先级/495、气味候选顺序、494 地面总值接近与原子阻断；`creature-ai.test.mjs` 30/30 保持通过。测试使用显式视野/条件夹具，不冒充自然战斗结算。
 
+## 阶段九：AI 路径和阻挡（阶段 69）
+
+- **动态占位（`AICreature.Move` `src/AICreature.as:975-1066`, `DM.as:625-733`）**：`planTurn` 的可见格占用者扫描使用本回合计划位置 `positions`，先按 `m_fLeader` 降序处理的 AI 落点会立即被后续 AI 的领袖/目标/占用扫描看到；不再用静态 `this.at(tile)` 读取旧坐标。`stage 69 multiple AI planned occupancy...` 验证高领袖移出可见范围后，后行动 AI 不会跟随旧位置领袖，且同阵营占位格可进入、其他阵营旁观者占位格整回合原子阻断。
+- **路径与门控（`src/AICreature.as:898-1260,1440-1496`, `src/MapUtils.as:116-260`）**：单步 `ApproachHex` 保持 `GetHexRing` 六方向顺序（含偶数行非整数坐标空槽）与地形成本/疲劳；`CanEnterHex` 拒绝不可通行、`barterTile` 商店、动态 `forbidden` 环与 `lastFail` 目标格；`lastFailTimer` 在 `Creature.EndTurn` 递减，`m_nLastFailTimer<0` 时 `applyPlan` 在非等待移动后清除 `m_tilLastFail`。触发器 2 消耗后的中心格动态解禁可进入。`stage 69 single AI...`、`stage 69 dynamic forbidden...`、`stage 69 lastFail timer...` 覆盖。
+- **多 AI 接触与旁观者**：正式 `wait`/`endTurn` 检测同格多 AI 与玩家时以 `multiAIContactIssue`/`encounterCheck` 回滚整回合，地图/旁观者/存档字节不变；单 AI 与旁观者规则沿用既有战斗/撤退测试。`stage 69 multiple AI contact with bystander...` 覆盖。
+- **测试命令**：`PIXI_TEST_LEGACY=1 node --test test/creature-s69-path-blocking.test.mjs`。
+
 ## 明确未移植/近似项
 
 - 生物 **真实起始装备、宝物归属、容器容量、医疗/伤口/死亡与战后掉落** 未实现。`equipmentUnresolved=true` 与 `startingTreasureUnresolved=true` 显式保留此事实；不会生成假敌人或硬编码战利品。初始伤口只保留 `initialWound` 未解析记录并阻断，不创建真实伤口实例。中断时保留的 `InventorySystem.releaseItemToUnplaced` 暂不用于 AI 搜刮，以免制造无法核对的所有权转移。

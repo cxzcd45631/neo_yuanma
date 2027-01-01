@@ -695,7 +695,9 @@ export class CreatureWorld {
                     let tileHostileScore = 0;
                     const occupants: HostileTarget[] = [];
                     if (tile === player) occupants.push({ kind: 'player' });
-                    for (const other of this.at(tile)) occupants.push({ kind: 'ai', creature: other });
+                    for (const other of this.creatures) {
+                        if (positions.get(other.id) === tile) occupants.push({ kind: 'ai', creature: other });
+                    }
                     for (const occ of occupants) {
                         const isAi = occ.kind === 'ai';
                         if (isAi && occ.creature.id === c.id) continue;

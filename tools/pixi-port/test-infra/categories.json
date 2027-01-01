@@ -79,7 +79,8 @@
   ],
   "ai": [
     "test/creature-ai.test.mjs",
-    "test/creature-s68-ai-targeting.test.mjs"
+    "test/creature-s68-ai-targeting.test.mjs",
+    "test/creature-s69-path-blocking.test.mjs"
   ],
   "world": [
     "test/http-security.test.mjs",
