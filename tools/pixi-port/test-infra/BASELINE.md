@@ -253,3 +253,11 @@
 - `test-infra/run-shards.mjs` 默认期望 342→344；`categories.json` combat 增加 `combat-s56-reward-ownership.test.mjs`；`weights.json` 权重 8000。
 - 阶段 56 定向证据：`npm run build` 成功；`node --test test/combat-s56-reward-ownership.test.mjs` 2/2（7.7s）；修复 `adoptPlainItems` 的 `nextUid` 推进缺陷；`PIXI_TEST_LEGACY=1` 定向 2/2；`npm run test:fast`、`npm run test:infra` 通过。
 - 边界：AI LootHex/DepositLoot 搜刮未实现；模板 2+ 复杂装备/护甲继续阻断。
+
+
+## 阶段 57（完整伤口队列）
+
+- 当前完整套件：**93 文件 / 346 项**（新增 `combat-s57-wound-audit` 2）。
+- `test-infra/run-shards.mjs` 默认期望 344→346；`categories.json` combat 增加 `combat-s57-wound-audit.test.mjs`；`weights.json` 权重 7000。
+- 阶段 57 定向证据：`npm run build` 成功；`node --test test/combat-s57-wound-audit.test.mjs` 2/2（6.8s）；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
+- 边界：审计日志不持久化到存档；AI 伤口独立路径。

@@ -127,6 +127,7 @@ export type CombatWorldSnapshot = {
     teleportTrail: { x: number; y: number }[];
     inv: ReturnType<WorldHost['inv']['captureState']>;
     wounds: ReturnType<WorldHost['wounds']['captureState']>;
+    woundAudit?: ReturnType<WorldHost['wounds']['captureAuditState']>;
     ai: ReturnType<CreatureWorld['captureState']>;
     battle: BattleState | null;
     battleEntry: WorldSession['battleEntry'];
@@ -1352,6 +1353,7 @@ export class WorldSession {
             teleportTrail: this.host.teleportTrail.map((p) => ({ ...p })),
             inv: this.host.inv.captureState(),
             wounds: this.host.wounds.captureState(),
+            woundAudit: this.host.wounds.captureAuditState(),
             ai: this.ai.captureState(),
             battle: clone(this.battle), battleEntry: clone(this.battleEntry),
             battleLastAttempt: clone(this.battleLastAttempt),
@@ -1404,6 +1406,7 @@ export class WorldSession {
         const clone = <T>(value: T): T => value == null ? value : JSON.parse(JSON.stringify(value)) as T;
         this.host.inv.restoreState(snap.inv);
         this.host.wounds.restoreState(snap.wounds);
+        this.host.wounds.restoreAuditState(snap.woundAudit);
         this.host.conditions.clear();
         for (const [id, count] of snap.conditions) this.host.conditions.set(id, count);
         if (this.host.conditionStartMs) {

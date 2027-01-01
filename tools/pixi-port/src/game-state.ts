@@ -1114,6 +1114,7 @@ export class EncounterEngine {
             unsupportedWorld: [...this.unsupportedWorld],
             worldMovesLeft: this.world ? this.world.movesLeft : null,
             worldSleep: this.world ? { asleep: this.world.asleep, hoursSlept: this.world.hoursSlept, resting: this.world.resting } : null,
+            woundAudit: this.wounds.captureAuditState(),
         };
     }
 
@@ -1139,6 +1140,7 @@ export class EncounterEngine {
         this.unsupportedWorld.splice(0, this.unsupportedWorld.length, ...s.unsupportedWorld);
         if (this.world && s.worldMovesLeft != null) this.world.movesLeft = s.worldMovesLeft;
         if (this.world && s.worldSleep) this.world.restoreSleepFlags(s.worldSleep);
+        this.wounds.restoreAuditState(s.woundAudit);
     }
 
     // ---- Stage 7 medical / probe test helpers (real engine paths, no fake state) ----
@@ -1233,6 +1235,7 @@ export class EncounterEngine {
     debugSetWoundFieldsForTest(woundId: number, patch: { cut?: number; blunt?: number; bleed?: number; infection?: number; pain?: number; staunched?: boolean }): boolean {
         const w = this.wounds.getWound(woundId);
         if (!w) return false;
+        const before = this.wounds.auditStateOf(w);
         if (patch.cut !== undefined) w.cut = patch.cut;
         if (patch.blunt !== undefined) w.blunt = patch.blunt;
         if (patch.bleed !== undefined) w.bleed = patch.bleed;
@@ -1240,6 +1243,7 @@ export class EncounterEngine {
         if (patch.pain !== undefined) w.pain = patch.pain;
         if (patch.staunched !== undefined) w.staunched = patch.staunched;
         w.healed = !(w.cut > 0 || w.blunt > 0 || (!w.staunched && w.bleed > 0) || w.infection > 0 || w.pain > 0);
+        this.wounds.recordExternalMutation(w, 'debug-set-fields', before, { ...patch });
         this.onWoundsChanged();
         if (this.world) this.world.updateStatus();
         return true;

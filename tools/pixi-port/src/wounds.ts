@@ -85,6 +85,29 @@ export type WoundSnapshot = {
     descriptors: string[];
 };
 
+export type WoundAuditState = {
+    cut: number; blunt: number; bleed: number; infection: number; pain: number;
+    staunched: boolean; splinted: boolean; healed: boolean;
+    conditions: { id: number; stack: number }[];
+};
+
+export type WoundAuditEntry = {
+    seq: number;
+    atMs: number;
+    owner: string;
+    woundId: number;
+    action: string;
+    before: WoundAuditState;
+    after: WoundAuditState;
+    changes: Record<string, { from: number | boolean; to: number | boolean }>;
+    conditionsChanged: {
+        added: number[];
+        removed: number[];
+        stacks: { id: number; from: number; to: number }[];
+    };
+    detail?: Record<string, unknown>;
+};
+
 export type WoundHost = {
     addCondition(id: number, opts?: { announce?: boolean; rng?: () => number }): void;
     removeCondition(id: number, opts?: { rng?: () => number }): void;
@@ -142,6 +165,9 @@ export class WoundSystem {
     readonly bluntSlots: WoundRuntime[];
     private readonly byId = new Map<number, WoundRuntime>();
     private condDepth = 0;
+    private auditSeq = 0;
+    private audit: WoundAuditEntry[] = [];
+    private static readonly AUDIT_LIMIT = 1000;
 
     constructor(private readonly host: WoundHost) {
         this.slots = WOUND_SLOT_DEFS.map((def) => ({
@@ -177,6 +203,72 @@ export class WoundSystem {
     private ownerUpdateStatus(): void {
         if (this.condDepth > 0) return;
         this.host.onOwnerUpdateStatus?.();
+    }
+
+    private auditState(w: WoundRuntime): WoundAuditState {
+        return {
+            cut: w.cut, blunt: w.blunt, bleed: w.bleed, infection: w.infection, pain: w.pain,
+            staunched: w.staunched, splinted: w.splinted, healed: w.healed,
+            conditions: [...w.conditions.entries()].sort((a, b) => a[0] - b[0]).map(([id, stack]) => ({ id, stack })),
+        };
+    }
+
+    private recordAudit(action: string, w: WoundRuntime, before: WoundAuditState,
+        detail?: Record<string, unknown>, force = false): void {
+        const after = this.auditState(w);
+        const changes: Record<string, { from: number | boolean; to: number | boolean }> = {};
+        for (const key of ['cut', 'blunt', 'bleed', 'infection', 'pain', 'staunched', 'splinted', 'healed'] as const) {
+            if (before[key] !== after[key]) changes[key] = { from: before[key], to: after[key] };
+        }
+        const beforeMap = new Map(before.conditions.map((c) => [c.id, c.stack]));
+        const afterMap = new Map(after.conditions.map((c) => [c.id, c.stack]));
+        const added = [...afterMap.keys()].filter((id) => !beforeMap.has(id)).sort((a, b) => a - b);
+        const removed = [...beforeMap.keys()].filter((id) => !afterMap.has(id)).sort((a, b) => a - b);
+        const stacks: { id: number; from: number; to: number }[] = [];
+        for (const [id, stack] of afterMap) {
+            const prev = beforeMap.get(id);
+            if (prev != null && prev !== stack) stacks.push({ id, from: prev, to: stack });
+        }
+        stacks.sort((a, b) => a.id - b.id);
+        if (!force && Object.keys(changes).length === 0 && added.length === 0 && removed.length === 0 && stacks.length === 0) return;
+        const entry: WoundAuditEntry = {
+            seq: ++this.auditSeq, atMs: this.nowMs(), owner: this.host.ownerName(), woundId: w.def.id,
+            action, before, after, changes, conditionsChanged: { added, removed, stacks },
+            ...(detail ? { detail } : {}),
+        };
+        this.audit.push(entry);
+        if (this.audit.length > WoundSystem.AUDIT_LIMIT) this.audit.splice(0, this.audit.length - WoundSystem.AUDIT_LIMIT);
+    }
+
+    recordExternalMutation(w: WoundRuntime, action: string, before: WoundAuditState, detail?: Record<string, unknown>): void {
+        this.recordAudit(action, w, before, detail);
+    }
+
+    private recordCreatureConditionEvent(action: string, w: WoundRuntime, conditionId: number): void {
+        this.recordAudit(action, w, this.auditState(w), { conditionId, scope: 'creature' }, true);
+    }
+
+    auditStateOf(w: WoundRuntime): WoundAuditState {
+        return this.auditState(w);
+    }
+
+    auditLog(): WoundAuditEntry[] {
+        return this.audit.map((entry) => JSON.parse(JSON.stringify(entry)) as WoundAuditEntry);
+    }
+
+    clearAuditLog(): void {
+        this.audit = [];
+        this.auditSeq = 0;
+    }
+
+    captureAuditState(): { seq: number; log: WoundAuditEntry[] } {
+        return { seq: this.auditSeq, log: JSON.parse(JSON.stringify(this.audit)) as WoundAuditEntry[] };
+    }
+
+    restoreAuditState(snap: { seq: number; log: WoundAuditEntry[] } | undefined | null): void {
+        if (!snap) return;
+        this.auditSeq = snap.seq;
+        this.audit = JSON.parse(JSON.stringify(snap.log)) as WoundAuditEntry[];
     }
 
     getWound(id: number): WoundRuntime | null {
@@ -234,8 +326,10 @@ export class WoundSystem {
         const w = this.byId.get(slot);
         if (!w || !Number.isFinite(cutMod) || !Number.isFinite(bluntMod)) return;
         const sign = positive ? 1 : -1;
+        const before = this.auditState(w);
         w.cutArmor += sign * cutMod;
         w.bluntArmor += sign * bluntMod;
+        this.recordAudit('armor-wound', w, before, { slot, cutArmorDelta: sign * cutMod, bluntArmorDelta: sign * bluntMod });
     }
 
     // Creature.set CleanAndDress(param1) (src/Creature.as:2359-2383). getter returns 0,
@@ -253,6 +347,7 @@ export class WoundSystem {
             list = [...this.slots];
         }
         for (const w of list) {
+            const before = this.auditState(w);
             const savedCut = w.cut;
             w.cut = 0;
             this.host.removeWoundDressing?.(w.def.id, 'CleanAndDress');
@@ -264,6 +359,7 @@ export class WoundSystem {
             }
             this.validateStats(w);
             this.updateHealed(w);
+            this.recordAudit('clean-and-dress', w, before, { param1 });
         }
         this.ownerUpdateStatus();
         this.host.onWoundsChanged();
@@ -334,6 +430,8 @@ export class WoundSystem {
         opts: { pen?: number; param4?: string; param5?: string; param6?: boolean } = {},
     ): WoundRuntime | null {
         if (bluntIn < 0 || cutIn < 0) return null;
+        const auditBefore = this.auditState(w);
+        const auditDetail = { bluntIn, cutIn, pen: opts.pen ?? 0, param4: opts.param4 ?? '', param5: opts.param5 ?? '', param6: opts.param6 ?? true };
         let bluntDmg = bluntIn;
         let cutDmg = cutIn;
         const pen = opts.pen ?? 0;
@@ -409,6 +507,7 @@ export class WoundSystem {
         }
         this.host.onWoundsChanged();
         this.host.onPlayerWounded?.(rng);
+        this.recordAudit('damage', w, auditBefore, auditDetail);
         return w;
     }
 
@@ -442,6 +541,7 @@ export class WoundSystem {
                 if (added) {
                     this.host.onWoundConditionCross?.();
                     this.host.addCondition(condId, { rng });
+                    this.recordCreatureConditionEvent('creature-condition-add', w, condId);
                     const desc = this.host.getConditionDesc(condId);
                     if (desc && desc !== 'fatal-marker') {
                         const color = COND_COLORS[this.host.getConditionColorIndex(condId)] ?? 0xffffff;
@@ -449,6 +549,7 @@ export class WoundSystem {
                     }
                 } else if (removed) {
                     if (!this.host.isConditionFatal(condId)) this.host.removeCondition(condId, { rng });
+                    this.recordCreatureConditionEvent('creature-condition-remove', w, condId);
                 }
             }
         }
@@ -467,6 +568,7 @@ export class WoundSystem {
     addWoundCondition(w: WoundRuntime, id: number, rng: () => number = Math.random): void {
         const meta = this.host.getConditionDef?.(id);
         if (!meta || id <= 0 || this.condDepth > 64) return;
+        const auditBefore = this.auditState(w);
         this.condDepth++;
         try {
             const current = w.conditions.get(id) ?? 0;
@@ -484,6 +586,7 @@ export class WoundSystem {
             }
             this.validateStats(w);
             this.updateHealed(w);
+            this.recordAudit('condition-add', w, auditBefore, { conditionId: id });
         } finally {
             this.condDepth--;
             if (this.condDepth === 0) {
@@ -496,6 +599,7 @@ export class WoundSystem {
     removeWoundCondition(w: WoundRuntime, id: number, rng: () => number = Math.random): void {
         const meta = this.host.getConditionDef?.(id);
         if (!meta || id <= 0 || this.condDepth > 64) return;
+        const auditBefore = this.auditState(w);
         this.condDepth++;
         try {
             let working = w.conditions.get(id) ?? 0;
@@ -520,6 +624,7 @@ export class WoundSystem {
             }
             this.validateStats(w);
             this.updateHealed(w);
+            this.recordAudit('condition-remove', w, auditBefore, { conditionId: id });
         } finally {
             this.condDepth--;
             if (this.condDepth === 0) {
@@ -590,6 +695,7 @@ export class WoundSystem {
 
     // GUIInventoryWound.UseItem (target wound conditions + GUIInventorySlot.UseItem creature conditions).
     useItemOnWound(w: WoundRuntime, useConditions: { slot: number | null; condition: number }[], rng: () => number = Math.random): void {
+        const auditBefore = this.auditState(w);
         for (const entry of useConditions) {
             // if (!(_loc2_[0] != "" && _loc2_[0] != nSlotIndex)): slot 0/null ("" -> int 0) or exact slot id.
             if (entry.slot === null || entry.slot === 0 || entry.slot === w.def.id) {
@@ -608,6 +714,7 @@ export class WoundSystem {
         this.ownerUpdateStatus();
         this.validateStats(w);
         this.updateHealed(w);
+        this.recordAudit('use-item', w, auditBefore, { useConditions: useConditions.map((c) => ({ ...c })) });
         this.host.onWoundsChanged();
     }
 
@@ -625,6 +732,7 @@ export class WoundSystem {
 
     // GUIInventoryWound.EndTurn for a single wound (does not run whole-creature blood/immune regen).
     endTurnOne(w: WoundRuntime, hours: number, nowMs: number, rng: () => number = Math.random): { bloodLoss: number; immuneLoss: number; healed: boolean } {
+        const auditBefore = this.auditState(w);
         const statesSnapshot = [...w.conditions.keys()];
         for (const cid of statesSnapshot) this.updateOneWoundConditionTimer(w, cid, nowMs, rng);
 
@@ -661,6 +769,7 @@ export class WoundSystem {
         this.host.setPainLevel(this.host.getPainLevel() + (oldPain - w.pain) * 0.33);
         this.applyConditionThresholds(w, rng);
         this.updateHealed(w);
+        this.recordAudit('end-turn', w, auditBefore, { hours, nowMs, bloodLoss, immuneLoss });
         this.host.onWoundsChanged();
         return { bloodLoss, immuneLoss, healed: w.healed };
     }

@@ -458,6 +458,8 @@ async function boot(): Promise<void> {
             overrides?: { removeItem?: string; removeSlot?: number };
         } = {}) => (engine ? engine.debugStartingEquipmentTransactionForTest(options) : null),
         debugSetWoundFieldsForTest: (woundId: number, patch: Record<string, number | boolean>) => (engine ? engine.debugSetWoundFieldsForTest(woundId, patch as Parameters<EncounterEngine['debugSetWoundFieldsForTest']>[1]) : false),
+        debugWoundAudit: () => (engine ? engine.wounds.auditLog() : []),
+        debugClearWoundAudit: () => { engine?.wounds.clearAuditLog(); return true; },
         debugDamageWoundForTest: (woundId: number, blunt: number, cut: number) => (engine ? engine.debugDamageWoundForTest(woundId, blunt, cut) : false),
         debugWoundEndTurnOneForTest: (woundId: number, hours = 1) => (engine ? engine.debugWoundEndTurnOneForTest(woundId, hours) : null),
         debugSocketItemDefOnWound: (defId: string, woundId: number) => (engine ? engine.debugSocketItemDefOnWoundForTest(defId, woundId) : null),

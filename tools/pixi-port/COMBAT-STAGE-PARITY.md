@@ -1921,3 +1921,10 @@
 - **原版依据**：`src/AICreature.as:1498-1505`（KillCreature/GetItems/GetTreasure/DropItem）、`src/Creature.as:761,1937`（死亡与 DropItem）、`src/TreasureGroup.as:28-110`、`src/GUIInventory.as:2031`（ground/camp 容量与溢出）、`src/DM.as` ApplyEncounter 奖励放置。
 - **测试与结果**：新增 `test/combat-s56-reward-ownership.test.mjs` 2 项：模板 2 AI 死亡（尸体 402 + 嵌套容器 + AI 装备）后审计无重复 UID/断链、子物品归属容器且不单独掉落、耐久有限，存档/重复读档/刷新读档归属一致；地面与营地全满时 `nextUid` 和归属审计完全回滚，释放空间后用同一随机流重试，掉落 UID 唯一且审计通过。`npm run build` 成功；定向 2/2；`npm run test:fast`、`npm run test:infra`、`PIXI_TEST_LEGACY=1` 定向通过。
 - **边界**：AI LootHex/DepositLoot 搜刮仍不在范围；模板 2+ 复杂装备/护甲继续阻断；自然胜利沿用阶段 54 夹具边界。
+
+### 阶段 57 · 完整伤口队列
+
+- **实现**：`WoundSystem` 增加可审核日志（`WoundAuditEntry`/`auditLog`/`captureAuditState`/`restoreAuditState`/`recordExternalMutation`），覆盖 `damage`（切割/钝击/流血/疼痛/感染与重复伤口）、`condition-add`/`condition-remove`（伤口条件）、`creature-condition-add`/`remove`（阈值条件链 204/198/205/189/186 等）、`use-item`（清洗/药物）、`clean-and-dress`、`armor-wound`、`end-turn`（愈合/失血/免疫/疼痛）及调试字段写入；每条记录含 seq、时间、owner、woundId、前后字段与条件差异。日志纳入 `captureMedicalState`/`restoreMedicalState` 与 `CombatWorldSnapshot`，失败事务回滚同时恢复日志；`debugWoundAudit`/`debugClearWoundAudit` 暴露审计。
+- **原版依据**：`src/Wound.as`、`src/Creature.as` ProcessConditionQueue/CauseWound、`src/GUIInventoryWound.as` Damage/UseItem/EndTurn、`data/conditions.xml` 与 `generated/wound-slots.json`。
+- **测试与结果**：新增 `test/combat-s57-wound-audit.test.mjs` 2 项：切割/钝击/重复伤口/流血/疼痛/感染/绷带 160/夹板/清洗/EndTurn 审计及 seq 递增；双页同种子伤口字段、RNG 调用计数、审计完全一致，`EndDMTurn` validate 故障回滚伤口与审计日志、提交后追加审计。`npm run build` 成功；定向 2/2；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
+- **边界**：审计日志仅在运行期与事务快照中保留，不写入 `nsSGv1` 存档；AI 伤口日志仍由 `ai-wounds` 独立路径记录。
