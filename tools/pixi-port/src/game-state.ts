@@ -1144,8 +1144,8 @@ export class EncounterEngine {
     }
 
     // ---- Stage 7 medical / probe test helpers (real engine paths, no fake state) ----
-    debugUseItemNew(uid: number, targetSlot: number): UseOutcome {
-        return this.itemUse.useItemNew(uid, targetSlot, { rng: Math.random });
+    debugUseItemNew(uid: number, targetSlot: number, options: { fault?: 'apply-throw' | 'validate-fail' } = {}): UseOutcome {
+        return this.itemUse.useItemNew(uid, targetSlot, { rng: Math.random, fault: options.fault });
     }
 
     debugDressWound(uid: number, woundId: number): DressOutcome {

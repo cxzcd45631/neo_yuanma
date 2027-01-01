@@ -71,7 +71,8 @@
     "test/combat-s54-natural-victory.test.mjs",
     "test/combat-s55-post-combat-encounters.test.mjs",
     "test/combat-s56-reward-ownership.test.mjs",
-    "test/combat-s57-wound-audit.test.mjs"
+    "test/combat-s57-wound-audit.test.mjs",
+    "test/combat-s58-medical-panel.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs"

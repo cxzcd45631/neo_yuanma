@@ -431,7 +431,7 @@ export class ItemUseSystem {
     }
 
     // GUIInventory.UseItemNew + ReleaseItem vDegradeCleanup ReplaceDegradedItem(1, prop82).
-    useItemNew(sourceUid: number, targetSlot: number, opts: { rng?: () => number } = {}): UseOutcome {
+    useItemNew(sourceUid: number, targetSlot: number, opts: { rng?: () => number; fault?: 'apply-throw' | 'validate-fail' } = {}): UseOutcome {
         const rng = opts.rng ?? Math.random;
         const plan = this.preflightUse(sourceUid, targetSlot);
         if (!plan.ok) {
@@ -472,6 +472,7 @@ export class ItemUseSystem {
                 }
                 usedUids.push(uid);
             }
+            if (opts.fault === 'apply-throw') throw new Error('医疗使用 apply 异常（故障注入）');
             // 4. vDegradeCleanup loop: ReplaceDegradedItem(1, m_vProperties.indexOf(82)>=0).
             // AS3 passes prop82 as param2 (bDropAllItems vs keep); our replace always preserves contents.
             for (const uid of plan.usableUids) {
@@ -481,6 +482,7 @@ export class ItemUseSystem {
                 if (!rep.ok) throw new Error(`物品 ${uid} 耗尽替换失败，触发回滚`);
                 replacedUids.push(...rep.replacementUids);
             }
+            if (opts.fault === 'validate-fail') throw new Error('医疗使用校验失败（故障注入）');
         } catch (err) {
             this.inv.restoreState(invSnap);
             this.wounds.restoreState(woundSnap);

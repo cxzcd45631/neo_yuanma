@@ -1928,3 +1928,10 @@
 - **原版依据**：`src/Wound.as`、`src/Creature.as` ProcessConditionQueue/CauseWound、`src/GUIInventoryWound.as` Damage/UseItem/EndTurn、`data/conditions.xml` 与 `generated/wound-slots.json`。
 - **测试与结果**：新增 `test/combat-s57-wound-audit.test.mjs` 2 项：切割/钝击/重复伤口/流血/疼痛/感染/绷带 160/夹板/清洗/EndTurn 审计及 seq 递增；双页同种子伤口字段、RNG 调用计数、审计完全一致，`EndDMTurn` validate 故障回滚伤口与审计日志、提交后追加审计。`npm run build` 成功；定向 2/2；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
 - **边界**：审计日志仅在运行期与事务快照中保留，不写入 `nsSGv1` 存档；AI 伤口日志仍由 `ai-wounds` 独立路径记录。
+
+### 阶段 58 · 医疗用品使用规则
+
+- **实现**：`ItemUseSystem.useItemNew` 增加 `apply-throw`/`validate-fail` 故障注入并在失败时完整恢复库存、伤口、医疗状态与伤口审计日志；`debugUseItemNew` 透传故障选项。核对 `GUIInventoryWound.UseItem`/`GUIInventorySlot.UseItem` 无时间或 AP 消耗，清洗/包扎/夹板/止血/药物使用均按 XML `vUseConditions`、`vUseSlots`、`vEquipSlots`、耐久与充能材料校验。
+- **原版依据**：`src/GUIInventoryWound.as:837-855`（UseItem 无时间消耗）、`src/GUIInventorySlot.as:643-672`、`src/GUIInventory.as` UseItemNew/ReleaseItem、`data/itemtypes.xml`（98.1/4.2/22.0/94.0/94.1）与 `data/conditions.xml`。
+- **测试与结果**：新增 `test/combat-s58-medical-panel.test.mjs` 2 项：真实健康面板选择 104、拖拽 4.2 包扎（staunched/160/槽位）且日期/回合/AP 不变；拖拽 98.1 到非法部位 103 拒绝且无消耗/无状态变化；94.0 缺 94.1 充能材料不提供动作且 `not-charged` 原子拒绝；0 AP 下点击真实医疗动作清洗伤口成功、定时条件 82 剩余时长不变；apply/validate 故障注入完整回滚库存/伤口/条件/审计后正常重试成功。`npm run build` 成功；定向 2/2；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
+- **边界**：AS3 医疗面板本身无时间消耗，故“时间不足”按原版无时间门槛 + 0 AP/定时条件边界验证；复杂手术/战斗医疗与 AI 自救仍不在范围。

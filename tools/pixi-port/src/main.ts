@@ -447,7 +447,7 @@ async function boot(): Promise<void> {
         debugScavengeClose: () => { worldScreen?.debugScavengeClose(); return true; },
         debugScavengeEnterRow: (id: number) => (worldScreen ? worldScreen.debugScavengeEnterRow(id) : false),
         debugToolWearForTest: (uid: number, durability: number, uses: number, hours: number) => (engine ? engine.debugToolWearForTest(uid, durability, uses, hours) : false),
-        debugUseItemNew: (uid: number, targetSlot: number) => (engine ? engine.debugUseItemNew(uid, targetSlot) : null),
+        debugUseItemNew: (uid: number, targetSlot: number, options?: { fault?: 'apply-throw' | 'validate-fail' }) => (engine ? engine.debugUseItemNew(uid, targetSlot, options) : null),
         debugDressWound: (uid: number, woundId: number) => (engine ? engine.debugDressWound(uid, woundId) : null),
         debugUndressWoundToGround: (uid: number) => (engine ? engine.debugUndressWoundToGround(uid) : null),
         debugCanUseOnSlot: (uid: number, targetSlot: number) => (engine ? engine.canUseItemOnSlot(uid, targetSlot) : false),

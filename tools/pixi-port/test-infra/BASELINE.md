@@ -261,3 +261,11 @@
 - `test-infra/run-shards.mjs` 默认期望 344→346；`categories.json` combat 增加 `combat-s57-wound-audit.test.mjs`；`weights.json` 权重 7000。
 - 阶段 57 定向证据：`npm run build` 成功；`node --test test/combat-s57-wound-audit.test.mjs` 2/2（6.8s）；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
 - 边界：审计日志不持久化到存档；AI 伤口独立路径。
+
+
+## 阶段 58（医疗用品使用规则）
+
+- 当前完整套件：**94 文件 / 348 项**（新增 `combat-s58-medical-panel` 2）。
+- `test-infra/run-shards.mjs` 默认期望 346→348；`categories.json` combat 增加 `combat-s58-medical-panel.test.mjs`；`weights.json` 权重 8000。
+- 阶段 58 定向证据：`npm run build` 成功；`node --test test/combat-s58-medical-panel.test.mjs` 2/2（6.6s）；`stage7`+`medical-fixation` 10/10；`PIXI_TEST_LEGACY=1` 2/2；`npm run test:fast`、`npm run test:infra` 通过。
+- 边界：AS3 医疗使用无时间消耗；复杂手术/战斗医疗/AI 自救未移植。
