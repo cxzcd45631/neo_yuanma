@@ -32,6 +32,11 @@ export type BattleState = {
     cover: number; ground: number; combatants: BattleActor[]; orderVerified: boolean;
     pairs: BattlePair[]; hoursPerTurn: 0.01; roundsResolved: number;
     settlement: 'blocked-unresolved-equipment';
+    // Battle.as vAddCreatures/vRemoveCreatures/m_dictFactions parity. Optional so
+    // older read-only fixtures that construct a BattleState by hand stay valid.
+    addQueue?: string[];
+    removeQueue?: string[];
+    factionCounts?: Record<number, number>;
 };
 export type BattleMoveDef = {
     id: string; name: string; success: string; fail: string; popUp: string;
@@ -99,7 +104,110 @@ export function makeBattle(tile: HexTile, actors: BattleActor[], precip: boolean
         maxRange: tile.type.maxRange }, cover, ground,
         combatants: orderVerified ? [...actors].sort((a, b) => b.leader! - a.leader!) : [...actors],
         orderVerified, pairs, hoursPerTurn: 0.01,
-        roundsResolved: 0, settlement: 'blocked-unresolved-equipment' };
+        roundsResolved: 0, settlement: 'blocked-unresolved-equipment',
+        addQueue: [], removeQueue: [], factionCounts: battleFactionCounts(actors) };
+}
+export function battleFactionCounts(actors: BattleActor[]): Record<number, number> {
+    const counts: Record<number, number> = {};
+    for (const actor of actors) counts[actor.faction] = (counts[actor.faction] ?? 0) + 1;
+    return counts;
+}
+export function battleNumberCombatants(battle: BattleState): number {
+    return battle.combatants.length;
+}
+export function battleNumberOpponents(battle: BattleState, actorId: string): number {
+    const actor = battle.combatants.find((a) => a.id === actorId);
+    if (!actor) throw Error('actor not found');
+    const sameFaction = battle.factionCounts?.[actor.faction] ??
+        battle.combatants.filter((a) => a.faction === actor.faction).length;
+    return battle.combatants.length - sameFaction;
+}
+// Battle.as:68 AddCreature / RemoveCreature queue only; Process*Queue does the work.
+export function battleAddCreature(battle: BattleState, actorId: string): boolean {
+    if (!actorId) throw Error('battle actor id is required');
+    if (battle.combatants.some((a) => a.id === actorId)) return false;
+    battle.addQueue ??= [];
+    if (battle.addQueue.includes(actorId)) return false;
+    battle.addQueue.push(actorId);
+    return true;
+}
+export function battleRemoveCreature(battle: BattleState, actorId: string): boolean {
+    if (!actorId) throw Error('battle actor id is required');
+    if (!battle.combatants.some((a) => a.id === actorId)) return false;
+    battle.removeQueue ??= [];
+    if (battle.removeQueue.includes(actorId)) return false;
+    battle.removeQueue.push(actorId);
+    return true;
+}
+export type BattleQueueProcessResult = {
+    added: string[];
+    removed: string[];
+    pairsAdded: BattlePair[];
+    pairsRemoved: BattlePair[];
+    factionCounts: Record<number, number>;
+};
+export function battleProcessAddQueue(battle: BattleState, resolveActor: (actorId: string) => BattleActor | null,
+    rng: () => number, canSee: (us: BattleActor, them: BattleActor) => boolean | null): BattleQueueProcessResult {
+    if (typeof rng !== 'function') throw Error('battle RNG is required');
+    battle.addQueue ??= [];
+    battle.factionCounts ??= battleFactionCounts(battle.combatants);
+    const added: string[] = [];
+    const pairsAdded: BattlePair[] = [];
+    const checkedRoll = () => {
+        const value = rng();
+        if (!Number.isFinite(value) || value < 0 || value >= 1) throw Error('invalid battle RNG draw');
+        return value;
+    };
+    for (const actorId of [...battle.addQueue]) {
+        const actor = resolveActor(actorId);
+        if (!actor || actor.id !== actorId) throw Error(`battle addQueue actor ${actorId} is unresolved`);
+        if (battle.combatants.some((a) => a.id === actorId)) continue;
+        battle.factionCounts[actor.faction] = (battle.factionCounts[actor.faction] ?? 0) + 1;
+        actor.cover = 0;
+        for (const existing of battle.combatants) {
+            const range = Math.trunc(battle.tile.minRange + checkedRoll() * (battle.tile.maxRange - battle.tile.minRange));
+            const existingSeesActor = canSee(existing, actor);
+            const actorSeesExisting = canSee(actor, existing);
+            pairsAdded.push({ us: actor.id, them: existing.id, range,
+                usSpotted: existingSeesActor, themSpotted: actorSeesExisting });
+            pairsAdded.push({ us: existing.id, them: actor.id, range,
+                usSpotted: actorSeesExisting, themSpotted: existingSeesActor });
+        }
+        battle.combatants.push(actor);
+        added.push(actorId);
+    }
+    battle.pairs.push(...pairsAdded);
+    battle.addQueue.length = 0;
+    battle.orderVerified = battle.combatants.every((a) => a.leader != null);
+    if (battle.orderVerified) battle.combatants.sort((a, b) => b.leader! - a.leader!);
+    battle.factionCounts = battleFactionCounts(battle.combatants);
+    return { added, removed: [], pairsAdded, pairsRemoved: [], factionCounts: { ...battle.factionCounts } };
+}
+export function battleProcessRemoveQueue(battle: BattleState): BattleQueueProcessResult {
+    battle.removeQueue ??= [];
+    battle.factionCounts ??= battleFactionCounts(battle.combatants);
+    const removed: string[] = [];
+    const pairsRemoved: BattlePair[] = [];
+    for (const actorId of [...battle.removeQueue]) {
+        const index = battle.combatants.findIndex((a) => a.id === actorId);
+        if (index < 0) continue;
+        const actor = battle.combatants[index];
+        const keptPairs: BattlePair[] = [];
+        for (const pair of battle.pairs) {
+            if (pair.us === actorId || pair.them === actorId) pairsRemoved.push(pair);
+            else keptPairs.push(pair);
+        }
+        battle.pairs.splice(0, battle.pairs.length, ...keptPairs);
+        battle.combatants.splice(index, 1);
+        battle.factionCounts[actor.faction] = (battle.factionCounts[actor.faction] ?? 0) - 1;
+        if ((battle.factionCounts[actor.faction] ?? 0) <= 0) delete battle.factionCounts[actor.faction];
+        removed.push(actorId);
+    }
+    battle.removeQueue.length = 0;
+    battle.orderVerified = battle.combatants.every((a) => a.leader != null);
+    if (battle.orderVerified) battle.combatants.sort((a, b) => b.leader! - a.leader!);
+    battle.factionCounts = battleFactionCounts(battle.combatants);
+    return { added: [], removed, pairsAdded: [], pairsRemoved, factionCounts: { ...battle.factionCounts } };
 }
 export function effectiveRange(pair: BattlePair, us: BattleActor): number {
     return pair.range * (us.modeType === 1 && !us.conditions.includes(87) ? 2 : 1);

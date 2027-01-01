@@ -1,6 +1,6 @@
 # 测试基础设施重构基线（2026-12-30）
 
-> 阶段 31–50、第七轮与阶段 51–72 更新：当前完整测试清单为 **108 个测试文件 / 411 项**（`test-infra/run-shards.mjs` 预期 411）；`categories.json`/`weights.json` 已同步阶段 51–72 新增测试。下方原始基线数据保留为 2026-12-30 重构时记录。
+> 阶段 31–50、第七轮与阶段 51–73 更新：当前完整测试清单为 **109 个测试文件 / 416 项**（`test-infra/run-shards.mjs` 预期 416）；`categories.json`/`weights.json` 已同步阶段 51–73 新增测试。下方原始基线数据保留为 2026-12-30 重构时记录。
 
 - 仓库：`tools/pixi-port`
 - 分支/HEAD：`master` / `122dfab`
@@ -413,3 +413,15 @@
 - 夹具调整：首次完整套件暴露 4 项既有夹具以 1328 为“不支持专属遭遇”样本，现按阶段 72 扩展支持更新为仍不支持的 1189/能力失败分支并保留原子回滚严格断言：`combat-natural-contact` 与 `combat-r6-04-double-ai-contact` 的 exclusive 样本改为模板 9/玩家条件 18,461/遭遇 1189；`world-s67-movement-route` 失败路线步改为 (51,68) 睡眠模板 9+玩家 18,461 阻断 1189，(51,69) 模板 2 重试触发战斗，预期 completed 两步、AP 2、玩家落点 (51,69)；`combat-r4-03-retreat-landing` 的 exclusive 落点样本改为落点 AI 未定义条件 999999 触发新战斗能力失败（因 1189 所需玩家条件 18 会使玩家撤退行动不可用），回滚事务与旧战斗可继续断言不变。无断言弱化。
 - 阶段 72 最终验证：完整 `npm run test:full:fast` **411/411**（108 文件、0 失败、0 跳过，469.5s）通过。
 - 边界：仅支持 AI `HandleEncounter` 的普通 type 0 遭遇，无传送/范围传送/生成生物/移除生物/价格；奖励营地（group 12）与地面容量不足原子阻断；1730/1743/1731 因响应目标含 `LootTarget`/`SetPlayerCondition` 未实现保持不支持，1739 因响应目标 2233/2234 含 `Despawn` 保持不支持；1189 因玩家侧条件 466 `Asleep` 字段未支持保持原子阻断；AI 装备仍仅模板 1/2 可实例化，模板 3+ 的 `nRemoveTreasureID` 在 AI 无装备时为无操作；玩家物品触发的 `TriggerEncounter` 未在本阶段开放（医疗预检仍阻断）。
+
+
+## 阶段 73（多 AI 交互模型）
+
+- 当前完整套件：**109 文件 / 416 项**（新增 `combat-s73-multi-ai-queue` 5；原基线 411 项）。
+- `test-infra/run-shards.mjs` 默认期望 411→416；`categories.json` combat 增加 `combat-s73-multi-ai-queue.test.mjs`；`weights.json` 权重 14000。
+- 实现：`battle-runtime.ts` 为 `BattleState` 增加 `addQueue`/`removeQueue`/`factionCounts` 与 `battleAddCreature`/`battleRemoveCreature`/`battleProcessAddQueue`/`battleProcessRemoveQueue`/`battleFactionCounts`/`battleNumberOpponents`；`world-session.ts` 抽取 `buildBattlePlayerActor`/`buildBattleAIActor`/`battleSightResolver` 共用创建与加入，新增 `runCombatTransactionBattleAdd`（AddCreature/ProcessAddQueue 旁观者加入：逐个现有战斗者抽 FLAT 距离、建立双向 CombatPair、更新阵营计数与领导力排序，失败回滚）、`runCombatTransactionBattleRemove`（RemoveCreature/ProcessRemoveQueue 离开：删除双向配对/阵营计数，剩余 <=1 时 CloseBattle 清空战场且不添加 376/500，禁止移除玩家留下多 AI 无玩家战场）、`hostileQueueAudit`/`runCombatTransactionHostileQueue`（按 `DM.UpdateCreatures` 审计非玩家格多阵营同格且至少一方无 500 的敌对队列，真实 AI-vs-AI 自动战斗未完成时安全阻断/只读；同阵营与双方 500 不入队）、`sameFactionAttackIssue` 在玩家攻击和 AI 攻击事务中阻止同阵营目标，并支持 `targetId` 选择玩家攻击目标；`world-screen.ts`/`main.ts` 暴露 `battleLastQueue`/`hostileBattleQueueAudit` 与队列/敌对审计调试 API；`combat-transaction.ts` 增加 `battle-queue`/`battle-hostile-queue` 类型。
+- 原版依据：`src/Battle.as:23-44,68-100,154-230,232-318,340-405`（构造加入全部占用者、AddCreature/RemoveCreature、ProcessAddQueue/ProcessRemoveQueue、faction 计数、CloseBattle、GetCreatureOptions 同阵营范围排除）、`src/DM.as:508-618,625-700`（EncounterCheck/UpdateCreatures 非玩家格敌对战斗队列）、`src/AICreature.as:540-790`（GetBattleMove2 同阵营跳过与声望跳过）、`src/CombatPair.as:167,252,482`（CheckRetreat/ChangeFactionRep/ChangeRange 不同阵营判断）。
+- 测试：新增 `test/combat-s73-multi-ai-queue.test.mjs` 5 项：S73-01 旁观者加入现有战场（3 战斗者/6 双向配对、FLAT 距离 0.2/0.4 精确值、阵营计数 `{0:1,1:1,2:1}`、领导力顺序、apply/validate 故障回滚、重复/不存在拒绝）；S73-02 旁观者离开与最后移除 CloseBattle（移除 3→2 战斗者/2 配对、保留退出 AI 地图与条件不添加 376/500、移除玩家留下多 AI 拒绝、apply/validate 回滚、最后移除关闭战场且 `closedRemaining=['player']`）；S73-03 同阵营阻止攻击（同阵营配对从 `battleOptionRanges` 排除、AI 选招不选盟友且同阵营声望交换、AI 对同阵营目标攻击拒绝且零抽签、玩家对同阵营 AI 攻击拒绝且零抽签）；S73-04 敌对队列（`debugHostileBattleQueueAudit` 按 leader 降序、不同阵营/同阵营/双方 500/单方 500 规则、`debugCombatTransactionHostileQueue` 检测敌对队列时 refused 零抽签且世界/存档不变、无敌对时 read-only）；S73-05 join/remove 故障重试后世界、消息、RNG 与存档保持一致并恢复原配对。定向回归 10 文件 30/30；`npm run build` 成功；`npm run test:fast` 5/5（6948ms）；`npm run test:infra` 5 项自检通过。
+- 夹具调整：无既有测试断言修改；新测试使用显式固定 rolls、条件与 leader/阵营夹具。
+- 已知限制：正式地图多 AI 接触仍由 `battleExchangeCapabilityIssue` 安全阻断（阶段二十一仅支持单玩家单 AI 行动交换），`Battle.AddCreature/RemoveCreature` 队列通过事务 API/调试入口开放，不自动从正式地图接触或回合处理；AI-vs-AI 敌对队列仅审计并按 `DM.UpdateCreatures` 规则安全阻断，尚未实现 AI 自主选招/移动/攻击/死亡的真实结算；同阵营阻止攻击在范围计算、AI 选招（既有阶段 28/68）与玩家/AI 直接攻击事务生效，AI 对 AI 不同阵营攻击仍拒绝；CloseBattle 不添加 376/500，退出/死亡语义仍走既有 BattleExit/AIDeath/PlayerDeath 事务。
+- 阶段 73 最终验证：完整 `npm run test:full:fast` **416/416**（109 文件、0 失败、0 跳过，452.9s）通过。

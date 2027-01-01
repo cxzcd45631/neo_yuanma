@@ -106,5 +106,6 @@
   "creature-s69-path-blocking.test.mjs": 12000,
   "combat-s70-ai-equipment-loot.test.mjs": 10000,
   "combat-s71-ai-wounds-medical.test.mjs": 10000,
-  "world-s72-ai-encounters.test.mjs": 14000
+  "world-s72-ai-encounters.test.mjs": 14000,
+  "combat-s73-multi-ai-queue.test.mjs": 14000
 }

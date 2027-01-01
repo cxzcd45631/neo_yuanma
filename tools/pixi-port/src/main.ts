@@ -650,6 +650,25 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
+        debugCombatTransactionBattleAdd: (creatureId: number, rolls: number[] = [],
+            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionBattleAdd(creatureId, rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionBattleRemove: (actor: 'player' | number,
+            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionBattleRemove(actor, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugCombatTransactionHostileQueue: (rolls: number[] = [],
+            options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+            const result = engine?.world?.runCombatTransactionHostileQueue(rolls, options) ?? null;
+            worldScreen?.sync();
+            return result;
+        },
+        debugHostileBattleQueueAudit: () => engine?.world?.hostileQueueAudit() ?? null,
         debugCombatTransactionMove: (id: number, moveId: string) => {
             const result = engine?.world?.runCombatTransactionMove(id, moveId) ?? null;
             worldScreen?.sync();
@@ -677,7 +696,7 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactionPlayerAttack: (actor: 'player' | number, moveId: string, rolls: number[],
-            options: { fault?: 'apply-throw' | 'validate-fail' | 'drop-fail' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'drop-fail'; targetId?: string } = {}) => {
             const result = engine?.world?.runCombatTransactionPlayerAttack(actor, moveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;
@@ -689,7 +708,7 @@ async function boot(): Promise<void> {
             return result;
         },
         debugCombatTransactionAIAttack: (creatureId: number, moveId: string, rolls: number[],
-            options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail' | 'unrelated-wound' } = {}) => {
+            options: { fault?: 'apply-throw' | 'validate-fail' | 'save-delete-fail' | 'unrelated-wound'; targetId?: string } = {}) => {
             const result = engine?.world?.runCombatTransactionAIAttack(creatureId, moveId, rolls, options) ?? null;
             worldScreen?.sync();
             return result;

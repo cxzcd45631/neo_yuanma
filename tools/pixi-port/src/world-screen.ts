@@ -2103,6 +2103,8 @@ export class WorldMapScreen {
             battleLastAISelection: w.battleLastAISelection ? JSON.parse(JSON.stringify(w.battleLastAISelection)) : null,
             battleLastExchangeOrder: w.battleLastExchangeOrder ? JSON.parse(JSON.stringify(w.battleLastExchangeOrder)) : null,
             battleLastResponse: w.battleLastResponse ? JSON.parse(JSON.stringify(w.battleLastResponse)) : null,
+            battleLastQueue: w.battleLastQueue ? JSON.parse(JSON.stringify(w.battleLastQueue)) : null,
+            hostileBattleQueueAudit: w.hostileBattleQueueAudit ? JSON.parse(JSON.stringify(w.hostileBattleQueueAudit)) : null,
             battleRoundLog: JSON.parse(JSON.stringify(w.battleRoundLog)),
             combatEncounterQueue: [...w.combatEncounterQueue],
             battleDebug: this.combatDebugSummary(),
