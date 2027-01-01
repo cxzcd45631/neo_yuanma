@@ -98,7 +98,10 @@ test('default wait: adjacent template 1 AI detects the player, moves onto the ti
         assert.equal(ai.activity, 'following 你');
         assert.ok(ai.equipment);
         assert.equal(ai.equipmentUnresolved, false);
-        assert.deepEqual(ai.conditions, before.creatures.find((c) => c.id === creature.id).conditions);
+        assert.deepEqual(ai.conditions, [
+            ...before.creatures.find((c) => c.id === creature.id).conditions,
+            103, 104, 105, 63, 173, 177, 181, 861,
+        ], 'EndTurn UpdateStatus adds default AI status pointers before battle creation');
         await page.waitForFunction(() => window.__neoPort.getState().world.buttons.encounter.visible === true);
         const callsBeforePanel = await page.evaluate(() => window.__seedCalls);
         await clickWorldButton(page, 'encounter');

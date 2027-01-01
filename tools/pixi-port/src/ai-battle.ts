@@ -4,6 +4,7 @@ import type { GameData } from './game-data';
 import { restoreAIInventory, validateAIInventoryPlain, type AIEquipmentState } from './ai-equipment';
 import { checkModeChargeSupply } from './combat-attack';
 import type { MapCreature } from './creature-world';
+import { setAIAsleep } from './ai-wounds';
 
 export type AISelectionDraw = { label: string; raw: number; value: number };
 export type AISelectionOverrides = {
@@ -47,7 +48,7 @@ export type AISelectionResult = {
     creatureId: number;
     actorId: string;
     targetId: string;
-    activity: '?';
+    activity: '?' | 'Unconscious';
     leaderFlag: boolean;
     modeId: number;
     modeType: number;
@@ -102,6 +103,15 @@ export type AISelectionResult = {
     sameFactionExchanges: AISelectionSameFactionExchange[];
     unavailable: { moveId: string; reason: string; chanceRoll?: number }[];
     draws: AISelectionDraw[];
+    sleep?: {
+        wakeAttempted: boolean;
+        wakeRoll: number | null;
+        wakeChance: number | null;
+        woke: boolean;
+        removedCondition18: boolean;
+        movesLeftBefore: number;
+        movesLeftAfter: number;
+    };
 };
 export type AISelectionContext = {
     data: GameData;
@@ -116,6 +126,7 @@ export type AISelectionContext = {
     tileLight: number;
     moves: BattleMoveDef[];
     overrides?: AISelectionOverrides;
+    nowMs?: number;
 };
 export type AISelectionOpponent = { opponent: BattleActor; pair: BattlePair; inverse: BattlePair };
 export type AISelectionPreflight =
@@ -213,7 +224,11 @@ export function validateAISelectionContext(input: AISelectionContext): AISelecti
         if (!entry.opponent.alive) return { ok: false, reason: '目标已死亡，战斗移除与死亡结算尚未支持' };
     }
     if (actor.asleep || has(actor, 18)) {
-        return { ok: false, reason: 'AI 睡眠/失去意识分支尚未支持，不能调用 GetBattleMove2' };
+        // AICreature.GetBattleMove2 handles Asleep=false in selectAIMove (draws
+        // the wake roll); a still-asleep AI returns Unconscious before weapon or
+        // BattleMove checks, so only the structural/alive checks above apply here.
+        return { ok: true, actor, opponent: opponents[0].opponent, pair: opponents[0].pair,
+            inverse: opponents[0].inverse, opponents, potential: [] };
     }
     if (creature.equipment == null || creature.equipmentUnresolved || creature.startingTreasureUnresolved) {
         return { ok: false, reason: 'AI 初始 treasure、装备与 EquipBestWeapon 尚未可靠实例化' };
@@ -356,11 +371,11 @@ function failDraws(draws: AISelectionDraw[], reason: string, options?: AISelecti
 export function selectAIMove(input: AISelectionContext & { rng: () => number }): AISelectionOutcome {
     const draws: AISelectionDraw[] = [];
     let options: AISelectionOptions | undefined;
-    const pre = validateAISelectionContext(input);
+    let pre = validateAISelectionContext(input);
     if (!pre.ok) return failDraws(draws, pre.reason);
     const { battle, actorId, equipment, factionRep, moves, overrides, rng, data } = input;
-    const actor = pre.actor;
-    const multi = pre.opponents.length > 1;
+    let actor = pre.actor;
+    let multi = pre.opponents.length > 1;
     const rawDraw = (label: string): number => {
         const raw = rng();
         if (!Number.isFinite(raw) || raw < 0 || raw >= 1) {
@@ -383,6 +398,70 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
         draws[draws.length - 1].value = value;
         return value;
     };
+    let sleepMeta: AISelectionResult['sleep'];
+    if (input.creature.asleep || has(actor, 18)) {
+        const movesLeftBefore = input.creature.movesLeft;
+        const wake = setAIAsleep(input.creature, input.data, false, {
+            nowMs: input.nowMs ?? 0, rng: () => rawDraw('sleep-wake'),
+        });
+        actor.asleep = input.creature.asleep;
+        actor.conditions = [...input.creature.conditions];
+        actor.movesLeft = input.creature.movesLeft;
+        sleepMeta = {
+            wakeAttempted: true, wakeRoll: wake.roll, wakeChance: wake.chance,
+            woke: !input.creature.asleep, removedCondition18: wake.removedCondition18,
+            movesLeftBefore, movesLeftAfter: input.creature.movesLeft,
+        };
+        if (input.creature.asleep) {
+            input.creature.movesLeft = 0;
+            actor.movesLeft = 0;
+            const emptyOptions: AISelectionOptions = {
+                all: [], approach: [], fallBack: [], offense: [], retreat: [], position: [], passive: [],
+            };
+            const mode = equipment.equippedAttackMode;
+            const selection: AISelectionResult = {
+                creatureId: input.creature.id, actorId, targetId: pre.opponent.id,
+                activity: 'Unconscious', leaderFlag: true,
+                modeId: mode?.modeId ?? actor.modeId ?? 0, modeType: mode?.type ?? actor.modeType ?? 0,
+                modeRange: mode?.range ?? actor.modeRange ?? 0, modeItemUid: mode?.itemUid ?? actor.modeItemUid ?? null,
+                modeMorale: mode?.morale ?? actor.modeMorale ?? 0,
+                morale: actor.morale, moraleHidden: actor.moraleHidden ?? 0,
+                moraleSitu: actor.morale + (mode?.morale ?? actor.modeMorale ?? 0),
+                moraleSituHidden: actor.morale + (mode?.morale ?? actor.modeMorale ?? 0) + (actor.moraleHidden ?? 0),
+                hiddenRollRaw: 0, hiddenRollMid: 0, hiddenJitter: 0,
+                opponents: pre.opponents.length, combatants: battle.combatants.length,
+                factionRep, factionRepRoll: 0, factionRepSkip: true,
+                targetMorale: 0, targetMoraleAdjusted: 0, targetScore: 0,
+                pairRange: pre.pair.range, effectiveRange: effectiveRange(pre.pair, actor),
+                pairThemSpotted: Boolean(pre.pair.themSpotted), pairUsSpotted: Boolean(pre.pair.usSpotted),
+                flags: { forward: false, hold: false, passiveLeaderRetreat: false, offense: false,
+                    position: false, retreat: false, approach: false },
+                group: 'all', moveId: null, moveName: '无行动', moveOrder: 0.5, movePriority: 0,
+                moveChanceType: [0, 0, 0],
+                noAction: {
+                    reason: 'AI 睡眠/失去意识，按原版 GetBattleMove2 返回 Unconscious 无行动',
+                    conditions: [...actor.conditions], targetConditions: [...pre.opponent.conditions],
+                    availableMoves: [], unavailable: [],
+                },
+                lastFailUpdated: false, options: emptyOptions, pairOptions: {},
+                targets: [{
+                    opponentId: pre.opponent.id, faction: pre.opponent.faction,
+                    sameFaction: pre.opponent.faction === actor.faction,
+                    pairRange: pre.pair.range, themSpotted: Boolean(pre.pair.themSpotted),
+                    usSpotted: Boolean(pre.pair.usSpotted), factionRep: null, factionRepRoll: null,
+                    factionRepSkip: true, morale: pre.opponent.morale, moraleAdjusted: pre.opponent.morale,
+                    score: 0, selected: true, reason: 'AI 睡眠/失去意识，未评估目标',
+                }],
+                sameFactionExchanges: [], unavailable: [], draws: [...draws], sleep: sleepMeta,
+            };
+            return { ok: true, selection };
+        }
+        const full = validateAISelectionContext(input);
+        if (!full.ok) return failDraws(draws, full.reason, options);
+        pre = full;
+        actor = pre.actor;
+        multi = pre.opponents.length > 1;
+    }
     try {
         const originalIndex = new Map(moves.map((move, index) => [move.id, index]));
         const unavailable: { moveId: string; reason: string; chanceRoll?: number }[] = [];
@@ -742,6 +821,7 @@ export function selectAIMove(input: AISelectionContext & { rng: () => number }):
             } }),
             lastFailUpdated: forward, options: finalOptions ?? options!,
             pairOptions, targets, sameFactionExchanges, unavailable, draws: [...draws],
+            ...(sleepMeta ? { sleep: sleepMeta } : {}),
         };
         return { ok: true, selection };
     } catch (error) {

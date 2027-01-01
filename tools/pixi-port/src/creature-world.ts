@@ -4,6 +4,8 @@ import type { GameData, TriggerRow } from './game-data';
 import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, HOURS_PER_TURN, type HexTile, type WorldGrid } from './world-core';
 import { isProductionRng, markProductionRng } from './rng-production';
 import { DM_RAND, dmRand } from './rng';
+import { addAICondition, aiConditionCount, processAITimedConditions, removeAICondition, setAIAsleep, updateAIStatus, validateAITimedConditions, AIWoundContext } from './ai-wounds';
+import { SLOT_DEFS } from './inventory';
 
 // The map AI is intentionally separate from Battle and inventory ownership. An unresolved
 // combat/encounter/loot transition must never be inferred from an AI map movement.
@@ -19,6 +21,7 @@ export type MapCreature = {
     reserveRemaining: number;
     conditions: number[];
     conditionStartMs: Record<number, number>;
+    immunities: number[];
     factionRep: Map<number, number>;
     activity: string;
     activities: string[];
@@ -142,7 +145,7 @@ export function simulateAIInitialWound(conditions: number[], bluntRaw: number, c
 export type AIBlock = { kind: 'combat' | 'encounter' | 'unresolved'; creatureId: number; templateId: number; at: { x: number; y: number }; reason: string; encounterIds: number[] };
 export type AIPlan = { steps: { id: number; from: HexTile; to: HexTile; cost: number; activity: string;
     home?: { x: number; y: number }; blur?: 'add' | 'remove'; fatigue?: number;
-    headHomeSleep?: boolean; noAlign?: boolean; setMovesLeftZero?: boolean;
+    headHomeSleep?: boolean; noAlign?: boolean; setMovesLeftZero?: boolean; sleepAtHome?: boolean;
     wakesSleepingPlayer?: boolean; arrivedWaypoint?: boolean }[]; block: AIBlock | null };
 const key = (x: number, y: number) => `${x},${y}`;
 const point = (t: HexTile) => ({ x: t.col, y: t.row });
@@ -290,6 +293,7 @@ export class CreatureWorld {
     private nextId = 1;
     private readonly data: CreatureData;
 
+    nowMsProvider: (() => number) | null = null;
     constructor(readonly grid: WorldGrid, readonly game: GameData, triggers: TriggerRow[]) {
         this.data = game.creatures;
         for (const [k, n] of this.data.baseForbidden) this.forbidden.set(k, n);
@@ -371,7 +375,7 @@ export class CreatureWorld {
             id: this.nextId++, templateId, sourceId, faction: def.faction,
             col: tile.col, row: tile.row, home: point(tile), movesLeft: def.movesPerTurn,
             reserveRemaining: 1 + initialStats.m_fMoveReserveRemainingMod,
-            conditions, conditionStartMs: {}, factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
+            conditions, conditionStartMs: {}, immunities: [], factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
             activity: '', activities: [...def.activities], leader, asleep: false,
             hoursSlept: 0, detectionLevel: dmRand(DM_RAND.LOW, detectionRoll), waypoints: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
@@ -415,6 +419,7 @@ export class CreatureWorld {
                 home: { ...c.home },
                 conditions: [...c.conditions],
                 conditionStartMs: { ...c.conditionStartMs },
+                immunities: [...c.immunities],
                 factionRep: new Map(c.factionRep),
                 waypoints: c.waypoints.map((p) => ({ ...p })),
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
@@ -436,6 +441,7 @@ export class CreatureWorld {
                 home: { ...c.home },
                 conditions: [...c.conditions],
                 conditionStartMs: { ...c.conditionStartMs },
+                immunities: [...c.immunities],
                 factionRep: new Map(c.factionRep),
                 waypoints: c.waypoints.map((p) => ({ ...p })),
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
@@ -858,8 +864,12 @@ export class CreatureWorld {
                     const home = this.grid.getTile(homeCoords.x, homeCoords.y);
                     if (!home) return block(c, from, 'unresolved', '生物巢穴不存在');
                     if (home === from) {
-                        // Sleep setter / conditional fatigue outcomes need a full Creature model.
-                        return block(c, from, 'unresolved', '生物回巢睡眠/条件结算未移植');
+                        steps.push({ id: c.id, from, to: from, cost: 0, activity: 'unconscious.',
+                            home: stepHome, blur, fatigue: 0, noAlign: true, setMovesLeftZero: true,
+                            sleepAtHome: true });
+                        positions.set(c.id, from);
+                        ap = 0;
+                        break;
                     }
                     stepHeadHomeSleep = true;
                     to = this.stepToward(from, home, passable);
@@ -1007,6 +1017,7 @@ export class CreatureWorld {
             if (step.home) c.home = { ...step.home };
             c.movesLeft -= step.cost;
             if (step.setMovesLeftZero) c.movesLeft = 0;
+            if (step.sleepAtHome) setAIAsleep(c, this.game, true, { nowMs });
             if (step.headHomeSleep) c.headHomeSleep = true;
             if (step.arrivedWaypoint) c.waypoints.shift();
             if (step.cost && step.fatigue) c.sleepDebt += step.cost * step.fatigue;
@@ -1020,56 +1031,81 @@ export class CreatureWorld {
         }
     }
 
-    // Creature.EndTurn / AICreature.EndTurn safe subset. Any state requiring
-    // unimplemented wound, timed-condition or sleep-setter settlement is refused.
-    endTurn(hours: number, _weather?: { bPrecip: boolean; fTemp: number }, nowMs?: number): string | null {
+    private aiEncumberance(c: MapCreature): number | null {
+        const equipment = c.equipment;
+        if (!equipment) return null;
+        const byUid = new Map(equipment.inventory.items.map((item) => [item.uid, item]));
+        const weightPlusContents = (uid: number): number => {
+            const item = byUid.get(uid);
+            if (!item) return 0;
+            let total = this.game.items.get(item.defId)?.weight ?? 0;
+            for (const childUid of item.contents) total += weightPlusContents(childUid);
+            return total;
+        };
+        let total = 0;
+        for (const [slot, levels] of equipment.inventory.slots) {
+            if (slot < 100 && !SLOT_DEFS[slot]?.carried) continue;
+            for (const level of levels) for (const uid of level) total += weightPlusContents(uid);
+        }
+        return total;
+    }
+
+    // Creature.EndTurn / AICreature.EndTurn: condition Update, wounds, debts,
+    // sleep/wake setter, recovery, move refill and UpdateStatus thresholds.
+    endTurn(hours: number, _weather?: { bPrecip: boolean; fTemp: number }, nowMs?: number,
+        rng: () => number = Math.random): string | null {
         for (const c of this.creatures) {
             const refusal = this.unresolvedEndTurn(c);
             if (refusal) return refusal;
         }
+        const stamp = nowMs != null && Number.isFinite(nowMs) ? nowMs : 0;
         for (const c of this.creatures) {
-            if (nowMs != null && Number.isFinite(nowMs)) {
-                for (const id of [...new Set(c.conditions)]) {
-                    const cond = this.game.conditions.get(id);
-                    if (!cond || cond.duration <= 0) continue;
-                    const start = c.conditionStartMs[id];
-                    if (!Number.isFinite(start)) continue;
-                    if (nowMs - start < cond.duration * 3600000) continue;
-                    if (cond.stackable) {
-                        while (c.conditions.includes(id)) c.conditions.splice(c.conditions.indexOf(id), 1);
-                    } else {
-                        const at = c.conditions.indexOf(id);
-                        if (at >= 0) c.conditions.splice(at, 1);
-                    }
-                    delete c.conditionStartMs[id];
-                }
-            }
             const def = this.template(c);
-            const stats = computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
             if (hours > 0) {
+                processAITimedConditions(this.game, c, stamp, rng);
+                if (c.conditions.includes(106)) removeAICondition(this.game, c, 106, { nowMs: stamp, rng });
+                const ctx = new AIWoundContext(this.game, c, {
+                    nowMs: () => stamp,
+                    encumberance: () => this.aiEncumberance(c),
+                });
+                ctx.endTurn(hours, rng, stamp);
+                const stats = computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
                 if (stats.fFoodConsumptionRate > 0) c.foodDebt += hours * stats.fFoodConsumptionRate;
                 if (stats.fWaterConsumptionRate > 0) c.waterDebt += hours * stats.fWaterConsumptionRate;
                 if (c.asleep) {
                     c.hoursSlept += hours;
                     c.sleepDebt = c.sleepDebt * (7 - c.hoursSlept * stats.fSleepQuality) / 7;
-                    if (c.sleepDebt <= 0) { c.sleepDebt = 0; c.asleep = false; }
+                    if (c.sleepDebt <= 0) {
+                        c.sleepDebt = 0;
+                        setAIAsleep(c, this.game, false, { nowMs: stamp, rng });
+                    }
                 } else {
                     if (c.sleepDebt <= 0) c.sleepDebt = 0;
                     c.sleepDebt += hours;
                     c.hoursSlept = 0;
                 }
+                const afterSleepStats = computePlayerStats(this.game, conditionCountMap(c.conditions)).stats;
                 if (c.movesLeft < 0) c.movesLeft = 0;
                 if (!c.conditions.includes(376)) {
                     c.reserveRemaining += c.movesLeft;
-                    c.reserveRemaining = Math.min(stats.m_fMoveReserve, c.reserveRemaining);
-                    const cap = def.movesPerTurn + stats.fMovesPerTurnModifier;
+                    c.reserveRemaining = Math.min(afterSleepStats.m_fMoveReserve, c.reserveRemaining);
+                    const cap = def.movesPerTurn + afterSleepStats.fMovesPerTurnModifier;
                     c.movesLeft += cap * hours / HOURS_PER_TURN;
                     if (c.movesLeft > cap) c.movesLeft = cap;
                     if (c.movesLeft < -50) c.movesLeft = 0;
                     else if (c.movesLeft < 1) c.movesLeft = 1;
                     if (c.reserveRemaining < 0) c.reserveRemaining = 0;
                 }
+                if (c.vitals.blood < 1) {
+                    let factor = 10 - 10 * (1 - (1 - c.vitals.blood));
+                    if (factor < 1) factor = 1;
+                    c.vitals.blood += hours * afterSleepStats.m_fBloodRestoreRate * factor;
+                }
+                if (c.vitals.immune < 1) c.vitals.immune += hours * afterSleepStats.m_fImmuneRestoreRate;
+                if (c.vitals.blood > 1) c.vitals.blood = 1;
+                if (c.vitals.immune > 1) c.vitals.immune = 1;
             }
+            updateAIStatus(this.game, c, this.aiEncumberance(c), { nowMs: stamp, rng });
             c.detectionLevel = 0.25;
             if (c.foodDebt < 0) c.foodDebt = 0;
             if (c.waterDebt < 0) c.waterDebt = 0;
@@ -1079,16 +1115,15 @@ export class CreatureWorld {
     }
 
     private unresolvedEndTurn(c: MapCreature): string | null {
-        if (c.asleep) return '生物睡眠/清醒条件结算未移植';
         if (c.initialWoundUnresolved) return c.initialWound?.reason ?? '生物初始伤口 EndTurn 结算未移植';
         for (const id of new Set(c.conditions)) {
             const def = this.game.conditions.get(id);
             if (!def || def.duration <= 0) continue;
-            if (def.effects.length > 0 || def.idNext.some((next) => next !== 0))
-                return `生物定时条件 ${id} 的 Update 结算未移植`;
             if (def.stackable && !Number.isFinite(c.conditionStartMs[id]))
                 return `生物可叠加定时条件 ${id} 缺少起始时间`;
         }
+        const timed = validateAITimedConditions(this.game, c);
+        if (timed) return `生物定时条件 Update 结算未移植: ${timed}`;
         return null;
     }
 }

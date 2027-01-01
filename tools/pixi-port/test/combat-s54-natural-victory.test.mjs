@@ -20,12 +20,12 @@ const NATURAL_AI_CONDITIONS = [38, 50, 51, 52, 57, 60, 72, 81, 124, 149, 473, 49
 test('stage 54 natural victory seed 2026 replays three times with natural skills/flaw/equipment/conditions and matches the recorded full action log', async () => {
     assert.equal(RECORDED.seed, SEED);
     assert.equal(RECORDED.end, 'victory');
-    assert.equal(RECORDED.rounds, 24);
+    assert.equal(RECORDED.rounds, 17, 'stage 71 AS3 pain shock/unconscious and SetImmunity shorten the recorded victory');
     assert.deepEqual(RECORDED.initial.skills, NATURAL_VICTORY_SKILLS);
     assert.deepEqual(RECORDED.initial.traits, NATURAL_VICTORY_FLAWS);
     assert.equal(RECORDED.initial.weapon, 'unarmed');
     assert.equal(RECORDED.actionLog.length, RECORDED.rounds);
-    assert.deepEqual(RECORDED.finalDeath.fatalConditions, [197]);
+    assert.deepEqual(RECORDED.finalDeath.fatalConditions, [194]);
     assert.deepEqual(RECORDED.finalDeath.drops.map((d) => d.defId), ['16.1']);
 
     const expectedLog = RECORDED.actionLog.map((r) => ({
@@ -108,7 +108,7 @@ test('stage 54 natural victory seed 2026 replays three times with natural skills
             assert.equal(death.creatureId, creature.id);
             assert.equal(death.templateId, 1);
             assert.equal(death.corpseId, 396);
-            assert.deepEqual(death.deathState.fatalConditions, [197]);
+            assert.deepEqual(death.deathState.fatalConditions, [194]);
             assert.deepEqual(death.corpseTreasure.generated.map((i) => i.defId), ['16.1']);
             assert.equal(death.drops.length, 1);
             assert.equal(death.drops[0].defId, '16.1');

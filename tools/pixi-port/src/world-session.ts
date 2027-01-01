@@ -61,7 +61,7 @@ import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, c
     isSupportedMovementMove, SUPPORTED_PLAYER_MOVE_IDS, type AttackCheckPreview, type BattleActor,
     type BattleOptionRanges, type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
-import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
+import { AIWoundContext, addAICondition, isAIWoundState, processAITimedConditions, removeAICondition, setAIAsleep, updateAIStatus, validateAITimedConditions, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
 import { mapCreatureEquipmentReadOnly } from './creature-equipment';
 import { AI_INV_CATEGORY_ORDER, AI_WOUND_SLOT_ORDER, aiEquipmentModeChargesLeft, instantiateAIEquipment, restoreAIInventory, runEquipBestWeaponAI, splitDroppedAIInventory, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIAttackModeState, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
@@ -1048,6 +1048,7 @@ export class WorldSession {
         this.randomizeEncounters();
         // DM.Initialize defaults to zero starting creatures. Initialize map exclusions first.
         this.ai = new CreatureWorld(this.grid, data, this.remainingTriggers);
+        this.ai.nowMsProvider = () => this.host.gameNowMs?.() ?? 0;
         this.ai.spawnStarting(0); // DM.Initialize.m_nStartingCreatureCount
         this.ai.leaveScent(this.currentHex, 'player', this.stats.stats.m_fScent, this.movesLeft, this.totalMovesPerTurn);
 
@@ -1713,7 +1714,8 @@ export class WorldSession {
             coreTemp: this.host.vitals.coreTemp, vitals: this.host.vitals,
             conditions, inventory: this.host.inv.snapshot(), wounds: this.host.wounds.snapshot(),
             creatures: this.ai.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row,
-                movesLeft: c.movesLeft, conditions: [...c.conditions], conditionStartMs: { ...c.conditionStartMs }, activity: c.activity,
+                movesLeft: c.movesLeft, conditions: [...c.conditions], conditionStartMs: { ...c.conditionStartMs },
+                immunities: [...c.immunities], activity: c.activity,
                 sleepDebt: c.sleepDebt, foodDebt: c.foodDebt, waterDebt: c.waterDebt, asleep: c.asleep,
                 vitals: c.vitals, wounds: c.wounds, initialWoundUnresolved: c.initialWoundUnresolved,
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
@@ -1944,6 +1946,7 @@ export class WorldSession {
         let beforeCreature: {
             conditions: number[]; movesLeft: number; equipment: string | null;
             activity: string; lastFail: { x: number; y: number } | null; lastFailTimer: number;
+            asleep: boolean; sleepDebt: number; hoursSlept: number; conditionStartMs: Record<number, number>;
         } | null = null;
         let beforeActor: { conditions: number[]; asleep: boolean; alive: boolean; modeId: number | null;
             modeType: number | null; modeRange: number | null; modeItemUid: number | null; equipped: boolean } | null = null;
@@ -1965,6 +1968,7 @@ export class WorldSession {
                 factionReps, factionRepMaps, baseFactions: this.host.data.creatures.baseFactions,
                 tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
                 moves: this.host.data.battleMoves, overrides: options.overrides, rng: rngFn,
+                nowMs: this.host.gameNowMs?.() ?? 0,
             };
         };
         const result = runCombatTransaction<{ selection: AISelectionResult | null; draws: AISelectionDraw[] }>({
@@ -1988,6 +1992,8 @@ export class WorldSession {
                     conditions: [...c.conditions], movesLeft: c.movesLeft,
                     equipment: JSON.stringify(c.equipment), activity: c.activity,
                     lastFail: c.lastFail ? { ...c.lastFail } : null, lastFailTimer: c.lastFailTimer,
+                    asleep: c.asleep, sleepDebt: c.sleepDebt, hoursSlept: c.hoursSlept,
+                    conditionStartMs: { ...c.conditionStartMs },
                 };
                 beforeActor = {
                     conditions: [...actor.conditions], asleep: actor.asleep, alive: actor.alive,
@@ -2044,7 +2050,7 @@ export class WorldSession {
                     actor.order !== selection.moveOrder) return 'AI BattleActor 选招字段未同步';
                 if (JSON.stringify(this.battleLastAISelection) !== JSON.stringify(selection))
                     return 'battleLastAISelection 未写入';
-                if (c.activity !== '?') return 'AI activity 未记录为 ?';
+                if (c.activity !== selection.activity) return 'AI activity 未按选招结果同步';
                 if (selection.lastFailUpdated) {
                     if (!c.lastFail || c.lastFail.x !== this.currentHex.col || c.lastFail.y !== this.currentHex.row ||
                         c.lastFailTimer !== 2) return 'AI lastFail/lastFailTimer 未同步';
@@ -2054,9 +2060,36 @@ export class WorldSession {
                 }
                 const condition151 = c.conditions.includes(151);
                 if (beforeCreature) {
-                    if (JSON.stringify(c.conditions) !== JSON.stringify(beforeCreature.conditions))
-                        return 'AI 选招修改了条件';
-                    if (c.movesLeft !== beforeCreature.movesLeft) return 'AI 选招修改了移动力';
+                    if (selection.sleep) {
+                        const expectedConditions = beforeCreature.conditions.filter((id) =>
+                            !(selection.sleep!.removedCondition18 && id === 18));
+                        if (JSON.stringify(c.conditions) !== JSON.stringify(expectedConditions))
+                            return 'AI 选招睡眠唤醒后的条件与 Asleep setter 不一致';
+                        if (c.asleep !== !selection.sleep.woke)
+                            return 'AI 选招睡眠唤醒状态与 Asleep setter 不一致';
+                        if (c.sleepDebt !== beforeCreature.sleepDebt || c.hoursSlept !== beforeCreature.hoursSlept)
+                            return 'AI 选招修改了睡眠债务或已睡小时';
+                        if (selection.sleep.woke) {
+                            if (selection.sleep.removedCondition18) {
+                                if (c.movesLeft !== selection.sleep.movesLeftAfter)
+                                    return 'AI 选招唤醒后移动力未按 Asleep setter 恢复';
+                                if (c.conditionStartMs[18] !== undefined)
+                                    return 'AI 选招唤醒后条件 18 起始时间未清除';
+                            } else if (c.movesLeft !== beforeCreature.movesLeft) {
+                                return 'AI 选招未移除条件 18 却修改了移动力';
+                            }
+                        } else {
+                            if (c.movesLeft !== 0) return 'AI 选招 Unconscious 未清零移动力';
+                            if (!c.conditions.includes(18)) return 'AI 选招 Unconscious 缺少条件 18';
+                        }
+                    } else {
+                        if (JSON.stringify(c.conditions) !== JSON.stringify(beforeCreature.conditions))
+                            return 'AI 选招修改了条件';
+                        if (c.movesLeft !== beforeCreature.movesLeft) return 'AI 选招修改了移动力';
+                        if (c.asleep !== beforeCreature.asleep) return 'AI 选招修改了睡眠状态';
+                        if (c.sleepDebt !== beforeCreature.sleepDebt || c.hoursSlept !== beforeCreature.hoursSlept)
+                            return 'AI 选招修改了睡眠债务或已睡小时';
+                    }
                     if (!condition151 && JSON.stringify(c.equipment) !== beforeCreature.equipment)
                         return 'AI 选招修改了装备状态';
                     if (condition151) {
@@ -2066,8 +2099,14 @@ export class WorldSession {
                     }
                 }
                 if (beforeActor) {
-                    if (JSON.stringify(actor.conditions) !== JSON.stringify(beforeActor.conditions) ||
-                        actor.asleep !== beforeActor.asleep || actor.alive !== beforeActor.alive)
+                    if (actor.alive !== beforeActor.alive)
+                        return 'AI 选招修改了 BattleActor 存活状态';
+                    if (selection.sleep) {
+                        if (JSON.stringify(actor.conditions) !== JSON.stringify(c.conditions) ||
+                            actor.asleep !== c.asleep || actor.movesLeft !== c.movesLeft)
+                            return 'AI BattleActor 未同步睡眠唤醒状态';
+                    } else if (JSON.stringify(actor.conditions) !== JSON.stringify(beforeActor.conditions) ||
+                        actor.asleep !== beforeActor.asleep)
                         return 'AI 选招修改了 BattleActor 非选招字段';
                     if (!condition151 && (actor.modeId !== beforeActor.modeId || actor.modeType !== beforeActor.modeType ||
                         actor.modeRange !== beforeActor.modeRange || actor.modeItemUid !== beforeActor.modeItemUid ||
@@ -2215,6 +2254,7 @@ export class WorldSession {
             factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
             tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
             moves: this.host.data.battleMoves, overrides, rng: rngFn,
+            nowMs: this.host.gameNowMs?.() ?? 0,
         };
         const aiPre = validateAISelectionContext(aiContext);
         if (!aiPre.ok) return { ok: false, reason: aiPre.reason };
@@ -2266,6 +2306,7 @@ export class WorldSession {
                 factionRep: c.factionRep.get(0) ?? (c.conditions.includes(151) ? 0 : -100),
                 tileLight: this.currentHex.type.lightLevels[this.timeOfDay] ?? 0,
                 moves: this.host.data.battleMoves, overrides: options.overrides, rng: rngFn,
+                nowMs: this.host.gameNowMs?.() ?? 0,
             };
         };
         const result = runCombatTransaction<ExchangeValue>({
@@ -5442,6 +5483,10 @@ export class WorldSession {
             if (!Array.isArray(c.conditions) ||
                 !c.conditions.every((id) => Number.isInteger(id) && id > 0))
                 return `存档 AI 生物 ${String(c.id)} 条件列表非法`;
+            if (c.immunities != null && (!Array.isArray(c.immunities) ||
+                !c.immunities.every((id) => Number.isInteger(id) && id > 0) ||
+                new Set(c.immunities).size !== c.immunities.length))
+                return `存档 AI 生物 ${String(c.id)} 免疫列表非法`;
             if (!Array.isArray(c.factionRep) ||
                 !c.factionRep.every((entry) => Array.isArray(entry) && entry.length === 2 &&
                     Number.isInteger(entry[0]) && Number.isFinite(entry[1])))
@@ -5913,6 +5958,7 @@ export class WorldSession {
             ...aiRaw,
             creatures: aiRaw.creatures.map((c) => ({
                 ...(c as unknown as MapCreature),
+                immunities: Array.isArray(c.immunities) ? [...(c.immunities as number[])] : [],
                 factionRep: new Map((c.factionRep as [number, number][]) ?? []),
             })),
         } as unknown as CombatWorldSnapshot['ai'];
@@ -8863,53 +8909,7 @@ export class WorldSession {
     private updateAICombatConditions(c: MapCreature, nowMs: number, rng: () => number): {
         removed: number[]; added: number[]; draws: number;
     } {
-        const defs = this.host.data.conditions;
-        const removed: number[] = [];
-        const added: number[] = [];
-        let draws = 0;
-        for (const id of [...c.conditions]) {
-            if (!c.conditions.includes(id)) continue;
-            const def = defs.get(id);
-            if (!def || def.duration <= 0) continue;
-            const start = c.conditionStartMs[id];
-            if (!Number.isFinite(start)) throw Error(`AI 定时条件 ${id} 缺少起始时间`);
-            if (nowMs - start < def.duration * 3600000) continue;
-            if (def.effects.length > 0) throw Error(`AI 定时条件 ${id} 的效果移除未结算`);
-            if (def.stackable) {
-                while (c.conditions.includes(id)) c.conditions.splice(c.conditions.indexOf(id), 1);
-            } else {
-                const at = c.conditions.indexOf(id);
-                if (at >= 0) c.conditions.splice(at, 1);
-            }
-            delete c.conditionStartMs[id];
-            removed.push(id);
-            for (let i = 0; i < def.idNext.length; i++) {
-                const next = def.idNext[i];
-                if (!next) continue;
-                const chance = def.chanceNext[i] ?? 0;
-                const roll = rng();
-                draws++;
-                if (roll < chance) {
-                    if (next > 0) {
-                        if (!c.conditions.includes(next)) {
-                            c.conditions.push(next);
-                            const nd = defs.get(next);
-                            if (nd && nd.duration > 0) c.conditionStartMs[next] = nowMs;
-                            added.push(next);
-                        }
-                    } else {
-                        const rid = -next;
-                        const idx = c.conditions.indexOf(rid);
-                        if (idx >= 0) {
-                            c.conditions.splice(idx, 1);
-                            delete c.conditionStartMs[rid];
-                            removed.push(rid);
-                        }
-                    }
-                }
-            }
-        }
-        return { removed, added, draws };
+        return processAITimedConditions(this.host.data, c, nowMs, rng);
     }
 
     private aiCombatantEndTurn(c: MapCreature, hours: number, rng: () => number, nowMs: number): {
@@ -8919,16 +8919,14 @@ export class WorldSession {
         bloodBefore: number; immuneBefore: number; unsupported: string[];
     } {
         const unsupported: string[] = [];
+        const encumberance = this.aiEquipmentEncumberance(c.equipment);
         const ctx = new AIWoundContext(this.host.data, c, {
             nowMs: () => nowMs,
+            encumberance: () => encumberance,
             onUnsupported: (text) => unsupported.push(text),
         });
         const conditionUpdate = this.updateAICombatConditions(c, nowMs, rng);
-        const bleedAt = c.conditions.indexOf(106);
-        if (bleedAt >= 0) {
-            c.conditions.splice(bleedAt, 1);
-            delete c.conditionStartMs[106];
-        }
+        if (c.conditions.includes(106)) removeAICondition(this.host.data, c, 106, { nowMs, rng });
         const foodDebtBefore = c.foodDebt;
         const waterDebtBefore = c.waterDebt;
         const sleepDebtBefore = c.sleepDebt;
@@ -8939,21 +8937,32 @@ export class WorldSession {
             conditionCountMap(c.conditions)).stats;
         if (stats.fFoodConsumptionRate > 0) c.foodDebt += hours * stats.fFoodConsumptionRate;
         if (stats.fWaterConsumptionRate > 0) c.waterDebt += hours * stats.fWaterConsumptionRate;
-        if (c.sleepDebt <= 0) c.sleepDebt = 0;
-        c.sleepDebt += hours;
-        c.hoursSlept = 0;
+        if (c.asleep) {
+            c.hoursSlept += hours;
+            c.sleepDebt = c.sleepDebt * (7 - c.hoursSlept * stats.fSleepQuality) / 7;
+            if (c.sleepDebt <= 0) {
+                c.sleepDebt = 0;
+                setAIAsleep(c, this.host.data, false, { nowMs, rng });
+            }
+        } else {
+            if (c.sleepDebt <= 0) c.sleepDebt = 0;
+            c.sleepDebt += hours;
+            c.hoursSlept = 0;
+        }
+        const afterSleepStats = computePlayerStats(this.host.data, conditionCountMap(c.conditions)).stats;
         if (c.movesLeft < 0) c.movesLeft = 0;
         c.detectionLevel = 0.25;
         if (c.vitals.blood < 1) {
             let factor = 10 - 10 * (1 - (1 - c.vitals.blood));
             if (factor < 1) factor = 1;
-            c.vitals.blood += hours * stats.m_fBloodRestoreRate * factor;
+            c.vitals.blood += hours * afterSleepStats.m_fBloodRestoreRate * factor;
         }
-        if (c.vitals.immune < 1) c.vitals.immune += hours * stats.m_fImmuneRestoreRate;
+        if (c.vitals.immune < 1) c.vitals.immune += hours * afterSleepStats.m_fImmuneRestoreRate;
         if (c.vitals.blood > 1) c.vitals.blood = 1;
         if (c.vitals.immune > 1) c.vitals.immune = 1;
         if (c.foodDebt < 0) c.foodDebt = 0;
         if (c.waterDebt < 0) c.waterDebt = 0;
+        updateAIStatus(this.host.data, c, encumberance, { nowMs, rng });
         c.lastFailTimer--;
         return { conditionUpdate, wounds, foodDebtBefore, waterDebtBefore, sleepDebtBefore,
             bloodBefore, immuneBefore, unsupported };
@@ -9030,7 +9039,6 @@ export class WorldSession {
                 if (!pair || !them) return { ok: false, reason: '玩家战场配对或目标不存在' };
                 const c = this.ai.creatures.find((v) => `ai:${v.id}` === pair.them);
                 if (!c || them.creatureId !== c.id) return { ok: false, reason: '目标不是真实同格 AI 生物' };
-                if (c.asleep) return { ok: false, reason: 'AI 睡眠中的战斗回合结算尚未启用' };
                 if (c.initialWoundUnresolved)
                     return { ok: false, reason: '目标 AI 的初始伤口尚未结算，禁止战斗回合推进' };
                 if (c.wounds != null && !isAIWoundState(c.wounds))
@@ -9044,18 +9052,8 @@ export class WorldSession {
                     return { ok: false, reason: `目标已处于致命状态(${fatal.join(',')})，死亡结算尚未启用` };
                 if (!(c.vitals.blood > 0))
                     return { ok: false, reason: '目标生命体征异常，死亡结算尚未启用' };
-                for (const id of c.conditions) {
-                    const def = data.conditions.get(id);
-                    if (!def || def.duration <= 0) continue;
-                    if (!Number.isFinite(c.conditionStartMs[id]))
-                        return { ok: false, reason: `AI 定时条件 ${id} 缺少起始时间` };
-                    if (def.effects.length > 0)
-                        return { ok: false, reason: `AI 定时条件 ${id} 的效果移除尚未结算` };
-                    for (const next of def.idNext) {
-                        if (next !== 0 && !data.conditions.has(Math.abs(next)))
-                            return { ok: false, reason: `AI 定时条件 ${id} 的后续条件 ${Math.abs(next)} 未定义` };
-                    }
-                }
+                const timedIssue = validateAITimedConditions(data, c);
+                if (timedIssue) return { ok: false, reason: timedIssue };
                 return { ok: true, value: { summary: {
                     hours, dateBefore: { ...this.host.date }, dateAfter: { ...this.host.date },
                     turnsBefore: this.turns, turnsAfter: this.turns,
@@ -11061,7 +11059,7 @@ export class WorldSession {
         this.host.onEndDMTurnTimeDegrade?.();
         this.ai.decayScent(hours, this.weather?.bPrecip ?? false);
         if (_creaturesFlag) {
-            const refusal = this.ai.endTurn(hours, this.weather ?? undefined, this.host.gameNowMs?.() ?? 0);
+            const refusal = this.ai.endTurn(hours, this.weather ?? undefined, this.host.gameNowMs?.() ?? 0, rng);
             if (refusal) this.noteOnce(`生物 EndTurn 阻断: ${refusal}`);
         }
         if (oldDay !== this.host.date.day && !this.hasCondition(COND_RESTOCK)) {

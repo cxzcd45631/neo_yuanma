@@ -229,10 +229,14 @@ test('stage 65 AI auto turn aligns to special terrain and load restores AI/forbi
         const ai = w.creatures.find((v) => v.id === c.id);
         assert.ok(ai);
         assert.deepEqual([ai.col, ai.row], [0, 201], 'AI followed scent trail onto special terrain');
-        assert.ok(ai.conditions.includes(618), 'AI AlignCreatureToHex adds terrain condition 618');
-        assert.ok(ai.conditions.includes(98), 'AI JustMoved 98 is aligned; timed 618 next-condition keeps AI EndTurn refused');
-        assert.ok(w.unsupported.some((m) => m.includes('生物 EndTurn 阻断')),
-            'AI EndTurn refusal is recorded rather than partially settling timed conditions');
+        assert.equal(ai.conditions.includes(618), false,
+            'AI AlignCreatureToHex added timed 618 which expires in the same 1h EndTurn');
+        assert.equal(ai.conditions.includes(98), false, 'timed JustMoved 98 expires in the same EndTurn');
+        assert.equal(w.unsupported.some((m) => m.includes('生物 EndTurn 阻断')), false,
+            'supported timed condition 618/609/SetImmunity chain settles without refusal');
+        for (const id of [103, 104, 105, 63, 173, 177, 181, 861]) {
+            assert.equal(ai.conditions.includes(id), true, `UpdateStatus pointer ${id}`);
+        }
         assert.equal(w.turns, 1);
 
         const raw = await page.evaluate(() => window.__neoPort.debugSaveGame().save.raw);
@@ -246,7 +250,7 @@ test('stage 65 AI auto turn aligns to special terrain and load restores AI/forbi
         const loadedAi = w.creatures.find((v) => v.id === c.id);
         assert.ok(loadedAi);
         assert.deepEqual([loadedAi.col, loadedAi.row], [0, 201]);
-        assert.ok(loadedAi.conditions.includes(618), 'load restores AI terrain condition 618');
+        assert.deepEqual(loadedAi.conditions, ai.conditions, 'load restores AI conditions exactly');
         assert.equal((await tileAt(page, 26, 102)).forbidden, forbiddenBefore.forbidden, 'forbidden map restored');
         assert.equal((await tileAt(page, 57, 194)).barter, barterBefore.barter, 'barter mode restored');
         assert.equal(await page.evaluate(() => window.__neoPort.debugCreatureCanEnter(26, 102)), false);

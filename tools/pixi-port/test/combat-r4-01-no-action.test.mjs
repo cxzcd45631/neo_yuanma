@@ -61,7 +61,9 @@ test('R4-01 condition 144 produces explicit no-action selection, advances one tu
         assert.equal(w.battleRoundLog.at(-1).aiMoveId, null);
         assert.equal(w.battleRoundLog.at(-1).actions ?? w.battleRoundLog.at(-1).aiMoveId, null);
         const aiAfterFirst = w.creatures.find((c) => c.id === creature.id);
-        assert.deepEqual(aiAfterFirst.conditions, [25, 144]);
+        assert.deepEqual(aiAfterFirst.conditions,
+            [25, 144, 103, 104, 105, 102, 63, 173, 177, 181, 861],
+            'EndDMTurn UpdateStatus adds default status pointers plus load 102 for equipped fixture AI');
         assert.equal(aiAfterFirst.wounds.version, 1);
         assert.ok(aiAfterFirst.wounds.slots.every((x) => x.cut === 0 && x.blunt === 0));
         assert.ok(Math.abs(aiAfterFirst.sleepDebt - aiBefore.sleepDebt - 0.01) < 1e-6,

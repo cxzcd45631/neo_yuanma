@@ -232,7 +232,7 @@
 ## 阶段 54（自然条件下的胜利搜索）
 
 - 当前完整套件：**90 文件 / 334 项**（新增 `combat-s54-natural-victory` 1；更新 `combat-r7-normal-victory` 1 为自然 build）。
-- `test-infra/run-shards.mjs` 默认期望 333→334；`categories.json` combat 增加 `combat-s54-natural-victory.test.mjs`；`weights.json` 权重 30000；新增固定种子完整日志 `test-infra/natural-victory-seed-2026.json`（不计入测试）。
+- `test-infra/run-shards.mjs` 默认期望 333→334；`categories.json` combat 增加 `combat-s54-natural-victory.test.mjs`；`weights.json` 权重 30000；新增固定种子完整日志 `test-infra/natural-victory-seed-2026.json`（不计入测试；阶段 71 更新为 17 回合、致命条件 194）。
 - 阶段 54 定向证据：`npm run build` 成功；`node --test test/combat-s54-natural-victory.test.mjs` 1/1（30.1s）；`node --test test/combat-r7-normal-victory.test.mjs` 1/1（17.3s）；`PIXI_TEST_LEGACY=1 node --test test/combat-s54-natural-victory.test.mjs test/combat-r7-normal-victory.test.mjs` 2/2（45.7s）。
 - 阶段 54 最终验证：`npm run test:full:fast` **334/334**（90 文件、0 失败、0 跳过，419.9s）；`npm run test:fast` **5/5**（6.5s）；`npm run test:infra` 5 项自检通过；`git diff --check -- tools/pixi-port` 无问题。
 - 自然胜利边界：种子 2026 使用真实 newgame 技能 `91.3,91.8,91.9,91.6` + 自然缺陷 `96.1`、自然起始装备 `78.4/88.0/89.0`、自然模板 1 狗人条件不变，24 回合由 `90.33` 造成致命条件 197，尸体 396 掉落 `16.1` 一次；`R4-06` 仍为武器+双方条件夹具，`long-flow-r7` flow2 与 `stage-crippled` 的 `21.3` 亦为明确夹具，不冒充自然胜利。
@@ -391,3 +391,13 @@
 - 测试：`test/combat-s70-ai-equipment-loot.test.mjs` 4 项：自然种子 9 模板 2 无调试装备接触、面板模式/弹药/护甲/负重、初始掉落 21.3、战斗存档拒绝；自然种子 9 AI 90.41 消耗弹药 10.0 与耐久 0.38149→0.36149、故障回滚、面板 1/3；自然种子 2026 玻璃瓶耐久耗尽原子拒绝；自然种子 9 AI 死亡 402 尸体 16.2 + 6 件装备掉落、真实物品 UI 拾取 60.4、存读档/刷新归属一致。
 - 夹具调整：`combat-ai-selection` 条件 151/远程断言更新为实际 pairRange 20 重算并提交 90.41，保留未解析装备/同阵营/367 拒绝；`combat-s53` 模板 1 自然条件 38 护甲 0→3/1（10 槽 × 0.3/0.1）。
 - 边界：AI 损坏替换分支仍与玩家一致原子拒绝；自然模板 2 无夹具接触 AI 常选 90.61/90.38，真实面板交换未支持；AI 搜刮/存放、AI 营地 394 未接入。
+
+
+## 阶段 71（AI 伤口和医疗行为）
+
+- 当前完整套件：**107 文件 / 404 项**（新增 `combat-s71-ai-wounds-medical` 4；原基线 400 项）。
+- `test-infra/run-shards.mjs` 默认期望 400→404；`categories.json` combat 增加 `combat-s71-ai-wounds-medical.test.mjs`；`weights.json` 权重 10000。
+- 实现：`ai-wounds.ts` 新增 AI 条件/状态引擎（stackable 计数、定时条件到期与 `idNext`/`chanceNext` 抽签、字段立即副作用、阈值/`ChainCondition`/`SetImmunity`、状态指针分组、`setAIAsleep`、`updateAIStatus`），`MapCreature` 新增 `immunities` 并随快照/存档校验恢复；`AIWoundContext` 接入新引擎与 encumberance 负重指针；`creature-world.ts` 回巢 `sleepAtHome`、完整 AI EndTurn（条件 Update、移除 106、伤口愈合/失血/疼痛系数 0.33、食物/水债务、睡眠/清醒、移动力、血液/免疫恢复、UpdateStatus、detection/lastFailTimer）；`ai-battle.ts` 按 AS3 `GetBattleMove2` 处理睡眠 AI（Asleep=false setter 抽签，仍昏迷返回 `Unconscious`，醒来正常选招）；`world-session.ts` 接入 `gameNowMs`，战斗内 AI EndTurn 复用定时条件/伤口/睡眠/状态逻辑并允许睡眠 AI 结算，保留玩家睡眠与致命目标拒绝。
+- 阶段 71 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/combat-s71-ai-wounds-medical.test.mjs` 4/4；`combat-end-dm-turn` 2/2；`creature-ai` 30/30；`combat-s54-natural-victory`/`combat-r7-normal-victory` 2/2；`combat-s59-sleep-wake` 3/3；`world-s65-map-rules` 5/5；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过。
+- 夹具调整：`combat-s54-natural-victory`/`natural-victory-seed-2026.json`/`combat-r7-normal-victory` 按 AS3 疼痛休克与 SetImmunity 更新为 17 回合、致命条件 194（原 24/197）；`combat-s59-sleep-wake` AI 睡眠由未解析阻断更新为 EndTurn 睡眠债务结算；`world-s65-map-rules` 更新为定时 618/98 到期与 SetImmunity 链支持；`combat-end-dm-turn` 睡眠 AI 改为 EndDMTurn 提交结算；`combat-r2-contact`/`combat-r4-01` 条件数组补入默认状态指针（R4-01 含 load 102）；`creature-ai` Default AI discovery/headHomeSleep/Sleep debt >144/EndTurn safe subset 更新为严格 AS3 断言。
+- 边界：AS3 `AICreature` 无 UseItem/自救医疗逻辑；初始伤口未解析仍原子阻断；条件 529→530 Despawn 等不支持效果链仍阻断；玩家睡眠中的战斗 EndDMTurn 仍拒绝；AI 搜刮/存放、AI 营地 394、损坏替换未接入。

@@ -76,7 +76,8 @@
     "test/combat-s59-sleep-wake.test.mjs",
     "test/combat-s60-food-water-consumables.test.mjs",
     "test/combat-s61-death-causes.test.mjs",
-    "test/combat-s70-ai-equipment-loot.test.mjs"
+    "test/combat-s70-ai-equipment-loot.test.mjs",
+    "test/combat-s71-ai-wounds-medical.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs",

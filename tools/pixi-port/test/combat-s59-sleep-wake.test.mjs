@@ -139,7 +139,7 @@ test('stage 59 sleep quality changes debt decay and sleep state survives save/lo
     } finally { await low.context.close(); await high.context.close(); }
 });
 
-test('stage 59 sleep is blocked by same-tile combat while AI sleep remains a distinct atomic unresolved boundary', async () => {
+test('stage 59 sleep is blocked by same-tile combat while AI sleep settles EndTurn debt and stays asleep', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         await openWorldSeeded(env, page, 2026);
@@ -171,16 +171,28 @@ test('stage 59 sleep is blocked by same-tile combat while AI sleep remains a dis
         assert.ok(far);
         const ai = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), far);
         assert.ok(ai);
-        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { asleep: true, movesLeft: 1, sleepDebt: 5 }), ai.id);
+        const spawned = (await worldOf(page)).creatures.find((c) => c.id === ai.id);
+        await page.evaluate(([id, conditions]) => window.__neoPort.debugCreaturePatch(id, {
+            asleep: true, movesLeft: 1, sleepDebt: 5, conditions,
+        }), [ai.id, [...spawned.conditions, 18]]);
         const aiBefore = await worldOf(page);
         const aiStep = await page.evaluate(() => window.__neoPort.debugCreatureStep(Array(80).fill(0.5)));
-        assert.equal(aiStep.blocked.kind, 'unresolved');
-        assert.match(aiStep.blocked.reason, /睡眠/);
-        assert.equal(aiStep.rngCursor, 0);
+        assert.equal(aiStep.blocked, null, 'stage 71 world-map EndTurn settles sleeping AI instead of blocking');
+        assert.equal(aiStep.rngCursor, 14, 'EndTurn transaction draws weather/visibility/encounter rolls');
         const aiAfter = await worldOf(page);
-        assert.deepEqual(aiAfter.date, aiBefore.date);
-        assert.equal(aiAfter.turns, aiBefore.turns);
-        assert.deepEqual(aiAfter.creatures, aiBefore.creatures);
+        assert.ok(dateHours(aiAfter.date) - dateHours(aiBefore.date) === 1);
+        assert.equal(aiAfter.turns, aiBefore.turns + 1);
+        const aiAfterState = aiAfter.creatures.find((c) => c.id === ai.id);
+        const aiBeforeState = aiBefore.creatures.find((c) => c.id === ai.id);
+        assert.equal(aiAfterState.asleep, true, 'sleepDebt remains positive so AI stays asleep');
+        assert.equal(aiAfterState.hoursSlept, 1);
+        assert.ok(aiAfterState.sleepDebt < aiBeforeState.sleepDebt && aiAfterState.sleepDebt > 0,
+            'sleep debt decays while asleep');
+        assert.equal(aiAfterState.movesLeft, 0, 'condition 18 -100 modifier clamps AP to 0 in EndTurn');
+        assert.equal(aiAfterState.conditions.includes(18), true);
+        for (const id of [103, 104, 105, 63, 173, 177, 181, 861]) {
+            assert.equal(aiAfterState.conditions.includes(id), true, `UpdateStatus pointer ${id}`);
+        }
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

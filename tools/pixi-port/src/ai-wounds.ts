@@ -1,6 +1,6 @@
 import type { MapCreature } from './creature-world';
 import type { GameData } from './game-data';
-import { computePlayerStats } from './world-core';
+import { HUNGER_STATES, RESTED_STATES, THIRST_STATES, computePlayerStats, isStatModifierField } from './world-core';
 import { WoundSystem, type WoundHost, type WoundRuntime } from './wounds';
 
 export type AIWoundSlotState = {
@@ -65,6 +65,340 @@ export function restoreAIWoundState(wounds: WoundSystem, state: AIWoundState): v
     }
 }
 
+
+export type AIConditionDelta = { added: number[]; removed: number[]; draws: number };
+
+const aiStatusGuard = new WeakSet<MapCreature>();
+const aiAsleepGuard = new WeakSet<MapCreature>();
+
+export function aiConditionCount(c: MapCreature, id: number): number {
+    let n = 0;
+    for (const v of c.conditions) if (v === id) n++;
+    return n;
+}
+
+function aiRemoveAllOccurrences(c: MapCreature, id: number): void {
+    c.conditions = c.conditions.filter((v) => v !== id);
+    delete c.conditionStartMs[id];
+}
+
+function aiConditionEffectsSupported(data: GameData, id: number, seen = new Set<number>()): string | null {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const def = data.conditions.get(id);
+    if (!def) return `条件 ${id} 不存在`;
+    for (const eff of def.effects) {
+        if (eff.method === 'ChainCondition' || eff.method === 'ArmorWound' || eff.method === 'SetImmunity') continue;
+        return `条件 ${id}(${def.name}) 的效果 ${eff.method} 未结算`;
+    }
+    for (const next of def.idNext) {
+        if (next === 0) continue;
+        const issue = aiConditionEffectsSupported(data, Math.abs(next), seen);
+        if (issue) return issue;
+    }
+    for (const th of def.thresholds) {
+        for (const c of th.conditions) {
+            if (c === 0) continue;
+            const issue = aiConditionEffectsSupported(data, Math.abs(c), seen);
+            if (issue) return issue;
+        }
+    }
+    return null;
+}
+
+export function validateAITimedConditions(data: GameData, c: MapCreature): string | null {
+    for (const id of new Set(c.conditions)) {
+        const def = data.conditions.get(id);
+        if (!def || def.duration <= 0) continue;
+        if (!Number.isFinite(c.conditionStartMs[id])) return `AI 定时条件 ${id} 缺少起始时间`;
+        const issue = aiConditionEffectsSupported(data, id);
+        if (issue) return `AI 定时条件 ${id} 的 Update 结算未移植: ${issue}`;
+        for (const next of def.idNext) {
+            if (next !== 0 && !data.conditions.has(Math.abs(next)))
+                return `AI 定时条件 ${id} 的后续条件 ${Math.abs(next)} 未定义`;
+        }
+    }
+    return null;
+}
+
+export function setAIAsleep(c: MapCreature, data: GameData, value: boolean,
+    opts: { nowMs?: number; rng?: () => number } = {}): {
+        asleep: boolean; roll: number | null; chance: number | null; removedCondition18: boolean;
+    } {
+    const rng = opts.rng ?? Math.random;
+    const nowMs = opts.nowMs ?? 0;
+    if (!value) {
+        const stats = computePlayerStats(data, conditionCountMapAI(c)).stats;
+        const chance = 1 - stats.fSleepQuality + Math.max(0, (7 + 8 - c.sleepDebt) / 7);
+        const roll = rng();
+        let removedCondition18 = false;
+        if (roll < chance) {
+            c.asleep = false;
+            if (c.conditions.includes(18)) {
+                aiRemoveAllOccurrences(c, 18);
+                const afterStats = computePlayerStats(data, conditionCountMapAI(c)).stats;
+                const template = data.creatures.templates.get(c.templateId);
+                c.movesLeft = (template?.movesPerTurn ?? c.movesLeft) + afterStats.fMovesPerTurnModifier;
+                removedCondition18 = true;
+            }
+        }
+        return { asleep: c.asleep, roll, chance, removedCondition18 };
+    }
+    if (c.asleep) return { asleep: true, roll: null, chance: null, removedCondition18: false };
+    c.asleep = true;
+    c.hoursSlept = 0;
+    if (!aiAsleepGuard.has(c)) {
+        aiAsleepGuard.add(c);
+        try {
+            addAICondition(data, c, 18, { nowMs, rng });
+            addAICondition(data, c, 143, { nowMs, rng });
+            addAICondition(data, c, 147, { nowMs, rng });
+        } finally {
+            aiAsleepGuard.delete(c);
+        }
+        updateAIStatus(data, c, null, { nowMs });
+    }
+    return { asleep: true, roll: null, chance: null, removedCondition18: false };
+}
+
+function conditionCountMapAI(c: MapCreature): Map<number, number> {
+    const m = new Map<number, number>();
+    for (const id of c.conditions) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+}
+
+function applyAIField(data: GameData, c: MapCreature, field: string, delta: number,
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    if (!field || delta === 0) return;
+    const rng = opts.rng ?? Math.random;
+    if (field === 'fSleepDebt') { c.sleepDebt += delta; return; }
+    if (field === 'fFoodDebt') { c.foodDebt += delta; return; }
+    if (field === 'fWaterDebt') { c.waterDebt += delta; return; }
+    if (field === 'fCoreTemp') { c.vitals.coreTemp += delta; return; }
+    if (field === 'm_fBloodLeft') { c.vitals.blood += delta; return; }
+    if (field === 'm_fImmuneLeft') { c.vitals.immune += delta; return; }
+    if (field === 'm_fPainLeft') { c.vitals.pain += delta; return; }
+    if (field === 'm_fMovesLeft') { c.movesLeft += delta; return; }
+    if (field === 'Asleep') {
+        const value = delta > 0;
+        setAIAsleep(c, data, value, opts);
+        return;
+    }
+    if (field === 'KnockDown') {
+        if (delta > 0) {
+            addAICondition(data, c, 143, opts);
+            addAICondition(data, c, 147, opts);
+        }
+        return;
+    }
+    if (field === 'Crippled') {
+        return; // equipment drop/splint is an AI equipment boundary handled by combat/death paths
+    }
+    if (isStatModifierField(field)) return;
+    void rng;
+}
+
+function applyAIConditionEffects(data: GameData, c: MapCreature, id: number, positive: boolean,
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    const def = data.conditions.get(id);
+    if (!def) return;
+    for (const eff of def.effects) {
+        if (eff.method === 'SetImmunity') {
+            for (const raw of eff.params) {
+                let cid = Number(raw);
+                if (!Number.isFinite(cid) || cid === 0) continue;
+                if (!positive) cid = -cid;
+                if (cid > 0) {
+                    if (!c.immunities.includes(cid)) c.immunities.push(cid);
+                } else if (c.immunities.includes(-cid)) {
+                    c.immunities = c.immunities.filter((v) => v !== -cid);
+                }
+            }
+        } else if (eff.method === 'ChainCondition') {
+            for (const raw of eff.params) {
+                let cid = Number(raw);
+                if (!Number.isFinite(cid) || cid === 0) continue;
+                if (!positive) cid = -cid;
+                if (cid > 0) addAICondition(data, c, cid, opts);
+                else removeAICondition(data, c, -cid, opts);
+            }
+        }
+        // ArmorWound is derived from active condition list by aiEquipmentArmor/aiArmorTotals.
+    }
+}
+
+export function addAICondition(data: GameData, c: MapCreature, id: number,
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    if (!Number.isInteger(id) || id <= 0) return;
+    if (c.immunities.includes(id)) return;
+    const def = data.conditions.get(id);
+    if (!def) return;
+    const count = aiConditionCount(c, id);
+    const next = count + 1;
+    if (!def.stackable && count > 0) {
+        if (!def.permanent && def.resetTimer) c.conditionStartMs[id] = opts.nowMs ?? 0;
+        return;
+    }
+    if (!def.permanent && (def.resetTimer || next === 1)) c.conditionStartMs[id] = opts.nowMs ?? 0;
+    c.conditions.push(id);
+    if (next === 1 || def.stackable) {
+        for (let i = 0; i < def.fieldNames.length; i++) {
+            const mod = Number(def.modifiers[i] ?? 0);
+            if (!Number.isFinite(mod)) continue;
+            applyAIField(data, c, def.fieldNames[i], mod, opts);
+        }
+        applyAIConditionEffects(data, c, id, true, opts);
+    }
+    for (const th of def.thresholds) {
+        if (next === th.stack) {
+            for (const cond of th.conditions) {
+                if (cond > 0) addAICondition(data, c, cond, opts);
+                else if (cond < 0) removeAICondition(data, c, -cond, opts);
+            }
+        }
+    }
+}
+
+export function removeAICondition(data: GameData, c: MapCreature, id: number,
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    if (!Number.isInteger(id) || id <= 0) return;
+    const def = data.conditions.get(id);
+    if (!def) return;
+    const count = aiConditionCount(c, id);
+    if (count <= 0) return;
+    let working = count;
+    if (def.removeAll && working > 1) working = 1;
+    if (def.stackable) {
+        const at = c.conditions.indexOf(id);
+        if (at >= 0) c.conditions.splice(at, 1);
+        working -= 1;
+    } else {
+        c.conditions = c.conditions.filter((v) => v !== id);
+        working = 0;
+    }
+    if (working <= 0) delete c.conditionStartMs[id];
+    if (working === 0 || def.stackable) {
+        if (working >= 0) {
+            for (let i = 0; i < def.fieldNames.length; i++) {
+                const mod = Number(def.modifiers[i] ?? 0);
+                if (!Number.isFinite(mod)) continue;
+                applyAIField(data, c, def.fieldNames[i], -mod, opts);
+            }
+            applyAIConditionEffects(data, c, id, false, opts);
+        }
+    }
+    for (const th of def.thresholds) {
+        if (working === th.stack - 1) {
+            for (const cond of th.conditions) {
+                if (cond > 0) removeAICondition(data, c, cond, opts);
+                else if (cond < 0) addAICondition(data, c, -cond, opts);
+            }
+        }
+    }
+}
+
+export function processAITimedConditions(data: GameData, c: MapCreature, nowMs: number,
+    rng: () => number = Math.random): AIConditionDelta {
+    const removed: number[] = [];
+    const added: number[] = [];
+    let draws = 0;
+    for (const id of [...new Set(c.conditions)]) {
+        if (!c.conditions.includes(id)) continue;
+        const def = data.conditions.get(id);
+        if (!def || def.duration <= 0 || def.permanent) continue;
+        const start = c.conditionStartMs[id];
+        if (!Number.isFinite(start)) throw Error(`AI 定时条件 ${id} 缺少起始时间`);
+        if (nowMs - start < def.duration * 3600000) continue;
+        if (def.stackable) {
+            while (aiConditionCount(c, id) > 1) removeAICondition(data, c, id, { nowMs, rng });
+        }
+        const had = c.conditions.includes(id);
+        if (had) removeAICondition(data, c, id, { nowMs, rng });
+        removed.push(id);
+        let idx = 0;
+        for (const nextId of def.idNext) {
+            if (nextId !== 0) {
+                const roll = rng();
+                draws++;
+                const chance = def.chanceNext[idx] ?? Number.NaN;
+                if (roll < chance) {
+                    if (nextId > 0) {
+                        addAICondition(data, c, Math.abs(nextId), { nowMs, rng });
+                        added.push(Math.abs(nextId));
+                    } else {
+                        removeAICondition(data, c, Math.abs(nextId), { nowMs, rng });
+                        removed.push(Math.abs(nextId));
+                    }
+                }
+            }
+            if (def.chanceNext.length > idx + 1) idx++;
+        }
+    }
+    return { added, removed, draws };
+}
+
+function setAIPointer(data: GameData, c: MapCreature, group: Set<number>, desired: number,
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    const active = [...new Set(c.conditions)].filter((id) => group.has(id));
+    if (active.length === 1 && active[0] === desired) return;
+    for (const id of active) {
+        if (id !== desired) removeAICondition(data, c, id, opts);
+    }
+    if (!c.conditions.includes(desired)) addAICondition(data, c, desired, opts);
+}
+
+const AI_REST_GROUP = new Set([6, 7, 8, 103]);
+const AI_HUNGER_GROUP = new Set([2, 3, 4, 5, 104]);
+const AI_THIRST_GROUP = new Set([32, 31, 30, 62, 105]);
+const AI_LOAD_GROUP = new Set([56, 55, 54, 102]);
+const AI_TEMP_GROUP = new Set([15, 14, 13, 570, 63, 12, 11, 10, 9]);
+const AI_BLOOD_GROUP = new Set([173, 174, 175, 176]);
+const AI_PAIN_GROUP = new Set([177, 178, 179, 180]);
+const AI_INFECTION_GROUP = new Set([181, 182, 183, 184]);
+const AI_MORALITY_GROUP = new Set([862, 861, 863]);
+
+export function updateAIStatus(data: GameData, c: MapCreature, encumberance: number | null = null,
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    if (aiStatusGuard.has(c)) return;
+    aiStatusGuard.add(c);
+    try {
+        for (const [threshold, id] of RESTED_STATES) {
+            if (c.sleepDebt >= threshold) { setAIPointer(data, c, AI_REST_GROUP, id, opts); break; }
+        }
+        for (const [threshold, id] of HUNGER_STATES) {
+            if (c.foodDebt >= threshold) { setAIPointer(data, c, AI_HUNGER_GROUP, id, opts); break; }
+        }
+        for (const [threshold, id] of THIRST_STATES) {
+            if (c.waterDebt >= threshold) { setAIPointer(data, c, AI_THIRST_GROUP, id, opts); break; }
+        }
+        if (encumberance != null && Number.isFinite(encumberance)) {
+            const limit = computePlayerStats(data, conditionCountMapAI(c)).stats.m_fEncumberanceLimit;
+            const loadStates: [number, number][] = [[1, 56], [2, 55], [4, 54], [Number.POSITIVE_INFINITY, 102]];
+            for (const [ratio, id] of loadStates) {
+                if (encumberance >= limit / ratio) { setAIPointer(data, c, AI_LOAD_GROUP, id, opts); break; }
+            }
+        }
+        const coreStates: [number, number][] = [
+            [108.6, 15], [106, 14], [102, 13], [100, 570], [96.1, 63], [90.1, 12], [82.1, 11], [68.1, 10], [0.1, 9],
+        ];
+        for (const [threshold, id] of coreStates) {
+            if (c.vitals.coreTemp >= threshold) { setAIPointer(data, c, AI_TEMP_GROUP, id, opts); break; }
+        }
+        const blood = c.vitals.blood;
+        const pain = c.vitals.pain;
+        const immune = c.vitals.immune;
+        setAIPointer(data, c, AI_BLOOD_GROUP,
+            blood >= 0.66 ? 173 : blood >= 0.33 ? 174 : blood >= 0.1 ? 175 : 176, opts);
+        setAIPointer(data, c, AI_PAIN_GROUP,
+            pain >= 0.75 ? 177 : pain >= 0.5 ? 178 : pain >= 0.25 ? 179 : 180, opts);
+        setAIPointer(data, c, AI_INFECTION_GROUP,
+            immune >= 0.65 ? 181 : immune >= 0.35 ? 182 : immune >= 0.05 ? 183 : 184, opts);
+        setAIPointer(data, c, AI_MORALITY_GROUP, 861, opts);
+    } finally {
+        aiStatusGuard.delete(c);
+    }
+}
+
 // AI creature wound adapter around the existing WoundSystem. It never touches
 // the player's WoundSystem: conditions/vitals/wounds are stored on MapCreature
 // and serialized as plain versioned data for transaction snapshots.
@@ -78,23 +412,20 @@ export class AIWoundContext {
             nowMs?: () => number;
             message?: (text: string, color?: number) => void;
             onUnsupported?: (text: string) => void;
+            encumberance?: () => number | null;
         } = {}) {
         this.stats = () => computePlayerStats(data,
             new Map(creature.conditions.map((id) => [id, 1]))).stats;
         const host: WoundHost = {
-            addCondition: (id) => {
-                if (!Number.isFinite(id) || id <= 0) return;
-                if (!this.creature.conditions.includes(id)) {
-                    this.creature.conditions.push(id);
-                    const def = this.data.conditions.get(id);
-                    if (def && def.duration > 0)
-                        this.creature.conditionStartMs[id] = this.opts.nowMs?.() ?? 0;
-                }
+            addCondition: (id, addOpts) => {
+                addAICondition(this.data, this.creature, id, {
+                    nowMs: this.opts.nowMs?.() ?? 0, rng: addOpts?.rng ?? this.currentRng,
+                });
             },
-            removeCondition: (id) => {
-                const at = this.creature.conditions.indexOf(id);
-                if (at >= 0) this.creature.conditions.splice(at, 1);
-                delete this.creature.conditionStartMs[id];
+            removeCondition: (id, remOpts) => {
+                removeAICondition(this.data, this.creature, id, {
+                    nowMs: this.opts.nowMs?.() ?? 0, rng: remOpts?.rng ?? this.currentRng,
+                });
             },
             hasCondition: (id) => this.creature.conditions.includes(id),
             getConditionDesc: (id) => this.data.conditions.get(id)?.desc ?? '',
@@ -136,7 +467,7 @@ export class AIWoundContext {
             hasWoundSocketedItem: () => false,
             removeWoundDressing: () => {},
             socketGeneratedOnWound: () => false,
-            onOwnerUpdateStatus: () => {},
+            onOwnerUpdateStatus: () => { updateAIStatus(this.data, this.creature, this.opts.encumberance?.() ?? null, { nowMs: this.opts.nowMs?.() ?? 0, rng: this.currentRng }); },
             getDefDmgMult: () => this.stats().DefDmgMult,
             equipDegradeInSlot: () => {},
             onWoundConditionCross: () => {},

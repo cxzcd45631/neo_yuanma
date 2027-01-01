@@ -166,7 +166,7 @@ test('post-combat EndDMTurn subset advances clock, player/AI turns, AI timed con
     } finally { await context.close(); }
 });
 
-test('post-combat EndDMTurn refuses missing battle, sleeping AI and fatal targets without drawing RNG', async () => {
+test('post-combat EndDMTurn refuses missing battle and fatal targets without RNG; sleeping AI settles EndTurn debt', async () => {
     {
         const { page, context, pageErrors } = await newPage(env);
         try {
@@ -185,13 +185,25 @@ test('post-combat EndDMTurn refuses missing battle, sleeping AI and fatal target
         const { page, context, pageErrors } = await newPage(env);
         try {
             const { creature } = await setupBattle(page);
-            await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { asleep: true, conditions: [25, 18] }), creature.id);
-            const before = checkpoint((await state(page)).world);
-            const refusedSleep = await page.evaluate((r) => window.__neoPort.debugCombatTransactionEndDMTurn(r), rolls());
-            assert.equal(refusedSleep.record.status, 'refused');
-            assert.match(refusedSleep.record.reason, /AI 睡眠/);
-            assert.equal(refusedSleep.record.rngDraws, 0);
-            assert.deepEqual(checkpoint((await state(page)).world), before);
+            await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, {
+                asleep: true, conditions: [25, 18], sleepDebt: 20, movesLeft: 0,
+            }), creature.id);
+            const sleepTurn = await page.evaluate((r) => window.__neoPort.debugCombatTransactionEndDMTurn(r), rolls());
+            assert.equal(sleepTurn.record.status, 'committed', sleepTurn.record.reason);
+            assert.equal(sleepTurn.summary.hours, 0.01);
+            let w = (await state(page)).world;
+            const ai = w.creatures.find((c) => c.id === creature.id);
+            assert.equal(ai.asleep, true, 'sleepDebt remains positive after 0.01h');
+            assert.ok(ai.sleepDebt < 20 && ai.sleepDebt > 19.9, 'sleep debt decays while asleep in combat');
+            assert.ok(Math.abs(ai.hoursSlept - 0.01) < 1e-9);
+            assert.equal(ai.movesLeft, 0, 'condition 18 -100 modifier clamps AP to 0');
+            assert.equal(ai.conditions.includes(18), true);
+            for (const id of [103, 104, 105, 63, 173, 177, 181, 861]) {
+                assert.equal(ai.conditions.includes(id), true, `UpdateStatus pointer ${id}`);
+            }
+            const aiActor = w.battle.combatants.find((a) => a.id === `ai:${creature.id}`);
+            assert.equal(aiActor.asleep, true);
+            assert.equal(aiActor.movesLeft, 0);
             await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { asleep: false, conditions: [25, 2] }), creature.id);
             const beforeFatal = checkpoint((await state(page)).world);
             const refusedFatal = await page.evaluate((r) => window.__neoPort.debugCombatTransactionEndDMTurn(r), rolls());

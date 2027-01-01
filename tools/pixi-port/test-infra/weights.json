@@ -104,5 +104,6 @@
   "world-s67-movement-route.test.mjs": 12000,
   "creature-s68-ai-targeting.test.mjs": 12000,
   "creature-s69-path-blocking.test.mjs": 12000,
-  "combat-s70-ai-equipment-loot.test.mjs": 10000
+  "combat-s70-ai-equipment-loot.test.mjs": 10000,
+  "combat-s71-ai-wounds-medical.test.mjs": 10000
 }

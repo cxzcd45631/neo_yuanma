@@ -81,12 +81,12 @@ test('natural-condition player victory: natural newgame skills/flaw + natural st
         const { rounds, finalResponse } = await playPriorityVictoryBattle(page, {
             creatureId: creature.id, priority: PRIORITY, maxRounds: 45,
         });
-        assert.equal(rounds.length, 24, 'seed 2026 natural unarmed victory path takes 24 committed rounds');
+        assert.equal(rounds.length, 17, 'seed 2026 natural unarmed victory path takes 17 committed rounds after AS3 pain shock and SetImmunity');
         assert.equal(rounds.some((r) => r.attempts.some(([, status]) => status === 'rolled-back')), false,
             'no rolled-back battle blockers on the winning path');
         const death = (await state(page)).world.battleLastAIDeath;
         assert.ok(death);
-        assert.ok(death.deathState.fatalConditions.includes(197), 'AI died from natural fatal condition 197');
+        assert.ok(death.deathState.fatalConditions.includes(194), 'AI died from natural fatal condition 194');
         assert.deepEqual(pageErrors, []);
 
         const result = await verifyVictoryLootSaveContinuation(env, page, {
@@ -94,7 +94,7 @@ test('natural-condition player victory: natural newgame skills/flaw + natural st
             expectedEncounterId: 0, skipWait: true,
         });
         assert.ok(result.finalRound.aiDeath || result.finalRound.playerAttack?.wound);
-        assert.equal(result.death.deathState.fatalConditions.includes(197), true);
+        assert.equal(result.death.deathState.fatalConditions.includes(194), true);
 
         // Drop the heavy dogman corpse via real item UI double-click, then
         // perform a real map move after page refresh + load.

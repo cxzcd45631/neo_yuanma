@@ -16,6 +16,7 @@ const barter = table('barterhexes');
 const conditions = table('conditions');
 const hexTypes = table('hextypes');
 const triggers = table('encountertriggers');
+const AI_POINTER_CONDITIONS = [103, 104, 105, 63, 173, 177, 181, 861];
 let env;
 before(async () => { env = await launch(); });
 after(async () => { await env.close(); });
@@ -145,7 +146,8 @@ test('Default AI discovery advances one hour and creates a real battle instead o
         assert.equal(w.blocked.kind, 'combat');
         const ai = w.creatures[0];
         assert.deepEqual([ai.col, ai.row], [w.player.hex.x, w.player.hex.y]);
-        assert.deepEqual(ai.conditions, before.creature.conditions, 'AI base conditions are preserved');
+        assert.deepEqual(ai.conditions, [...before.creature.conditions, ...AI_POINTER_CONDITIONS],
+            'AI base conditions plus Creature.UpdateStatus pointer conditions are preserved');
         assert.ok(ai.equipment);
         assert.equal(ai.equipmentUnresolved, false);
         const sleep = await page.evaluate(() => window.__neoPort.debugPlayerSleep(true));
@@ -302,7 +304,7 @@ test('headHomeLoot approach moves home and deposit at home blocks atomically', a
     } finally { await context.close(); }
 });
 
-test('headHomeSleep approach sets flag and sleeping at home blocks atomically', async () => {
+test('headHomeSleep approach sets flag and sleeping at home uses Asleep setter and wakes with full AP', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         await openWorld(page);
@@ -328,14 +330,18 @@ test('headHomeSleep approach sets flag and sleeping at home blocks atomically', 
             movesLeft: 1, conditions: [], sleepDebt: 0, home: a.home, headHomeSleep: true,
         }), { id: c2.id, home: spots.b });
         const before = structuredClone((await state(page)).world);
-        const sleepBlock = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1]));
-        assert.equal(sleepBlock.blocked.kind, 'unresolved');
-        assert.match(sleepBlock.blocked.reason, /睡眠/);
-        assert.equal(sleepBlock.rngCursor, 0);
+        const sleepStep2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1]));
+        assert.equal(sleepStep2.blocked, null);
+        assert.ok(sleepStep2.rngCursor > 0, 'Asleep=false setter draws Math.random and waking restores AP');
         const after = (await state(page)).world;
-        assert.deepEqual(after.creatures, before.creatures);
-        assert.deepEqual(after.date, before.date);
-        assert.equal(after.turns, before.turns);
+        const slept = after.creatures.find((v) => v.id === c2.id);
+        assert.deepEqual([slept.col, slept.row], [spots.b.x, spots.b.y]);
+        assert.equal(slept.headHomeSleep, true);
+        assert.equal(slept.asleep, false, 'sleepDebt 0 wakes through Asleep=false setter in EndTurn');
+        assert.equal(slept.conditions.includes(18), false, 'waking removes condition 18');
+        assert.equal(slept.conditions.includes(143), true, 'Asleep=true applied KnockDown condition 143');
+        assert.equal(slept.movesLeft, 3, 'waking restores nMovesPerTurn without condition 18 modifier');
+        assert.equal(after.turns, before.turns + 1);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
@@ -375,7 +381,7 @@ test('lastFail tile gate and retry timer follow AICreature.Move', async () => {
     } finally { await context.close(); }
 });
 
-test('Sleep debt >144 at home blocks unresolved AI sleep without advancing time', async () => {
+test('Sleep debt >144 at home sets AI asleep, reduces sleep debt and stays asleep', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w = await openWorld(page);
@@ -390,12 +396,19 @@ test('Sleep debt >144 at home blocks unresolved AI sleep without advancing time'
         const before = { date: w.date, turns: w.turns };
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { movesLeft: 1, sleepDebt: 145, conditions: [] }), c.id);
         const result = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.2]));
-        assert.equal(result.blocked.kind, 'unresolved');
-        assert.match(result.blocked.reason, /睡眠/);
+        assert.equal(result.blocked, null);
         const after = (await state(page)).world;
-        assert.deepEqual(after.date, before.date);
-        assert.equal(after.turns, before.turns);
-        assert.deepEqual([after.creatures[0].col, after.creatures[0].row], [c.col, c.row]);
+        const slept = after.creatures[0];
+        assert.equal(slept.asleep, true, 'sleepDebt > 144 at home sets Asleep=true');
+        assert.equal(slept.hoursSlept, 1);
+        assert.ok(slept.sleepDebt < 145 && slept.sleepDebt > 0, 'EndTurn sleep quality reduces sleep debt but keeps asleep');
+        assert.equal(slept.movesLeft, 0);
+        assert.equal(slept.conditions.includes(18), true);
+        assert.equal(slept.conditions.includes(143), true);
+        assert.equal(slept.conditions.includes(8), true, 'UpdateStatus rest pointer condition 8 at debt >= 96');
+        assert.equal(after.turns, before.turns + 1);
+        assert.ok(after.date.hour !== before.date.hour || after.date.day !== before.date.day);
+        assert.deepEqual([slept.col, slept.row], [c.col, c.row]);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
@@ -1160,20 +1173,30 @@ test('Creature.EndTurn safe subset: consumption rates, sleep debt, move refill a
         await page.evaluate(() => window.__neoPort.debugCreatureStep([]));
         snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
         assert.equal(snap.movesLeft, 0, 'cap = 3 + (-100) < -50 -> 0 in Creature.EndTurn');
-        // Unresolved sleep / timed condition must block before any draw or world mutation.
-        for (const patch of [{ asleep: true }, { asleep: false, conditions: [529] }]) {
-            await page.evaluate(({ id, p }) => window.__neoPort.debugCreaturePatch(id, p), { id: c.id, p: patch });
-            const before = (await state(page)).world;
-            const res = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.11, 0.22, 0.33]));
-            assert.equal(res.blocked.kind, 'unresolved');
-            assert.equal(res.rngCursor, 0, 'blocked preflight leaves the random sequence untouched');
-            const after = (await state(page)).world;
-            assert.deepEqual(after.date, before.date);
-            assert.equal(after.turns, before.turns);
-            assert.equal(after.player.ap.left, before.player.ap.left);
-            assert.deepEqual(after.inventory, before.inventory);
-            assert.deepEqual(after.creatures[0], before.creatures[0]);
-        }
+        // Sleeping AI EndTurn resolves sleep debt; unsupported timed condition 529 still blocks atomically.
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { asleep: true, conditions: [18], sleepDebt: 40, movesLeft: 0, lastFailTimer: 0 }), c.id);
+        const sleepRolls = Array.from({ length: 240 }, (_, i) => [0.11, 0.22, 0.33][i % 3]);
+        const sleepRes = await page.evaluate((r) => window.__neoPort.debugCreatureStep(r), sleepRolls);
+        assert.equal(sleepRes.blocked, null);
+        snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
+        assert.equal(snap.asleep, true, 'sleepDebt 40 after one hour remains asleep');
+        assert.equal(snap.hoursSlept, 1);
+        assert.ok(snap.sleepDebt < 40);
+        assert.equal(snap.conditions.includes(18), true);
+        const beforeUnsupported = (await state(page)).world;
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { asleep: false, conditions: [529] }), c.id);
+        const beforeBlocked = (await state(page)).world;
+        const res = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.11, 0.22, 0.33]));
+        assert.equal(res.blocked.kind, 'unresolved');
+        assert.equal(res.rngCursor, 0, 'blocked preflight leaves the random sequence untouched');
+        const after = (await state(page)).world;
+        assert.deepEqual(after.date, beforeBlocked.date);
+        assert.equal(after.turns, beforeBlocked.turns);
+        assert.equal(after.player.ap.left, beforeBlocked.player.ap.left);
+        assert.deepEqual(after.inventory, beforeBlocked.inventory);
+        assert.deepEqual(after.creatures[0], beforeBlocked.creatures[0]);
+        void beforeUnsupported;
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });
@@ -1355,7 +1378,7 @@ test('Default AI discovery consumes movement draws once and settles battle/equip
         assert.ok(ai.equipment);
         assert.equal(ai.equipmentUnresolved, false);
         assert.equal(ai.startingTreasureUnresolved, false);
-        assert.deepEqual(ai.conditions, before.creatures.find((v) => v.id === c.id).conditions);
+        assert.deepEqual(ai.conditions, [...before.creatures.find((v) => v.id === c.id).conditions, ...AI_POINTER_CONDITIONS]);
         assert.deepEqual(after.conditions, before.conditions, 'player conditions unchanged by discovery');
         assert.equal(after.player.sleepDebt, before.player.sleepDebt + 1, 'one hour fatigue settled once');
         assert.deepEqual(pageErrors, []);
