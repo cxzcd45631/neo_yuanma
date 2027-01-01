@@ -136,8 +136,10 @@ export type ItemSnapshot = {
     weight: number;
     weightWithContents: number;
     durability: number;
+    identified: boolean;
     equipped: boolean;
     location: LocationSnapshot;
+    parentUid: number | null;
     contents: number[];
     unplaced: boolean;
     components: number[];
@@ -210,6 +212,7 @@ export type InventoryHost = {
     conditionDef?(id: number): ConditionDef | undefined;
     isCharged?(uid: number, uses: number, hours: number, hexes: number): boolean;
     currentHexMapIndex?(): number | null;
+    currentHexKey?(): string | null;
     setCampConditionFlag?(active: boolean): void;
 };
 
@@ -554,6 +557,16 @@ export class InventorySystem {
         }
     }
 
+    private groundItemOnCurrentHex(uid: number, groundUid: number): boolean {
+        let cur: number | null = uid;
+        let guard = 0;
+        while (cur != null && guard++ < 64) {
+            if (cur === groundUid) return true;
+            cur = this.items.get(cur)?.parentUid ?? null;
+        }
+        return false;
+    }
+
     // ItemInstance.UpdatePossessConditions for player conditions: computed declaratively
     // from current item placements so moves, swaps, sort and rollback cannot drift stacks.
     syncPossessConditions(): void {
@@ -565,6 +578,12 @@ export class InventorySystem {
                 if (item.componentOf != null) continue;
                 const effSlot = this.effectivePlayerSlot(uid);
                 if (effSlot == null || effSlot === 212) continue;
+                if (effSlot === GROUND_SLOT) {
+                    const curKey = this.host.currentHexKey?.() ?? null;
+                    const groundUid = curKey != null ? this.groundContainers.get(curKey) : undefined;
+                    if (groundUid == null || this.effectivePlayerSlot(uid) !== GROUND_SLOT ||
+                        !this.groundItemOnCurrentHex(uid, groundUid)) continue;
+                }
                 if (item.def.dischargeTime || item.def.dischargeHex) {
                     const charged = this.host.isCharged ? this.host.isCharged(uid, 0, 0.1, 1) : true;
                     if (!charged) continue;
@@ -1982,23 +2001,24 @@ export class InventorySystem {
 
     // Double-click / ContextTakeDrop on a ground item: auto-socket into first
     // accepting free inventory slot (vInvCategories order).
-    takeFromGroundAuto(uid: number): MoveOutcome {
+    takeFromGroundAuto(uid: number, opts: { wholeStack?: boolean; count?: number } = {}): MoveOutcome {
         const item = this.items.get(uid);
         if (!item) return this.fail('takeAuto', uid, 'missing-item', '物品不存在。');
+        const movingUids = this.selectStackUids(uid, opts);
         for (const slotIndex of INV_SLOT_ORDER) {
-            const fit = this.fitSocketSlot(uid, slotIndex);
+            const fit = this.fitSocketSlot(uid, slotIndex, movingUids.length);
             if (fit.result === GUIFIT_CAN_SOCKET ||
                 fit.result === GUIFIT_CAN_STACK_FULL || fit.result === GUIFIT_CAN_STACK_PARTIAL) {
-                return this.moveToSlot(uid, slotIndex);
+                return this.moveToSlot(uid, slotIndex, opts);
             }
             // AddItemToSlot default branch tries the socketed item's capacity;
             // if it cannot fit, it leaves the ground item in place.
             if (fit.result === GUIFIT_CAN_SOCKET_SWAP) {
                 const top = this.topItemInSlot(slotIndex);
                 if (top && capacityPx(top.def)) {
-                    const capped = this.containerFitStackAware(top.uid, uid, null, { movingUids: [uid] });
+                    const capped = this.containerFitStackAware(top.uid, uid, null, { movingUids });
                     if (capped.result !== GUIFIT_CANNOT_FIT) {
-                        const moved = this.moveToContainer(uid, top.uid, { auto: true });
+                        const moved = this.moveToContainer(uid, top.uid, { auto: true, ...opts });
                         if (moved.ok) return moved;
                     }
                 }
@@ -2570,8 +2590,10 @@ export class InventorySystem {
                 weight: item.def.weight * stackCount,
                 weightWithContents: this.stackWeightPlusContents(item.uid),
                 durability: item.durability,
+                identified: item.identified,
                 equipped: item.equipped,
                 location: loc,
+                parentUid: item.parentUid,
                 contents: [...item.contents],
                 unplaced: item.unplaced,
                 components: [...item.components],

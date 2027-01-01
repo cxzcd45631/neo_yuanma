@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, newPage, state, waitPhase } from './helpers.mjs';
+import { rewindInitialRestockRng } from './r3-helpers.mjs';
 
 let env;
 before(async () => { env = await launch(); });
@@ -45,10 +46,16 @@ async function openWorldWithSelection(page, { skills = ['91.1'], traits = ['96.0
         if (expected === 2115) {
             await page.evaluate((sd) => {
                 let v = sd >>> 0;
-                Math.random = () => { v = (Math.imul(v, 1664525) + 1013904223) >>> 0; return v / 4294967296; };
+                window.__seedCalls = 0;
+                Math.random = () => {
+                    window.__seedCalls += 1;
+                    v = (Math.imul(v, 1664525) + 1013904223) >>> 0;
+                    return v / 4294967296;
+                };
             }, seed);
         }
     }
+    await rewindInitialRestockRng(page, seed);
     return (await state(page)).world;
 }
 
@@ -108,7 +115,7 @@ test('R3-05 duplicate ownership and mixed parent/component cycles are refused be
             },
             {
                 name: 'two-item parent/component mixed cycle',
-                reason: /父子归属存在循环（含组件归属冲突 UID 2\d）/,
+                reason: /父子归属存在循环（含组件归属冲突 UID \d+）/,
                 mutate: (d) => {
                     const i = d.objSG.snapshot.inv;
                     const next = i.nextUid;

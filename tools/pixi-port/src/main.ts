@@ -303,10 +303,15 @@ async function boot(): Promise<void> {
             return engine.money;
         },
         debugBarterMode: () => (engine ? engine.barterModeAtCurrentHex() : null),
-        debugBarterPrice: (uid: number) => (engine ? engine.itemTotalValue(uid) : null),
-        debugBarterSell: (uid: number, dest?: { x?: number; y?: number }, options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
+        debugBarterPrice: (uid: number, options?: { wholeStack?: boolean; count?: number } | boolean) => {
+            if (!engine) return null;
+            if (typeof options === 'boolean') return engine.itemTotalValue(uid, options);
+            if (options) return engine.barterPriceFor(uid, options);
+            return engine.itemTotalValue(uid);
+        },
+        debugBarterSell: (uid: number, dest?: { x?: number; y?: number }, options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail'; wholeStack?: boolean; count?: number }) =>
             (engine ? engine.sellItemToShop(uid, dest, options) : null),
-        debugBarterBuy: (uid: number, dest?: { type: 'slot'; slotIndex: number } | { type: 'container'; containerUid: number; x?: number; y?: number; auto?: boolean }, options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
+        debugBarterBuy: (uid: number, dest?: { type: 'slot'; slotIndex: number } | { type: 'container'; containerUid: number; x?: number; y?: number; auto?: boolean }, options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail'; wholeStack?: boolean; count?: number }) =>
             (engine ? engine.buyItemFromShop(uid, dest, options) : null),
         debugRestockShops: (rolls: number[] = [], options?: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' }) =>
             (engine ? engine.debugRestockShopsForTest(rolls, options) : null),
@@ -358,6 +363,7 @@ async function boot(): Promise<void> {
         },
         debugFindUnknownHint: () => (engine ? engine.debugFindUnknownHintForTest() : null),
         debugSetItemDurabilityForTest: (uid: number, d: number) => (engine ? engine.debugSetItemDurabilityForTest(uid, d) : false),
+        debugSetItemIdentifiedForTest: (uid: number, identified: boolean) => (engine ? engine.debugSetItemIdentifiedForTest(uid, identified) : false),
         debugCraftConfirm: (options?: { fault?: 'apply-throw' | 'validate-fail' }) => {
             if (!engine) return null;
             const r = engine.getCraftSession().confirmCraft(options);
@@ -501,6 +507,7 @@ async function boot(): Promise<void> {
         debugWoundEndTurnOneForTest: (woundId: number, hours = 1) => (engine ? engine.debugWoundEndTurnOneForTest(woundId, hours) : null),
         debugSocketItemDefOnWound: (defId: string, woundId: number) => (engine ? engine.debugSocketItemDefOnWoundForTest(defId, woundId) : null),
         debugAdvanceDateHours: (hours: number) => { engine?.debugAdvanceDateHoursForTest(hours); return true; },
+        debugInitialRestockDraws: () => engine?.world?.initialRestockDraws ?? 0,
         debugAdvanceWorldTurns: (hours: number) => { engine?.debugAdvanceWorldTurnsForTest(hours); return true; },
         debugTimeDegradeWorld: () => { engine?.onEndDMTurnTimeDegrade(); worldScreen?.sync(); return true; },
         debugCreatureRules: (x: number, y: number, rolls: number[]) => {
@@ -1097,8 +1104,8 @@ async function boot(): Promise<void> {
                 col: tile.col, row: tile.row, cost: tile.type.terrainCost, passable: tile.type.passable,
             }));
         },
-        debugTeleportPlayerForTest: (x: number, y: number) => {
-            const ok = engine?.world?.debugTeleportPlayerForTest(x, y) ?? false;
+        debugTeleportPlayerForTest: (x: number, y: number, opts?: { updateVisibility?: boolean }) => {
+            const ok = engine?.world?.debugTeleportPlayerForTest(x, y, opts) ?? false;
             worldScreen?.sync();
             return ok;
         },

@@ -38,7 +38,27 @@ export async function openWorldSeeded(env, page, seed = 2026) {
             }, seed);
         }
     }
+    await rewindInitialRestockRng(page, seed);
     return (await state(page)).world;
+}
+
+// Stage 77 adds StartGame RestockShops() RNG draws before encounterCheck.
+// Deterministic combat tests were recorded against the pre-restock stream;
+// rewind the LCG by the restock draw count so later gameplay draws match.
+export async function rewindInitialRestockRng(page, seed) {
+    await page.evaluate((sd) => {
+        const draws = window.__neoPort.debugInitialRestockDraws?.() ?? 0;
+        const total = window.__seedCalls ?? 0;
+        const steps = Math.max(0, total - draws);
+        let v = sd >>> 0;
+        for (let i = 0; i < steps; i++) v = (Math.imul(v, 1664525) + 1013904223) >>> 0;
+        window.__seedCalls = steps;
+        Math.random = () => {
+            window.__seedCalls += 1;
+            v = (Math.imul(v, 1664525) + 1013904223) >>> 0;
+            return v / 4294967296;
+        };
+    }, seed);
 }
 
 export const dateHours = (d) => d.year * 372 * 24 + d.month * 31 * 24 + d.day * 24 + d.hour;

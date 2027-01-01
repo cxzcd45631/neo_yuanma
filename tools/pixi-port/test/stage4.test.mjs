@@ -557,19 +557,18 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
     assert.ok(w.visible.every((t) => w.map.totalTiles > 0));
     assert.equal(w.turns, 3);
     assert.deepEqual([w.camera.scrollX, w.camera.scrollY], [2650, 3026]);
-    assert.equal(w.player.ap.left, 4);
+    // With StartGame RestockShops and current-hex-only ground possess conditions,
+    // cold exposure at hour 9 already lowers AP total to 2 (condition 10).
+    assert.equal(w.player.ap.left, 3);
+    assert.equal(w.player.ap.total, 2);
     assert.equal(w.player.foodDebt, 3);
     // hour7 1.5 (bleeding hour), hour8/hour9 +1 each (condition 106 no longer re-added)
     assert.equal(w.player.waterDebt, 3.5);
 
     // Cold exposure in the deterministic seeded weather drops coreTemp below
-    // the threshold (condition 10 体温过低) at hour 19. Stage 9 implements
-    // original EndDMTurn TimeDegrade before EncounterCheck (GUIInventory/PlayState
-    // order: lines 1468-1496), so ground item decay replacements consume RNG and
-    // shift the deterministic weather/trigger stream from hour 20 to hour 19;
-    // encounter trigger
-    // 123「体温开始过低」then matches encounter 1072「低温车」. The port blocks
-    // that world encounter instead of faking its settlement.
+    // the threshold (condition 10 体温过低) at hour 9. The same hour's trigger
+    // 123「体温开始过低」matches encounter 1072「低温车」. The port blocks that
+    // world encounter instead of faking its settlement.
     let triggerStateBeforeBlock = {
         remaining: w.remainingTriggerCount,
         consumed: [...w.consumedTriggers],
@@ -585,12 +584,9 @@ test('End turn refills AP with the source formula, advances time/weather/visibil
         if (current.world.blocked) break;
     }
     w = current.world;
-    // Player leader is rolled during world initialization (Creature.as:351),
-    // shifting this seeded weather/trigger stream: the same trigger 123 fires
-    // at hour 13 instead of hour 19.
-    assert.deepEqual(w.date, { year: 2064, month: 9, day: 14, hour: 13 });
-    assert.equal(w.timeOfDay, 2);
-    assert.equal(w.timeLabel, '中午');
+    assert.deepEqual(w.date, { year: 2064, month: 9, day: 14, hour: 9 });
+    assert.equal(w.timeOfDay, 1);
+    assert.equal(w.timeLabel, '早晨');
     assert.equal(w.sheet, 'HexSheetSummerDay.png');
     assert.equal(w.state.activeConditionIds.includes(10), true); // 体温过低
     assert.ok(w.blocked);

@@ -84,13 +84,15 @@ test('restock failure paths roll back ground items, UIDs and barter tiles atomic
         const marker = await page.evaluate(([k]) => window.__neoPort.debugSpawnGroundItem('22.0', 1, k).placed[0], [shopKey]);
         const w0 = (await state(page)).world;
         const before = JSON.stringify({ ground: w0.groundByHex, inv: w0.inventory });
+        const beforeShopUids = (w0.groundByHex[shopKey] ?? []).map((i) => i.uid);
+        assert.ok(beforeShopUids.includes(marker), 'marker present alongside initial StartGame shop stock');
         for (const fault of ['apply-throw', 'validate-fail', 'capacity-fail']) {
             const res = await page.evaluate((f) => window.__neoPort.debugRestockShops([], { fault: f }), fault);
             assert.equal(res.ok, false, fault);
             assert.equal(res.rolledBack, true, fault);
             const w = (await state(page)).world;
             assert.equal(JSON.stringify({ ground: w.groundByHex, inv: w.inventory }), before, `${fault} restores inventory and ground`);
-            assert.deepEqual((w.groundByHex[shopKey] ?? []).map((i) => i.uid), [marker], `${fault} restores marker`);
+            assert.deepEqual((w.groundByHex[shopKey] ?? []).map((i) => i.uid), beforeShopUids, `${fault} restores pre-restock shop ground and marker`);
             assert.equal((await page.evaluate(([x, y]) => window.__neoPort.debugCreatureTile(x, y).barter, [SHOPS[0].x, SHOPS[0].y])), 1);
             assert.deepEqual(await page.evaluate(() => window.__neoPort.debugInventoryInvariants()), []);
         }

@@ -325,16 +325,17 @@ export class CampService {
         const sub = Number(defId.split('.')[1]);
         if (group !== 12 || !Number.isFinite(sub)) return false;
         let target: ItemInstance | null = null;
+        const tileList = this.inv.tileCamps.get(hex.index) ?? [];
         const active = this.inv.topItemInSlot(208);
-        if (active && active.defId === defId) target = active;
+        if (active && active.defId === defId && tileList.includes(active.uid)) target = active;
         if (!target) {
             const avail = this.inv.availCampContainer(false);
-            const inAvail = avail?.contents.find((u) => this.inv.items.get(u)?.defId === defId);
+            const inAvail = avail?.contents.find((u) =>
+                tileList.includes(u) && this.inv.items.get(u)?.defId === defId);
             if (inAvail != null) target = this.inv.items.get(inAvail)!;
         }
         if (!target) {
-            const list = this.inv.tileCamps.get(hex.index) ?? [];
-            const found = list.find((u) => this.inv.items.get(u)?.defId === defId);
+            const found = tileList.find((u) => this.inv.items.get(u)?.defId === defId);
             if (found != null) target = this.inv.items.get(found)!;
         }
         if (!target) return false;

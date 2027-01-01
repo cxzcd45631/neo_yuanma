@@ -2,7 +2,7 @@ import type { AttackModeDef } from './creature-data';
 import { mapCreatureEquipmentReadOnly, type CreatureEquipmentMapping } from './creature-equipment';
 import type { GameData, ItemDef } from './game-data';
 import { InventorySystem, type InventoryHost, type ItemInstance, type PlainInventoryState } from './inventory';
-import { chargeSupplyForInstance, generateTreasureLoot, isChargedProfiles } from './loot';
+import { chargeSupplyForInstance, generateTreasureLoot, isChargedProfiles, resolveSavedItemDef } from './loot';
 import type { LootRollTrace } from './rng';
 import { WOUND_SLOT_IDS } from './wounds';
 
@@ -483,7 +483,7 @@ export function validateAIInventoryPlain(state: PlainInventoryState, data?: Game
     for (const item of state.items) {
         if (items.has(item.uid)) errors.push(`duplicate uid ${item.uid}`);
         items.set(item.uid, item);
-        if (data && !data.items.has(item.defId)) errors.push(`uid ${item.uid} missing def ${item.defId}`);
+        if (data && !resolveSavedItemDef(data, item.defId)) errors.push(`uid ${item.uid} missing def ${item.defId}`);
         if (![0, 90, 180, 270].includes(item.rotations)) errors.push(`uid ${item.uid} invalid rotation ${String(item.rotations)}`);
     }
     if (state.unplaced.length > 0) errors.push(`unplaced items: ${state.unplaced.join(',')}`);
@@ -952,7 +952,7 @@ function modeIsLoadedForState(data: GameData, inv: InventorySystem, mode: AIAtta
 export function restoreAIInventory(data: GameData, creatureId: number, snapshot: PlainInventoryState): { inv: InventorySystem | null; error: string | null } {
     const log: HostLog = { messages: [], unsupported: [], conditionEvents: [] };
     const inv = createAIInventory(data, creatureId, log);
-    const error = inv.restorePlainState(snapshot, (id) => data.items.get(id));
+    const error = inv.restorePlainState(snapshot, (id) => resolveSavedItemDef(data, id));
     if (error) return { inv: null, error };
     const errors = validateAIInventoryPlain(snapshot, data);
     if (errors.length > 0) return { inv: null, error: errors.join('; ') };

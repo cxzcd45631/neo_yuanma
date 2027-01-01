@@ -365,6 +365,13 @@ test('R7-06 long flow 2: contact battle -> AI death/corpse drop -> pickup -> rea
     let second = null;
     try {
         let w = await openWorldSeeded(env, page, 2026);
+        await page.evaluate(() => {
+            let v = 2026 >>> 0;
+            Math.random = () => {
+                v = (Math.imul(v, 1664525) + 1013904223) >>> 0;
+                return v / 4294967296;
+            };
+        });
         // R4-06 weapon+condition fixture battle (normal-condition victory is covered by R7-04).
         await page.evaluate(() => window.__neoPort.debugWorldAddCondition(25));
         const weaponUid = (await page.evaluate(() => window.__neoPort.debugCreateItemForTest('21.3')))[0];

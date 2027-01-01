@@ -164,6 +164,42 @@ export function resolveSpawnDef(ctx: InternalCtx, rawId: string): ItemDef | null
     return data.items.get(rawId) ?? null;
 }
 
+// Rebuild persisted dynamic item definitions (newspaper headlines 7.x and
+// recipe hints 9.x) without consuming RNG. Save files store the resolved
+// IDString, while the base XML only defines 7.0/9.0.
+export function resolveSavedItemDef(data: GameData, defId: string): ItemDef | undefined {
+    const existing = data.items.get(defId);
+    if (existing) return existing;
+    const match = /^(7|9)\.(\d+)$/.exec(defId);
+    if (!match) return undefined;
+    const group = Number(match[1]);
+    const sub = Number(match[2]);
+    if (group === 7) {
+        const base = data.items.get('7.0');
+        if (!base || sub < 1 || sub > data.headlines.length) return undefined;
+        const cloned: ItemDef = {
+            ...base,
+            id: defId,
+            sub,
+            desc: base.desc + '\n\n' + data.headlines[sub - 1],
+            ignoreSubGroupWhenStacking: true,
+        };
+        data.items.set(defId, cloned);
+        return cloned;
+    }
+    if (!data.recipeHintIds.has(sub)) return undefined;
+    const base = data.items.get('9.0');
+    if (!base) return undefined;
+    const cloned: ItemDef = {
+        ...base,
+        id: defId,
+        sub,
+        ignoreSubGroupWhenStacking: true,
+    };
+    data.items.set(defId, cloned);
+    return cloned;
+}
+
 function recipeExists(ctx: InternalCtx, nID: number): boolean {
     return ctx.data.recipeIds.has(nID);
 }

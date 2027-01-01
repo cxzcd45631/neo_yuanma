@@ -107,6 +107,7 @@
     "test/stage6.test.mjs",
     "test/stage7.test.mjs",
     "test/stage76-crafting-recipes-tools.test.mjs",
+    "test/stage77-shop-pricing-restock.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
     "test/world-encounter-queue.test.mjs",
@@ -128,6 +129,7 @@
     "test/stage6.test.mjs",
     "test/stage7.test.mjs",
     "test/stage76-crafting-recipes-tools.test.mjs",
+    "test/stage77-shop-pricing-restock.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs"
   ]

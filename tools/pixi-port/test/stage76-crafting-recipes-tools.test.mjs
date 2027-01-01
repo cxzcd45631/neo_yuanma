@@ -138,7 +138,21 @@ test('stage 76 real craft panel: recipe 47 nested bow output, AP/time cost, live
     await openWorldSeeded(env, page, 76);
 
     const stringUid = await spawnFull(page, '86.2');
-    const bowUid = await spawnFull(page, '28.1');
+    // Deterministic rolls for the full 28.1 bow: table 3 empty component ticket,
+    // then treasure 98 group 1 hits once (10.4 arrow) while groups 2/3 miss.
+    const bowUid = await page.evaluate(() => {
+        const orig = Math.random;
+        const queue = [0.5, 0.05, 0.05, 0.5, 0.5, 0.9, 0.9];
+        Math.random = () => (queue.length ? queue.shift() : 0.99);
+        try {
+            return window.__neoPort.debugSpawnFullItem('28.1', true);
+        } finally {
+            Math.random = orig;
+        }
+    }).then((uids) => {
+        assert.ok(Array.isArray(uids) && uids.length === 1, `spawn full 28.1: ${JSON.stringify(uids)}`);
+        return uids[0];
+    });
     let w = await world(page);
     assert.ok(w.inventory.items.find((i) => i.uid === stringUid)?.defId === '86.2', 'full 86.2 material exists');
     assert.ok(w.inventory.items.find((i) => i.uid === bowUid)?.defId === '28.1', 'full 28.1 material exists');
@@ -191,7 +205,8 @@ test('stage 76 real craft panel: recipe 47 nested bow output, AP/time cost, live
         const child = w.inventory.items.find((it) => it.uid === inputBowContents[i]);
         assert.ok(child, `spilled input bow content uid ${inputBowContents[i]} preserved`);
         assert.equal(child.defId, inputBowContentDefs[i], 'spilled content keeps defId');
-        assert.equal(child.parentUid, undefined, 'spilled content detached from consumed bow');
+        assert.notEqual(child.parentUid, bowUid, 'spilled content detached from consumed bow');
+        assert.equal(child.parentUid, w.inventory.ground[hk].containerUid, 'spilled content attached to ground container');
         assert.equal(child.location.containerUid, w.inventory.ground[hk].containerUid, 'spilled content on ground container');
     }
     assert.equal(w.craftUI.buttons.confirmAlive, false, 'after confirm no ghosted confirm');

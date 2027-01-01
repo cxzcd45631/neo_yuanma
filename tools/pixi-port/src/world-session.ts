@@ -51,7 +51,7 @@ import {
     resolveNormalResponseRule,
     type RefreshPoolState,
 } from './scavenge';
-import { generateTreasureLoot } from './loot';
+import { generateTreasureLoot, resolveSavedItemDef } from './loot';
 import type { LootRollTrace } from './rng';
 import { CAPACITY_PIXEL, INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance, type PlainInventoryState } from './inventory';
 import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
@@ -998,6 +998,7 @@ export class WorldSession {
     private moralityCond = 861;
     readonly tileScavenge = new Map<string, { bScavenged: boolean; lastUpdateHour: number | null; siteUids: number[] }>();
     private productionTape: TurnRng | null = null;
+    initialRestockDraws = 0;
     private productionTapeSource: (() => number) | null = null;
     private readonly productionViews = new WeakSet<object>();
     lastRewardMs = performance.now(); // DM.StartGame m_fLastReward = getTimer()
@@ -1098,6 +1099,19 @@ export class WorldSession {
 
         // StartGame: UpdatePlayer -> player.EndTurn(0, weather) -> UpdateStatus
         this.updateStatus();
+
+        // DM.StartGame tail: RestockShops() populates every barter hex once at
+        // new game start (day-change restock is handled in endDMTurn).
+        let initialRestockDraws = 0;
+        const initialRestock = this.restockShops(() => {
+            initialRestockDraws += 1;
+            return Math.random();
+        });
+        this.initialRestockDraws = initialRestockDraws;
+        for (const message of initialRestock.unsupported) this.noteOnce(message);
+        if (!initialRestock.ok) {
+            this.noteOnce(`初始商店补货(RestockShops)失败并回滚: ${initialRestock.reason ?? '未知错误'}`);
+        }
 
         // StartGame sets grpMsg.m_bIgnoreMessages = false just before these messages.
         this.initializing = false;
@@ -6195,7 +6209,7 @@ export class WorldSession {
                 return `存档库存 UID ${uid} 状态非法`;
             if (Number(state.uid) !== uid)
                 return `存档库存 UID ${uid} 与物品字段 uid ${String(state.uid)} 不一致`;
-            if (typeof state.defId !== 'string' || !this.host.data.items.has(state.defId))
+            if (typeof state.defId !== 'string' || !resolveSavedItemDef(this.host.data, state.defId))
                 return `存档库存 UID ${uid} 物品定义缺失: ${String(state.defId)}`;
             items.set(uid, state);
         }
@@ -6513,7 +6527,7 @@ export class WorldSession {
             const uid = Number(entry[0]);
             const state = entry[1];
             const defId = String(state.defId);
-            const def = this.host.data.items.get(defId);
+            const def = resolveSavedItemDef(this.host.data, defId);
             if (!def) throw Error(`存档物品定义缺失: ${defId} (uid=${uid})`);
             items.set(uid, {
                 ...(state as unknown as ItemInstance), uid, def, defId,
@@ -10728,13 +10742,14 @@ export class WorldSession {
         return make('moved', planned, completed);
     }
 
-    debugTeleportPlayerForTest(x: number, y: number): boolean {
+    debugTeleportPlayerForTest(x: number, y: number, opts: { updateVisibility?: boolean } = {}): boolean {
         const tile = this.grid.getTile(x, y);
         if (!tile) return false;
         tile.visited = true;
         this.currentHex = tile;
         this.host.hex = { x: tile.col, y: tile.row };
         this.centerCameraOnHex(tile);
+        if (opts.updateVisibility) this.updateVisibility(tile, () => 0.5);
         return true;
     }
 

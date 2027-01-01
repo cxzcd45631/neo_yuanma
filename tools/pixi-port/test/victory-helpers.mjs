@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { state, waitPhase } from './helpers.mjs';
-import { openWorldSeeded, clickWorldButton, clickBattlePanelButton } from './r3-helpers.mjs';
+import { openWorldSeeded, clickWorldButton, clickBattlePanelButton, rewindInitialRestockRng } from './r3-helpers.mjs';
 import { worldCheckpoint } from './r4-helpers.mjs';
 
 
@@ -49,10 +49,16 @@ export async function openNaturalNewGameWorld(env, page, {
         if (expected === 2115) {
             await page.evaluate((sd) => {
                 let v = sd >>> 0;
-                Math.random = () => { v = (Math.imul(v, 1664525) + 1013904223) >>> 0; return v / 4294967296; };
+                window.__seedCalls = 0;
+                Math.random = () => {
+                    window.__seedCalls += 1;
+                    v = (Math.imul(v, 1664525) + 1013904223) >>> 0;
+                    return v / 4294967296;
+                };
             }, seed);
         }
     }
+    await rewindInitialRestockRng(page, seed);
     return (await state(page)).world;
 }
 

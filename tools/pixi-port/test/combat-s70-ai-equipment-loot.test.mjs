@@ -30,7 +30,8 @@ async function naturalContact(page, seed, templateId = 2) {
 const unplacedOnlyScavengeTokens = (w) => {
     for (const uid of w.inventory.unplaced) {
         const item = w.inventory.items.find((i) => i.uid === uid);
-        assert.ok(item && item.defId.startsWith('103.'), `unplaced uid ${uid} is a scavenge site token, not AI loot`);
+        assert.ok(item && (item.defId.startsWith('103.') || item.defId === '101.28'),
+            `unplaced uid ${uid} is a scavenge site token or StartGame shop-stock inner overflow, not AI loot`);
         assert.ok(uid < 1001000000, 'no AI private-inventory uid left unplaced');
     }
 };

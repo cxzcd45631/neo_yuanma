@@ -1245,8 +1245,9 @@ export class InventoryPanel {
         if (!inst) return item.desc;
         let text = inst.def.desc;
         const def = inst.def;
-        if (def.monetaryValue > 0) text += '\n价值: $' + def.monetaryValue.toFixed(2);
-        if (inst.durability < 1) {
+        const totalValue = this.engine.itemTotalValue(inst.uid);
+        if (totalValue > 0) text += '\n价值: $' + totalValue.toFixed(2);
+        if (def.degrades || inst.durability < 1) {
             let dur = inst.durability * 100;
             if (dur < 0.1 && dur > 0) dur = 0.1;
             text += '\n耐久: ' + dur.toFixed(1) + '%';
@@ -1565,6 +1566,12 @@ export class InventoryPanel {
         const topLeftX = x - grabDX;
         const topLeftY = y - grabDY;
         const inst = this.inv.items.get(uid);
+        const barterMode = this.engine.barterModeAtCurrentHex();
+        const shopGroundUid = this.inv.groundContainer(this.hexKey(), false)?.uid ?? null;
+        const isShopGround = shopGroundUid != null && inst?.parentUid === shopGroundUid;
+        const shopBuyPrice = (): number => this.engine.barterPriceFor(uid, {
+            wholeStack: !!this.drag && this.drag.uid === uid && this.drag.wholeStack,
+        });
         if (this.mode === 'camp') {
             const cu = this.meta.campUI;
             const avail = this.inv.availCampContainer(false);
@@ -1619,6 +1626,10 @@ export class InventoryPanel {
             const fit = this.inv.containerFitStackAware(g.containerUid, uid, { x: topLeftX - g.x, y: topLeftY - g.y }, {
                 movingUids, rotations,
             });
+            if (barterMode !== 0 && !isShopGround) {
+                if (barterMode !== 1) return { target: 'shop-sell', valid: false };
+                return { target: 'shop-sell', valid: fit.result !== GUIFIT_CANNOT_FIT };
+            }
             return { target: 'ground', valid: fit.result !== GUIFIT_CANNOT_FIT };
         }
         const cap = this.capBoxAt(x, y, true);
@@ -1627,6 +1638,9 @@ export class InventoryPanel {
             const localY = Math.round((topLeftY - cap.y) / CAPACITY_PIXEL) * CAPACITY_PIXEL;
             const sameSpot = inst?.parentUid === cap.containerUid && inst.offsetX === localX && inst.offsetY === localY;
             if (sameSpot) return { target: 'cap', valid: true };
+            if (barterMode !== 0 && isShopGround && this.engine.money < shopBuyPrice()) {
+                return { target: 'shop-buy', valid: false };
+            }
             const fit = this.inv.containerFitStackAware(cap.containerUid, uid, { x: topLeftX - cap.x, y: topLeftY - cap.y }, {
                 movingUids, rotations,
             });
@@ -1634,6 +1648,9 @@ export class InventoryPanel {
         }
         const slot = this.slotAt(x, y);
         if (slot) {
+            if (barterMode !== 0 && isShopGround && this.engine.money < shopBuyPrice()) {
+                return { target: 'shop-buy', valid: false };
+            }
             const fit = this.inv.fitSocketSlot(uid, slot.slotIndex, movingUids.length);
             return { target: 'slot', valid: fit.result !== GUIFIT_CANNOT_FIT || this.slotContains(slot.slotIndex, uid) };
         }
@@ -1716,7 +1733,8 @@ export class InventoryPanel {
             // On a barter hex, carrying an item to the shop ground sells it.
             const barterMode = this.engine.barterModeAtCurrentHex();
             if (barterMode !== 0 && !(curLoc.kind === 'container' && curLoc.hexKey === this.hexKey())) {
-                const sold = this.engine.sellItemToShop(drag.uid, { x: topLeftX - g.x, y: topLeftY - g.y });
+                const sold = this.engine.sellItemToShop(drag.uid, { x: topLeftX - g.x, y: topLeftY - g.y },
+                    { wholeStack: drag.wholeStack, count: drag.wholeStack ? undefined : 1 });
                 outcome = { ok: sold.ok, uid: drag.uid, reason: sold.reason, message: sold.message };
                 if (sold.ok) this.engine.message(sold.message ?? '', 0xffffff);
             } else {
@@ -1738,7 +1756,7 @@ export class InventoryPanel {
                     const bought = this.engine.buyItemFromShop(drag.uid, {
                         type: 'container', containerUid: cap.containerUid,
                         x: topLeftX - cap.x, y: topLeftY - cap.y, auto: false,
-                    });
+                    }, { wholeStack: drag.wholeStack, count: drag.wholeStack ? undefined : 1 });
                     outcome = { ok: bought.ok, uid: drag.uid, reason: bought.reason, message: bought.message };
                     if (bought.ok) this.engine.message(bought.message ?? '', 0xffffff);
                 } else {
@@ -1758,7 +1776,8 @@ export class InventoryPanel {
                         ? this.inv.setItemRotation(drag.uid, drag.rotations, { wholeStack: drag.wholeStack })
                         : null;
                 } else if (this.engine.barterModeAtCurrentHex() !== 0 && curLoc.kind === 'container' && curLoc.hexKey === this.hexKey()) {
-                    const bought = this.engine.buyItemFromShop(drag.uid, { type: 'slot', slotIndex: slot.slotIndex });
+                    const bought = this.engine.buyItemFromShop(drag.uid, { type: 'slot', slotIndex: slot.slotIndex },
+                        { wholeStack: drag.wholeStack, count: drag.wholeStack ? undefined : 1 });
                     outcome = { ok: bought.ok, uid: drag.uid, reason: bought.reason, message: bought.message };
                     if (bought.ok) this.engine.message(bought.message ?? '', 0xffffff);
                 } else {

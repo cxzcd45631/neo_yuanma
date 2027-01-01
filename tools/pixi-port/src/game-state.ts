@@ -142,6 +142,7 @@ export class EncounterEngine {
                 return isChargedProfiles(this.data, it.def.chargeProfileIds, chargeSupplyForInstance(this.inv, uid), uses, hours, hexes);
             },
             currentHexMapIndex: () => (this.world ? this.world.currentHex.index : null),
+            currentHexKey: () => (this.world?.currentHex ? `${this.world.currentHex.col},${this.world.currentHex.row}` : null),
             setCampConditionFlag: (active) => {
                 // ItemCamp.Condition is a custom PlayerCondition with m_nID=394 (fDuration=0, 5 custom modifiers).
                 if (active) this.conditions.set(394, 1);
@@ -976,20 +977,68 @@ export class EncounterEngine {
         return this.world?.currentHex.barterTile ?? 0;
     }
 
-    // ItemInstance.GetTotalValue: fMonetaryValue * durability, alt value when
-    // identified && strDescAlt != '', plus contents recursively.
-    itemTotalValue(uid: number): number {
+    // ItemInstance.GetTotalValue (src/ItemInstance.as:613-643):
+    // fMonetaryValue * durability, alt value when Identified && strDescAlt != "",
+    // plus direct contents recursively and (when full=true) m_vStack members.
+    private baseItemValue(item: ItemInstance): number {
+        let durability = item.durability;
+        if (Number.isNaN(durability)) {
+            durability = 1;
+            item.durability = 1;
+        }
+        const base = item.identified && item.def.descAlt !== '' ? item.def.monetaryValueAlt : item.def.monetaryValue;
+        return base * durability;
+    }
+
+    // A single unit's GetTotalValue() without expanding stack siblings; port
+    // container contents store every stack unit separately, so summing each
+    // direct child once matches AS3 GetItems()+parentContainer filtering.
+    private ownItemTotalValue(uid: number): number {
         const item = this.inv.items.get(uid);
         if (!item) return 0;
-        let durability = item.durability;
-        if (Number.isNaN(durability)) durability = 1;
-        const base = item.identified && item.def.descAlt !== '' ? item.def.monetaryValueAlt : item.def.monetaryValue;
-        let value = base * durability;
+        let value = this.baseItemValue(item);
         for (const childUid of item.contents) {
             const child = this.inv.items.get(childUid);
-            if (child && child.parentUid === uid) value += this.itemTotalValue(childUid);
+            if (child && child.parentUid === uid) value += this.ownItemTotalValue(childUid);
         }
         return value;
+    }
+
+    itemTotalValue(uid: number, full = true): number {
+        const item = this.inv.items.get(uid);
+        if (!item) return 0;
+        if (!full) return this.baseItemValue(item);
+        let value = this.ownItemTotalValue(uid);
+        const group = this.inv.stackGroupUids(uid);
+        if (group.length > 1 && this.inv.stackLeaderUid(uid) === uid) {
+            for (const memberUid of group) {
+                if (memberUid !== uid) value += this.ownItemTotalValue(memberUid);
+            }
+        }
+        return value;
+    }
+
+    private selectedBarterUids(uid: number, options: { wholeStack?: boolean; count?: number }): number[] {
+        const group = this.inv.stackGroupUids(uid);
+        if (group.length === 0) return this.inv.items.has(uid) ? [uid] : [];
+        let count = 1;
+        if (options.count != null && Number.isFinite(options.count)) {
+            count = Math.max(1, Math.min(group.length, Math.trunc(options.count)));
+        } else if (options.wholeStack) {
+            count = group.length;
+        }
+        if (count >= group.length) return [...group];
+        const ordered = [uid, ...group.filter((u) => u !== uid)];
+        return ordered.slice(0, count);
+    }
+
+    // Shop transaction price for the selected single unit / stack group:
+    // each selected unit contributes its GetTotalValue() (base + contents);
+    // wholeStack sums every m_vStack member exactly like AS3 GetTotalValue().
+    barterPriceFor(uid: number, options: { wholeStack?: boolean; count?: number } = {}): number {
+        let total = 0;
+        for (const selectedUid of this.selectedBarterUids(uid, options)) total += this.ownItemTotalValue(selectedUid);
+        return total;
     }
 
     private barterTransaction<T extends { ok: boolean; reason?: string; message?: string; price?: number }>(
@@ -1028,9 +1077,9 @@ export class EncounterEngine {
         }
     }
 
-    // Sell a carried item to the shop ground (BarterHex mode 1 only).
-    sellItemToShop(uid: number, dest?: { x?: number; y?: number }, options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {}): {
-        ok: boolean; reason?: string; message?: string; price: number; uid: number;
+    // Sell a carried item/stack to the shop ground (BarterHex mode 1 only).
+    sellItemToShop(uid: number, dest?: { x?: number; y?: number }, options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail'; wholeStack?: boolean; count?: number } = {}): {
+        ok: boolean; reason?: string; message?: string; price: number; uid: number; uids?: number[]; count?: number;
     } {
         const mode = this.barterModeAtCurrentHex();
         return this.barterTransaction((rollback) => {
@@ -1038,19 +1087,25 @@ export class EncounterEngine {
             if (!item) return rollback('missing-item', '物品不存在。');
             if (mode === 0) return rollback('not-barter', '当前地块不是商店。');
             if (mode !== 1) return rollback('shop-not-buying', '该商店只出售商品，不收购物品。');
+            const selected = this.selectedBarterUids(uid, options);
+            if (selected.length === 0) return rollback('missing-item', '物品不存在。');
             const loc = this.inv.locationOf(uid);
             if (loc.kind === 'container' && loc.hexKey === this.hexKey()) {
                 return rollback('already-ground', '物品已在地面上。');
             }
-            if (!this.inv.playerItemsRecursive().some((it) => it.uid === uid)) {
+            const carried = new Set(this.inv.playerItemsRecursive().map((it) => it.uid));
+            if (selected.some((u) => !carried.has(u))) {
                 return rollback('not-carried', '只能出售携带在身上的物品。');
             }
-            const price = this.itemTotalValue(uid);
+            const price = this.barterPriceFor(uid, options);
             const ground = this.inv.groundContainer(this.hexKey(), true);
             if (!ground) return rollback('no-ground', '无法访问商店地面容器。');
+            const moveOpts = { wholeStack: options.wholeStack, count: options.count };
             let outcome;
             if (dest && (dest.x != null || dest.y != null)) {
-                outcome = this.inv.moveToContainer(uid, ground.uid, { x: dest.x ?? 0, y: dest.y ?? 0, auto: false });
+                outcome = this.inv.moveToContainer(uid, ground.uid, { x: dest.x ?? 0, y: dest.y ?? 0, auto: false, ...moveOpts });
+            } else if (options.wholeStack || options.count != null) {
+                outcome = this.inv.moveToContainer(uid, ground.uid, { auto: true, ...moveOpts });
             } else {
                 const placed = this.inv.placeManyAuto(ground.uid, [uid], { allowSub: true });
                 if (placed.unplaced.length > 0) {
@@ -1059,48 +1114,71 @@ export class EncounterEngine {
                 outcome = { ok: placed.placed.includes(uid) };
             }
             if (!outcome.ok) return rollback('move-failed', '无法将物品放到商店地面。');
+            const groundUid = ground.uid;
+            const movedAll = selected.every((u) => {
+                const moved = this.inv.items.get(u);
+                return !!moved && moved.parentUid === groundUid && !moved.unplaced;
+            });
+            if (!movedAll) return rollback('move-failed', '无法将物品放到商店地面。');
             this.money += price;
-            return { ok: true, price, uid, message: `已出售 ${item.def.name}，获得 ${price.toFixed(2)}。` };
+            return {
+                ok: true, price, uid, uids: selected, count: selected.length,
+                message: `已出售 ${item.def.name}，获得 ${price.toFixed(2)}。`,
+            };
         }, options);
     }
 
-    // Buy an item from the shop ground into the player's inventory (mode 1 or 2).
+    // Buy an item/stack from the shop ground into the player's inventory (mode 1 or 2).
     buyItemFromShop(uid: number, dest?: { type: 'slot'; slotIndex: number } | { type: 'container'; containerUid: number; x?: number; y?: number; auto?: boolean },
-        options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail' } = {}): {
-        ok: boolean; reason?: string; message?: string; price: number; uid: number;
+        options: { fault?: 'apply-throw' | 'validate-fail' | 'capacity-fail'; wholeStack?: boolean; count?: number } = {}): {
+        ok: boolean; reason?: string; message?: string; price: number; uid: number; uids?: number[]; count?: number;
     } {
         const mode = this.barterModeAtCurrentHex();
         return this.barterTransaction((rollback) => {
             const item = this.inv.items.get(uid);
             if (!item) return rollback('missing-item', '物品不存在。');
             if (mode === 0) return rollback('not-barter', '当前地块不是商店。');
-            const loc = this.inv.locationOf(uid);
-            if (!(loc.kind === 'container' && loc.hexKey === this.hexKey())) {
-                return rollback('not-shop-stock', '只能购买商店地面上的商品。');
+            const ground = this.inv.groundContainer(this.hexKey(), false);
+            if (!ground) return rollback('not-shop-stock', '只能购买商店地面上的商品。');
+            const selected = this.selectedBarterUids(uid, options);
+            if (selected.length === 0) return rollback('missing-item', '物品不存在。');
+            for (const selectedUid of selected) {
+                const loc = this.inv.locationOf(selectedUid);
+                if (!(loc.kind === 'container' && loc.hexKey === this.hexKey() && loc.containerUid === ground.uid)) {
+                    return rollback('not-shop-stock', '只能购买商店地面上的商品。');
+                }
             }
-            if (loc.containerUid !== this.inv.groundContainer(this.hexKey(), false)?.uid) {
-                return rollback('not-shop-stock', '只能购买商店地面上的商品。');
-            }
-            const price = this.itemTotalValue(uid);
+            const price = this.barterPriceFor(uid, options);
             if (this.money < price) return rollback('insufficient-money', `货币不足，需要 ${price.toFixed(2)}。`);
+            const moveOpts = { wholeStack: options.wholeStack, count: options.count };
             let outcome;
             if (dest?.type === 'slot') {
-                outcome = this.inv.moveToSlot(uid, dest.slotIndex);
+                outcome = this.inv.moveToSlot(uid, dest.slotIndex, moveOpts);
             } else if (dest?.type === 'container') {
-                outcome = this.inv.moveToContainer(uid, dest.containerUid, { x: dest.x, y: dest.y, auto: dest.auto ?? false });
+                outcome = this.inv.moveToContainer(uid, dest.containerUid, { x: dest.x, y: dest.y, auto: dest.auto ?? false, ...moveOpts });
             } else {
-                outcome = this.inv.takeFromGroundAuto(uid);
+                outcome = this.inv.takeFromGroundAuto(uid, moveOpts);
                 if (!outcome.ok) {
                     for (const carried of this.inv.carriedSlotsItems()) {
                         if (!carried.def.capacities.length) continue;
-                        outcome = this.inv.moveToContainer(uid, carried.uid, { auto: true });
+                        outcome = this.inv.moveToContainer(uid, carried.uid, { auto: true, ...moveOpts });
                         if (outcome.ok) break;
                     }
                 }
             }
             if (!outcome.ok) return rollback(outcome.reason ?? 'no-space', outcome.message ?? '无法拿起该商品。');
+            const movedAll = selected.every((u) => {
+                const moved = this.inv.items.get(u);
+                if (!moved) return false;
+                const loc = this.inv.locationOf(u);
+                return !(loc.kind === 'container' && loc.hexKey === this.hexKey() && loc.containerUid === ground.uid);
+            });
+            if (!movedAll) return rollback('no-space', '无法拿起该商品。');
             this.money -= price;
-            return { ok: true, price, uid, message: `已购买 ${item.def.name}，花费 ${price.toFixed(2)}。` };
+            return {
+                ok: true, price, uid, uids: selected, count: selected.length,
+                message: `已购买 ${item.def.name}，花费 ${price.toFixed(2)}。`,
+            };
         }, options);
     }
 
@@ -1413,6 +1491,14 @@ export class EncounterEngine {
         if (!it) return false;
         it.durability = durability;
         if (this.world) this.world.updateStatus();
+        return true;
+    }
+
+    debugSetItemIdentifiedForTest(uid: number, identified: boolean): boolean {
+        const it = this.inv.items.get(uid);
+        if (!it) return false;
+        it.identified = identified;
+        it.desc = identified && it.def.descAlt !== '' ? it.def.descAlt : it.def.desc;
         return true;
     }
 
@@ -2107,7 +2193,7 @@ export class EncounterEngine {
             setMovesLeft: (v) => { if (this.world) this.world.movesLeft = v; },
             hexKey: () => (this.world ? `${this.world.currentHex.col},${this.world.currentHex.row}` : this.hexKey()),
             isBattleOnHex: () => !!(this.world && (this.world.battle || this.world.battleEntry)),
-            isBarterHex: () => false, // Barter hexes not ported; shops are stage 77.
+            isBarterHex: () => ((this.world?.currentHex.barterTile ?? 0) !== 0),
             environmentBlock: () => {
                 if (this.world && this.world.blocked) {
                     return `当前有未结算的世界遭遇「${this.world.blocked.name}」，已暂停制造.`;
