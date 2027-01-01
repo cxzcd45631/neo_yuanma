@@ -5123,6 +5123,22 @@ export class WorldSession {
         }
     }
 
+    private validateWeatherRaw(raw: unknown, label: string): string | null {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `存档${label}状态非法`;
+        const wx = raw as Record<string, unknown>;
+        for (const key of ['fTemp', 'fPrecipChance', 'fOvercastChance']) {
+            if (typeof wx[key] !== 'number' || !Number.isFinite(wx[key] as number))
+                return `存档${label}字段 ${key} 非法`;
+        }
+        for (const key of ['bPrecip', 'bOvercast', 'skyDay', 'skyNight', 'skyCloud', 'skyRain', 'skySnow']) {
+            if (typeof wx[key] !== 'boolean') return `存档${label}字段 ${key} 非法`;
+        }
+        for (const key of ['strWeather', 'popup']) {
+            if (typeof wx[key] !== 'string') return `存档${label}字段 ${key} 非法`;
+        }
+        return null;
+    }
+
     private validateMapState(mapRaw: unknown): string | null {
         if (!mapRaw || typeof mapRaw !== 'object') return '存档缺少地图身份/地形状态';
         const map = mapRaw as Partial<PortSaveMapState>;
@@ -5147,6 +5163,17 @@ export class WorldSession {
         if (!current || !Number.isInteger(current.x) || !Number.isInteger(current.y) ||
             !this.grid.getTile(current.x as number, current.y as number))
             return '存档当前坐标非法';
+        const weatherIssue = this.validateWeatherRaw(snapRaw.weather, '天气');
+        if (weatherIssue) return weatherIssue;
+        if (snapRaw.weatherLast !== null) {
+            const lastIssue = this.validateWeatherRaw(snapRaw.weatherLast, '上一天气');
+            if (lastIssue) return lastIssue;
+        }
+        for (const key of ['timeOfDay', 'sheetIndex', 'prevTimeOfDay'] as const) {
+            const value = snapRaw[key];
+            if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 5)
+                return `存档 ${key} 时段非法`;
+        }
         if (!Number.isFinite(snapRaw.playerLeader) || (snapRaw.playerLeader as number) < 0 ||
             (snapRaw.playerLeader as number) > 1)
             return '存档玩家领导力非法';
@@ -9578,11 +9605,10 @@ export class WorldSession {
         target.visited = true;
         this.currentHex = target;
         this.host.hex = { x: target.col, y: target.row };
-        const shared = this.isProductionRoll(roll) ? roll : Math.random;
         // AS3 AlignPlayerToHex line 2138: UpdateCampItems before UpdateVisibility (line 2146).
-        this.host.updateCampItems?.(shared);
-        this.updateVisibility(target, shared);
-        this.host.onMoveTimeDegrade?.(shared);
+        this.host.updateCampItems?.(roll);
+        this.updateVisibility(target, roll);
+        this.host.onMoveTimeDegrade?.(roll);
         this.host.onHexMovedCraftClear?.();
         // AlignPlayerToHex -> UpdateVisibility already updates scavenge/ground loot above.
         if (target.code === 20 && !this.hasCondition(366)) {
@@ -10497,7 +10523,7 @@ export class WorldSession {
         }
         if (tod !== this.sheetIndex) {
             this.sheetIndex = tod;
-            this.updateVisibility(this.currentHex, this.isProductionRoll(rng) ? rng : Math.random);
+            this.updateVisibility(this.currentHex, rng);
         }
     }
 
@@ -10623,7 +10649,7 @@ export class WorldSession {
         rng: () => number = Math.random): EncounterCheckOutcome {
         const oldDay = this.host.date.day;
         this.advanceDate(hours);
-        this.updateDate();
+        this.updateDate(rng);
         this.centerCameraOnHex(this.currentHex);
         const last = this.messages[this.messages.length - 1];
         if (!last || last.text !== END_TURN_MSG) this.emit(END_TURN_MSG);

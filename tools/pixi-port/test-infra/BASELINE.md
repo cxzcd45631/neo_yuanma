@@ -334,3 +334,15 @@
 - 阶段 65 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/world-s65-map-rules.test.mjs` 5/5；`combat-r3-search-sight`+`combat-r4-02-pounce` 7/7（夹具移除真实移动带入的瞬时 JustMoved 98 并重算缓存视野，保留严格断言）；`npm run test:fast` 5/5（6280ms）；`npm run test:infra` 5 项自检通过。
 - 阶段 65 最终验证：完整 `npm run test:full:fast` **377/377**（101 文件、0 失败）通过（首次全量暴露 3 项既有视野夹具受 JustMoved 98 影响，按正确 AS3 行为清理瞬时条件后复跑通过）。
 - 边界：AI 营地条件 394 暂未接入；spawn 初始 JustMoved 对齐保持不变；AI 定时条件 `vIDNext` 未实现前 EndTurn 继续原子拒绝；不支持遭遇（1190/26）继续原子阻断。
+
+
+
+## 阶段 66（天气、昼夜和视野）
+
+- 当前完整套件：**102 文件 / 381 项**（新增 `world-s66-weather-visibility` 4；原基线 377 项）。
+- `test-infra/run-shards.mjs` 默认期望 377→381；`categories.json` world 增加 `world-s66-weather-visibility.test.mjs`；`weights.json` 权重 12000。
+- 实现：`getTimeOfDayHour` 与 `WeatherSim.temperature` 用 `Math.floor(date.hour)` 对齐 AS3 `Date.getHours()`；`alignPlayerToHex`/`updateDate`/`endDMTurn` 的天气、可见性、搜刮、营地/时间腐坏抽签统一进入事务 RNG（移除 `Math.random` 回退），失败随世界快照与 RNG 原子回滚；存档校验 `weather`/`weatherLast` 字段类型与 `timeOfDay`/`sheetIndex`/`prevTimeOfDay` 0..5 整数；`debugAdvanceDateHoursForTest` 保留小数小时。
+- 阶段 66 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/world-s66-weather-visibility.test.mjs` 4/4；定向回归 24/25 后更新 `combat-r6-03-retreat-clock` 显式抽签夹具 410→411 并复跑 3/3；`npm run test:fast` 5/5（5931ms）；`npm run test:infra` 5 项自检通过。
+- 夹具调整：首次完整套件暴露 `creature-ai` 5 项既有夹具需计入新增事务天气/跨时段可见性抽签：TimeToSleep 用例 `rngCursor` 10→16、9→15、8→117（6 次天气 + 103 次可见性搜刮），EndTurn 用例 6→12（6 次天气），另外 3 项显式补足抽签序列；断言强度不变。
+- 阶段 66 最终验证：完整 `npm run test:full:fast` **381/381**（102 文件、0 失败、0 跳过，454.9s）通过（首次全量暴露 `creature-ai` 5 项既有显式抽签夹具需计入新增天气/可见性抽签，更新后复跑通过）。
+- 边界：天气粒子/音效与视觉特效留给阶段 82；`advanceTurnForTest` 探针仍保留显式 `Math.random`；不支持遭遇继续原子阻断并阻断存档。

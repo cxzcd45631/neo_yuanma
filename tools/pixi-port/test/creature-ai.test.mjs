@@ -478,7 +478,7 @@ test('Blind AI and observer conditions 367/464 skip hostile detection', async ()
         const target = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(2, p.x, p.y, []), layout.target);
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
             { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: 999, leader: -1 }), target.id);
-        const s1 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll]), layout.safeRoll);
+        const s1 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll, ...Array(300).fill(0.5)]), layout.safeRoll);
         assert.equal(s1.blocked, null, 'blind AI cannot see hostile target');
 
         const obs367 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), start);
@@ -488,7 +488,7 @@ test('Blind AI and observer conditions 367/464 skip hostile detection', async ()
             w.debugCreaturePatch(a.target, { movesLeft: 0, conditions: [], leader: -1 });
             w.debugCreaturePatch(a.obs, { movesLeft: 1, conditions: [367], sleepDebt: 0, detectionLevel: -999, leader: -1 });
         }, { blind: blind.id, target: target.id, obs: obs367.id });
-        const s2 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll]), layout.safeRoll);
+        const s2 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll, ...Array(300).fill(0.5)]), layout.safeRoll);
         assert.equal(s2.blocked, null, 'condition 367 skips all AI targets');
 
         const obs464 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), start);
@@ -499,7 +499,7 @@ test('Blind AI and observer conditions 367/464 skip hostile detection', async ()
             w.debugCreaturePatch(a.target, { movesLeft: 0, conditions: [], leader: -1 });
             w.debugCreaturePatch(a.obs, { movesLeft: 1, conditions: [464], sleepDebt: 0, detectionLevel: -999, leader: -1 });
         }, { blind: blind.id, obs367: obs367.id, target: target.id, obs: obs464.id });
-        const s3 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll]), layout.safeRoll);
+        const s3 = await page.evaluate((roll) => window.__neoPort.debugCreatureStep([0.5, roll, ...Array(300).fill(0.5)]), layout.safeRoll);
         assert.equal(s3.blocked, null, 'condition 464 skips awake targets');
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
@@ -1077,9 +1077,9 @@ test('AICreature.Move TimeToSleep draw gate and random target order follow AS3',
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
             { movesLeft: 1, conditions: [], sleepDebt: 100, detectionLevel: -999 }), c1.id);
         // activity, RAND_MID, TimeToSleep (96..144 always draws even at hour-6 chance 0), random target
-        const s1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4, 0.5]));
+        const s1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4, 0.5, ...Array(300).fill(0.5)]));
         assert.equal(s1.blocked, null);
-        assert.equal(s1.rngCursor, 10, '4 AI draws (TimeToSleep in the 96..144 band) + 6 EncounterCheck trigger draws');
+        assert.equal(s1.rngCursor, 16, '4 AI draws (TimeToSleep in the 96..144 band) + 6 weather draws + 6 EncounterCheck trigger draws');
         const snap1 = (await state(page)).world.creatures.find((v) => v.id === c1.id);
         assert.ok(snap1.sleepDebt >= 101);
 
@@ -1090,9 +1090,9 @@ test('AICreature.Move TimeToSleep draw gate and random target order follow AS3',
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
             { movesLeft: 1, conditions: [], sleepDebt: 50, detectionLevel: -999 }), c2.id);
         // activity, RAND_MID, random target (debt < 96 never calls TimeToSleep)
-        const s2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4]));
+        const s2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, 0.4, ...Array(300).fill(0.5)]));
         assert.equal(s2.blocked, null);
-        assert.equal(s2.rngCursor, 9, '3 AI draws (debt < 96 skips TimeToSleep) + 6 EncounterCheck trigger draws');
+        assert.equal(s2.rngCursor, 15, '3 AI draws (debt < 96 skips TimeToSleep) + 6 weather draws + 6 EncounterCheck trigger draws');
 
         // debt > 144: TimeToSleep true without a draw; move toward a different home tile.
         const cur = (await state(page)).world.creatures.find((v) => v.id === c2.id);
@@ -1114,9 +1114,9 @@ test('AICreature.Move TimeToSleep draw gate and random target order follow AS3',
             window.__neoPort.debugCreaturePatch(a.idle, { movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: -999 });
             window.__neoPort.debugCreaturePatch(a.id, { movesLeft: 1, conditions: [], sleepDebt: 145, detectionLevel: -999, home: a.home });
         }, { id: c2.id, idle: c1.id, home: home2 });
-        const s3 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3]));
+        const s3 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.1, 0.2, 0.3, ...Array(300).fill(0.5)]));
         assert.equal(s3.blocked, null);
-        assert.equal(s3.rngCursor, 8, '2 AI draws (debt > 144 returns true without TimeToSleep draw; home target deterministic) + 6 EncounterCheck trigger draws');
+        assert.equal(s3.rngCursor, 117, '2 AI draws (debt > 144 returns true without TimeToSleep draw; home target deterministic) + 6 weather draws + 103 visibility scavenge draws + 6 EncounterCheck trigger draws');
         const snap3 = (await state(page)).world.creatures.find((v) => v.id === c2.id);
         assert.equal(snap3.headHomeSleep, true);
         assert.deepEqual([snap3.col, snap3.row], [home2.x, home2.y]);
@@ -1142,7 +1142,7 @@ test('Creature.EndTurn safe subset: consumption rates, sleep debt, move refill a
         }), c.id);
         const tick = await page.evaluate(() => window.__neoPort.debugCreatureStep([]));
         assert.equal(tick.blocked, null);
-        assert.equal(tick.rngCursor, 6, 'AI EndTurn makes 0 draws; world EncounterCheck consumes 6 transaction trigger draws');
+        assert.equal(tick.rngCursor, 12, 'AI EndTurn makes 0 draws; 6 weather draws + 6 EncounterCheck transaction trigger draws');
         let snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
         const foodRate = 1 + statMod([7], 'fFoodConsumptionRate');
         const waterRate = 1 + statMod([7], 'fWaterConsumptionRate');
@@ -1200,7 +1200,7 @@ test('AICreature.Move low-light blur 109 and GetHeading direction parity', async
         assert.ok(c);
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
             { movesLeft: 5, conditions: [], sleepDebt: 0, detectionLevel: -999 }), c.id);
-        const step1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        const step1 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5, ...Array(300).fill(0.5)]));
         assert.equal(step1.blocked, null);
         let snap = (await state(page)).world.creatures.find((v) => v.id === c.id);
         assert.ok(snap.conditions.includes(109), 'dark hex adds blur condition 109');
@@ -1222,7 +1222,7 @@ test('AICreature.Move low-light blur 109 and GetHeading direction parity', async
         const c2 = await page.evaluate((p) => window.__neoPort.debugCreatureSpawn(1, p.x, p.y, []), plain);
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
             { movesLeft: 2, conditions: [109], sleepDebt: 0, detectionLevel: -999 }), c2.id);
-        const step2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        const step2 = await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5, ...Array(300).fill(0.5)]));
         assert.equal(step2.blocked, null);
         snap = (await state(page)).world.creatures.find((v) => v.id === c2.id);
         assert.equal(snap.conditions.includes(109), false, 'lit hex removes blur condition 109');
@@ -1253,7 +1253,7 @@ test('AICreature.Move leader adoption, waiting, home inheritance and condition 4
             w.debugCreaturePatch(a.f, { leader: 0.2, movesLeft: 2, conditions: [], sleepDebt: 0, detectionLevel: -999 });
             w.debugCreaturePatch(a.l, { leader: 0.9, movesLeft: 0, conditions: [], sleepDebt: 0, detectionLevel: -999 });
         }, { f: f.id, l: l.id });
-        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5, ...Array(300).fill(0.5)]));
         let snap = (await state(page)).world;
         let follower = snap.creatures.find((v) => v.id === f.id);
         const leader = snap.creatures.find((v) => v.id === l.id);
@@ -1273,13 +1273,13 @@ test('AICreature.Move leader adoption, waiting, home inheritance and condition 4
             w.debugCreaturePatch(a.f, { movesLeft: 1, conditions: [], leader: 0.2 });
             w.debugCreaturePatch(a.s, { movesLeft: 0, conditions: [], leader: 0.99 });
         }, { f: f.id, s: same.id });
-        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5, ...Array(300).fill(0.5)]));
         snap = (await state(page)).world;
         follower = snap.creatures.find((v) => v.id === f.id);
         assert.equal(follower.activity, 'waiting for 陌生人.');
         // Condition 495 suppresses leader adoption.
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { conditions: [495] }), f.id);
-        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5]));
+        await page.evaluate(() => window.__neoPort.debugCreatureStep([0.5, ...Array(300).fill(0.5)]));
         follower = (await state(page)).world.creatures.find((v) => v.id === f.id);
         assert.notEqual(follower.activity, 'waiting for 陌生人.');
         assert.deepEqual(pageErrors, []);

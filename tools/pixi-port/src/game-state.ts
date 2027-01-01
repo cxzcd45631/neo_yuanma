@@ -1321,7 +1321,9 @@ export class EncounterEngine {
     debugAdvanceDateHoursForTest(hours: number): void {
         const ms = this.gameNowMs() + hours * 3600000;
         const d = new Date(ms);
-        this.date = { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours() };
+        const hour = d.getUTCHours() + d.getUTCMinutes() / 60 +
+            d.getUTCSeconds() / 3600 + d.getUTCMilliseconds() / 3600000;
+        this.date = { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour };
     }
 
     debugUpdateOneConditionForProbe(id: number, nowMs: number, rng: () => number): void {

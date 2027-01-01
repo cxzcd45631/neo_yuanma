@@ -354,12 +354,13 @@ export function getHexUnderPoint(grid: WorldGrid, px: number, py: number): HexTi
 
 // WeatherNode.GetTimeOfDay (sunrise 6, sunset 19)
 export function getTimeOfDayHour(hour: number): number {
-    if (hour <= 4) return 5;
-    if (hour <= 8) return 0;
-    if (hour <= 12) return 1;
-    if (hour <= 16) return 2;
-    if (hour <= 18) return 3;
-    if (hour <= 21) return 4;
+    const h = Math.floor(hour);
+    if (h <= 4) return 5;
+    if (h <= 8) return 0;
+    if (h <= 12) return 1;
+    if (h <= 16) return 2;
+    if (h <= 18) return 3;
+    if (h <= 21) return 4;
     return 5;
 }
 
@@ -437,7 +438,8 @@ export class WeatherSim {
         const l7 = (-l3 * l5 + Math.abs(l3)) / 2 + Math.min(this.temps[1], this.temps[4]);
         const l8 = (-l4 * l5 + Math.abs(l4)) / 2 + Math.min(this.temps[2], this.temps[5]);
         const l9 = l6 - l7;
-        const l10 = (-l9 * Math.cos((2 * Math.PI * date.hour) / 24) + Math.abs(l9)) / 2 + Math.min(l6, l7);
+        const hour = Math.floor(date.hour);
+        const l10 = (-l9 * Math.cos((2 * Math.PI * hour) / 24) + Math.abs(l9)) / 2 + Math.min(l6, l7);
         return l10 + (2 * rng() - 1) * l8;
     }
 
