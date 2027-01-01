@@ -240,17 +240,22 @@ test('stage 67 failed route step rolls back atomically and retry reaches combat 
         await openWorldSeeded(env, page, 2026);
         await teleport(page, 50, 69);
         for (const id of [25, 143, 151, 137, 147]) await addCondition(page, id);
-        const spawned = await page.evaluate(() => window.__neoPort.debugCreatureSpawn(2, 51, 68, []));
+        const exclusiveCreature = await page.evaluate(() => window.__neoPort.debugCreatureSpawn(9, 51, 68, []));
+        assert.ok(exclusiveCreature);
+        await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
+            { conditions: [25], asleep: true, faction: 1 }), exclusiveCreature.id);
+        const spawned = await page.evaluate(() => window.__neoPort.debugCreatureSpawn(2, 51, 69, []));
         assert.ok(spawned);
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id,
             { conditions: [25], asleep: false, faction: 1 }), spawned.id);
-        await addCondition(page, 499);
+        await addCondition(page, 18);
+        await addCondition(page, 461);
         let w = (await state(page)).world;
         const before = worldSummary(w);
         const saveBefore = await page.evaluate(() => localStorage.getItem('nsSGv1'));
         assert.deepEqual(w.player.hex, { x: 50, y: 69 });
 
-        // Exclusive encounter 1328 rejects the first step; route rolls that step back.
+        // Exclusive encounter 1189 rejects the first step; route rolls that step back.
         w = await clickMapTile(page, 51, 69, { shift: true });
         assert.equal(w.lastRoute.result, 'rejected');
         assert.equal(w.lastRoute.reason, 'unsupported-contact');
@@ -261,22 +266,24 @@ test('stage 67 failed route step rolls back atomically and retry reaches combat 
         assert.equal(w.lastRoute.final.y, 69);
         assert.equal(w.lastMove.result, 'rejected');
         assert.equal(w.lastMove.reason, 'unsupported-contact');
-        assert.match(w.lastMove.message, /专属遭遇 #1328/);
+        assert.match(w.lastMove.message, /专属遭遇 #1189/);
         assert.match(w.lastMove.message, /完整回滚/);
         assert.equal(w.battle, null);
         assert.equal(w.blocked, null);
         assert.equal(worldSummary(w), before, 'failed step restores world, AP, date, turns and creatures');
         assert.equal(await page.evaluate(() => localStorage.getItem('nsSGv1')), saveBefore);
 
-        // Clear the exclusive condition and retry the same route; first hostile step opens battle.
-        await removeCondition(page, 499);
+        // Clear the exclusive preconditions and retry the same route; the sleeping template 9
+        // tile is passed and the second hostile step opens battle.
+        await removeCondition(page, 18);
+        await removeCondition(page, 461);
         w = await clickMapTile(page, 51, 69, { shift: true });
         assert.equal(w.lastRoute.result, 'interrupted');
         assert.equal(w.lastRoute.reason, 'combat');
-        assert.equal(w.lastRoute.steps, 1);
-        assert.deepEqual(w.lastRoute.completed, [{ x: 51, y: 68, cost: 1 }]);
-        assert.deepEqual(w.player.hex, { x: 51, y: 68 });
-        assert.equal(w.player.ap.left, 4);
+        assert.equal(w.lastRoute.steps, 2);
+        assert.deepEqual(w.lastRoute.completed, [{ x: 51, y: 68, cost: 1 }, { x: 51, y: 69, cost: 2 }]);
+        assert.deepEqual(w.player.hex, { x: 51, y: 69 });
+        assert.equal(w.player.ap.left, 2);
         assert.ok(w.battle, 'real battle model exists after contact');
         assert.equal(w.blocked.kind, 'combat');
         assert.equal(w.blocked.creatureId, spawned.id);

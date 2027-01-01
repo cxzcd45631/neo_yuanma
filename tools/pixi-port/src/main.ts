@@ -319,7 +319,7 @@ async function boot(): Promise<void> {
         debugWorldEncounterIssue: (id: number) => (engine ? engine.worldEncounterIssue(id) : null),
         debugWorldEncounterBegin: (id: number, options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
             engine ? engine.beginWorldEncounter(id, options) : null,
-        debugWorldEncounterConfirm: (selected: { id: string; desc: string; uid?: number }[], options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
+        debugWorldEncounterConfirm: (selected: { id: string; desc: string; uid?: number; key?: string }[], options?: { fault?: 'apply-throw' | 'validate-fail' }) =>
             engine ? engine.confirmWorldEncounter(selected, options) : null,
         debugSpawnGroundItem: (defId: string, count = 1, hexKey?: string) => {
             if (!engine) return null;
@@ -333,12 +333,13 @@ async function boot(): Promise<void> {
             if (!engine) return null;
             return engine.debugRemoveByDefId(id, opts);
         },
-        debugEnterEncounter: (id: number, selectedForRemoval: { id: string; count: number; uid?: number }[]) => {
+        debugEnterEncounter: (id: number, selectedForRemoval: { id: string; count: number; uid?: number; key?: string }[]) => {
             if (!engine) return null;
             engine.debugEnterEncounterForTest(id, selectedForRemoval);
             return true;
         },
-        debugSpawnFullItem: (defId: string, placeOnGround = true) => (engine ? engine.debugSpawnFullItemForTest(defId, placeOnGround) : []),
+        debugSpawnFullItem: (defId: string, placeOnGround = true, hexKey?: string) =>
+            (engine ? engine.debugSpawnFullItemForTest(defId, placeOnGround, hexKey) : []),
         debugSetSunlightEnv: (bOvercast: boolean, timeOfDay: number) => { engine?.debugSetSunlightEnv(bOvercast, timeOfDay); return true; },
         debugCraftOpen: () => { worldScreen?.craftPanelPublic().open(); return true; },
         debugCraftClose: () => { worldScreen?.craftPanelPublic().close(); return true; },
@@ -522,6 +523,13 @@ async function boot(): Promise<void> {
             const count = w.createTensionNow(() => q.shift() ?? 0.5);
             worldScreen?.sync();
             return count;
+        },
+        debugCreatureAddCondition: (id: number, conditionId: number, rolls: number[] = []) => {
+            const w = engine?.world;
+            if (!w) return false;
+            const ok = w.debugAddAIConditionForTest(id, conditionId, rolls);
+            worldScreen?.sync();
+            return ok;
         },
         debugCreaturePatch: (id: number, patch: { movesLeft?: number; sleepDebt?: number; foodDebt?: number; waterDebt?: number;
             hoursSlept?: number; detectionLevel?: number; asleep?: boolean; headHomeSleep?: boolean; headHomeLoot?: boolean; lastFailTimer?: number;

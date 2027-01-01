@@ -3,8 +3,6 @@ import {
     buildGameData,
     generateTreasure,
     initialConditionIds,
-    preconditionsOk,
-    validateResponseItems,
     type EncounterRow,
     type GameData,
     type ItemDef,
@@ -21,6 +19,8 @@ import { CampService, type CampHost, type CampHexRef } from './camps';
 import { applyPlayerStartingEquipment, auditPlayerStartingEquipment, PLAYER_STARTING_EQUIPMENT, type StartingEquipmentResult } from './starting-equipment';
 import type { HexTile } from './world-core';
 import { CraftSession, type CraftHost } from './crafting';
+import { buildResponseOptions, resolveNormalResponseRule, type ScavItemRef } from './scavenge';
+import { isAIExclusiveEncounter } from './ai-encounters';
 import { CreatureConditionEngine, FIELDS_ABSENT_ON_CREATURE, ItemUseSystem, isCreatureConditionFullySupported, type UseOutcome, type DressOutcome } from './medical';
 
 export const SAVE_GAME_KEY = 'nsSGv1';
@@ -160,6 +160,7 @@ export class EncounterEngine {
                 applyFields: (id, sign, rng) => this.wounds.applyConditionFieldEffects(id, sign, rng),
                 onUnsupportedEffect: (cid, detail) => this.noteConditionSideEffectOnce(cid, detail),
                 applyArmorWound: (params, positive) => this.wounds.armorWound(params, positive),
+                onChangeFactionRep: (params, positive) => this.applyConditionFactionRep(params, positive),
                 onConditionFatal: (cid) => this.onFatalCondition(cid),
                 announceCondition: (cid) => {
                     const d = this.data.conditions.get(cid);
@@ -395,6 +396,17 @@ export class EncounterEngine {
         }
         this.noteUnsupported(`条件字段 ${field} 的直接副作用未完整建模`);
         return false;
+    }
+
+    // Creature.ChangeFactionRep effect (src/Creature.as:2102-2138). Applied on
+    // the player it updates the player's standing toward the target faction and
+    // any same-faction (faction 0) occupant on the current hex.
+    private applyConditionFactionRep(params: string[], positive: boolean): void {
+        if (!this.world) {
+            this.noteUnsupported('条件效果 ChangeFactionRep 在世界地图外未接入');
+            return;
+        }
+        this.world.applyConditionFactionRep(params, positive);
     }
 
     // Creature.set Crippled (src/Creature.as:2299-2352): record m_dictCrippled,
@@ -1105,7 +1117,7 @@ export class EncounterEngine {
         return this.inv.removeByDefIdDetailed(id, opts);
     }
 
-    debugEnterEncounterForTest(id: number, selectedForRemoval: { id: string; count: number; uid?: number }[]) {
+    debugEnterEncounterForTest(id: number, selectedForRemoval: { id: string; count: number; uid?: number; key?: string }[]) {
         this.enterEncounter(id, { selectedForRemoval });
     }
 
@@ -1546,6 +1558,19 @@ export class EncounterEngine {
         for (const inst of this.inv.groundInstances(this.hexKey())) {
             pool.push({ key: `ground:${inst.uid}`, id: inst.defId, def: inst.def, source: 'ground', uid: inst.uid });
         }
+        const hexIndex = this.world?.currentHex.index;
+        if (hexIndex != null) {
+            const seen = new Set<number>();
+            const visitCamp = (uid: number) => {
+                if (seen.has(uid)) return;
+                seen.add(uid);
+                const inst = this.inv.items.get(uid);
+                if (!inst) return;
+                pool.push({ key: `camp:${uid}`, id: inst.defId, def: inst.def, source: 'ground', uid });
+                for (const child of inst.contents) visitCamp(child);
+            };
+            for (const campUid of this.inv.tileCamps.get(hexIndex) ?? []) visitCamp(campUid);
+        }
         // grpSkillSlot.SocketedItem().GetItems() -> selected skill items in insertion order.
         for (const id of this.skills) {
             const def = this.data.items.get(id);
@@ -1554,34 +1579,61 @@ export class EncounterEngine {
         return pool;
     }
 
+    private poolRefs(pool: PoolEntry[]): ScavItemRef[] {
+        return pool.map((entry) => ({
+            key: entry.key,
+            id: entry.id,
+            def: entry.def,
+            uid: entry.uid,
+            isSkill: entry.source === 'skill',
+            isToken: entry.source === 'treasure' || entry.source === 'skill',
+            supply: entry.uid != null ? chargeSupplyForInstance(this.inv, entry.uid) : new Map(),
+        }));
+    }
+
+    private selectedRefs(selectedItems: { id: string; desc?: string; uid?: number; key?: string }[]): ScavItemRef[] {
+        const refs: ScavItemRef[] = [];
+        for (let i = 0; i < selectedItems.length; i++) {
+            const item = selectedItems[i];
+            const poolEntry = item.key ? this.responsePool.find((entry) => entry.key === item.key) : undefined;
+            const def = poolEntry?.def ?? this.data.items.get(item.id);
+            if (!def) continue;
+            const uid = item.uid ?? poolEntry?.uid;
+            refs.push({
+                key: poolEntry?.key ?? item.key ?? `selected:${i}:${item.id}`,
+                id: item.id,
+                def,
+                uid,
+                isSkill: poolEntry?.source === 'skill',
+                isToken: poolEntry?.source === 'treasure' || poolEntry?.source === 'skill',
+                supply: uid != null ? chargeSupplyForInstance(this.inv, uid) : new Map(),
+            });
+        }
+        return refs;
+    }
+
+    private responseRuleCtx(active: Set<number>): { activeConditions: Set<number>; money: number; hasCondition: (id: number) => boolean } {
+        return { activeConditions: active, money: this.money, hasCondition: (id) => active.has(id) };
+    }
+
     private buildAvailableOptions(encounter: EncounterRow, pool: PoolEntry[], active: Set<number>): ResponseOption[] {
         const options: ResponseOption[] = [];
         const seen = new Set<string>();
-        for (const rule of encounter.responses) {
-            if (rule.hasIngredients) {
-                this.noteUnsupported(`事件 ${encounter.id} 的响应 "${rule.raw}" 含合成材料(ingredient)要求，尚未实现`);
-                continue;
-            }
-            const target = this.data.encounters.get(rule.output);
-            if (!preconditionsOk(rule, target, active) || !this.conditionsSatisfied(target)) continue;
-            const { ok, matched } = validateResponseItems(rule, pool);
-            if (!ok) continue;
-            for (const entry of matched) {
-                if (seen.has(entry.key)) continue;
-                seen.add(entry.key);
-                options.push({
-                    key: entry.key,
-                    id: entry.id,
-                    def: entry.def,
-                    desc: this.data.encounterName(rule.output),
-                    uid: entry.uid,
-                });
-            }
+        for (const option of buildResponseOptions(this.data, encounter.responses, this.poolRefs(pool), this.responseRuleCtx(active))) {
+            if (seen.has(option.key)) continue;
+            seen.add(option.key);
+            options.push({
+                key: option.key,
+                id: option.id,
+                def: option.ref.def,
+                desc: option.desc,
+                uid: option.ref.uid,
+            });
         }
         return options;
     }
 
-    private enterEncounter(id: number, opts: { initial?: boolean; selectedForRemoval?: { id: string; count: number; uid?: number }[] } = {}): void {
+    private enterEncounter(id: number, opts: { initial?: boolean; selectedForRemoval?: { id: string; count: number; uid?: number; key?: string }[] } = {}): void {
         const encounter = this.data.encounters.get(id);
         if (!encounter) {
             this.noteUnsupported(`遭遇 ${id} 不在 encounters.xml 中`);
@@ -1617,9 +1669,9 @@ export class EncounterEngine {
         // plus selected response items when bRemoveUsed is set.
         const removedItems: OwnedItem[] = [];
         const failedRemovals: { id: string; count: number; reason: string; message: string }[] = [];
-        const removeList: { id: string; count: number; uid?: number }[] = generateTreasure(this.data, encounter.removeTreasureId);
+        const removeList: { id: string; count: number; uid?: number; key?: string }[] = generateTreasure(this.data, encounter.removeTreasureId);
         if (encounter.removeUsed && opts.selectedForRemoval) {
-            for (const item of opts.selectedForRemoval) removeList.push({ id: item.id, count: item.count, uid: item.uid });
+            for (const item of opts.selectedForRemoval) removeList.push({ id: item.id, count: item.count, uid: item.uid, key: item.key });
         }
         const groundKey = this.hexKey();
         const recordFailedRemoval = (id: string, count: number, reason: string, message: string) => {
@@ -1628,6 +1680,10 @@ export class EncounterEngine {
         };
         for (const item of removeList) {
             if (item.count <= 0 || !item.id.includes('.')) continue;
+            // Response proxies generated from the encounter nItemsID treasure or
+            // skill slot live only in the response panel; consuming them never
+            // removes a same-id item from the player's inventory or ground.
+            if (item.key && (item.key.startsWith('treasure:') || item.key.startsWith('skill:'))) continue;
             if (item.id.startsWith('12.') && this.leftFacility && this.world) {
                 let campRemoved = 0;
                 for (let k = 0; k < item.count; k++) {
@@ -1759,30 +1815,17 @@ export class EncounterEngine {
 
     // Encounter.HandleResponse default branch: highest-complexity validated
     // response; ties are resolved by chance in declaration order.
-    resolveResponse(selectedItems: { id: string }[]): ResponseRule | null {
+    resolveResponse(selectedItems: { id: string; desc?: string; uid?: number; key?: string }[]): ResponseRule | null {
         const encounter = this.currentEncounter();
         if (!encounter) return null;
-        const valid: ResponseRule[] = [];
-        for (const rule of encounter.responses) {
-            if (rule.hasIngredients) continue;
-            const target = this.data.encounters.get(rule.output);
-            if (!preconditionsOk(rule, target, this.activeConditions()) || !this.conditionsSatisfied(target)) continue;
-            if (validateResponseItems(rule, selectedItems).ok) valid.push(rule);
-        }
-        if (valid.length === 0) return null;
-        let maxComplexity = -1;
-        for (const rule of valid) maxComplexity = Math.max(maxComplexity, rule.complexity);
-        const candidates = valid.filter((rule) => rule.complexity === maxComplexity);
-        let accumulated = 0;
-        for (const rule of candidates) {
-            if (Math.random() < accumulated + rule.chance) return rule;
-            accumulated += rule.chance;
-        }
-        // Source leaves _loc5_ = 1 (null encounter) when no chance roll succeeds.
-        return null;
+        const res = resolveNormalResponseRule(
+            this.data, encounter.responses, this.selectedRefs(selectedItems),
+            this.responseRuleCtx(this.activeConditions()), () => Math.random(),
+        );
+        return res.rule;
     }
 
-    responsePreview(selectedItems: { id: string }[]): { targetId: number; targetName: string; ruleRaw: string; complexity: number } {
+    responsePreview(selectedItems: { id: string; desc?: string; uid?: number; key?: string }[]): { targetId: number; targetName: string; ruleRaw: string; complexity: number } {
         const rule = this.resolveResponse(selectedItems);
         const targetId = rule ? rule.output : 1;
         return {
@@ -1793,7 +1836,7 @@ export class EncounterEngine {
         };
     }
 
-    confirm(selectedItems: { id: string; desc: string; uid?: number }[]): { transition: EncounterTransition; leftFacility: boolean; nextEvent: number } {
+    confirm(selectedItems: { id: string; desc: string; uid?: number; key?: string }[]): { transition: EncounterTransition; leftFacility: boolean; nextEvent: number } {
         const encounter = this.currentEncounter();
         const rule = this.resolveResponse(selectedItems);
         const targetId = rule ? rule.output : 1;
@@ -1819,7 +1862,7 @@ export class EncounterEngine {
         }
         const selectedForRemoval = selectedItems
             .filter((item) => item.id.includes('.'))
-            .map((item) => ({ id: item.id, count: 1, uid: item.uid }));
+            .map((item) => ({ id: item.id, count: 1, uid: item.uid, key: item.key }));
         this.enterEncounter(targetId, { selectedForRemoval });
         return { transition: trans, leftFacility: this.leftFacility, nextEvent: targetId };
     }
@@ -1838,14 +1881,13 @@ export class EncounterEngine {
         if (enc.type === 1) return 'scavenge';
         if (enc.type === 2) return 'combat';
         if (enc.type !== 0) return 'unsupported';
-        const aiExclusive = [...this.data.creatures.templates.values()]
-            .some((template) => template.encounterIds.includes(id));
-        if (aiExclusive) return 'ai-exclusive';
+        if (isAIExclusiveEncounter(this.data, id)) return 'ai-exclusive';
         return this.worldEncounterIssue(id) == null ? 'story' : 'unsupported';
     }
 
     worldEncounterIssue(id: number): string | null {
-        if (!SUPPORTED_WORLD_ENCOUNTER_IDS.has(id)) return `世界遭遇 #${id} 尚未移植`;
+        const aiExclusive = isAIExclusiveEncounter(this.data, id);
+        if (!SUPPORTED_WORLD_ENCOUNTER_IDS.has(id) && !aiExclusive) return `世界遭遇 #${id} 尚未移植`;
         const enc = this.data.encounters.get(id);
         if (!enc) return `遭遇 #${id} 不存在`;
         if (enc.type !== 0) return `遭遇 #${id} 类型 ${enc.type} 非普通事件，尚未移植`;
@@ -1860,11 +1902,22 @@ export class EncounterEngine {
             }
         }
         if (enc.responses.length === 0) return `遭遇 #${id} 没有响应规则`;
+        const targetSupported = (targetId: number) => targetId === 1 ||
+            SUPPORTED_WORLD_ENCOUNTER_IDS.has(targetId) || isAIExclusiveEncounter(this.data, targetId);
         for (const rule of enc.responses) {
-            if (rule.hasIngredients) return `遭遇 #${id} 响应含材料要求，尚未支持`;
+            for (const req of rule.requirements) {
+                if (req.id === '') continue;
+                if (req.isItem) {
+                    if (!this.data.items.has(req.id)) return `遭遇 #${id} 响应物品 ${req.id} 未定义`;
+                } else {
+                    const ingId = Number(req.id);
+                    if (!Number.isInteger(ingId) || !this.data.ingredients.has(ingId))
+                        return `遭遇 #${id} 响应材料 ${req.id} 未定义`;
+                }
+            }
             const target = this.data.encounters.get(rule.output);
             if (!target) return `遭遇 #${id} 响应目标 #${rule.output} 不存在`;
-            if (rule.output !== 1 && !SUPPORTED_WORLD_ENCOUNTER_IDS.has(rule.output)) {
+            if (rule.output !== 1 && !targetSupported(rule.output)) {
                 return `遭遇 #${id} 响应目标 #${rule.output} 尚未移植`;
             }
         }
@@ -1918,7 +1971,7 @@ export class EncounterEngine {
 
     // Encounter.HandleResponse + ApplyEncounter for a world story encounter with
     // full snapshot rollback on unsupported targets or exceptions.
-    confirmWorldEncounter(selectedItems: { id: string; desc: string; uid?: number }[], options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+    confirmWorldEncounter(selectedItems: { id: string; desc: string; uid?: number; key?: string }[], options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
         ok: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number;
     } {
         const worldSnap = this.world ? this.world.captureCombatWorldSnapshot() : null;

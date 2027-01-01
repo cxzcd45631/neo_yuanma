@@ -128,19 +128,23 @@ test('AI exclusive encounter 1399 is queued before combat 236, opens through the
     } finally { await context.close(); }
 });
 
-test('AI exclusive encounter preconditions keep XML order: matching an unsupported earlier/later entry blocks atomically', async () => {
+test('AI exclusive encounter preconditions keep XML order: matching unsupported template 9 encounter 1189 blocks atomically', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w0 = await openWorld(page);
         const tile = w0.ring1.find((t) => t.passable && !t.barterTile && t.col !== w0.player.hex.x);
         assert.ok(tile);
-        const creature = await page.evaluate(([x, y]) => window.__neoPort.debugCreatureSpawn(2, x, y, []),
+        const creature = await page.evaluate(([x, y]) => window.__neoPort.debugCreatureSpawn(9, x, y, []),
             [tile.col, tile.row]);
+        assert.ok(creature);
         await page.evaluate((id) => window.__neoPort.debugCreaturePatch(id, { asleep: false }), creature.id);
-        await page.evaluate(() => window.__neoPort.debugWorldAddCondition(499));
+        await page.evaluate(() => {
+            window.__neoPort.debugWorldAddCondition(18);
+            window.__neoPort.debugWorldAddCondition(461);
+        });
         await page.mouse.click(tile.screenX + 50, tile.screenY + 38);
         let w = (await state(page)).world;
-        // Template 2 first encounter 1328 matches preconditions 499,-512 but its response targets are unsupported;
+        // Template 9 encounter 1189 matches preconditions 18,461 but applies condition 465 with unsupported fields;
         // the movement transaction rolls back atomically and keeps the original hex.
         assert.equal(w.pendingWorldEncounter, null);
         assert.deepEqual(w.pendingEncounters, []);
@@ -149,7 +153,7 @@ test('AI exclusive encounter preconditions keep XML order: matching an unsupport
         assert.equal(w.combatEncounterQueue.length, 0);
         assert.equal(w.lastMove.result, 'rejected');
         assert.equal(w.lastMove.reason, 'unsupported-contact');
-        assert.match(w.lastMove.message, /#1328/);
+        assert.match(w.lastMove.message, /#1189/);
         assert.deepEqual(w.player.hex, w0.player.hex, 'unsupported encounter rolls back movement');
         const st = await state(page);
         assert.equal(st.encounter, null, 'unsupported encounter does not open a real panel');

@@ -43,11 +43,12 @@ import {
     type WorldHost,
     type WorldMessage,
 } from './world-core';
-import type { GameData, TriggerRow } from './game-data';
+import { generateTreasure, type GameData, type TriggerRow } from './game-data';
 import {
     DM_REWARD_PENALTY_MS,
     hexDmcCoefficient,
     refreshScavengePool,
+    resolveNormalResponseRule,
     type RefreshPoolState,
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
@@ -62,6 +63,7 @@ import { makeBattle, previewBattleMoves, previewAttackCheck, previewTripCheck, c
     type BattleOptionRanges, type BattleState, type BattleMoveDef, type MoveFilter, type TripCheckPreview } from './battle-runtime';
 import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-check';
 import { AIWoundContext, addAICondition, isAIWoundState, processAITimedConditions, removeAICondition, setAIAsleep, updateAIStatus, validateAITimedConditions, type AIWoundState } from './ai-wounds';
+import { aiEncounterPreconditionsOk, aiTriggeredEncounterIssue, isAIExclusiveEncounter } from './ai-encounters';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
 import { mapCreatureEquipmentReadOnly } from './creature-equipment';
 import { AI_INV_CATEGORY_ORDER, AI_WOUND_SLOT_ORDER, aiEquipmentModeChargesLeft, instantiateAIEquipment, restoreAIInventory, runEquipBestWeaponAI, splitDroppedAIInventory, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIAttackModeState, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
@@ -1259,6 +1261,82 @@ export class WorldSession {
         return null;
     }
 
+    private removeAITreasureItems(c: MapCreature, itemId: string, count: number): number {
+        if (!c.equipment) return 0;
+        const restored = restoreAIInventory(this.host.data, c.id, c.equipment.inventory);
+        if (restored.error || !restored.inv) throw Error(`AI 库存恢复失败: ${restored.error ?? 'unknown'}`);
+        const res = restored.inv.removeByDefIdDetailed(itemId, { scope: 'player', count });
+        if (res.blocked) throw Error(`AI 遭遇移除宝物 ${itemId} 失败: ${res.blocked.message}`);
+        c.equipment.inventory = restored.inv.capturePlainState();
+        const errors = validateAIInventoryPlain(c.equipment.inventory, this.host.data);
+        if (errors.length > 0) throw Error(`AI 遭遇移除宝物后库存不变量失败: ${errors[0]}`);
+        return res.removed.length;
+    }
+
+    // AICreature.HandleEncounter for the supported normal-encounter subset:
+    // conditions on the AI, remove-treasure from its inventory, reward treasure
+    // placed on its tile ground, then free-response selection and TriggerEncounter
+    // chain queueing (preconditions checked against the AI itself).
+    private handleAIEncounter(c: MapCreature, id: number, rng: () => number, nowMs: number): void {
+        const data = this.host.data;
+        const issue = aiTriggeredEncounterIssue(data, id);
+        if (issue) throw Error(`AI 遭遇 #${id} 未支持: ${issue}`);
+        const enc = data.encounters.get(id)!;
+        for (const value of enc.conditionsRaw) {
+            if (value > 1) addAICondition(data, c, value, { nowMs, rng });
+            else if (value < -1) removeAICondition(data, c, -value, { nowMs, rng });
+        }
+        for (const item of generateTreasure(data, enc.removeTreasureId, rng)) {
+            if (!item.id.includes('.') || item.count <= 0) continue;
+            this.removeAITreasureItems(c, item.id, item.count);
+        }
+        const loot = generateTreasureLoot(data, this.host.inv, enc.treasureId, {
+            param1: false,
+            roll: rng,
+            onUnsupported: (m) => this.host.noteWorldUnsupported(m),
+        });
+        if (loot.allTopUids.length > 0) {
+            const hexKey = `${c.col},${c.row}`;
+            const ground = this.host.inv.groundContainer(hexKey, true);
+            if (!ground) throw Error(`AI 遭遇 #${id} 无法创建地块 ${hexKey} 地面容器`);
+            for (const uid of loot.allTopUids) {
+                const inst = this.host.inv.items.get(uid);
+                if (inst?.def.group === 12) throw Error(`AI 遭遇 #${id} 奖励营地 ${inst.def.name} 尚未支持`);
+            }
+            const placed = this.host.inv.placeManyAuto(ground.uid, loot.allTopUids, { allowSub: true });
+            if (placed.unplaced.length > 0) throw Error(`AI 遭遇 #${id} 奖励地面容量不足，已回滚`);
+        }
+        const ctx = {
+            activeConditions: new Set(c.conditions),
+            money: 0,
+            hasCondition: (cid: number) => c.conditions.includes(cid),
+        };
+        const res = resolveNormalResponseRule(data, enc.responses, [], ctx, rng);
+        if (res.targetId !== 1) {
+            const target = data.encounters.get(res.targetId);
+            if (!target) throw Error(`AI 遭遇 #${id} 响应目标 #${res.targetId} 不存在`);
+            const targetIssue = aiTriggeredEncounterIssue(data, res.targetId);
+            if (targetIssue) throw Error(`AI 遭遇 #${id} 响应目标 #${res.targetId} 未支持: ${targetIssue}`);
+            if (aiEncounterPreconditionsOk(data, c, target)) c.encounterQueue.push(res.targetId);
+        }
+    }
+
+    private processAIEncounterQueues(rng: () => number, nowMs: number): { ok: boolean; reason?: string } {
+        const order = [...this.ai.creatures].sort((a, b) => b.leader - a.leader);
+        for (const c of order) {
+            while (c.encounterQueue.length > 0 && c.movesLeft > 0) {
+                const id = c.encounterQueue.pop()!;
+                try {
+                    this.handleAIEncounter(c, id, rng, nowMs);
+                } catch (error) {
+                    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+                }
+                c.movesLeft -= 1;
+            }
+        }
+        return { ok: true };
+    }
+
     private adoptAIEquipmentDrops(c: MapCreature, dropped: PlainInventoryState, droppedRoots: number[]):
         { ok: true; rootUids: number[] } | { ok: false; reason: string } {
         if (droppedRoots.length === 0) return { ok: true, rootUids: [] };
@@ -1487,6 +1565,17 @@ export class WorldSession {
     debugTensionClockState(): { nowMs: number; lastTensionMs: number; elapsedMs: number } {
         const nowMs = this.monotonicNow();
         return { nowMs, lastTensionMs: this.lastTensionMs, elapsedMs: nowMs - this.lastTensionMs };
+    }
+
+    debugAddAIConditionForTest(creatureId: number, conditionId: number, rolls: number[] = []): boolean {
+        const c = this.ai.creatures.find((v) => v.id === creatureId);
+        if (!c) return false;
+        const q = [...rolls];
+        addAICondition(this.host.data, c, conditionId, {
+            nowMs: this.monotonicNow(),
+            rng: () => q.shift() ?? 0.5,
+        });
+        return true;
     }
 
     captureCombatWorldSnapshot(): CombatWorldSnapshot {
@@ -1721,7 +1810,7 @@ export class WorldSession {
                 headHomeSleep: c.headHomeSleep, headHomeLoot: c.headHomeLoot,
                 lastFail: c.lastFail, lastFailTimer: c.lastFailTimer, leader: c.leader,
                 factionRep: [...c.factionRep.entries()].sort((a, b) => a[0] - b[0]),
-                home: c.home, waypoints: c.waypoints,
+                home: c.home, waypoints: c.waypoints, encounterQueue: [...c.encounterQueue],
                 equipmentUnresolved: c.equipmentUnresolved, startingTreasureUnresolved: c.startingTreasureUnresolved,
                 equipment: c.equipment })),
             blocked: this.blocked, pendingEncounters: this.pendingEncounters,
@@ -3627,6 +3716,24 @@ export class WorldSession {
         });
     }
 
+    // Creature.ChangeFactionRep called from a player condition effect (e.g.
+    // encounter 1348/1357/1360 conditions 507/508/509): the player's faction is
+    // template 23 faction 0, so update player standing and faction-0 occupants
+    // on the current hex.
+    applyConditionFactionRep(params: string[], positive: boolean): void {
+        const faction = Number(params[0]);
+        let delta = Number(params[1]);
+        if (!Number.isFinite(faction) || !Number.isFinite(delta) || delta === 0) return;
+        if (!positive) delta = -delta;
+        const before = this.playerFactionRep.get(faction) ?? (this.hasCondition(151) ? 0 : -100);
+        this.playerFactionRep.set(faction, before + delta);
+        for (const c of this.ai.creatures) {
+            if (c.col !== this.currentHex.col || c.row !== this.currentHex.row || c.faction !== 0) continue;
+            const rep = c.factionRep.get(faction) ?? (c.conditions.includes(151) ? 0 : -100);
+            c.factionRep.set(faction, rep + delta);
+        }
+    }
+
     private applyCombatFactionRepCondition(pair: BattleState['pairs'][number], id: number,
         battle: BattleState, nowMs: number, rng: () => number = Math.random): {
         targetId: string; targetFaction: number; actorFaction: number; delta: number;
@@ -5493,6 +5600,10 @@ export class WorldSession {
                 return `存档 AI 生物 ${String(c.id)} 阵营声望列表非法`;
             if (!Array.isArray(c.waypoints))
                 return `存档 AI 生物 ${String(c.id)} 路径点列表非法`;
+            if (c.encounterQueue != null && (!Array.isArray(c.encounterQueue) ||
+                !c.encounterQueue.every((id) => Number.isInteger(id) && id > 0 &&
+                    this.host.data.encounters.has(id as number))))
+                return `存档 AI 生物 ${String(c.id)} 遭遇队列非法`;
             if (c.equipment != null) {
                 const eq = c.equipment as Record<string, unknown>;
                 if (typeof eq !== 'object' || Array.isArray(eq) || !eq.inventory ||
@@ -5960,6 +6071,9 @@ export class WorldSession {
                 ...(c as unknown as MapCreature),
                 immunities: Array.isArray(c.immunities) ? [...(c.immunities as number[])] : [],
                 factionRep: new Map((c.factionRep as [number, number][]) ?? []),
+                encounterQueue: Array.isArray(c.encounterQueue)
+                    ? (c.encounterQueue as number[]).filter((id) => Number.isInteger(id) && id > 0)
+                    : [],
             })),
         } as unknown as CombatWorldSnapshot['ai'];
         const crippledRaw = raw.crippled;
@@ -6125,6 +6239,9 @@ export class WorldSession {
                     !Array.isArray(snapRaw.wounds) || !snapRaw.ai ||
                     !Array.isArray((snapRaw.ai as { creatures?: unknown }).creatures))
                     return { ok: false, reason: '存档世界快照结构不完整' };
+                for (const c of (snapRaw.ai as { creatures: Record<string, unknown>[] }).creatures) {
+                    if (c && typeof c === 'object' && c.encounterQueue == null) c.encounterQueue = [];
+                }
                 const mapIssue = this.validateMapState(data.map);
                 if (mapIssue) return { ok: false, reason: mapIssue };
                 const snapIssue = this.validateSnapshotRestoration(snapRaw);
@@ -9355,9 +9472,7 @@ export class WorldSession {
         if (enc.type === 1) return 'scavenge';
         if (enc.type === 2) return 'combat';
         if (enc.type !== 0) return 'unsupported';
-        const aiExclusive = [...this.host.data.creatures.templates.values()]
-            .some((template) => template.encounterIds.includes(id));
-        if (aiExclusive) return 'ai-exclusive';
+        if (isAIExclusiveEncounter(this.host.data, id)) return 'ai-exclusive';
         return this.host.worldEncounterIssue && this.host.worldEncounterIssue(id) != null
             ? 'unsupported' : 'story';
     }
@@ -9426,29 +9541,34 @@ export class WorldSession {
             this.setSkippedEncounterAudit('battle-active');
             return { contactFailure: false };
         }
+        let nonCombatExclusive: { creatureId: number; templateId: number; encounterId: number; reason: string } | null = null;
         if (hex === this.currentHex) {
             const occupants = this.ai.at(hex);
             const active = occupants.filter((c) => !c.conditions.includes(500) && !c.asleep);
+            // DM.EncounterCheck loops all sorted occupants for AI-exclusive
+            // encounters regardless of sleep/condition 500; only battle creation
+            // requires an active occupant.
+            const exclusive = occupants.length > 0 ? this.findNaturalExclusiveEncounter(occupants) : null;
+            const exclusiveIssue = exclusive
+                ? (this.host.worldEncounterIssue ? this.host.worldEncounterIssue(exclusive.encounterId) : `世界遭遇 #${exclusive.encounterId} 尚未移植`)
+                : null;
+            if (exclusive && exclusiveIssue != null) {
+                this.setSkippedEncounterAudit('same-hex-contact');
+                const enc = this.host.data.encounters.get(exclusive.encounterId);
+                this.pendingEncounters = [exclusive.encounterId];
+                this.blocked = {
+                    kind: 'encounter', creatureId: exclusive.creatureId, templateId: exclusive.templateId,
+                    reason: exclusive.reason, encounterId: exclusive.encounterId,
+                    encounterIds: [exclusive.encounterId], triggerIds: [], triggerNames: [],
+                    name: enc?.name ?? '',
+                };
+                this.emit(`未实现: 生物专属遭遇 #${exclusive.encounterId}（${enc?.name ?? ''}）已触发，世界在地图内停止结算。`, COLORS.bad);
+                return { contactFailure: true, reason: exclusive.reason,
+                    creatureId: exclusive.creatureId, templateId: exclusive.templateId,
+                    encounterId: exclusive.encounterId };
+            }
             if (active.length > 0) {
                 this.setSkippedEncounterAudit('same-hex-contact');
-                const exclusive = this.findNaturalExclusiveEncounter(active);
-                const exclusiveIssue = exclusive
-                    ? (this.host.worldEncounterIssue ? this.host.worldEncounterIssue(exclusive.encounterId) : `世界遭遇 #${exclusive.encounterId} 尚未移植`)
-                    : null;
-                if (exclusive && exclusiveIssue != null) {
-                    const enc = this.host.data.encounters.get(exclusive.encounterId);
-                    this.pendingEncounters = [exclusive.encounterId];
-                    this.blocked = {
-                        kind: 'encounter', creatureId: exclusive.creatureId, templateId: exclusive.templateId,
-                        reason: exclusive.reason, encounterId: exclusive.encounterId,
-                        encounterIds: [exclusive.encounterId], triggerIds: [], triggerNames: [],
-                        name: enc?.name ?? '',
-                    };
-                    this.emit(`未实现: 生物专属遭遇 #${exclusive.encounterId}（${enc?.name ?? ''}）已触发，世界在地图内停止结算。`, COLORS.bad);
-                    return { contactFailure: true, reason: exclusive.reason,
-                        creatureId: exclusive.creatureId, templateId: exclusive.templateId,
-                        encounterId: exclusive.encounterId };
-                }
                 const equipment = this.ensureNaturalAIEquipment(occupants, rng);
                 if (!equipment.ok) {
                     const c = occupants.find((v) => v.id === equipment.creatureId) ?? occupants[0];
@@ -9511,10 +9631,23 @@ export class WorldSession {
                 return { contactFailure: true, reason, creatureId: c.id, templateId: c.templateId,
                     encounterId: def?.encounterIds[0] ?? 0 };
             }
+            // No battle: a supported AI-exclusive encounter is a non-combat
+            // encounter and stays separate from the battle/236 entry path.
+            if (exclusive && exclusiveIssue == null) nonCombatExclusive = exclusive;
         }
         // DM.EncounterCheck param2 returns before world trigger evaluation; the
         // DMRUNNING DONE tick calls it with creatures=true (PlayState.as:425).
         if (creatures || options.skipWorldTriggers) {
+            if (nonCombatExclusive) {
+                const enc = this.host.data.encounters.get(nonCombatExclusive.encounterId);
+                this.pendingWorldEncounter = {
+                    encounterIds: [nonCombatExclusive.encounterId],
+                    triggerIds: [], triggerNames: [],
+                    name: enc?.name ?? '', currentId: nonCombatExclusive.encounterId,
+                };
+                this.emit(`遭遇 #${nonCombatExclusive.encounterId}「${enc?.name ?? ''}」`, COLORS.important);
+                return { contactFailure: false };
+            }
             this.setSkippedEncounterAudit(creatures ? 'creatures-only' : 'skip-world-triggers');
             return { contactFailure: false };
         }
@@ -9631,17 +9764,18 @@ export class WorldSession {
         let kindAudit: EncounterQueueKindAudit[] = [];
         let consumedIds: number[] = [];
         let rollback: EncounterQueueRollbackAudit | null = null;
+        const exclusiveKindAudit = nonCombatExclusive ? this.triggerQueueKinds([nonCombatExclusive.encounterId]) : [];
         if (triggered.length > 0) {
             kindAudit = this.triggerQueueKinds(triggered);
             const issues = kindAudit.filter((entry) => !entry.supported);
             if (issues.length === 0) {
-                // Supported story encounter(s): queue them for the real encounter
-                // panel (DM.NextEncounter pops from the tail), consume unique
-                // triggers and keep the whole batch transactional via snapshot.
+                // Supported story/AI-exclusive encounter(s): queue them for the
+                // real encounter panel (DM.NextEncounter pops from the tail),
+                // consume unique triggers and keep the batch transactional.
                 const currentId = triggered[triggered.length - 1];
                 const enc = this.host.data.encounters.get(currentId);
                 this.pendingWorldEncounter = {
-                    encounterIds: [...triggered],
+                    encounterIds: [...(nonCombatExclusive ? [nonCombatExclusive.encounterId] : []), ...triggered],
                     triggerIds: uniqueMatched.map((t) => t.id),
                     triggerNames: uniqueMatched.map((t) => t.name),
                     name: enc?.name ?? '',
@@ -9664,10 +9798,11 @@ export class WorldSession {
                 for (const id of consumedBefore) this.host.consumedTriggers.add(id);
                 const first = triggered[triggered.length - 1];
                 const enc = this.host.data.encounters.get(first);
-                this.pendingEncounters = triggered;
+                const blockedIds = [...(nonCombatExclusive ? [nonCombatExclusive.encounterId] : []), ...triggered];
+                this.pendingEncounters = blockedIds;
                 this.blocked = {
                     triggerIds: uniqueMatched.map((t) => t.id),
-                    encounterIds: triggered,
+                    encounterIds: blockedIds,
                     encounterId: first,
                     name: enc?.name ?? '',
                     triggerNames: uniqueMatched.map((t) => t.name),
@@ -9694,6 +9829,16 @@ export class WorldSession {
             // that would have opened an unresolved encounter was handled above.
             consumedIds = consumeUnique();
             outcome = 'empty';
+            if (nonCombatExclusive) {
+                const enc = this.host.data.encounters.get(nonCombatExclusive.encounterId);
+                this.pendingWorldEncounter = {
+                    encounterIds: [nonCombatExclusive.encounterId],
+                    triggerIds: [], triggerNames: [],
+                    name: enc?.name ?? '', currentId: nonCombatExclusive.encounterId,
+                };
+                outcome = 'queued';
+                this.emit(`遭遇 #${nonCombatExclusive.encounterId}「${enc?.name ?? ''}」`, COLORS.important);
+            }
         }
         const elapsedMs = this.monotonicNow() - this.lastTensionMs;
         const tensionChecked = lastEncounterId === 1 && outcome !== 'blocked';
@@ -9706,10 +9851,10 @@ export class WorldSession {
         this.lastEncounterQueueAudit = {
             outcome, reason,
             triggerIds: outcome === 'blocked' ? uniqueMatched.map((t) => t.id) : consumedIds,
-            encounterIds: [...triggered],
+            encounterIds: [...(nonCombatExclusive ? [nonCombatExclusive.encounterId] : []), ...triggered],
             uniqueMatchedTriggerIds: [...screening.uniqueMatchedTriggerIds],
             uniqueConsumedTriggerIds: consumedIds,
-            queueKinds: kindAudit,
+            queueKinds: [...exclusiveKindAudit, ...kindAudit],
             before: queueBefore,
             after: this.encounterQueueSnapshot(),
             rollback,
@@ -10542,8 +10687,23 @@ export class WorldSession {
                 }
                 const tile = this.grid.getTile(s.to.col, s.to.row);
                 if (tile && tile.exploredState === 0 && this.playerCanSeeCreatureAt(conds, tile)) {
-                    this.ai.applyPlan(plan, this.host.gameNowMs?.() ?? 0);
+                    const restWorldBefore = this.captureCombatWorldSnapshot();
+                    const restSaveRawBefore = this.captureSaveRawForRollback();
+                    const restMessagesBefore = this.messages.length;
+                    const restUnsupportedBefore = this.unsupported.length;
+                    const restAiNow = this.host.gameNowMs?.() ?? 0;
+                    this.ai.applyPlan(plan, restAiNow);
                     if (plan.steps.length) this.mapVersion++;
+                    const restAiEncounters = this.processAIEncounterQueues(turnRng, restAiNow);
+                    if (!restAiEncounters.ok) {
+                        this.restoreCombatWorldSnapshot(restWorldBefore);
+                        this.restoreSaveRawForRollback(restSaveRawBefore);
+                        turnRng.restore(snap);
+                        if (this.messages.length > restMessagesBefore) this.messages.splice(restMessagesBefore);
+                        if (this.unsupported.length > restUnsupportedBefore) this.unsupported.splice(restUnsupportedBefore);
+                        this.emit(`未实现: ${restAiEncounters.reason ?? '不支持的 AI 遭遇'}，本次回合已完整回滚。`, COLORS.bad);
+                        return { advanced: false, stillActive: false, reason: 'unsupported-contact' };
+                    }
                     this.setResting(false);
                     this.floatyText = '停止休息: 附近有生物.';
                     if (ownsProduction) this.commitProductionRng();
@@ -10556,8 +10716,21 @@ export class WorldSession {
         const saveRawBefore = this.captureSaveRawForRollback();
         const messagesBefore = this.messages.length;
         const unsupportedBefore = this.unsupported.length;
-        this.ai.applyPlan(plan, this.host.gameNowMs?.() ?? 0);
+        const rollbackContact = (contact: EncounterCheckOutcome): { advanced: boolean; stillActive: boolean; reason?: string } => {
+            this.restoreCombatWorldSnapshot(worldBefore);
+            this.restoreSaveRawForRollback(saveRawBefore);
+            turnRng.restore(snap);
+            if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
+            if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
+            const message = `未实现: ${contact.reason ?? '不支持的接触'}，本次回合已完整回滚。`;
+            this.emit(message, COLORS.bad);
+            return { advanced: false, stillActive: false, reason: 'unsupported-contact' };
+        };
+        const aiNow = this.host.gameNowMs?.() ?? 0;
+        this.ai.applyPlan(plan, aiNow);
         if (plan.steps.length) this.mapVersion++;
+        const aiEncounters = this.processAIEncounterQueues(turnRng, aiNow);
+        if (!aiEncounters.ok) return rollbackContact({ contactFailure: true, reason: aiEncounters.reason });
         if (wakeStep) {
             // PlayState GAMESTATE_DMRUNNING DONE branch: Asleep=false setter attempt after
             // MoveCreatures; a successful wake ends auto-sleep without advancing the hour.
@@ -10571,16 +10744,6 @@ export class WorldSession {
         } else if (this.asleep) {
             this.setAsleep(false, turnRng);
         }
-        const rollbackContact = (contact: EncounterCheckOutcome): { advanced: boolean; stillActive: boolean; reason?: string } => {
-            this.restoreCombatWorldSnapshot(worldBefore);
-            this.restoreSaveRawForRollback(saveRawBefore);
-            turnRng.restore(snap);
-            if (this.messages.length > messagesBefore) this.messages.splice(messagesBefore);
-            if (this.unsupported.length > unsupportedBefore) this.unsupported.splice(unsupportedBefore);
-            const message = `未实现: ${contact.reason ?? '不支持的接触'}，本次回合已完整回滚。`;
-            this.emit(message, COLORS.bad);
-            return { advanced: false, stillActive: false, reason: 'unsupported-contact' };
-        };
         if (this.asleep || this.resting) {
             this.playerEndTurn(0, this.weather, turnRng);
             if (this.playerDeathPending()) {
@@ -11003,10 +11166,15 @@ export class WorldSession {
         this.dmRunning = true;
         try {
             this.playerEndTurn(0, this.weather, turnRng);
-            this.ai.applyPlan(plan, this.host.gameNowMs?.() ?? 0);
+            const aiNow = this.host.gameNowMs?.() ?? 0;
+            this.ai.applyPlan(plan, aiNow);
             if (plan.steps.length) this.mapVersion++;
-            const outcome = this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
-            if (outcome.contactFailure) contactFailure = outcome;
+            const aiEncounters = this.processAIEncounterQueues(turnRng, aiNow);
+            if (!aiEncounters.ok) contactFailure = { contactFailure: true, reason: aiEncounters.reason };
+            else {
+                const outcome = this.endDMTurn(HOURS_PER_TURN, true, true, turnRng);
+                if (outcome.contactFailure) contactFailure = outcome;
+            }
         } finally {
             this.dmRunning = false;
         }

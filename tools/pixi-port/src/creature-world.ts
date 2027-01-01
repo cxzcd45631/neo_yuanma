@@ -4,7 +4,8 @@ import type { GameData, TriggerRow } from './game-data';
 import { computePlayerStats, getHexRing, getVisibleHexes, hexDistance, HOURS_PER_TURN, type HexTile, type WorldGrid } from './world-core';
 import { isProductionRng, markProductionRng } from './rng-production';
 import { DM_RAND, dmRand } from './rng';
-import { addAICondition, aiConditionCount, processAITimedConditions, removeAICondition, setAIAsleep, updateAIStatus, validateAITimedConditions, AIWoundContext } from './ai-wounds';
+import { addAICondition, aiConditionCount, applyAIBaseConditionEffects, processAITimedConditions, removeAICondition, setAIAsleep, updateAIStatus, validateAITimedConditions, AIWoundContext } from './ai-wounds';
+import { aiTriggeredEncounterIssue } from './ai-encounters';
 import { SLOT_DEFS } from './inventory';
 
 // The map AI is intentionally separate from Battle and inventory ownership. An unresolved
@@ -38,6 +39,7 @@ export type MapCreature = {
     lastFail: { x: number; y: number } | null;
     lastFailTimer: number;
     waypoints: { x: number; y: number; encounterId: number }[];
+    encounterQueue: number[];
     // AICreature.Initialize: CauseWound(RAND_LOW, RAND_LOW, 0, "", "") is only
     // recorded as an unresolved request; no wound slot/condition instance is created.
     initialWound: AIInitialWound | null;
@@ -377,12 +379,13 @@ export class CreatureWorld {
             reserveRemaining: 1 + initialStats.m_fMoveReserveRemainingMod,
             conditions, conditionStartMs: {}, immunities: [], factionRep: new Map(this.data.baseFactions.get(def.faction) ?? []),
             activity: '', activities: [...def.activities], leader, asleep: false,
-            hoursSlept: 0, detectionLevel: dmRand(DM_RAND.LOW, detectionRoll), waypoints: [],
+            hoursSlept: 0, detectionLevel: dmRand(DM_RAND.LOW, detectionRoll), waypoints: [], encounterQueue: [],
             sleepDebt: 0, foodDebt: 0, waterDebt: 0, initialWoundUnresolved: false,
             initialWound: null, headHomeSleep: false, headHomeLoot: false, lastFail: null, lastFailTimer: 2,
             vitals: { blood: 1, immune: 1, pain: 1, coreTemp: 98.6 }, wounds: null,
             equipmentUnresolved: true, startingTreasureUnresolved: true, equipment: null,
         };
+        applyAIBaseConditionEffects(this.game, creature, conditions, { nowMs: 0, rng });
         if (conditions.includes(473)) {
             // AICreature.Initialize (src/AICreature.as:199-212):
             // fSleepDebt = RAND_LOW * aRestedStates[2][0] (288/3=96; x2 if 492),
@@ -422,6 +425,7 @@ export class CreatureWorld {
                 immunities: [...c.immunities],
                 factionRep: new Map(c.factionRep),
                 waypoints: c.waypoints.map((p) => ({ ...p })),
+                encounterQueue: [...c.encounterQueue],
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
                 initialWound: c.initialWound ? { ...c.initialWound } : null,
                 vitals: { ...c.vitals },
@@ -444,6 +448,7 @@ export class CreatureWorld {
                 immunities: [...c.immunities],
                 factionRep: new Map(c.factionRep),
                 waypoints: c.waypoints.map((p) => ({ ...p })),
+                encounterQueue: [...c.encounterQueue],
                 lastFail: c.lastFail ? { ...c.lastFail } : null,
                 initialWound: c.initialWound ? { ...c.initialWound } : null,
                 vitals: { ...c.vitals },
@@ -652,6 +657,14 @@ export class CreatureWorld {
                     return block(c, from, 'combat', '与玩家同格，需战斗/生物专属遭遇结算', def.encounterIds);
                 // AICreature.Move (src/AICreature.as:898) rolls the activity first.
                 let activity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
+                if (c.encounterQueue.length > 0) {
+                    // Move's m_vEncQueue branch skips target/visibility work and
+                    // calls HandleEncounter; world-session settles the queue and
+                    // subtracts one AP per handled encounter after applyPlan.
+                    steps.push({ id: c.id, from, to: from, cost: 0, activity, noAlign: true });
+                    positions.set(c.id, from);
+                    break;
+                }
                 const cond = conditionCountMap(c.conditions);
                 let stats = computePlayerStats(this.game, cond).stats;
                 // AICreature.Move: low-light blur condition 109 and moves-left clamp.
@@ -878,8 +891,16 @@ export class CreatureWorld {
                 } else if (waypoint) {
                     const destination = this.grid.getTile(waypoint.x, waypoint.y);
                     if (!destination) return block(c, from, 'unresolved', '路径点位于地图外', [waypoint.encounterId]);
-                    if (destination === from && waypoint.encounterId > 0)
-                        return block(c, from, 'encounter', '路径点触发专属遭遇尚未移植', [waypoint.encounterId]);
+                    if (destination === from && waypoint.encounterId > 0) {
+                        const issue = aiTriggeredEncounterIssue(this.game, waypoint.encounterId);
+                        if (issue) return block(c, from, 'encounter', `路径点触发专属遭遇尚未支持: ${issue}`, [waypoint.encounterId]);
+                        // AICreature.Move recurses after pushing the waypoint encounter,
+                        // consuming a second activity roll before HandleEncounter.
+                        const nextActivity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
+                        steps.push({ id: c.id, from, to: from, cost: 0, activity: nextActivity, noAlign: true, arrivedWaypoint: true });
+                        positions.set(c.id, from);
+                        break;
+                    }
                     to = this.stepToward(from, destination, passable);
                     specific = true;
                     activity = this.heading(from, to);
@@ -946,8 +967,16 @@ export class CreatureWorld {
                 if (waypoint) {
                     const destination = this.grid.getTile(waypoint.x, waypoint.y);
                     if (destination && to === destination) {
-                        if (waypoint.encounterId > 0)
-                            return block(c, to, 'encounter', '路径点到达触发专属遭遇尚未移植', [waypoint.encounterId]);
+                        if (waypoint.encounterId > 0) {
+                            const issue = aiTriggeredEncounterIssue(this.game, waypoint.encounterId);
+                            if (issue) return block(c, to, 'encounter', `路径点到达触发专属遭遇尚未支持: ${issue}`, [waypoint.encounterId]);
+                            // Waypoint arrival recurses into Move before terrain cost/Align;
+                            // the recursive Move handles the queued encounter for 1 AP.
+                            const nextActivity = def.activities[Math.floor(roll(rng) * def.activities.length)] ?? '';
+                            steps.push({ id: c.id, from, to, cost: 0, activity: nextActivity, noAlign: true, arrivedWaypoint: true });
+                            positions.set(c.id, to);
+                            break;
+                        }
                         arrivedWaypoint = true;
                     }
                 }
@@ -1019,7 +1048,11 @@ export class CreatureWorld {
             if (step.setMovesLeftZero) c.movesLeft = 0;
             if (step.sleepAtHome) setAIAsleep(c, this.game, true, { nowMs });
             if (step.headHomeSleep) c.headHomeSleep = true;
-            if (step.arrivedWaypoint) c.waypoints.shift();
+            if (step.arrivedWaypoint) {
+                const wp = c.waypoints[0];
+                if (wp && wp.encounterId > 0) c.encounterQueue.push(wp.encounterId);
+                c.waypoints.shift();
+            }
             if (step.cost && step.fatigue) c.sleepDebt += step.cost * step.fatigue;
             c.col = step.to.col;
             c.row = step.to.row;

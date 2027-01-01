@@ -1,5 +1,6 @@
 import type { MapCreature } from './creature-world';
 import type { GameData } from './game-data';
+import { aiEncounterPreconditionsOk } from './ai-encounters';
 import { HUNGER_STATES, RESTED_STATES, THIRST_STATES, computePlayerStats, isStatModifierField } from './world-core';
 import { WoundSystem, type WoundHost, type WoundRuntime } from './wounds';
 
@@ -194,8 +195,29 @@ function applyAIField(data: GameData, c: MapCreature, field: string, delta: numb
     if (field === 'Crippled') {
         return; // equipment drop/splint is an AI equipment boundary handled by combat/death paths
     }
+    if (field === 'TriggerEncounter') {
+        // AICreature.set TriggerEncounter: negative values (condition removal) are ignored.
+        if (delta > 0) {
+            const id = Math.trunc(delta);
+            const enc = data.encounters.get(id);
+            if (enc && aiEncounterPreconditionsOk(data, c, enc)) c.encounterQueue.push(id);
+        }
+        return;
+    }
+    if (field === 'EmptyGroundSlot') return; // AI has no private ground-slot item in this port
     if (isStatModifierField(field)) return;
     void rng;
+}
+
+function applyAISetWaypoint(c: MapCreature, params: string[]): void {
+    if (params.length < 4) return;
+    const x = Number(params[0]);
+    const y = Number(params[1]);
+    const encounterId = Number(params[2]);
+    const setHome = params[3] !== '0' && params[3] !== '' && params[3] !== 'false';
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(encounterId)) return;
+    if (setHome) c.home = { x: Math.trunc(x), y: Math.trunc(y) };
+    c.waypoints.push({ x: Math.trunc(x), y: Math.trunc(y), encounterId: Math.trunc(encounterId) });
 }
 
 function applyAIConditionEffects(data: GameData, c: MapCreature, id: number, positive: boolean,
@@ -222,8 +244,43 @@ function applyAIConditionEffects(data: GameData, c: MapCreature, id: number, pos
                 if (cid > 0) addAICondition(data, c, cid, opts);
                 else removeAICondition(data, c, -cid, opts);
             }
+        } else if (eff.method === 'SetWaypoint') {
+            if (positive) applyAISetWaypoint(c, eff.params);
         }
         // ArmorWound is derived from active condition list by aiEquipmentArmor/aiArmorTotals.
+    }
+}
+
+// Creature.Initialize applies rolled base conditions through AddCondition. The
+// port derives stat modifiers and armor from the condition list, but the
+// immediate SetImmunity/ChainCondition/SetWaypoint/TriggerEncounter hooks must
+// still run at spawn (templates 19-22 carry SetWaypoint base conditions).
+export function applyAIBaseConditionEffects(data: GameData, c: MapCreature, ids: number[],
+    opts: { nowMs?: number; rng?: () => number } = {}): void {
+    for (const id of ids) {
+        const def = data.conditions.get(id);
+        if (!def) continue;
+        for (let i = 0; i < def.fieldNames.length; i++) {
+            if (def.fieldNames[i] !== 'TriggerEncounter') continue;
+            const mod = Number(def.modifiers[i] ?? 0);
+            if (Number.isFinite(mod) && mod !== 0) applyAIField(data, c, 'TriggerEncounter', mod, opts);
+        }
+        for (const eff of def.effects) {
+            if (eff.method === 'ArmorWound') continue;
+            if (eff.method === 'SetImmunity') {
+                for (const raw of eff.params) {
+                    const cid = Number(raw);
+                    if (Number.isFinite(cid) && cid > 0 && !c.immunities.includes(cid)) c.immunities.push(cid);
+                }
+            } else if (eff.method === 'ChainCondition') {
+                for (const raw of eff.params) {
+                    const cid = Number(raw);
+                    if (Number.isFinite(cid) && cid > 0) addAICondition(data, c, cid, opts);
+                }
+            } else if (eff.method === 'SetWaypoint') {
+                applyAISetWaypoint(c, eff.params);
+            }
+        }
     }
 }
 

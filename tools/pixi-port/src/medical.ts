@@ -8,7 +8,7 @@ import { isStatModifierField } from './world-core';
 
 // Condition.aEffects method names implemented by our PlayerCondition.ApplyEffects
 // effect loop on Creature (PlayerCondition.m_aEffects entries `_loc5_ in param1`).
-export const SUPPORTED_EFFECT_METHODS = new Set(['SetImmunity', 'ChainCondition', 'ArmorWound']);
+export const SUPPORTED_EFFECT_METHODS = new Set(['SetImmunity', 'ChainCondition', 'ArmorWound', 'ChangeFactionRep']);
 
 // Immediate Creature fields handled by applyConditionFieldEffects / applyCreatureField.
 export const SUPPORTED_CREATURE_IMMEDIATE_FIELDS = new Set([
@@ -17,6 +17,7 @@ export const SUPPORTED_CREATURE_IMMEDIATE_FIELDS = new Set([
     'fFoodDebt', 'fWaterDebt', 'fSleepDebt', 'fCoreTemp',
     'm_fBloodLeftBase', 'm_fImmuneLeftBase', 'm_fPainLeftBase',
     'm_fMovesLeft', 'Money', 'Crippled', 'KnockDown',
+    'm_fMorale', 'Threat', 'AddRecipe',
 ]);
 
 // XML aFieldNames entries that are NOT properties on AS3 Creature/Player
@@ -66,6 +67,7 @@ export type CreatureConditionHost = {
     applyFields(id: number, sign: number, rng: () => number): void;
     onUnsupportedEffect(id: number, detail: string): void;
     applyArmorWound(params: string[], positive: boolean): void;
+    onChangeFactionRep?(params: string[], positive: boolean): void;
     onConditionFatal(id: number): void;
     announceCondition(id: number): void;
 };
@@ -172,6 +174,8 @@ export class CreatureConditionEngine {
                 }
             } else if (eff.method === 'ArmorWound') {
                 this.host.applyArmorWound(eff.params, positive);
+            } else if (eff.method === 'ChangeFactionRep') {
+                this.host.onChangeFactionRep?.(eff.params, positive);
             } else {
                 this.host.onUnsupportedEffect(def.id, eff.method);
             }

@@ -147,14 +147,17 @@ test('exclusive creature encounter rejects contact atomically and rolls back mov
     const { page, context, pageErrors } = await newPage(env);
     try {
         const w0 = await openWorld(page, 2026);
-        await page.evaluate(() => window.__neoPort.debugWorldAddCondition(499));
-        const { tile, creature } = await spawnAdjacent(page, w0, 2, [25]);
+        await page.evaluate(() => {
+            window.__neoPort.debugWorldAddCondition(18);
+            window.__neoPort.debugWorldAddCondition(461);
+        });
+        const { tile, creature } = await spawnAdjacent(page, w0, 9, [25]);
         const before = (await state(page)).world;
         await page.mouse.click(tile.screenX + 50, tile.screenY + 38);
         const w = (await state(page)).world;
         assert.equal(w.lastMove.result, 'rejected');
         assert.equal(w.lastMove.reason, 'unsupported-contact');
-        assert.match(w.lastMove.message, /专属遭遇 #1328/);
+        assert.match(w.lastMove.message, /专属遭遇 #1189/);
         assert.match(w.lastMove.message, /完整回滚/);
         assert.deepEqual(w.player.hex, before.player.hex);
         assert.deepEqual(w.player.ap, before.player.ap);

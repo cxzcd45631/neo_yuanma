@@ -544,12 +544,9 @@ test('R5-03 replacement battle clears old selection even when the same move is a
 test('R4-03 unsupported landing branches roll back atomically and keep the old battle operable', async () => {
     const cases = [
         {
-            label: 'exclusive encounter 1328',
-            extras: [{ templateId: 2, col: 20, row: 159, conditions: [25] }],
-            beforeRetreat: async (page) => {
-                await page.evaluate(() => window.__neoPort.debugWorldAddCondition(499));
-            },
-            expected: ['撤退落点遭遇未结算', '生物专属遭遇 #1328'],
+            label: 'landing battle unknown AI condition',
+            extras: [{ templateId: 1, col: 20, row: 159, conditions: [25, 999999] }],
+            expected: ['撤退落点', '同格接触无法由当前正式战斗响应处理', '未定义条件 999999'],
         },
         {
             label: 'template 3 equipment failure',

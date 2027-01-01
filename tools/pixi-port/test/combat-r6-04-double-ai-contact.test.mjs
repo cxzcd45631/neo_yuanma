@@ -203,13 +203,17 @@ test('R6-04 single contact works; three AI, exclusive encounter and equipment fa
     }
     for (const [label, spawn, check] of [
         ['three-ai', { count: 3, template: 1, seed: 42, condition: null }, /unsupported-contact|同格/],
-        ['exclusive', { count: 1, template: 2, seed: 2026, condition: 499 }, /专属遭遇 #1328/],
+        ['exclusive', { count: 1, template: 9, seed: 2026, condition: [18, 461] }, /专属遭遇 #1189/],
         ['equipment', { count: 1, template: 3, seed: 2026, condition: null }, /AI 初始 treasure、装备与 EquipBestWeapon 未能实例化/],
     ]) {
         const { page, context, pageErrors } = await newPage(env);
         try {
             const w0 = await openWorldSeeded(env, page, spawn.seed);
-            if (spawn.condition != null) await page.evaluate((id) => window.__neoPort.debugWorldAddCondition(id), spawn.condition);
+            if (spawn.condition != null) {
+                for (const id of Array.isArray(spawn.condition) ? spawn.condition : [spawn.condition]) {
+                    await page.evaluate((cid) => window.__neoPort.debugWorldAddCondition(cid), id);
+                }
+            }
             const tile = w0.ring1.find((t) => t.passable && !t.barterTile);
             for (let i = 0; i < spawn.count; i++) {
                 assert.ok(await page.evaluate(([tid, t]) =>

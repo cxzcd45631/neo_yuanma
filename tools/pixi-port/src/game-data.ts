@@ -891,12 +891,12 @@ export function preconditionsOk(rule: ResponseRule, encounter: EncounterRow | un
 
 // TreasureGroup.GenerateTreasure (flags false): one roll per comma group,
 // chance accumulation within '|' alternatives, amount = min + round(rand * (max-min)).
-export function generateTreasure(data: GameData, id: number | string): OwnedItem[] {
+export function generateTreasure(data: GameData, id: number | string, rng: () => number = Math.random): OwnedItem[] {
     const treasure = data.treasures.get(String(id));
     if (!treasure) return [];
     const result: OwnedItem[] = [];
     for (const group of treasure.groups) {
-        const roll = Math.random();
+        const roll = rng();
         let acc = 0;
         let picked: TreasureEntry | null = null;
         for (const entry of group) {
@@ -907,10 +907,10 @@ export function generateTreasure(data: GameData, id: number | string): OwnedItem
             }
         }
         if (!picked) continue;
-        const amount = picked.amountMin + Math.round(Math.random() * (picked.amountMax - picked.amountMin));
+        const amount = picked.amountMin + Math.round(rng() * (picked.amountMax - picked.amountMin));
         if (amount <= 0) continue;
         if (!picked.id.includes('.')) {
-            for (let i = 0; i < amount; i++) result.push(...generateTreasure(data, picked.id));
+            for (let i = 0; i < amount; i++) result.push(...generateTreasure(data, picked.id, rng));
         } else if (data.items.has(picked.id)) {
             const existing = result.find((item) => item.id === picked!.id);
             if (existing) existing.count += amount;

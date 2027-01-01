@@ -58,7 +58,7 @@ export class OpeningEncounterScreen {
         private readonly engine: EncounterEngine,
         readonly selection: SkillSelection,
         private readonly handlers: { onConfirm: (advance: EncounterAdvance) => void },
-        private readonly confirmFn?: (selected: { id: string; desc: string; uid?: number }[]) => {
+        private readonly confirmFn?: (selected: { id: string; desc: string; uid?: number; key?: string }[]) => {
             ok?: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number;
         },
     ) {
@@ -279,7 +279,7 @@ export class OpeningEncounterScreen {
     }
 
     confirm(): void {
-        const selected = this.selectedBox.items.map((item) => ({ id: item.id, desc: item.desc, uid: item.uid }));
+        const selected = this.selectedBox.items.map((item) => ({ id: item.id, desc: item.desc, uid: item.uid, key: item.key }));
         const result: { ok?: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number } =
             this.confirmFn ? this.confirmFn(selected) : this.engine.confirm(selected);
         if (result.ok === false || !result.transition || result.nextEvent == null) {
