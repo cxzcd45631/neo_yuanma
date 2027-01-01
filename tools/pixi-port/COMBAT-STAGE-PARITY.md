@@ -1942,3 +1942,10 @@
 - **原版依据**：`src/PlayState.as:390-412`（MoveCreatures DONE 自动 `Asleep=false`）、`src/Creature.as:1567-1610`（Asleep setter 概率/AP/条件 18）、`src/AICreature.as:1130-1142`（路径点到达入队）、`src/Creature.as:1001-1077`（EndTurn 睡眠债/饥饿/口渴/时间）。
 - **测试与结果**：新增 `test/combat-s59-sleep-wake.test.mjs` 3 项：睡眠固定时钟推进 3 小时、睡眠债下降、饥饿/口渴增加、AP 恢复、跨午夜日期递增；睡眠质量 0.5 vs 1.0 睡眠债衰减公式精确差异、睡眠状态/条件/日期存读档重复加载一致并可继续醒来；同格战斗阻断睡眠、AI 睡眠独立原子阻断。更新 `test/creature-ai.test.mjs` 邻近惊醒用例为新语义（AI 落邻格、玩家醒来、条件 18 移除、AP 恢复、时间不推进）并保留严格断言。`npm run build` 成功；定向 3/3；`creature-ai.test.mjs` 30/30；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
 - **边界**：AI 睡眠/清醒 EndTurn 仍为原子 unresolved 阻断；战斗内睡眠与睡眠中偷窃惊醒仍由既有战斗/遭遇边界处理。
+
+### 阶段 60 · 饥饿、口渴和消耗品
+
+- **实现**：消耗品继续统一走 XML `aUseConditions`（如 98.1 水 36、98.2 脏水 36/429、101.6 生肉 48/405、101.10 变质肉 48/84/77），永久条件只应用字段效果、非永久条件进入条件队列；食物/饮水腐坏走 `ItemInstance.TimeDegrade`（`fDegradePerHour`）与 `ReplaceDegradedItem`/`vDegradeTreasureIDs`（101.9 生肉条经表 54 变质为 101.10，101.6 经 397 变质为 101.8）。新增 `debugTimeDegradeWorld` 暴露 `EndDMTurn` 真实地面/营地时间腐坏钩子，便于固定时间测试。
+- **原版依据**：`data/itemtypes.xml`（98.1/98.2/101.6/101.9/101.10/101.8 等 `aUseConditions`/`fDegradePerHour`/`vDegradeTreasureIDs`）、`data/conditions.xml`（33/36/48/77/78/84/405/429 及 poison 链）、`data/treasuretable.xml`（54/397）、`src/ItemInstance.as:984-1148`、`src/Creature.as:1001-1077`。
+- **测试与结果**：新增 `test/combat-s60-food-water-consumables.test.mjs` 3 项：不同时段/重复使用水与生肉、债务按 XML 精确变化、地面容器保留且不变量通过；生肉 5h 未腐坏、21h 经真实时间腐坏钩子替换为 101.10，食用变质肉只减 1 食物债并施加 48/77，24h 后 77 按 chanceNext 转为 78/65/607，脏水 429 1h 后转为 40/48；apply/validate 故障注入完整回滚食物/饮水/库存后重试成功。`npm run build` 成功；定向 3/3；`stage7` 8/8；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
+- **边界**：无独立“保质期”字段，腐坏按 XML 耐久/替换表实现；生食/脏水随机疾病仍使用条件 `vIDNext`/`vChanceNext` 与事务/生产 RNG；容器内容物腐坏仅在可见地面/营地 EndDMTurn 与角色装备/携带物路径触发。

@@ -465,6 +465,7 @@ async function boot(): Promise<void> {
         debugSocketItemDefOnWound: (defId: string, woundId: number) => (engine ? engine.debugSocketItemDefOnWoundForTest(defId, woundId) : null),
         debugAdvanceDateHours: (hours: number) => { engine?.debugAdvanceDateHoursForTest(hours); return true; },
         debugAdvanceWorldTurns: (hours: number) => { engine?.debugAdvanceWorldTurnsForTest(hours); return true; },
+        debugTimeDegradeWorld: () => { engine?.onEndDMTurnTimeDegrade(); worldScreen?.sync(); return true; },
         debugCreatureRules: (x: number, y: number, rolls: number[]) => {
             const w = engine?.world;
             if (!w) return null;

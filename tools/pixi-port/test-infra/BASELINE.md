@@ -277,3 +277,11 @@
 - `test-infra/run-shards.mjs` 默认期望 348→350；`categories.json` combat 增加 `combat-s59-sleep-wake.test.mjs`；`weights.json` 权重 8000。
 - 阶段 59 定向证据：`npm run build` 成功；`node --test test/combat-s59-sleep-wake.test.mjs` 3/3（12.2s）；`creature-ai.test.mjs` 30/30；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
 - 边界：AI 睡眠/清醒 EndTurn 仍原子阻断；同格战斗阻断睡眠保留。
+
+
+## 阶段 60（饥饿、口渴和消耗品）
+
+- 当前完整套件：**96 文件 / 353 项**（新增 `combat-s60-food-water-consumables` 3）。
+- `test-infra/run-shards.mjs` 默认期望 350→353；`categories.json` combat 增加 `combat-s60-food-water-consumables.test.mjs`；`weights.json` 权重 8000。
+- 阶段 60 定向证据：`npm run build` 成功；`node --test test/combat-s60-food-water-consumables.test.mjs` 3/3（6.8s）；`stage7` 8/8；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
+- 边界：腐坏按 XML 耐久/替换表；容器内容物腐坏仅在 EndDMTurn 可见地面/营地与角色携带路径触发。
