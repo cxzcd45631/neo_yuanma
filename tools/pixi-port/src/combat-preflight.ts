@@ -317,7 +317,7 @@ export function validatePlayerAttackMode(input: {
             durability = { current, degradePerUse, degradeCount, afterAttack, wouldBreak,
                 properties, degradeIndex };
             if (wouldBreak) {
-                add('weapon-break-unresolved', `物品 ${item.defId}(uid=${uid}) 攻击后耐久 ${afterAttack} <= 0，损坏替换分支尚未接入战斗结算`, 'unknown');
+                add('weapon-break-pending', `物品 ${item.defId}(uid=${uid}) 攻击后耐久 ${afterAttack} <= 0，将在 EndTurn 执行 ReplaceDegradedItem 替换`, 'known');
             }
         }
         if (!item) {
@@ -385,6 +385,8 @@ export function validatePlayerAttackMode(input: {
         reason = first ? `攻击模式分支未结算: ${first.detail}` : '攻击模式分支未结算';
     } else if (loaded === false) {
         reason = '攻击模式充能/弹药不足，无法攻击';
+    } else if (durability?.wouldBreak) {
+        reason = '攻击模式校验通过（攻击后武器耐久耗尽，EndTurn 执行损坏替换）';
     } else {
         reason = '攻击模式校验通过（仅就绪审计，不表示命中或结算）';
     }

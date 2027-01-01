@@ -1204,8 +1204,25 @@ export class WorldSession {
     // Preserve manual selection; Player.AddAttackMode auto-selects a stronger, loaded new mode.
     attackModes(): PlayerAttackMode[] {
         const modes = playerAttackModes(this.host.data, this.host.inv);
-        const previous = new Set(this.knownAttackModeKeys);
-        let selected = modes.find((m) => m.key === this.attackModeKey) ?? modes[0];
+        const previousKeys = this.knownAttackModeKeys;
+        const previous = new Set(previousKeys);
+        let selected = modes.find((m) => m.key === this.attackModeKey) ?? null;
+        if (!selected && this.attackModeKey != null) {
+            const oldIndex = previousKeys.indexOf(this.attackModeKey);
+            if (oldIndex >= 0) {
+                // Creature.RemoveAttackMode: removing an earlier or current mode
+                // decrements the active index, then CurrentAttackMode clamps.
+                let index = oldIndex;
+                const currentKeys = new Set(modes.map((m) => m.key));
+                for (let i = 0; i < previousKeys.length; i++) {
+                    if (!currentKeys.has(previousKeys[i]) && i <= index) index--;
+                }
+                if (index >= modes.length) index = modes.length - 1;
+                if (index < 0) index = 0;
+                selected = modes[index] ?? null;
+            }
+        }
+        if (!selected) selected = modes[0] ?? null;
         for (const mode of modes) {
             if (previous.has(mode.key) || !selected) continue;
             const strength = (m: PlayerAttackMode) => m.damageCut + m.damageBlunt;
@@ -1223,11 +1240,25 @@ export class WorldSession {
     }
 
     changeAttackMode(direction: 1 | -1): PlayerAttackMode | null {
-        if (this.blocked || this.host.alive === false || this.asleep) return this.currentAttackMode;
+        if (this.host.alive === false || this.asleep) return this.currentAttackMode;
+        if (this.blocked && !(this.blocked.kind === 'combat' && this.battle)) return this.currentAttackMode;
         const modes = this.attackModes();
         if (!modes.length) return null;
         const index = modes.findIndex((m) => m.key === this.attackModeKey);
-        this.attackModeKey = modes[(index + direction + modes.length) % modes.length].key;
+        const nextKey = modes[(index + direction + modes.length) % modes.length].key;
+        if (nextKey === this.attackModeKey) return this.currentAttackMode;
+        this.attackModeKey = nextKey;
+        if (this.battle) {
+            // Creature.ChangeAttackMode: switching mode during battle adds
+            // condition 157 (刚改变攻击模式) and Battle.TrimMoves re-evaluates
+            // available moves. Availability is derived dynamically from
+            // actor conditions, so the condition update is the authoritative trim.
+            if (this.host.worldAddCondition) this.host.worldAddCondition(157);
+            else this.rawAdd(157);
+            this.recomputeStats();
+            const playerActor = this.battle.combatants.find((a) => a.id === 'player');
+            if (playerActor) this.syncBattlePlayerActor(playerActor);
+        }
         return this.currentAttackMode;
     }
 
@@ -8167,8 +8198,6 @@ export class WorldSession {
                         return { ok: false, reason: '武器部件耐久/损坏分支尚未结算' };
                     const chargeIssue = checkModeChargeSupply(data, this.host.inv, mode.itemUid, modeDef);
                     if (chargeIssue) return { ok: false, reason: chargeIssue };
-                    if (!validation.durability || validation.durability.afterAttack <= 0)
-                        return { ok: false, reason: '武器攻击后耐久耗尽，损坏替换分支尚未结算' };
                 }
                 if (c.initialWoundUnresolved)
                     return { ok: false, reason: '目标 AI 的初始伤口尚未结算，禁止攻击结算' };
@@ -8310,9 +8339,8 @@ export class WorldSession {
                             rec.extraDegrade = true;
                         }
                         const after = inv.items.get(mode.itemUid);
-                        rec.weaponDurabilityAfter = after ? after.durability : null;
-                        if (!after || after.durability <= 0)
-                            throw Error('武器耐久耗尽，损坏替换分支尚未结算');
+                        if (!after) throw Error('攻击武器在结算中丢失');
+                        rec.weaponDurabilityAfter = after.durability;
                         const refreshed = playerAttackModes(data, inv).find((m) => m.key === mode.key) ?? null;
                         us.chargesLeft = refreshed ? refreshed.chargesLeft : null;
                     }
@@ -8507,8 +8535,11 @@ export class WorldSession {
                         return '玩家生命体征被意外修改';
                     if (value.mode.itemUid != null) {
                         const weapon = this.host.inv.items.get(value.mode.itemUid);
-                        if (!weapon || weapon.durability <= 0)
-                            return '武器耐久耗尽，损坏替换分支尚未结算';
+                        if (!weapon || weapon.durability < 0)
+                            return '武器耐久在攻击后丢失或非法';
+                        if (value.exchange.discharge?.weaponDurabilityAfter != null &&
+                            weapon.durability !== value.exchange.discharge.weaponDurabilityAfter)
+                            return '武器耐久与 Discharge 记录不一致';
                     }
                     if (value.aiDeath.battleAfter.closed) {
                         if (this.battle !== null) return 'AI 死亡后战场未关闭';
@@ -8543,8 +8574,11 @@ export class WorldSession {
                     return '玩家生命体征被意外修改';
                 if (value.mode.itemUid != null) {
                     const weapon = this.host.inv.items.get(value.mode.itemUid);
-                    if (!weapon || weapon.durability <= 0)
-                        return '武器耐久耗尽，损坏替换分支尚未结算';
+                    if (!weapon || weapon.durability < 0)
+                        return '武器耐久在攻击后丢失或非法';
+                    if (value.exchange.discharge?.weaponDurabilityAfter != null &&
+                        weapon.durability !== value.exchange.discharge.weaponDurabilityAfter)
+                        return '武器耐久与 Discharge 记录不一致';
                 }
                 const fatal = c.conditions.filter((id) => this.host.data.conditions.get(id)?.fatal);
                 if (fatal.length > 0)

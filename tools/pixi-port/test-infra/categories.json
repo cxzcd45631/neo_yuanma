@@ -78,7 +78,8 @@
     "test/combat-s61-death-causes.test.mjs",
     "test/combat-s70-ai-equipment-loot.test.mjs",
     "test/combat-s71-ai-wounds-medical.test.mjs",
-    "test/combat-s73-multi-ai-queue.test.mjs"
+    "test/combat-s73-multi-ai-queue.test.mjs",
+    "test/combat-s75-weapon-modes-ammo.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs",

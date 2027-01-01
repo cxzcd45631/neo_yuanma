@@ -99,9 +99,10 @@ test('player attack mode validation audits equip linkage, ammo charges and durab
         const broken = await page.evaluate(() => window.__neoPort.debugValidatePlayerAttackMode(2));
         assert.equal(broken.durability.current, 0);
         assert.equal(broken.durability.wouldBreak, true);
-        assert.equal(broken.resolution, 'unknown');
-        assert.equal(broken.canAttack, false);
-        assert.equal(broken.issues.some((i) => i.code === 'weapon-break-unresolved'), true);
+        assert.equal(broken.resolution, 'known');
+        assert.equal(broken.canAttack, true, 'stage 75 allows wear to zero and replaces at EndTurn');
+        assert.equal(broken.issues.some((i) => i.code === 'weapon-break-pending'), true);
+        assert.match(broken.reason, /EndTurn 执行损坏替换/);
         assert.equal(await page.evaluate((u) => window.__neoPort.debugSetItemDurabilityForTest(u, 1), rifleUid), true);
         w = (await state(page)).world;
         const beforeOverrides = core(w);

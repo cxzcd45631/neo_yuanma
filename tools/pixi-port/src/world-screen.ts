@@ -780,7 +780,8 @@ export class WorldMapScreen {
         };
         const sides: { actorId: string; name: string; faction: number; leader: number | null; mode: string;
             ammo: string; conditions: number[]; wounds: string; cover: number; morale: number;
-            armorCut: number; armorBlunt: number; armorResolution: 'known' | 'unresolved'; encumberance: number | null }[] = [];
+            armorCut: number; armorBlunt: number; armorResolution: 'known' | 'unresolved'; encumberance: number | null;
+            weaponDurability: number | null; loaded: boolean | null; chargeProfiles: number }[] = [];
         if (battle) {
             for (const a of battle.combatants) {
                 const isPlayer = a.id === 'player';
@@ -792,6 +793,17 @@ export class WorldMapScreen {
                 const ammo = isPlayer
                     ? `${w.currentAttackMode?.chargesLeft ?? '无充能'}${w.currentAttackMode?.chargeProfileIds.length ? `/${w.currentAttackMode.chargeProfileIds.length}配置` : ''}`
                     : `充能配置${a.modeChargeProfiles ?? '未解析'}${a.modeChargeProfiles && a.chargesLeft != null ? `/${a.chargesLeft}` : ''}${equipMode?.itemUid != null ? ` 物品${equipMode.itemUid}` : ''}`;
+                const playerMode = isPlayer ? w.currentAttackMode : null;
+                const aiWeapon = !isPlayer && equipMode?.itemUid != null
+                    ? c?.equipment?.inventory.items.find((it: { uid: number; durability: number }) => it.uid === equipMode.itemUid) ?? null
+                    : null;
+                const weaponDurability = isPlayer
+                    ? (playerMode?.itemUid != null ? this.engine.inv.items.get(playerMode.itemUid)?.durability ?? null : null)
+                    : (aiWeapon ? aiWeapon.durability : null);
+                const chargeProfiles = isPlayer
+                    ? (playerMode?.chargeProfileIds.length ?? 0)
+                    : (a.modeChargeProfiles ?? 0);
+                const loaded = chargeProfiles === 0 ? true : (a.chargesLeft != null && a.chargesLeft > 0);
                 sides.push({
                     actorId: a.id,
                     name: isPlayer ? w.playerName : `${templateName(a.templateId)}#${a.creatureId ?? '?'}`,
@@ -801,6 +813,7 @@ export class WorldMapScreen {
                     cover: a.cover, morale: a.morale,
                     armorCut: a.armorCut ?? 0, armorBlunt: a.armorBlunt ?? 0,
                     armorResolution: a.armorResolution ?? 'unresolved', encumberance: a.encumberance ?? null,
+                    weaponDurability, loaded, chargeProfiles,
                 });
             }
         }
@@ -848,6 +861,7 @@ export class WorldMapScreen {
             lines.push(`配对距离：${pairRanges.join('；') || '无'}`);
             const modeParts = sides.map((s) => `${s.actorId} ${s.mode} 弹药/充能${s.ammo}`);
             lines.push(`模式与弹药：${modeParts.join('；')}`);
+            lines.push(`武器状态：${sides.map((s) => `${s.actorId} 耐久${s.weaponDurability == null ? '无' : s.weaponDurability.toFixed(3)} 弹药${s.loaded == null ? '未知' : s.loaded ? '已装填' : '未装填'} 配置${s.chargeProfiles}`).join('；')}`);
             lines.push(`近战距离：配对 ${playerHitPreview?.pairRange ?? pair?.range ?? '?'}；玩家有效 ${playerHitPreview?.effectiveRange ?? '?'}；玩家模式射程 ${playerActor?.modeRange ?? '?'}；AI模式射程 ${aiActor?.modeRange ?? '?'}`);
             lines.push(`护甲/负重：${sides.map((s) => `${s.actorId} 护甲切${s.armorCut.toFixed(2)}/钝${s.armorBlunt.toFixed(2)}${s.armorResolution === 'unresolved' ? '(未解析)' : ''} 负重${s.encumberance == null ? '未解析' : `${s.encumberance.toFixed(3)}kg`}`).join('；')}`);
             const avail = options.filter((o) => o.status === 'available').map((o) => o.move.id);
@@ -1618,7 +1632,8 @@ export class WorldMapScreen {
         this.attackModeIcon.position.set(bg.x, bg.y + (60 - this.attackModeIcon.height) / 2);
         this.attackChargesText.update({ ...this.attackChargesText.spec,
             text: mode.chargeProfileIds.length ? (mode.chargesLeft == null ? 'x?' : 'x' + mode.chargesLeft) : '' });
-        const enabled = !this.world.blocked && !this.world.pendingWorldEncounter && this.engine.alive && !this.world.asleep;
+        const enabled = (!this.world.blocked || (this.world.blocked.kind === 'combat' && !!this.world.battle)) &&
+            !this.world.pendingWorldEncounter && this.engine.alive && !this.world.asleep;
         this.attackModeUp.visible = enabled;
         this.attackModeDn.visible = enabled;
     }
