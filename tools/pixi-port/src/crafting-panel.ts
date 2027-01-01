@@ -35,6 +35,12 @@ export class CraftingPanel {
     private drag: { key: string; fromStaged: boolean; offsetX: number; offsetY: number; x: number; y: number } | null = null;
     private lastClick: { key: string; time: number } | null = null;
     private lastMovesWarning = '';
+    private scrollEvents = 0;
+    private lastScroll: { deltaY: number; handled: boolean; action: string } | null = null;
+    private panelAction: { kind: string; key: string; reason: string; at: number } | null = null;
+    private panelActionSeq = 0;
+    private lastConfirmAt: number | null = null;
+    private confirmRect: { x: number; y: number; w: number; h: number } | null = null;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -61,6 +67,8 @@ export class CraftingPanel {
     open(): void {
         this.session.openPanel();
         this.root.visible = true;
+        this.lastConfirmAt = null;
+        this.panelAction = { kind: 'open', key: 'craft', reason: 'open', at: ++this.panelActionSeq };
         this.tooltip.hide();
         this.lastSig = '';
         this.sync();
@@ -73,6 +81,8 @@ export class CraftingPanel {
         this.pressItem = null;
         this.pressedUiButton = null;
         this.pressedQuickId = null;
+        this.lastConfirmAt = null;
+        this.panelAction = { kind: 'close', key: 'craft', reason: 'close', at: ++this.panelActionSeq };
         this.tooltip.hide();
         this.root.visible = false;
     }
@@ -199,6 +209,10 @@ export class CraftingPanel {
         this.drawButton('prevYield', 'btn_craft_prev.png', point('GUIInventory.btnPrevYield'), snap.yieldPrevAlive, false);
         this.drawButton('nextYield', 'btn_craft_next.png', point('GUIInventory.btnNextYield'), snap.yieldNextAlive, false);
         this.drawButton('confirm', 'btn_confirm.png', point('GUIInventory.btnCraftConfirm'), snap.buttons.confirmAlive, false);
+        if (snap.buttons.confirmAlive) {
+            const meta = this.buttonMeta.confirm;
+            if (meta) this.confirmRect = { x: meta.x, y: meta.y, w: meta.w, h: meta.h };
+        }
         this.drawButton('clear', 'btn_clear.png', point('GUIInventory.btnCraftConfirm'), snap.buttons.clearAlive, false);
 
         // Items in ingredients box (205) and avail box (210) or quick recipes list.
@@ -306,12 +320,27 @@ export class CraftingPanel {
         return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
     }
 
+    private confirmCraftGuarded(source: string): void {
+        const now = performance.now();
+        if (this.lastConfirmAt != null && now - this.lastConfirmAt < 180) {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: 'repeat-confirm', at: ++this.panelActionSeq };
+            return;
+        }
+        const res = this.session.confirmCraft();
+        if (!res.ok && res.message) this.lastMovesWarning = res.message;
+        if (res.ok) {
+            this.lastConfirmAt = now;
+            this.panelAction = { kind: 'confirm', key: 'confirm', reason: source, at: ++this.panelActionSeq };
+        } else {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: res.message ?? 'confirm-failed', at: ++this.panelActionSeq };
+        }
+    }
+
     private triggerUiButton(key: string): void {
         this.lastMovesWarning = '';
         switch (key) {
             case 'confirm': {
-                const res = this.session.confirmCraft();
-                if (!res.ok && res.message) this.lastMovesWarning = res.message;
+                this.confirmCraftGuarded('click');
                 break;
             }
             case 'clear':
@@ -346,15 +375,39 @@ export class CraftingPanel {
     }
 
     confirmViaSpace(): void {
+        const now = performance.now();
+        if (this.lastConfirmAt != null && now - this.lastConfirmAt < 180) {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: 'repeat-confirm', at: ++this.panelActionSeq };
+            return;
+        }
         const b = this.session.buttons();
         this.lastMovesWarning = '';
         if (b.confirmAlive) {
-            const res = this.session.confirmCraft();
-            if (!res.ok && res.message) this.lastMovesWarning = res.message;
+            this.confirmCraftGuarded('space');
         } else if (b.clearAlive) {
             this.session.clearCraftYield();
         }
         this.afterAction();
+    }
+
+    pointerWheel(deltaY: number): boolean {
+        if (!this.session.open || deltaY === 0) return false;
+        this.scrollEvents++;
+        const snap = this.session.snapshot();
+        let action = 'consume';
+        if (deltaY < 0 && snap.prevAlive) {
+            this.session.prevPage();
+            action = 'prev-page';
+        } else if (deltaY > 0 && snap.nextAlive) {
+            this.session.nextPage();
+            action = 'next-page';
+        } else if (snap.prevAlive || snap.nextAlive) {
+            action = 'boundary';
+        }
+        this.lastScroll = { deltaY, handled: true, action };
+        this.panelAction = { kind: 'scroll', key: action, reason: String(deltaY), at: ++this.panelActionSeq };
+        if (action === 'prev-page' || action === 'next-page') this.afterAction();
+        return true;
     }
 
     pointerMove(x: number, y: number): boolean {
@@ -442,6 +495,11 @@ export class CraftingPanel {
             return true;
         }
         if (button !== 0) return true;
+        if (this.lastConfirmAt != null && performance.now() - this.lastConfirmAt < 180 &&
+            this.confirmRect && this.inRect(x, y, this.confirmRect)) {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: 'repeat-confirm', at: ++this.panelActionSeq };
+            return true;
+        }
 
         const ub = this.buttonAt(x, y);
         if (ub) {
@@ -543,6 +601,8 @@ export class CraftingPanel {
         availScreen: { key: string; x: number; y: number; w: number; h: number }[];
         quickRowsScreen: { id: number; x: number; y: number; w: number; h: number }[];
         boxesScreen: { ingredients: { x: number; y: number; w: number; h: number }; yield: { x: number; y: number; w: number; h: number }; avail: { x: number; y: number; w: number; h: number } };
+        scroll: { events: number; last: { deltaY: number; handled: boolean; action: string } | null; page: number };
+        panelAction: { kind: string; key: string; reason: string; at: number } | null;
     } {
         const s = this.session.snapshot();
         const ingCap = capacityPx(this.dataDef('93.6')) ?? { w: 660, h: 220 };
@@ -561,6 +621,12 @@ export class CraftingPanel {
                 yield: { x: this.yieldCapPos.x, y: this.yieldCapPos.y, w: yieldCap.w, h: yieldCap.h },
                 avail: { x: this.availCapPos.x, y: this.availCapPos.y, w: availCap.w, h: availCap.h },
             },
+            scroll: {
+                events: this.scrollEvents,
+                last: this.lastScroll ? { ...this.lastScroll } : null,
+                page: s.mode === 'avail' ? s.availPage : s.recipeFirstIndex,
+            },
+            panelAction: this.panelAction ? { ...this.panelAction } : null,
         };
     }
 

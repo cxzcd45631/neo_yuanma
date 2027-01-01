@@ -46,6 +46,11 @@ export class ScavengePanel {
     private barLabels: FlxTextSprite[] = [];
     private barFrameY = 0;
     private readonly listeners: { target: EventTarget; type: string; fn: EventListener }[] = [];
+    private scrollEvents = 0;
+    private lastScroll: { deltaY: number; handled: boolean; action: string } | null = null;
+    private panelAction: { kind: string; key: string; reason: string; at: number } | null = null;
+    private panelActionSeq = 0;
+    private lastConfirmAt: number | null = null;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -316,6 +321,8 @@ export class ScavengePanel {
         if (this.session.open) return false;
         const ok = this.session.beginPlayerScavenge();
         if (ok) {
+            this.lastConfirmAt = null;
+            this.panelAction = { kind: 'open', key: 'scavenge', reason: 'map', at: ++this.panelActionSeq };
             this.barSig = '';
             this.lastRespText = '';
             this.lastDescText = '';
@@ -326,19 +333,44 @@ export class ScavengePanel {
     }
 
     close(): void {
+        const wasOpen = this.session.open;
         this.session.closeToMap('panel-close');
+        this.lastConfirmAt = null;
+        if (wasOpen) this.panelAction = { kind: 'close', key: 'scavenge', reason: 'close', at: ++this.panelActionSeq };
         this.root.visible = false;
         this.tooltip.hide();
     }
 
     confirm(): void {
         if (!this.session.open) return;
+        const now = performance.now();
+        if (this.lastConfirmAt != null && now - this.lastConfirmAt < 80) {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: 'repeat-confirm', at: ++this.panelActionSeq };
+            return;
+        }
+        this.lastConfirmAt = now;
+        const beforeId = this.session.currentRow.id;
         this.session.confirm();
+        this.panelAction = {
+            kind: 'confirm',
+            key: String(beforeId),
+            reason: this.session.open ? String(this.session.currentRow.id) : 'closed',
+            at: ++this.panelActionSeq,
+        };
         this.barSig = '';
         this.lastRespText = '';
         this.lastDescText = '';
         if (this.session.open) this.refreshStatic();
         this.sync();
+    }
+
+    pointerWheel(deltaY: number): boolean {
+        if (!this.session.open || this.handlers.isUpperPanelOpen()) return false;
+        if (deltaY === 0) return false;
+        this.scrollEvents++;
+        this.lastScroll = { deltaY, handled: true, action: 'consume' };
+        this.panelAction = { kind: 'scroll', key: 'scavenge', reason: String(deltaY), at: ++this.panelActionSeq };
+        return true;
     }
 
     // Toggle an item by pool key (same path used by pointer clicks and debug tests).
@@ -378,8 +410,8 @@ export class ScavengePanel {
     }
 
     private bindInput(): void {
-        const on = (target: EventTarget, type: string, fn: EventListener) => {
-            target.addEventListener(type, fn);
+        const on = (target: EventTarget, type: string, fn: EventListener, options?: AddEventListenerOptions) => {
+            target.addEventListener(type, fn, options);
             this.listeners.push({ target, type, fn });
         };
         on(this.canvas, 'pointermove', ((ev: PointerEvent) => {
@@ -433,10 +465,11 @@ export class ScavengePanel {
         }) as EventListener);
         on(window, 'keydown', ((ev: KeyboardEvent) => {
             if (!this.session.open || this.handlers.isUpperPanelOpen()) return;
+            if (ev.repeat) return;
             if (ev.code === 'Space' || ev.key === ' ') {
                 ev.preventDefault();
                 this.confirm();
-            } else if (ev.key === 'Escape') {
+            } else if (ev.key === 'Escape' || ev.key === 'Tab') {
                 ev.preventDefault();
                 this.close();
             } else if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
@@ -513,6 +546,8 @@ export class ScavengePanel {
                 viewItems: btn(this.viewItemsButton),
             },
             canScavengeOnMap: this.world.canScavenge,
+            scroll: { events: this.scrollEvents, last: this.lastScroll ? { ...this.lastScroll } : null },
+            panelAction: this.panelAction ? { ...this.panelAction } : null,
         };
     }
 }

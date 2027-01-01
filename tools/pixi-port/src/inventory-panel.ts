@@ -156,6 +156,8 @@ export type InventoryPanelSnapshot = {
     tooltip: { visible: boolean; text: string };
     imageVersion: number;
     itemsLoaded: number;
+    scroll: { events: number; last: { deltaY: number; handled: boolean; action: string } | null };
+    panelAction: { kind: string; key: string; reason: string; at: number } | null;
 };
 
 // Body silhouette slot buttons share the 484x564 body diagram at (418,48).
@@ -260,6 +262,11 @@ export class InventoryPanel {
     private contextMenu: { uid: number; x: number; y: number } | null = null;
     private contextButtons: ContextButtonMeta[] = [];
     private medicalUI: InventoryPanelSnapshot['medicalUI'] = null;
+    private scrollEvents = 0;
+    private lastScroll: { deltaY: number; handled: boolean; action: string } | null = null;
+    private panelAction: InventoryPanelSnapshot['panelAction'] = null;
+    private panelActionSeq = 0;
+    private lastMedicalAction: { key: string; at: number } | null = null;
     // Callback set by WorldMapScreen to open craft panel and stage a context item.
     onCampContextCraft: ((uid: number) => void) | null = null;
 
@@ -290,6 +297,8 @@ export class InventoryPanel {
 
     open(mode: 'items' | 'health' | 'camp'): void {
         this.mode = mode;
+        this.lastMedicalAction = null;
+        this.panelAction = { kind: 'open', key: mode, reason: 'open', at: ++this.panelActionSeq };
         if (mode === 'camp') {
             // Opening ShowCamp refreshes camp items from Creature.GetCamp / GetCampList.
             this.engine.campService.updateCampItems();
@@ -311,7 +320,10 @@ export class InventoryPanel {
     }
 
     close(): void {
+        const previous = this.mode;
         this.mode = 'none';
+        this.lastMedicalAction = null;
+        this.panelAction = { kind: 'close', key: previous, reason: 'close', at: ++this.panelActionSeq };
         this.drag = null;
         this.pressItem = null;
         this.contextMenu = null;
@@ -1461,6 +1473,13 @@ export class InventoryPanel {
     }
 
     private runMedicalAction(action: MedicalActionMeta): void {
+        const now = performance.now();
+        if (this.lastMedicalAction && this.lastMedicalAction.key === action.key && now - this.lastMedicalAction.at < 180) {
+            this.panelAction = { kind: 'reject', key: action.key, reason: 'repeat-medical-action', at: ++this.panelActionSeq };
+            return;
+        }
+        this.lastMedicalAction = { key: action.key, at: now };
+        this.panelAction = { kind: 'medical', key: action.key, reason: action.kind, at: ++this.panelActionSeq };
         if (action.kind === 'undress') {
             const res = this.engine.undressWoundToGround(action.uid);
             if (!res.ok) this.failMessage(res.message ?? '无法取下固定物。');
@@ -1492,8 +1511,15 @@ export class InventoryPanel {
     }
 
     pointerWheel(deltaY: number): boolean {
-        if (this.mode === 'none' || !this.drag || deltaY === 0) return false;
-        return this.rotateDragging(deltaY < 0 ? -90 : 90);
+        if (this.mode === 'none' || deltaY === 0) return false;
+        this.scrollEvents++;
+        if (this.drag) {
+            const handled = this.rotateDragging(deltaY < 0 ? -90 : 90);
+            this.lastScroll = { deltaY, handled, action: 'rotate' };
+            return handled;
+        }
+        this.lastScroll = { deltaY, handled: true, action: 'consume' };
+        return true;
     }
 
     private rotateDragging(delta: number): boolean {
@@ -1979,6 +2005,8 @@ export class InventoryPanel {
             tooltip: { visible: tip.visible, text: tip.text },
             imageVersion: this.imageVersion,
             itemsLoaded: this.itemsLoaded,
+            scroll: { events: this.scrollEvents, last: this.lastScroll ? { ...this.lastScroll } : null },
+            panelAction: this.panelAction ? { ...this.panelAction } : null,
         };
     }
 }

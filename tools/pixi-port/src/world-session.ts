@@ -1277,6 +1277,23 @@ export class WorldSession {
         return this.currentAttackMode;
     }
 
+    // PlayState.ShowItems/ShowCamp/ShowCraft/ShowConditions: opening an
+    // inventory-side panel while a battle exists on the current hex adds
+    // temporary conditions 157/158 and re-evaluates player combat options.
+    applyBattlePanelOpenEffects(): boolean {
+        if (!this.battle) return false;
+        if (this.host.worldAddCondition) {
+            this.host.worldAddCondition(157);
+            this.host.worldAddCondition(158);
+        } else {
+            this.rawAdd(157);
+            this.rawAdd(158);
+        }
+        const playerActor = this.battle.combatants.find((a) => a.id === 'player');
+        if (playerActor) this.syncBattlePlayerActor(playerActor);
+        return true;
+    }
+
     previewCreatureAction(creatureId: number, action: 'attack' | 'retreat' = 'attack', pairRoll?: number,
         sample?: { canSeeTarget?: boolean; requestedModeId?: number }): CombatPreview | null {
         const c = this.ai.creatures.find((v) => v.id === creatureId);

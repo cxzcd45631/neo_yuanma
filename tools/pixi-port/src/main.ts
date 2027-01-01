@@ -206,8 +206,26 @@ async function boot(): Promise<void> {
         openSkillSelection();
     }
 
+    const panelSnapshot = () => {
+        if (encounter) {
+            const worldPanel = worldScreen ? worldScreen.panelSnapshot() : null;
+            return { ...encounter.panelSnapshot(), phase, worldPanel };
+        }
+        if (phase === 'world' && worldScreen) return worldScreen.panelSnapshot();
+        return {
+            active: 'none',
+            inputBlocked: false,
+            hudBlocked: false,
+            phase,
+            transitions: [],
+            lastAction: null,
+            scroll: { events: 0, last: null },
+        };
+    };
+
     const snapshot = () => ({
         phase,
+        panel: panelSnapshot(),
         error: errorText || null,
         loading: {
             percent: dh.percent,

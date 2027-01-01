@@ -51,6 +51,13 @@ export class OpeningEncounterScreen {
     private readonly listeners: { type: string; fn: EventListener; target: EventTarget }[] = [];
 
     private confirmError: string | null = null;
+    private closed = false;
+    private lastConfirmAt: number | null = null;
+    private mouseClickCount = 0;
+    private scrollEvents = 0;
+    private lastScroll: { deltaY: number; handled: boolean; action: string } | null = null;
+    private panelAction: { kind: string; key: string; reason: string; at: number } | null = null;
+    private panelActionSeq = 0;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -101,6 +108,7 @@ export class OpeningEncounterScreen {
         this.confirmButton.place(point('GUIInventory.btnEncConfirm').x, 411);
         this.buttonLayer.addChild(this.confirmButton.container);
         this.updateResponseText();
+        this.panelAction = { kind: 'open', key: 'encounter', reason: String(this.encounter.id), at: ++this.panelActionSeq };
         this.bindInput();
     }
 
@@ -279,15 +287,33 @@ export class OpeningEncounterScreen {
     }
 
     confirm(): void {
+        if (this.closed) {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: 'closed', at: ++this.panelActionSeq };
+            return;
+        }
+        const now = performance.now();
+        if (this.lastConfirmAt != null && now - this.lastConfirmAt < 80) {
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: 'repeat-confirm', at: ++this.panelActionSeq };
+            return;
+        }
         const selected = this.selectedBox.items.map((item) => ({ id: item.id, desc: item.desc, uid: item.uid, key: item.key }));
         const result: { ok?: boolean; reason?: string; transition?: EncounterTransition; leftFacility?: boolean; nextEvent?: number } =
             this.confirmFn ? this.confirmFn(selected) : this.engine.confirm(selected);
         if (result.ok === false || !result.transition || result.nextEvent == null) {
             this.confirmError = result.reason ?? '响应失败';
+            this.panelAction = { kind: 'reject', key: 'confirm', reason: this.confirmError, at: ++this.panelActionSeq };
             this.updateResponseText();
             return;
         }
+        this.lastConfirmAt = now;
+        this.closed = true;
         this.confirmError = null;
+        this.panelAction = {
+            kind: 'confirm',
+            key: String(this.encounter.id),
+            reason: result.leftFacility ? 'left-facility' : `next:${result.nextEvent}`,
+            at: ++this.panelActionSeq,
+        };
         this.handlers.onConfirm({
             transition: result.transition,
             leftFacility: result.leftFacility ?? false,
@@ -295,12 +321,32 @@ export class OpeningEncounterScreen {
         });
     }
 
+    pointerWheel(deltaY: number): boolean {
+        if (this.closed || deltaY === 0) return false;
+        this.scrollEvents++;
+        this.lastScroll = { deltaY, handled: true, action: 'consume' };
+        this.panelAction = { kind: 'scroll', key: 'encounter', reason: String(deltaY), at: ++this.panelActionSeq };
+        return true;
+    }
+
+    panelSnapshot(): Record<string, unknown> {
+        return {
+            active: 'encounter',
+            inputBlocked: true,
+            closed: this.closed,
+            encounterId: this.encounter.id,
+            lastAction: this.panelAction ? { ...this.panelAction } : null,
+            scroll: { events: this.scrollEvents, last: this.lastScroll ? { ...this.lastScroll } : null },
+        };
+    }
+
     private bindInput(): void {
-        const on = (target: EventTarget, type: string, fn: EventListener) => {
-            target.addEventListener(type, fn);
+        const on = (target: EventTarget, type: string, fn: EventListener, options?: AddEventListenerOptions) => {
+            target.addEventListener(type, fn, options);
             this.listeners.push({ type, fn, target });
         };
         on(this.canvas, 'pointermove', ((ev: PointerEvent) => {
+            if (this.closed) return;
             const { x, y } = toLogical(this.canvas, ev);
             if (this.confirmButton.contains(x, y)) {
                 if (this.confirmButton.status === 'normal') this.confirmButton.setStatus('hover');
@@ -311,7 +357,11 @@ export class OpeningEncounterScreen {
             if (hit) this.tooltip.show(hit.item.desc + '\n', this.textureFor(hit.item.def.image), x, y);
             else this.tooltip.hide();
         }) as EventListener);
+        on(window, 'mousedown', ((ev: MouseEvent) => {
+            this.mouseClickCount = ev.detail;
+        }) as EventListener);
         on(this.canvas, 'pointerdown', ((ev: PointerEvent) => {
+            if (this.closed) return;
             const { x, y } = toLogical(this.canvas, ev);
             if (this.confirmButton.contains(x, y)) {
                 this.pressedButton = this.confirmButton;
@@ -319,6 +369,15 @@ export class OpeningEncounterScreen {
             }
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
+            if (this.closed) return;
+            if (this.mouseClickCount > 1) {
+                if (this.pressedButton) {
+                    this.pressedButton.cancelPress();
+                    this.pressedButton = null;
+                }
+                this.panelAction = { kind: 'reject', key: 'pointer', reason: 'duplicate-click', at: ++this.panelActionSeq };
+                return;
+            }
             const { x, y } = toLogical(this.canvas, ev);
             if (this.pressedButton) {
                 const button = this.pressedButton;
@@ -338,10 +397,19 @@ export class OpeningEncounterScreen {
             }
             this.tooltip.hide();
         }) as EventListener);
+        on(this.canvas, 'wheel', ((ev: WheelEvent) => {
+            if (this.closed) return;
+            ev.preventDefault();
+            this.pointerWheel(ev.deltaY);
+        }) as EventListener, { passive: false });
         on(window, 'keydown', ((ev: KeyboardEvent) => {
+            if (ev.repeat) return;
             if (ev.code === 'Space' || ev.key === ' ') {
                 ev.preventDefault();
                 this.confirm();
+            } else if (ev.key === 'Escape' || ev.code === 'Escape') {
+                ev.preventDefault();
+                this.panelAction = { kind: 'reject', key: 'escape', reason: 'encounter-requires-response', at: ++this.panelActionSeq };
             }
         }) as EventListener);
     }

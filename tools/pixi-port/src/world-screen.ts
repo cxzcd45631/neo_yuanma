@@ -206,6 +206,8 @@ type BattlePanelOrderActor = {
     coverDescriptor: string;
 };
 
+type PanelKey = 'none' | 'items' | 'health' | 'shop' | 'camp' | 'craft' | 'scavenge' | 'battle';
+
 export class WorldMapScreen {
     readonly root = new Container();
     private readonly worldLayer = new Container();
@@ -325,8 +327,9 @@ export class WorldMapScreen {
         });
         this.inventoryPanelObj.onCampContextCraft = (uid: number) => {
             // GUIInventory.ContextCraft -> open craft panel and add item to 205.
+            this.setPanelReason('inventory:context-craft');
             this.inventoryPanelObj.close();
-            this.craftPanel.open();
+            this.openCraftPanel();
             this.engine.getCraftSession().addToIngredients(`uid:${uid}`);
             this.craftPanel.refreshNow();
             this.sync();
@@ -335,7 +338,12 @@ export class WorldMapScreen {
             // Coalesced redraw via periodic world sync; actions also call craftPanel.sync().
         });
         this.scavengePanel = new ScavengePanel(this.canvas, this.dh, this.engine, this.world, {
-            onShowItems: () => { this.craftPanel.close(); this.inventoryPanelObj.open('items'); },
+            onShowItems: () => {
+                this.setPanelReason('scavenge:show-items');
+                this.craftPanel.close();
+                this.openInventoryPanel('items');
+                this.sync();
+            },
             isUpperPanelOpen: () => this.inventoryPanelObj.panelMode !== 'none' || this.craftPanel.isOpen,
         });
         this.root.addChild(this.worldLayer, this.hudLayer, this.msgLayer, this.attackLayer, this.scavengePanel.root, this.inventoryPanelObj.root, this.craftPanel.root, this.battlePanel, this.tooltip.root);
@@ -518,7 +526,10 @@ export class WorldMapScreen {
 
     // ---------- HUD ----------
     private addButton(key: string, textures: ButtonTextures, tip: string, onClick: () => void): ImgButton {
-        const btn = new ImgButton(key, textures, () => onClick());
+        const btn = new ImgButton(key, textures, () => {
+            this.setPanelReason('hud:' + key);
+            onClick();
+        });
         this.buttons.set(key, btn);
         this.buttonTips.set(key, tip);
         this.hudLayer.addChild(btn.container);
@@ -569,12 +580,12 @@ export class WorldMapScreen {
             const btn = this.addButton(def.key, buttonTextures(this.dh, def.base, '', true), def.tip, () => {
                 if (def.key === 'items') {
                     this.craftPanel.close();
-                    this.inventoryPanelObj.toggle('items');
+                    this.toggleInventoryPanel('items');
                     return;
                 }
                 if (def.key === 'conditions') {
                     this.craftPanel.close();
-                    this.inventoryPanelObj.toggle('health');
+                    this.toggleInventoryPanel('health');
                     return;
                 }
                 if (def.key === 'craft') {
@@ -583,7 +594,7 @@ export class WorldMapScreen {
                     } else {
                         this.inventoryPanelObj.close();
                         if (this.scavengePanel.isOpen) this.scavengePanel.close();
-                        this.craftPanel.open();
+                        this.openCraftPanel();
                     }
                     return;
                 }
@@ -1052,6 +1063,7 @@ export class WorldMapScreen {
     }
 
     private onBattlePanelButton(key: string): void {
+        this.setPanelReason('battle:' + key);
         const button = this.battlePanelButtonsSnapshot.find((b) => b.key === key);
         if (!button) {
             this.recordBattlePanelAction('reject', key, '按钮不存在');
@@ -1107,6 +1119,10 @@ export class WorldMapScreen {
             const result = rolls === null ? this.world.confirmBattleResponse(moveId)
                 : this.world.confirmBattleResponse(moveId, [...rolls]);
             this.recordBattlePanelAction('confirm', key, `确认响应 ${moveId}`, result.record.status);
+            if (result.record.status === 'committed') {
+                this.battleSelectedMoveId = null;
+                this.battleUiRolls = null;
+            }
             this.sync();
         }
     }
@@ -1554,6 +1570,25 @@ export class WorldMapScreen {
         }
     }
 
+    private applyBattlePanelOpenEffects(): void {
+        this.world.applyBattlePanelOpenEffects();
+    }
+
+    private openInventoryPanel(mode: 'items' | 'health' | 'camp'): void {
+        this.applyBattlePanelOpenEffects();
+        this.inventoryPanelObj.open(mode);
+    }
+
+    private toggleInventoryPanel(mode: 'items' | 'health' | 'camp'): void {
+        if (this.inventoryPanelObj.panelMode === mode) this.inventoryPanelObj.close();
+        else this.openInventoryPanel(mode);
+    }
+
+    private openCraftPanel(): void {
+        this.applyBattlePanelOpenEffects();
+        this.craftPanel.open();
+    }
+
     openCampPanel(): void {
         this.toggleCampPanel(true);
     }
@@ -1575,11 +1610,77 @@ export class WorldMapScreen {
         } else {
             this.craftPanel.close();
             if (this.scavengePanel.isOpen) this.scavengePanel.close();
-            this.inventoryPanelObj.open('camp');
+            this.openInventoryPanel('camp');
             this.buttons.get('camp')?.setOn(true);
         }
         this.tooltip.hide();
         this.sync();
+    }
+
+    // ---------- unified panel state ----------
+    private lastPanelActive: PanelKey = 'none';
+    private pendingPanelReason = 'sync';
+    private panelTransitions: { from: PanelKey; to: PanelKey; reason: string; at: number }[] = [];
+    private lastPanelAction: { kind: string; panel: PanelKey; from: PanelKey; to: PanelKey; reason: string; at: number } | null = null;
+    private panelActionSeq = 0;
+    private panelScrollEvents = 0;
+    private lastPanelScroll: { panel: PanelKey; deltaY: number; handled: boolean; action: string } | null = null;
+
+    private activePanelKey(): PanelKey {
+        if (this.battlePanel.visible) return 'battle';
+        if (this.craftPanel.isOpen) return 'craft';
+        if (this.inventoryPanelObj.panelMode !== 'none') {
+            const mode = this.inventoryPanelObj.panelMode;
+            if (mode === 'items' && this.engine.barterModeAtCurrentHex() !== 0) return 'shop';
+            return mode;
+        }
+        if (this.scavengePanel.isOpen) return 'scavenge';
+        return 'none';
+    }
+
+    private setPanelReason(reason: string): void {
+        this.pendingPanelReason = reason;
+    }
+
+    private syncPanelState(): void {
+        const active = this.activePanelKey();
+        const reason = this.pendingPanelReason;
+        this.pendingPanelReason = 'sync';
+        if (active === this.lastPanelActive) return;
+        const from = this.lastPanelActive;
+        this.lastPanelActive = active;
+        const at = ++this.panelActionSeq;
+        this.panelTransitions.push({ from, to: active, reason, at });
+        if (this.panelTransitions.length > 200) this.panelTransitions.shift();
+        this.lastPanelAction = {
+            kind: from === 'none' ? 'open' : active === 'none' ? 'close' : 'switch',
+            panel: active, from, to: active, reason, at,
+        };
+    }
+
+    private recordPanelScroll(panel: PanelKey, deltaY: number, handled: boolean, action: string): void {
+        this.panelScrollEvents++;
+        this.lastPanelScroll = { panel, deltaY, handled, action };
+    }
+
+    panelSnapshot(): Record<string, unknown> {
+        this.syncPanelState();
+        const blocked = this.inputBlocked || this.lastPanelActive !== 'none';
+        return {
+            active: this.lastPanelActive,
+            inputBlocked: blocked,
+            externalBlocked: this.inputBlocked,
+            hudBlocked: blocked,
+            transitions: this.panelTransitions.map((t) => ({ ...t })),
+            lastAction: this.lastPanelAction ? { ...this.lastPanelAction } : null,
+            scroll: { events: this.panelScrollEvents, last: this.lastPanelScroll ? { ...this.lastPanelScroll } : null },
+            subPanels: {
+                inventory: this.inventoryPanelObj.panelMode,
+                craft: this.craftPanel.isOpen,
+                scavenge: this.scavengePanel.isOpen,
+                battle: this.battlePanel.visible,
+            },
+        };
     }
 
     // ---------- input ----------
@@ -1593,6 +1694,8 @@ export class WorldMapScreen {
             this.pressedBattleButton = null;
             this.messagePressed = false;
         }
+        this.setPanelReason(value ? 'blocked' : 'unblocked');
+        this.sync();
     }
 
     private pointInBattlePanel(x: number, y: number): boolean {
@@ -1677,6 +1780,15 @@ export class WorldMapScreen {
             if (this.inputBlocked) return;
             const pt = toLogical(this.canvas, ev);
             this.pointer = pt;
+            if (this.battlePanel.visible) {
+                const hit = this.battlePanelButtonAt(pt.x, pt.y);
+                const key = hit?.key ?? null;
+                if (key !== this.battlePanelHoverKey) {
+                    this.battlePanelHoverKey = key;
+                    this.syncBattlePanel();
+                }
+                if (hit || this.pointInBattlePanel(pt.x, pt.y)) return;
+            }
             if (this.inventoryPanelObj.panelMode !== 'none') {
                 this.inventoryPanelObj.pointerMove(pt.x, pt.y, ev.shiftKey);
                 return;
@@ -1687,13 +1799,9 @@ export class WorldMapScreen {
             }
             if (this.scavengePanel.isOpen) return; // ScavengePanel listener handles hover/tooltip
             if (this.battlePanel.visible) {
-                const hit = this.battlePanelButtonAt(pt.x, pt.y);
-                const key = hit?.key ?? null;
-                if (key !== this.battlePanelHoverKey) {
-                    this.battlePanelHoverKey = key;
-                    this.syncBattlePanel();
-                }
-                if (hit || this.pointInBattlePanel(pt.x, pt.y)) return;
+                this.world.setHovered(null);
+                this.tooltip.hide();
+                return;
             }
             this.updateHover(pt.x, pt.y);
         }) as EventListener);
@@ -1704,12 +1812,7 @@ export class WorldMapScreen {
             if (this.inputBlocked) return;
             const pt = toLogical(this.canvas, ev);
             this.pointer = pt;
-            if (this.scavengePanel.isOpen && this.inventoryPanelObj.panelMode === 'none') {
-                this.pressedButton = null;
-                this.pressedMapTile = null;
-                this.messagePressed = false;
-                return;
-            }
+            this.setPanelReason('pointer');
             if (this.battlePanel.visible) {
                 const hit = this.battlePanelButtonAt(pt.x, pt.y);
                 if (hit) {
@@ -1723,7 +1826,15 @@ export class WorldMapScreen {
                     return;
                 }
                 const hudButton = ev.button === 0 ? this.buttonAt(pt.x, pt.y) : null;
-                if (!hudButton && this.pointInBattlePanel(pt.x, pt.y)) {
+                if (hudButton) {
+                    this.pressedButton = hudButton;
+                    hudButton.pointerDown();
+                    this.pressedBattleButton = null;
+                    this.pressedMapTile = null;
+                    this.messagePressed = false;
+                    return;
+                }
+                if (this.pointInBattlePanel(pt.x, pt.y)) {
                     this.pressedBattleButton = null;
                     this.pressedButton = null;
                     this.pressedMapTile = null;
@@ -1732,10 +1843,37 @@ export class WorldMapScreen {
                     return;
                 }
             }
+            if (this.scavengePanel.isOpen && this.inventoryPanelObj.panelMode === 'none' && !this.craftPanel.isOpen) {
+                this.pressedButton = null;
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                return;
+            }
             const button = ev.button === 0 ? this.buttonAt(pt.x, pt.y) : null;
             if (button) {
                 this.pressedButton = button;
                 button.pointerDown();
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                return;
+            }
+            if (this.inventoryPanelObj.panelMode !== 'none') {
+                this.pressedButton = null;
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                this.inventoryPanelObj.pointerDown(pt.x, pt.y, ev.button, ev.shiftKey);
+                return;
+            }
+            if (this.craftPanel.isOpen) {
+                this.pressedButton = null;
+                this.pressedMapTile = null;
+                this.messagePressed = false;
+                this.craftPanel.pointerDown(pt.x, pt.y, ev.button);
+                return;
+            }
+            if (this.battlePanel.visible) {
+                this.pressedBattleButton = null;
+                this.pressedButton = null;
                 this.pressedMapTile = null;
                 this.messagePressed = false;
                 return;
@@ -1755,16 +1893,6 @@ export class WorldMapScreen {
             }
             this.messagePressed = false;
             this.pressedButton = null;
-            if (this.inventoryPanelObj.panelMode !== 'none') {
-                this.pressedMapTile = null;
-                this.inventoryPanelObj.pointerDown(pt.x, pt.y, ev.button, ev.shiftKey);
-                return;
-            }
-            if (this.craftPanel.isOpen) {
-                this.pressedMapTile = null;
-                this.craftPanel.pointerDown(pt.x, pt.y, ev.button);
-                return;
-            }
             const tile = this.hexAtScreen(pt.x, pt.y);
             this.pressedMapTile = tile;
             this.pressedMapButton = ev.button;
@@ -1772,6 +1900,7 @@ export class WorldMapScreen {
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
             if (this.inputBlocked) return;
+            this.setPanelReason('pointer');
             const pt = toLogical(this.canvas, ev);
             if (this.pressedBattleButton) {
                 const key = this.pressedBattleButton;
@@ -1811,6 +1940,10 @@ export class WorldMapScreen {
                 this.pressedMapTile = null;
                 return;
             }
+            if (this.battlePanel.visible) {
+                this.pressedMapTile = null;
+                return;
+            }
             if (this.pressedMapTile) {
                 const pressed = this.pressedMapTile;
                 const routeClick = this.pressedMapShift || ev.shiftKey;
@@ -1832,10 +1965,16 @@ export class WorldMapScreen {
                         }
                         else if (routeClick) {
                             const res = this.world.autoWalkPlayer(tile);
-                            if (res.result === 'show-items') this.inventoryPanelObj.open('items');
+                            if (res.result === 'show-items') {
+                                this.setPanelReason('map:show-items');
+                                this.openInventoryPanel('items');
+                            }
                         } else {
                             const res = this.world.movePlayer(tile);
-                            if (res.result === 'show-items') this.inventoryPanelObj.open('items');
+                            if (res.result === 'show-items') {
+                                this.setPanelReason('map:show-items');
+                                this.openInventoryPanel('items');
+                            }
                         }
                     }
                 }
@@ -1864,11 +2003,33 @@ export class WorldMapScreen {
         on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
         on(window, 'wheel', ((ev: WheelEvent) => {
             if (this.inputBlocked) return;
-            if (this.inventoryPanelObj.panelMode !== 'none') {
-                if (this.inventoryPanelObj.pointerWheel(ev.deltaY)) ev.preventDefault();
+            if (ev.deltaY === 0) return;
+            this.setPanelReason('wheel');
+            if (this.battlePanel.visible) {
+                ev.preventDefault();
+                this.recordPanelScroll('battle', ev.deltaY, true, 'consume');
                 return;
             }
-            if (this.craftPanel.isOpen || this.scavengePanel.isOpen) return;
+            if (this.inventoryPanelObj.panelMode !== 'none') {
+                ev.preventDefault();
+                const handled = this.inventoryPanelObj.pointerWheel(ev.deltaY);
+                const panel: PanelKey = this.inventoryPanelObj.panelMode === 'items' && this.engine.barterModeAtCurrentHex() !== 0
+                    ? 'shop' : this.inventoryPanelObj.panelMode;
+                this.recordPanelScroll(panel, ev.deltaY, handled, handled ? 'consume' : 'noop');
+                return;
+            }
+            if (this.craftPanel.isOpen) {
+                ev.preventDefault();
+                const handled = this.craftPanel.pointerWheel(ev.deltaY);
+                this.recordPanelScroll('craft', ev.deltaY, handled, 'consume');
+                return;
+            }
+            if (this.scavengePanel.isOpen) {
+                ev.preventDefault();
+                const handled = this.scavengePanel.pointerWheel(ev.deltaY);
+                this.recordPanelScroll('scavenge', ev.deltaY, handled, handled ? 'consume' : 'noop');
+                return;
+            }
             if (ev.deltaY < 0) {
                 if (this.scrollMessagesUp()) ev.preventDefault();
             } else if (ev.deltaY > 0) {
@@ -1877,6 +2038,8 @@ export class WorldMapScreen {
         }) as EventListener, { passive: false });
         on(window, 'keydown', ((ev: KeyboardEvent) => {
             if (this.inputBlocked) return;
+            this.setPanelReason('key:' + (ev.code || ev.key));
+            if (ev.defaultPrevented) return;
             const invOpen = this.inventoryPanelObj.panelMode !== 'none';
             const craftOpen = this.craftPanel.isOpen;
             if (ev.key === 'F1') {
@@ -1905,19 +2068,19 @@ export class WorldMapScreen {
                 if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
                     ev.preventDefault();
                     this.craftPanel.close();
-                    this.inventoryPanelObj.open('items');
+                    this.openInventoryPanel('items');
                     return;
                 }
                 if (ev.code === 'KeyC') {
                     ev.preventDefault();
                     this.craftPanel.close();
-                    this.inventoryPanelObj.open('health');
+                    this.openInventoryPanel('health');
                     return;
                 }
                 if (ev.code === 'KeyR') {
                     ev.preventDefault();
                     this.craftPanel.close();
-                    this.inventoryPanelObj.open('camp');
+                    this.openInventoryPanel('camp');
                     return;
                 }
                 return;
@@ -1930,7 +2093,7 @@ export class WorldMapScreen {
                 if (ev.code === 'KeyX') {
                     ev.preventDefault();
                     this.inventoryPanelObj.close();
-                    this.craftPanel.open();
+                    this.openCraftPanel();
                     return;
                 }
                 if (ev.code === 'Space') {
@@ -1944,18 +2107,18 @@ export class WorldMapScreen {
                 }
                 if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
                     ev.preventDefault();
-                    this.inventoryPanelObj.close();
+                    this.toggleInventoryPanel('items');
                     return;
                 }
                 if (ev.code === 'KeyC') {
                     ev.preventDefault();
-                    this.inventoryPanelObj.close();
+                    this.toggleInventoryPanel('health');
                     return;
                 }
                 if (ev.code === 'KeyR') {
                     ev.preventDefault();
                     if (this.inventoryPanelObj.panelMode === 'camp') this.inventoryPanelObj.close();
-                    else this.inventoryPanelObj.open('camp');
+                    else this.openInventoryPanel('camp');
                     return;
                 }
                 return;
@@ -1965,13 +2128,13 @@ export class WorldMapScreen {
                 this.onActionButton('wait');
             } else if (ev.code === 'KeyQ' || ev.code === 'KeyI') {
                 ev.preventDefault();
-                this.inventoryPanelObj.open('items');
+                this.openInventoryPanel('items');
             } else if (ev.code === 'KeyC') {
                 ev.preventDefault();
-                this.inventoryPanelObj.open('health');
+                this.openInventoryPanel('health');
             } else if (ev.code === 'KeyX') {
                 ev.preventDefault();
-                this.craftPanel.open();
+                this.openCraftPanel();
             } else if (ev.code === 'KeyE') {
                 ev.preventDefault();
                 // PlayState justReleased("E"): btnScavenge alive -> PlayerScavenge; else btnEncounter (unimplemented).
@@ -2159,6 +2322,7 @@ export class WorldMapScreen {
         this.msgExpandButton.place(cam.x + point('PlayState.camMsg.btnExpand').x, g.y + 8);
         this.msgCollapseButton.place(cam.x + point('PlayState.camMsg.btnExpand').x, g.y + 8);
         this.msgFontButton.place(cam.x + point('PlayState.camMsg.btnFont').x, g.y + 42);
+        this.syncPanelState();
     }
 
     private syncPlayer(): void {
@@ -2876,6 +3040,7 @@ export class WorldMapScreen {
             playerActions: {
                 spyText: this.world.spyMode ? 'spy' : 'normal',
             },
+            panel: this.panelSnapshot(),
             tooltip: this.tooltip.snapshot(),
             inventoryUI: this.inventoryPanelObj.snapshot(),
             craftUI: this.craftPanel.snapshot(),
