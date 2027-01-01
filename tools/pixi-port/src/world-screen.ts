@@ -791,7 +791,7 @@ export class WorldMapScreen {
                 const modeInfo = `${modeName}(${a.modeId ?? '?'}/${a.modeType ?? '?'}/${a.modeRange ?? '?'})`;
                 const ammo = isPlayer
                     ? `${w.currentAttackMode?.chargesLeft ?? '无充能'}${w.currentAttackMode?.chargeProfileIds.length ? `/${w.currentAttackMode.chargeProfileIds.length}配置` : ''}`
-                    : `充能配置${a.modeChargeProfiles ?? '未解析'}${equipMode?.itemUid != null ? ` 物品${equipMode.itemUid}` : ''}`;
+                    : `充能配置${a.modeChargeProfiles ?? '未解析'}${a.modeChargeProfiles && a.chargesLeft != null ? `/${a.chargesLeft}` : ''}${equipMode?.itemUid != null ? ` 物品${equipMode.itemUid}` : ''}`;
                 sides.push({
                     actorId: a.id,
                     name: isPlayer ? w.playerName : `${templateName(a.templateId)}#${a.creatureId ?? '?'}`,

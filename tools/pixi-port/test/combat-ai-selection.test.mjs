@@ -273,7 +273,7 @@ test('zero priority and all-unavailable pools block atomically; equal or unequal
     } finally { await context.close(); }
 });
 
-test('unresolved equipment, same faction, branch conditions and ranged modes refuse before drawing RNG', async () => {
+test('unresolved equipment, same faction and branch conditions refuse before drawing RNG; condition 151 selections recompute EquipBestWeapon at actual pair range', async () => {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const unresolved = await setupTemplate1(page, { conditions: [25], skipEquipment: true });
@@ -314,12 +314,20 @@ test('unresolved equipment, same faction, branch conditions and ranged modes ref
         assert.equal(rangedEq.equipment.equippedAttackMode.modeId, 3);
         const rangedBattle = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.0]));
         assert.equal(rangedBattle.record.status, 'committed', rangedBattle.record.reason);
-        before = coreCheckpoint((await state(page)).world);
         tx = await selectAI(page, ranged.id, lcgSequence(42));
-        assert.equal(tx.record.status, 'refused');
-        assert.equal(tx.record.rngDraws, 0);
-        assert.match(tx.record.reason, /远程/);
-        assert.deepEqual(coreCheckpoint((await state(page)).world), before);
+        assert.equal(tx.record.status, 'committed', tx.record.reason);
+        assert.ok(tx.record.rngDraws > 0, 'condition 151 selection draws RNG after successful re-equip');
+        assert.equal(tx.selection.moveId, '90.41', 'ranged AI selects the supported 90.41 attack move');
+        assert.equal(tx.selection.modeId, 3);
+        assert.equal(tx.selection.pairRange, 20);
+        w = (await state(page)).world;
+        let rangedAfter = w.creatures.find((c) => c.id === ranged.id);
+        assert.equal(rangedAfter.equipment.equipBestWeapon.pairRange, 20,
+            'selection re-equips with the actual battle pair range');
+        assert.equal(rangedAfter.equipment.equipBestWeapon.selectedModeId, 3);
+        assert.equal(rangedAfter.equipment.equippedAttackMode.modeId, 3);
+        assert.equal(w.battle.combatants.find((a) => a.id === `ai:${ranged.id}`).modeId, 3,
+            'BattleActor mode stays synchronized after re-equip');
 
         w = await openWorld(page);
         await page.evaluate(() => window.__neoPort.debugWorldAddCondition(25));
@@ -334,12 +342,19 @@ test('unresolved equipment, same faction, branch conditions and ranged modes ref
         assert.equal(zeroEq.equipment.equippedAttackMode.modeId, 6);
         const zeroBattle = await page.evaluate(() => window.__neoPort.debugCombatTransactionCreate([0.2, 0.3, 0.0]));
         assert.equal(zeroBattle.record.status, 'committed', zeroBattle.record.reason);
-        before = coreCheckpoint((await state(page)).world);
         tx = await selectAI(page, meleeZero.id, lcgSequence(42));
-        assert.equal(tx.record.status, 'refused');
-        assert.equal(tx.record.rngDraws, 0);
-        assert.match(tx.record.reason, /EquipBestWeapon 重算/);
-        assert.deepEqual(coreCheckpoint((await state(page)).world), before);
+        assert.equal(tx.record.status, 'committed', tx.record.reason);
+        assert.ok(tx.record.rngDraws > 0, 'condition 151 selection draws RNG after successful re-equip');
+        assert.equal(tx.selection.moveId, '90.41');
+        assert.equal(tx.selection.modeId, 3);
+        assert.equal(tx.selection.pairRange, 20);
+        w = (await state(page)).world;
+        const meleeAfter = w.creatures.find((c) => c.id === meleeZero.id);
+        assert.equal(meleeAfter.equipment.equipBestWeapon.pairRange, 20,
+            'condition 151 re-equip overrides the stale pairRange 0 fixture at battle range 20');
+        assert.equal(meleeAfter.equipment.equipBestWeapon.selectedModeId, 3);
+        assert.equal(meleeAfter.equipment.equippedAttackMode.modeId, 3);
+        assert.equal(w.battle.combatants.find((a) => a.id === `ai:${meleeZero.id}`).modeId, 3);
         assert.deepEqual(pageErrors, []);
     } finally { await context.close(); }
 });

@@ -381,3 +381,13 @@
 - 夹具调整：无既有测试修改；新测试使用显式固定随机序列与位置/条件夹具。
 - 边界：AI 保留 AS3 `GetHexRing`/`ApproachHex` 单步行为（偶数行空槽），不复用玩家加权多步路线；整回合预检阻断不提交部分步骤；条件 500 停战、`HandleEncounter`、搜刮/存放、商店/战斗结算仍为既有边界。
 - 阶段 69 最终验证：完整 `npm run test:full:fast` **396/396**（105 文件、0 失败、0 跳过，475.3s）通过。
+
+
+## 阶段 70（AI 装备和战利品）
+
+- 当前完整套件：**106 文件 / 400 项**（新增 `combat-s70-ai-equipment-loot` 4；原基线 396 项）。
+- `test-infra/run-shards.mjs` 默认期望 396→400；`categories.json` combat 增加 `combat-s70-ai-equipment-loot.test.mjs`；`weights.json` 权重 10000。
+- 实现：手持槽 20/21 整组堆叠；AI 装备生成按堆叠组 TakeItem、初始/位移无法安置按 AS3 DropItem 落到地面/营地；条件 151 按实际 pairRange 重算 EquipBestWeapon；AI 私有库存恢复后按真实装备模式/弹药/耐久结算攻击，远程 90.41 接入，`aiEquipmentModeChargesLeft` 与面板 `充能配置N/chargesLeft 物品uid` 显示；AI 护甲汇总装备与自然条件 `ArmorWound`；AI 死亡复用尸体 402 与装备掉落。
+- 测试：`test/combat-s70-ai-equipment-loot.test.mjs` 4 项：自然种子 9 模板 2 无调试装备接触、面板模式/弹药/护甲/负重、初始掉落 21.3、战斗存档拒绝；自然种子 9 AI 90.41 消耗弹药 10.0 与耐久 0.38149→0.36149、故障回滚、面板 1/3；自然种子 2026 玻璃瓶耐久耗尽原子拒绝；自然种子 9 AI 死亡 402 尸体 16.2 + 6 件装备掉落、真实物品 UI 拾取 60.4、存读档/刷新归属一致。
+- 夹具调整：`combat-ai-selection` 条件 151/远程断言更新为实际 pairRange 20 重算并提交 90.41，保留未解析装备/同阵营/367 拒绝；`combat-s53` 模板 1 自然条件 38 护甲 0→3/1（10 槽 × 0.3/0.1）。
+- 边界：AI 损坏替换分支仍与玩家一致原子拒绝；自然模板 2 无夹具接触 AI 常选 90.61/90.38，真实面板交换未支持；AI 搜刮/存放、AI 营地 394 未接入。

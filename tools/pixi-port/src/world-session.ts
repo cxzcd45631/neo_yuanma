@@ -52,7 +52,7 @@ import {
 } from './scavenge';
 import { generateTreasureLoot } from './loot';
 import type { LootRollTrace } from './rng';
-import { INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance } from './inventory';
+import { INV_SLOT_ORDER, SLOT_DEFS, GROUND_SLOT, type ItemInstance, type PlainInventoryState } from './inventory';
 import { WOUND_SLOT_IDS, type WoundRuntime } from './wounds';
 import { CreatureWorld, canDetect, conditionCountMap, makeArrayRng, makeRngView, makeRollRng, makeTurnRng, type AIBlock, type MapCreature, type RollInput, type TurnRng } from './creature-world';
 import { playerAttackModes, previewCombat, validatePlayerAttackMode, sampleWoundLevel, type CombatPreview, type PlayerAttackMode } from './combat-preflight';
@@ -64,7 +64,7 @@ import { evaluateBattleMoveSuccess, type BattleCheckResult } from './combat-chec
 import { AIWoundContext, isAIWoundState, type AIWoundState } from './ai-wounds';
 import { checkModeChargeSupply, checkSettledBlankEquipment, degradeItemUse, dischargeModeCharges, pairConditionMechanic, type ChargeDischargeResult, type DegradeRecord } from './combat-attack';
 import { mapCreatureEquipmentReadOnly } from './creature-equipment';
-import { AI_INV_CATEGORY_ORDER, AI_WOUND_SLOT_ORDER, instantiateAIEquipment, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
+import { AI_INV_CATEGORY_ORDER, AI_WOUND_SLOT_ORDER, aiEquipmentModeChargesLeft, instantiateAIEquipment, restoreAIInventory, runEquipBestWeaponAI, splitDroppedAIInventory, validateAIEquipmentTemplate, validateAIInventoryPlain, type AIAttackModeState, type AIEquipmentIssue, type AIEquipmentState } from './ai-equipment';
 import { selectAIMove, validateAISelectionContext, type AISelectionDraw, type AISelectionOverrides, type AISelectionResult } from './ai-battle';
 import type { AttackModeDef } from './creature-data';
 import { FIELDS_ABSENT_ON_CREATURE, SUPPORTED_CREATURE_IMMEDIATE_FIELDS } from './medical';
@@ -397,7 +397,7 @@ export type BattleAIAttackHit = {
 
 export type BattleLastAIAttack = {
     actorId: string; targetId: 'player'; moveId: string; creatureId: number;
-    modeId: number; modeType: number; modeRange: number; modeSource: 'base';
+    modeId: number; modeType: number; modeRange: number; modeSource: 'base' | 'item'; modeItemUid: number | null;
     success: boolean; branch: string; chanceType: [number, number, number]; chance: number | null;
     checkRolls: number[]; rolls: number[]; draws: number;
     formula: BattleCheckResult['formula'];
@@ -1258,6 +1258,66 @@ export class WorldSession {
         return null;
     }
 
+    private adoptAIEquipmentDrops(c: MapCreature, dropped: PlainInventoryState, droppedRoots: number[]):
+        { ok: true; rootUids: number[] } | { ok: false; reason: string } {
+        if (droppedRoots.length === 0) return { ok: true, rootUids: [] };
+        const data = this.host.data;
+        const inv = this.host.inv;
+        const adopt = inv.adoptPlainItems(dropped, (id) => data.items.get(id), droppedRoots);
+        if (!adopt.ok) return { ok: false, reason: adopt.reason };
+        const tile = this.grid.getTile(c.col, c.row) ?? this.currentHex;
+        const ground = inv.groundContainer(`${tile.col},${tile.row}`, true);
+        if (!ground) return { ok: false, reason: '当前地块无法创建地面容器 93.4' };
+        const campUids = [...(inv.tileCamps.get(tile.index) ?? [])];
+        const rootUids = droppedRoots.filter((uid) => inv.items.has(uid));
+        const tryPlace = (containerUid: number, uid: number): boolean => {
+            if (!inv.items.has(containerUid)) return false;
+            const placed = inv.placeManyAuto(containerUid, [uid], { allowSub: false });
+            return placed.placed.includes(uid);
+        };
+        for (const uid of rootUids) {
+            if (tryPlace(ground.uid, uid)) continue;
+            let placed = false;
+            for (const campUid of campUids) {
+                if (tryPlace(campUid, uid)) { placed = true; break; }
+            }
+            if (!placed) {
+                const item = inv.items.get(uid);
+                return { ok: false, reason: `AI 初始装备掉落失败：地面与营地空间不足，无法放置 ${item?.def.name ?? ''}(${item?.defId ?? ''}, uid=${uid})` };
+            }
+        }
+        return { ok: true, rootUids };
+    }
+
+    private reequipAIForSelection(c: MapCreature, pairRange: number | null):
+        { ok: true; changed: boolean } | { ok: false; reason: string } {
+        const eq = c.equipment;
+        if (!eq) return { ok: false, reason: 'AI 装备尚未实例化，无法执行 EquipBestWeapon' };
+        const condition151 = c.conditions.includes(151);
+        if (!condition151) return { ok: true, changed: false };
+        const data = this.host.data;
+        const restored = restoreAIInventory(data, c.id, eq.inventory);
+        if (restored.error || !restored.inv) return { ok: false, reason: `AI 库存恢复失败: ${restored.error ?? 'unknown'}` };
+        const inv = restored.inv;
+        const dropped: number[] = [];
+        const result = runEquipBestWeaponAI(data, inv, eq, {
+            pairRange, condition151: true,
+            onDropped: (uids) => { for (const uid of uids) if (!dropped.includes(uid)) dropped.push(uid); },
+        });
+        if (!result.ok) return { ok: false, reason: result.reason };
+        const split = splitDroppedAIInventory(inv.capturePlainState(), dropped);
+        if (dropped.length > 0) {
+            const adopted = this.adoptAIEquipmentDrops(c, split.dropped, dropped);
+            if (!adopted.ok) return { ok: false, reason: adopted.reason };
+        }
+        eq.inventory = split.kept;
+        eq.equippedAttackMode = eq.attackModes[eq.currentAttackModeIndex] ?? null;
+        const errors = validateAIInventoryPlain(eq.inventory, data);
+        if (errors.length > 0) return { ok: false, reason: `AI 私有库存不变量失败: ${errors.join('; ')}` };
+        if (!eq.equippedAttackMode) return { ok: false, reason: 'EquipBestWeapon 后缺少当前攻击模式' };
+        return { ok: true, changed: true };
+    }
+
     private ensureNaturalAIEquipment(occupants: MapCreature[], rng: () => number):
         { ok: true } | { ok: false; creatureId: number; reason: string } {
         const before = occupants.map((c) => ({ id: c.id, equipment: c.equipment,
@@ -1286,6 +1346,11 @@ export class WorldSession {
                 if (!outcome.ok) {
                     restore();
                     return { ok: false, creatureId: c.id, reason: outcome.reason };
+                }
+                const dropped = this.adoptAIEquipmentDrops(c, outcome.dropped, outcome.droppedRoots);
+                if (!dropped.ok) {
+                    restore();
+                    return { ok: false, creatureId: c.id, reason: dropped.reason };
                 }
                 c.equipment = outcome.state;
                 c.startingTreasureUnresolved = false;
@@ -1339,7 +1404,8 @@ export class WorldSession {
             actors.push({ id: `ai:${c.id}`, creatureId: c.id, templateId: c.templateId,
                 faction: c.faction, leader: c.leader, conditions: [...c.conditions], asleep: c.asleep,
                 modeId: aiMode?.modeId ?? null, modeType: aiMode?.type ?? null, modeRange: aiMode?.range ?? null,
-                chargesLeft: null, equipped: aiMode != null, modeItemUid: aiMode?.itemUid ?? null,
+                chargesLeft: aiEquipmentModeChargesLeft(this.host.data, aiEquipment!, aiMode),
+                equipped: aiMode != null, modeItemUid: aiMode?.itemUid ?? null,
                 modeMorale: aiMode?.morale ?? 0,
                 modeChargeProfiles: aiMode ? aiMode.chargeProfileIds.length : null,
                 moraleHidden: this.conditionFieldTotal(c.conditions, 'm_fMoraleHidden'),
@@ -1792,6 +1858,8 @@ export class WorldSession {
                     value.issues = outcome.issues;
                     throw Error(outcome.reason);
                 }
+                const dropped = this.adoptAIEquipmentDrops(c, outcome.dropped, outcome.droppedRoots);
+                if (!dropped.ok) throw Error(dropped.reason);
                 value.equipment = outcome.state;
                 value.rollsConsumed = outcome.rollsConsumed;
                 value.rollTrace = outcome.rollTrace;
@@ -1939,6 +2007,12 @@ export class WorldSession {
             },
             apply: (value, txRng) => {
                 const c = this.ai.creatures.find((v) => v.id === creatureId)!;
+                const actor = this.battle!.combatants.find((a) => a.id === `ai:${c.id}`)!;
+                const pair = this.battle!.pairs.find((p) => p.us === actor.id && p.them === 'player') ??
+                    this.battle!.pairs.find((p) => p.us === actor.id);
+                const equip = this.reequipAIForSelection(c, pair ? pair.range : null);
+                if (!equip.ok) throw Error(equip.reason);
+                this.syncBattleActorFromCreature(actor, c);
                 const outcome = selectAIMove(buildContext(c, txRng));
                 attemptDraws = outcome.ok ? outcome.selection.draws : outcome.draws;
                 value.draws = attemptDraws;
@@ -1947,7 +2021,6 @@ export class WorldSession {
                 attemptedSelection = selection;
                 value.selection = selection;
                 this.battleLastAISelection = selection;
-                const actor = this.battle!.combatants.find((a) => a.id === selection.actorId)!;
                 actor.moveId = selection.moveId;
                 actor.targetId = selection.targetId;
                 actor.order = selection.moveOrder;
@@ -1979,19 +2052,33 @@ export class WorldSession {
                     c.lastFailTimer !== beforeCreature.lastFailTimer)) {
                     return 'AI 未进入 forward 分支却修改了 lastFail';
                 }
+                const condition151 = c.conditions.includes(151);
                 if (beforeCreature) {
                     if (JSON.stringify(c.conditions) !== JSON.stringify(beforeCreature.conditions))
                         return 'AI 选招修改了条件';
                     if (c.movesLeft !== beforeCreature.movesLeft) return 'AI 选招修改了移动力';
-                    if (JSON.stringify(c.equipment) !== beforeCreature.equipment)
+                    if (!condition151 && JSON.stringify(c.equipment) !== beforeCreature.equipment)
                         return 'AI 选招修改了装备状态';
+                    if (condition151) {
+                        if (!c.equipment) return 'AI 选招丢失装备状态';
+                        const invErrors = validateAIInventoryPlain(c.equipment.inventory, this.host.data);
+                        if (invErrors.length > 0) return `AI 选招后装备库存非法: ${invErrors[0]}`;
+                    }
                 }
                 if (beforeActor) {
                     if (JSON.stringify(actor.conditions) !== JSON.stringify(beforeActor.conditions) ||
-                        actor.asleep !== beforeActor.asleep || actor.alive !== beforeActor.alive ||
-                        actor.modeId !== beforeActor.modeId || actor.modeType !== beforeActor.modeType ||
+                        actor.asleep !== beforeActor.asleep || actor.alive !== beforeActor.alive)
+                        return 'AI 选招修改了 BattleActor 非选招字段';
+                    if (!condition151 && (actor.modeId !== beforeActor.modeId || actor.modeType !== beforeActor.modeType ||
                         actor.modeRange !== beforeActor.modeRange || actor.modeItemUid !== beforeActor.modeItemUid ||
-                        actor.equipped !== beforeActor.equipped) return 'AI 选招修改了 BattleActor 非选招字段';
+                        actor.equipped !== beforeActor.equipped))
+                        return 'AI 选招修改了 BattleActor 非选招字段';
+                    if (condition151) {
+                        const em = c.equipment?.equippedAttackMode;
+                        if (!em || actor.modeId !== em.modeId || actor.modeType !== em.type ||
+                            actor.modeRange !== em.range || actor.modeItemUid !== em.itemUid || !actor.equipped)
+                            return 'AI 选招后 BattleActor 模式未同步 EquipBestWeapon';
+                    }
                 }
                 if (beforeAllAi) {
                     const exchanges = new Map(selection.sameFactionExchanges.map((e) => [e.opponentId, e]));
@@ -2196,6 +2283,11 @@ export class WorldSession {
                 const ai = battle.combatants.find((a) => a.id.startsWith('ai:'))!;
                 const c = this.ai.creatures.find((v) => v.id === ai.creatureId)!;
                 const playerMove = this.host.data.battleMoves.find((m) => m.id === playerMoveId)!;
+                const aiPair = battle.pairs.find((p) => p.us === ai.id && p.them === 'player') ??
+                    battle.pairs.find((p) => p.us === ai.id);
+                const equip = this.reequipAIForSelection(c, aiPair ? aiPair.range : null);
+                if (!equip.ok) throw Error(equip.reason);
+                this.syncBattleActorFromCreature(ai, c);
                 const selectionOutcome = selectAIMove(buildAIContext(c, txRng));
                 if (!selectionOutcome.ok) throw Error(selectionOutcome.reason);
                 const selection = selectionOutcome.selection;
@@ -2238,7 +2330,7 @@ export class WorldSession {
                 if (!aiNoAction && selection.moveId != null) {
                     entries.push({ actorId: ai.id, moveId: selection.moveId, order: aiOrder,
                         kind: selection.moveId === '90.33' || selection.moveId === '90.47' ||
-                            selection.moveId === '90.39' || selection.moveId === '90.46'
+                            selection.moveId === '90.39' || selection.moveId === '90.46' || selection.moveId === '90.41'
                             ? 'battle-ai-attack' : 'battle-movement' });
                 }
                 entries.sort((a, b) => a.order - b.order ||
@@ -7886,7 +7978,9 @@ export class WorldSession {
     } {
         type AIAttackValue = {
             actorId: string; targetId: 'player'; moveId: string; creatureId: number;
-            move: BattleMoveDef; modeDef: AttackModeDef; pair: BattleState['pairs'][number];
+            move: BattleMoveDef; modeDef: AttackModeDef;
+            mode: NonNullable<AIEquipmentState['equippedAttackMode']>;
+            pair: BattleState['pairs'][number];
             us: BattleActor; them: BattleActor; outcome: BattleCheckResult | null;
             exchange: BattleLastAIAttack | null; playerDeath: BattlePlayerDeathSettlement | null;
             aiConditionsBefore: string; aiWoundsBefore: string;
@@ -7920,31 +8014,83 @@ export class WorldSession {
                     return { ok: false, reason: 'AI 伤口状态不是版本化结构' };
                 if (isAIWoundState(c.wounds) && c.wounds.slots.some((s) => s.cutArmor > 0 || s.bluntArmor > 0))
                     return { ok: false, reason: 'AI 护甲减伤/装备耐久分支尚未结算' };
-                const equipIssue = checkSettledBlankEquipment(data, c.templateId);
-                if (equipIssue) return { ok: false, reason: equipIssue };
-                const mapping = mapCreatureEquipmentReadOnly(data, c.templateId);
-                if (!mapping) return { ok: false, reason: 'AI 模板装备映射缺失' };
-                if (mapping.baseModes.length !== 1)
-                    return { ok: false, reason: `AI 模板基础攻击模式数量 ${mapping.baseModes.length} 未解析` };
-                if (mapping.itemModes.length > 0)
-                    return { ok: false, reason: 'AI 模板存在未实例化装备攻击模式' };
-                const baseMode = mapping.baseModes[0];
-                if (baseMode.resolution !== 'known')
-                    return { ok: false, reason: `AI 基础攻击模式 ${baseMode.modeId} 未解析(${baseMode.resolution})` };
-                const modeDef = data.creatures.attackModes.get(baseMode.modeId);
-                if (!modeDef) return { ok: false, reason: `AI 攻击模式 ${baseMode.modeId} XML 缺失` };
-                if (modeDef.transfer)
+                const equipmentReady = !!(c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved);
+                let mode: AIAttackModeState;
+                if (equipmentReady) {
+                    const aiInvErrors = validateAIInventoryPlain(c.equipment!.inventory, data);
+                    if (aiInvErrors.length > 0)
+                        return { ok: false, reason: `AI 私有库存不变量失败: ${aiInvErrors.join('; ')}` };
+                    const eqMode = c.equipment!.equippedAttackMode;
+                    const indexedMode = c.equipment!.attackModes[c.equipment!.currentAttackModeIndex];
+                    if (!eqMode || !indexedMode || indexedMode.modeId !== eqMode.modeId)
+                        return { ok: false, reason: 'AI 当前攻击模式索引与装备状态不一致' };
+                    mode = eqMode;
+                } else {
+                    const legacyIssue = checkSettledBlankEquipment(data, c.templateId);
+                    if (legacyIssue) return { ok: false, reason: `${legacyIssue}；AI 初始装备尚未实例化` };
+                    const mapping = mapCreatureEquipmentReadOnly(data, c.templateId);
+                    if (!mapping || mapping.baseModes.length !== 1)
+                        return { ok: false, reason: 'AI 模板基础攻击模式数量未解析' };
+                    const baseMode = mapping.baseModes[0];
+                    if (baseMode.resolution !== 'known')
+                        return { ok: false, reason: `AI 基础攻击模式 ${baseMode.modeId} 未解析(${baseMode.resolution})` };
+                    const baseDef = data.creatures.attackModes.get(baseMode.modeId);
+                    if (!baseDef) return { ok: false, reason: `AI 攻击模式 ${baseMode.modeId} XML 缺失` };
+                    mode = {
+                        modeId: baseDef.id, name: baseDef.name, type: baseDef.type, range: baseDef.range,
+                        damageCut: baseDef.damageCut, damageBlunt: baseDef.damageBlunt,
+                        totalDamage: baseDef.damageCut + baseDef.damageBlunt, penetration: baseDef.penetration,
+                        morale: baseDef.morale, transfer: baseDef.transfer,
+                        chargeProfileIds: [...baseDef.chargeProfileIds], source: 'base', itemUid: null,
+                        slotIndex: null, orderIndex: 0,
+                    };
+                }
+                const modeDef = data.creatures.attackModes.get(mode.modeId);
+                if (!modeDef) return { ok: false, reason: `AI 攻击模式 ${mode.modeId} XML 缺失` };
+                if (modeDef.transfer || mode.transfer)
                     return { ok: false, reason: 'AI 攻击模式 bTransfer=1 转移弹体分支尚未结算' };
-                if (modeDef.chargeProfileIds.length > 0)
-                    return { ok: false, reason: 'AI 基础模式充能/弹药分支尚未结算' };
                 if (modeDef.type !== 0 && modeDef.type !== 1)
                     return { ok: false, reason: 'AI 攻击模式类型不是近战/远程' };
+                if (mode.itemUid != null) {
+                    const modeItem = c.equipment!.inventory.items.find((it) => it.uid === mode.itemUid);
+                    if (!modeItem) return { ok: false, reason: `AI 攻击模式物品 uid ${mode.itemUid} 不存在` };
+                    if (modeItem.slotIndex == null) return { ok: false, reason: `AI 攻击模式物品 uid ${mode.itemUid} 未装备在槽位` };
+                }
+                if (modeDef.chargeProfileIds.length > 0) {
+                    if (mode.itemUid == null)
+                        return { ok: false, reason: 'AI 基础模式需要充能配置但没有关联物品实例' };
+                    const restored = restoreAIInventory(data, c.id, c.equipment!.inventory);
+                    if (restored.error || !restored.inv)
+                        return { ok: false, reason: `AI 库存恢复失败: ${restored.error ?? 'unknown'}` };
+                    const chargeIssue = checkModeChargeSupply(data, restored.inv, mode.itemUid, modeDef);
+                    if (chargeIssue) return { ok: false, reason: `AI 弹药/充能未就绪: ${chargeIssue}` };
+                }
+                if (mode.itemUid != null) {
+                    const restored = restoreAIInventory(data, c.id, c.equipment!.inventory);
+                    if (restored.error || !restored.inv)
+                        return { ok: false, reason: `AI 库存恢复失败: ${restored.error ?? 'unknown'}` };
+                    const item = restored.inv.items.get(mode.itemUid);
+                    if (!item) return { ok: false, reason: 'AI 攻击武器实例不存在' };
+                    const noDouble = (modeDef.type === 0 && c.conditions.includes(50)) ||
+                        (modeDef.type === 1 && c.conditions.includes(87));
+                    const degradeCount = noDouble ? 1 : 2;
+                    for (let i = 0; i < degradeCount; i++) degradeItemUse(restored.inv, mode.itemUid);
+                    const intact = (uid: number, guard = 0): boolean => {
+                        if (guard > 32) return false;
+                        const it = restored.inv!.items.get(uid);
+                        if (!it || !((Number.isFinite(it.durability) ? it.durability : 1) > 0)) return false;
+                        for (const compUid of it.components) if (!intact(compUid, guard + 1)) return false;
+                        return true;
+                    };
+                    if (!intact(mode.itemUid))
+                        return { ok: false, reason: 'AI 武器或部件攻击后耐久耗尽，损坏替换分支尚未结算' };
+                }
                 const expectedMove = modeDef.type === 0 ? '90.33' : '90.41';
                 const flurry = modeDef.type === 0 && moveId === '90.47';
-                const pounce = moveId === '90.39';
-                const dragDown = moveId === '90.46';
+                const pounce = modeDef.type === 0 && moveId === '90.39';
+                const dragDown = modeDef.type === 0 && moveId === '90.46';
                 if (moveId !== expectedMove && !flurry && !pounce && !dragDown)
-                    return { ok: false, reason: `AI 基础模式 ${modeDef.id} 仅结算标准攻击 ${expectedMove}` };
+                    return { ok: false, reason: `AI 攻击模式 ${modeDef.id} 仅结算标准攻击 ${expectedMove}` };
                 if (!move.groups.includes('offense'))
                     return { ok: false, reason: '阶段十仅结算 AI 攻击行动（bOffense）' };
                 const allVectors = [...move.consequences.vUsConditions, ...move.consequences.vThemConditions,
@@ -7991,9 +8137,9 @@ export class WorldSession {
                 usClone.modeId = modeDef.id;
                 usClone.modeType = modeDef.type;
                 usClone.modeRange = modeDef.range;
-                usClone.chargesLeft = null;
+                usClone.chargesLeft = c.equipment ? aiEquipmentModeChargesLeft(data, c.equipment, mode) : null;
                 usClone.equipped = true;
-                usClone.modeItemUid = null;
+                usClone.modeItemUid = mode.itemUid;
                 const themClone: BattleActor = { ...them, conditions: [...them.conditions] };
                 this.syncBattlePlayerActor(themClone);
                 const effectiveBattle = this.cloneBattleWithEffectiveSight(battle);
@@ -8010,7 +8156,7 @@ export class WorldSession {
                             detail: { availability } };
                 }
                 return { ok: true, value: {
-                    actorId, targetId: 'player', moveId, creatureId, move, modeDef, pair, us, them,
+                    actorId, targetId: 'player', moveId, creatureId, move, modeDef, mode, pair, us, them,
                     outcome: null, exchange: null, playerDeath: null,
                     aiConditionsBefore: JSON.stringify(c.conditions),
                     aiWoundsBefore: JSON.stringify(c.wounds),
@@ -8024,7 +8170,12 @@ export class WorldSession {
                 const them = value.them;
                 const c = this.ai.creatures.find((v) => v.id === value.creatureId)!;
                 const modeDef = value.modeDef;
+                const mode = value.mode;
                 const data = this.host.data;
+                const restoredAI = c.equipment ? restoreAIInventory(data, c.id, c.equipment.inventory) : null;
+                if (restoredAI && (restoredAI.error || !restoredAI.inv))
+                    throw Error(`AI 库存恢复失败: ${restoredAI.error ?? 'unknown'}`);
+                const aiInv = restoredAI?.inv ?? null;
                 const allRolls: number[] = [];
                 const draw = () => { const v = txRng(); allRolls.push(v); return v; };
                 const syncPlayerActor = () => {
@@ -8047,7 +8198,9 @@ export class WorldSession {
                 const exchange: BattleLastAIAttack = {
                     actorId: value.actorId, targetId: 'player', moveId: value.moveId,
                     creatureId: value.creatureId, modeId: modeDef.id, modeType: modeDef.type,
-                    modeRange: modeDef.range, modeSource: 'base',
+                    modeRange: modeDef.range,
+                    modeSource: mode.itemUid != null ? 'item' : 'base',
+                    modeItemUid: mode.itemUid,
                     success: false, branch: '', chanceType: [...value.move.chanceType] as [number, number, number],
                     chance: null, checkRolls: [], rolls: allRolls, draws: 0, formula: null,
                     forceAwake: null, targetAsleepBefore: them.asleep, targetAsleepAfter: them.asleep,
@@ -8098,9 +8251,9 @@ export class WorldSession {
                 us.modeId = modeDef.id;
                 us.modeType = modeDef.type;
                 us.modeRange = modeDef.range;
-                us.chargesLeft = null;
+                us.chargesLeft = c.equipment ? aiEquipmentModeChargesLeft(data, c.equipment, mode) : null;
                 us.equipped = true;
-                us.modeItemUid = null;
+                us.modeItemUid = mode.itemUid;
                 if (value.move.groups.includes('offense')) {
                     const fa = forceAwakePlayer();
                     exchange.forceAwake = fa;
@@ -8140,6 +8293,52 @@ export class WorldSession {
                     degradeCalls: 0, degradeRecords: [], extraDegrade: false,
                     chargesRemoved: [], chargeProfiles: [],
                 });
+                const dischargeSetter = (): NonNullable<BattleLastAIAttack['discharge']> => {
+                    if (mode.itemUid == null) return noopDischarge();
+                    if (!aiInv || !c.equipment) throw Error('AI 装备库存尚未实例化，无法结算耐久/放电');
+                    const rec: NonNullable<BattleLastAIAttack['discharge']> = {
+                        weaponItemUid: mode.itemUid, weaponDurabilityBefore: null, weaponDurabilityAfter: null,
+                        degradeCalls: 0, degradeRecords: [], extraDegrade: false,
+                        chargesRemoved: [], chargeProfiles: [],
+                    };
+                    const item = aiInv.items.get(mode.itemUid);
+                    if (!item) throw Error('AI 攻击武器不存在，无法结算耐久/放电');
+                    rec.weaponDurabilityBefore = item.durability;
+                    rec.degradeRecords.push(...degradeItemUse(aiInv, mode.itemUid));
+                    rec.degradeCalls++;
+                    if (modeDef.chargeProfileIds.length > 0) {
+                        const charged = dischargeModeCharges(data, aiInv, mode.itemUid, modeDef);
+                        rec.chargesRemoved = charged.removed;
+                        rec.chargeProfiles = charged.profiles;
+                    }
+                    const noDouble = (modeDef.type === 0 && c.conditions.includes(50)) ||
+                        (modeDef.type === 1 && c.conditions.includes(87));
+                    if (!noDouble) {
+                        rec.degradeRecords.push(...degradeItemUse(aiInv, mode.itemUid));
+                        rec.degradeCalls++;
+                        rec.extraDegrade = true;
+                    }
+                    const after = aiInv.items.get(mode.itemUid);
+                    rec.weaponDurabilityAfter = after ? after.durability : null;
+                    const intact = (uid: number, guard = 0): boolean => {
+                        if (guard > 32) return false;
+                        const it = aiInv.items.get(uid);
+                        if (!it || !((Number.isFinite(it.durability) ? it.durability : 1) > 0)) return false;
+                        for (const compUid of it.components) if (!intact(compUid, guard + 1)) return false;
+                        return true;
+                    };
+                    if (!intact(mode.itemUid))
+                        throw Error('AI 武器或部件耐久耗尽，损坏替换分支尚未结算');
+                    c.equipment!.inventory = aiInv.capturePlainState();
+                    c.equipment!.equippedAttackMode =
+                        c.equipment!.attackModes[c.equipment!.currentAttackModeIndex] ?? c.equipment!.equippedAttackMode;
+                    const invErrors = validateAIInventoryPlain(c.equipment!.inventory, data);
+                    if (invErrors.length > 0)
+                        throw Error(`AI 私有库存不变量失败: ${invErrors.join('; ')}`);
+                    us.chargesLeft = aiEquipmentModeChargesLeft(data, c.equipment!, c.equipment!.equippedAttackMode);
+                    syncAiActor();
+                    return rec;
+                };
                 const attacks: BattleAIAttackHit[] = [];
                 const attackSetter = () => {
                     const oldUsSpotted = getPairSpotted();
@@ -8207,7 +8406,7 @@ export class WorldSession {
                     attacks.push(hit);
                     exchange.attack = exchange.attack ?? hit;
                     if (attacks.length > 1) exchange.attacks = attacks;
-                    exchange.discharge = noopDischarge();
+                    exchange.discharge = dischargeSetter();
                 };
                 for (const vec of consequence.pair) {
                     const id = vec[0];
@@ -8247,8 +8446,9 @@ export class WorldSession {
                         exchange.pairConditions.push({ id, effect: 'attack', applied: hit,
                             ...(vec[1] === 1 ? { detail: { chance, roll, hit } } : {}) });
                     } else if (mech === 'discharge') {
-                        exchange.discharge = exchange.discharge ?? noopDischarge();
-                        exchange.pairConditions.push({ id, effect: 'discharge', applied: true });
+                        if (!exchange.discharge) exchange.discharge = dischargeSetter();
+                        exchange.pairConditions.push({ id, effect: 'discharge', applied: true,
+                            detail: exchange.discharge });
                     } else if (mech === 'scatter-missile') {
                         exchange.pairConditions.push({ id, effect: 'scatter-missile', applied: true,
                             detail: { chargesUsed: 0 } });
@@ -8436,21 +8636,58 @@ export class WorldSession {
         return { cut, blunt, resolution: 'known' };
     }
 
+    private aiEquipmentArmor(c: MapCreature): { cut: number; blunt: number; resolution: 'known' | 'unresolved' } {
+        const equipment = c.equipment;
+        if (!equipment || c.equipmentUnresolved || c.startingTreasureUnresolved) {
+            return { cut: 0, blunt: 0, resolution: 'unresolved' };
+        }
+        const active = new Set<number>(c.conditions);
+        const byUid = new Map(equipment.inventory.items.map((it) => [it.uid, it]));
+        const slotMap = new Map(equipment.inventory.slots.map(([slot, levels]) => [slot, levels]));
+        for (const [slot, levels] of slotMap) {
+            for (const level of levels) {
+                for (const uid of level) {
+                    const item = byUid.get(uid);
+                    if (!item) return { cut: 0, blunt: 0, resolution: 'unresolved' };
+                    if (item.slotIndex !== slot) continue;
+                    for (const entry of this.host.data.items.get(item.defId)?.equipConditions ?? []) {
+                        if (entry.slot !== slot) continue;
+                        if (entry.condition > 0) active.add(entry.condition);
+                        else if (entry.condition < 0) active.delete(-entry.condition);
+                    }
+                }
+            }
+        }
+        let cut = 0;
+        let blunt = 0;
+        for (const id of active) {
+            const def = this.host.data.conditions.get(id);
+            if (!def) return { cut: 0, blunt: 0, resolution: 'unresolved' };
+            for (const effect of def.effects) {
+                if (effect.method !== 'ArmorWound' || effect.params.length < 3) continue;
+                const cutMod = Number(effect.params[1]);
+                const bluntMod = Number(effect.params[2]);
+                if (!Number.isFinite(cutMod) || !Number.isFinite(bluntMod)) continue;
+                cut += cutMod;
+                blunt += bluntMod;
+            }
+        }
+        return { cut, blunt, resolution: 'known' };
+    }
+
     private aiArmorTotals(c: MapCreature): { cut: number; blunt: number; resolution: 'known' | 'unresolved' } {
         if (c.initialWoundUnresolved) return { cut: 0, blunt: 0, resolution: 'unresolved' };
+        let woundCut = 0;
+        let woundBlunt = 0;
         if (isAIWoundState(c.wounds)) {
-            let cut = 0;
-            let blunt = 0;
             for (const slot of c.wounds.slots) {
-                cut += slot.cutArmor;
-                blunt += slot.bluntArmor;
+                woundCut += slot.cutArmor;
+                woundBlunt += slot.bluntArmor;
             }
-            return { cut, blunt, resolution: 'known' };
         }
-        const equipped = !!(c.equipment && !c.equipmentUnresolved && !c.startingTreasureUnresolved);
-        const conditionArmorUnresolved = equipped && c.equipment!.inventory.items.length > 0 &&
-            c.equipment!.unresolved.conditionEffects;
-        return { cut: 0, blunt: 0, resolution: equipped && !conditionArmorUnresolved ? 'known' : 'unresolved' };
+        const equip = this.aiEquipmentArmor(c);
+        if (equip.resolution !== 'known') return { cut: 0, blunt: 0, resolution: 'unresolved' };
+        return { cut: woundCut + equip.cut, blunt: woundBlunt + equip.blunt, resolution: 'known' };
     }
 
     private aiEquipmentEncumberance(equipment: AIEquipmentState | null): number | null {
@@ -8529,7 +8766,7 @@ export class WorldSession {
             actor.modeRange = aiMode.range;
             actor.modeItemUid = aiMode.itemUid;
             actor.equipped = true;
-            actor.chargesLeft = null;
+            actor.chargesLeft = aiEquipmentModeChargesLeft(this.host.data, aiEquipment!, aiMode);
             actor.modeMorale = aiMode.morale;
             actor.modeChargeProfiles = aiMode.chargeProfileIds.length;
         }

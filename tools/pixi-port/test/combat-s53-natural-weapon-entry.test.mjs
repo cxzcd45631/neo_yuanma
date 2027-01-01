@@ -86,8 +86,8 @@ const assertNaturalActors = (w) => {
     assert.ok(Math.abs(player.armorBlunt - 0.06) < 1e-9, 'shirt condition 19 armor blunt total');
     assert.equal(player.armorResolution, 'known');
     assert.ok(Math.abs(player.encumberance - 0.165) < 1e-9, 'natural starting equipment weight');
-    assert.equal(ai.armorCut, 0);
-    assert.equal(ai.armorBlunt, 0);
+    assert.ok(Math.abs(ai.armorCut - 3) < 1e-9, 'natural condition 38 coat armor cut total');
+    assert.ok(Math.abs(ai.armorBlunt - 1) < 1e-9, 'natural condition 38 coat armor blunt total');
     assert.equal(ai.armorResolution, 'known');
     assert.equal(ai.encumberance, 0);
     const pair = w.battle.pairs.find((p) => p.us === 'player');
@@ -151,12 +151,13 @@ test('stage 53 natural contact without weapon fixture establishes natural modes/
         assert.ok(Math.abs(playerSide.encumberance - 0.165) < 1e-9);
         assert.equal(aiSide.mode, '爪子(7/0/1)');
         assert.equal(aiSide.ammo, '充能配置0');
-        assert.equal(aiSide.armorCut, 0);
-        assert.equal(aiSide.armorBlunt, 0);
+        assert.ok(Math.abs(aiSide.armorCut - 3) < 1e-9);
+        assert.ok(Math.abs(aiSide.armorBlunt - 1) < 1e-9);
         assert.equal(aiSide.armorResolution, 'known');
         assert.equal(aiSide.encumberance, 0);
         for (const pattern of [/模式与弹药：/, /近战距离：/, /护甲\/负重：/, /可用动作：/, /阻断：/,
-            /player 拳头\(1\/0\/1\)/, /ai:\d+ 爪子\(7\/0\/1\)/, /护甲切0\.12\/钝0\.06/, /负重0\.165kg/]) {
+            /player 拳头\(1\/0\/1\)/, /ai:\d+ 爪子\(7\/0\/1\)/, /护甲切0\.12\/钝0\.06/, /负重0\.165kg/,
+            /ai:\d+ 护甲切3\.00\/钝1\.00/]) {
             assert.match(w.battlePanel.text, pattern);
         }
         assert.equal(w.battlePanel.hitPreview.readOnly, true);

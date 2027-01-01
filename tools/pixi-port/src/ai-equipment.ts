@@ -79,7 +79,8 @@ export type AIEquipmentState = {
 };
 
 export type AIEquipmentResult =
-    | { ok: true; state: AIEquipmentState; rollsConsumed: number; rollTrace: LootRollTrace[] }
+    | { ok: true; state: AIEquipmentState; dropped: PlainInventoryState; droppedRoots: number[];
+        rollsConsumed: number; rollTrace: LootRollTrace[] }
     | { ok: false; reason: string; issues: AIEquipmentIssue[]; rollsConsumed: number; rollTrace: LootRollTrace[] };
 
 type HostLog = { messages: string[]; unsupported: string[]; conditionEvents: { condition: number; add: boolean }[] };
@@ -245,44 +246,70 @@ function addItemAttackModes(data: GameData, state: AIEquipmentState, item: ItemI
 }
 
 type SocketOutcome = { ok: true } | { ok: false; reason: string; hard?: boolean };
+type GroupSocketOutcome = { ok: true; leftover: number[] } | { ok: false; reason: string; hard?: boolean };
+type UnsocketOutcome = { ok: true; uids: number[] } | { ok: false; reason: string; hard?: boolean };
 
-function aiSocketItem(inv: InventorySystem, data: GameData, state: AIEquipmentState, uid: number, slotIndex: number): SocketOutcome {
-    const item = inv.items.get(uid);
+function aiSocketItemGroup(inv: InventorySystem, data: GameData, state: AIEquipmentState,
+    uids: number[], slotIndex: number): GroupSocketOutcome {
+    const leaderUid = uids[0];
+    const item = inv.items.get(leaderUid);
     if (!item) return { ok: false, reason: 'missing-item', hard: true };
     if (!inv.slots.has(slotIndex)) return { ok: false, reason: 'slot-missing', hard: true };
     if (!slotAcceptsItem(item.def, slotIndex)) return { ok: false, reason: 'slot-reject' };
     const depth = item.def.slotDepth;
     if (!inv.isSlotDepthFree(slotIndex, depth)) return { ok: false, reason: 'slot-occupied' };
-    const wasSocketed = item.slotIndex != null;
-    if (wasSocketed) removeItemAttackModes(state, uid);
-    const res = inv.socketItemNoSwap(uid, slotIndex);
+    const wasSocketed = uids.some((uid) => inv.items.get(uid)?.slotIndex != null);
+    if (wasSocketed) for (const uid of uids) removeItemAttackModes(state, uid);
+    let res: { ok: boolean; reason?: string };
+    const isHold = slotIndex === 20 || slotIndex === 21;
+    if (isHold && uids.length > 1) {
+        // GUIInventorySlot.SocketItem keeps a hold-slot stack together; our
+        // model stores its units separately, with the leader last in the slot.
+        res = inv.socketStackNoSwap([...uids.slice(1), leaderUid], slotIndex);
+    } else {
+        res = inv.socketItemNoSwap(leaderUid, slotIndex);
+    }
     if (!res.ok) {
         if (wasSocketed) return { ok: false, reason: res.reason ?? 'socket-failed', hard: true };
         return { ok: false, reason: res.reason ?? 'socket-failed' };
     }
     const modeErr = addItemAttackModes(data, state, item, slotIndex);
     if (modeErr) return { ok: false, reason: modeErr, hard: true };
-    return { ok: true };
+    if (isHold && uids.length > 1) return { ok: true, leftover: [] };
+    if (uids.length === 1) return { ok: true, leftover: [] };
+    // Non-hold SocketItem pops the last stack member as the leftover leader.
+    const leftover = [uids[uids.length - 1], ...uids.slice(1, -1)];
+    return { ok: true, leftover };
 }
 
-function aiUnsocketItem(inv: InventorySystem, state: AIEquipmentState, uid: number, lockedSlots?: Set<number>): SocketOutcome {
+function aiSocketItem(inv: InventorySystem, data: GameData, state: AIEquipmentState, uid: number, slotIndex: number): SocketOutcome {
+    const res = aiSocketItemGroup(inv, data, state, [uid], slotIndex);
+    if (res.ok) return { ok: true };
+    return { ok: false, reason: res.reason, hard: res.hard };
+}
+
+function aiUnsocketItem(inv: InventorySystem, state: AIEquipmentState, uid: number, lockedSlots?: Set<number>): UnsocketOutcome {
     const item = inv.items.get(uid);
     if (!item) return { ok: false, reason: 'missing-item', hard: true };
     if (item.slotIndex == null) return { ok: false, reason: 'not-socketed' };
     if (lockedSlots?.has(item.slotIndex)) return { ok: false, reason: 'slot-locked' };
     if (item.def.socketLocked) return { ok: false, reason: 'socket-locked' };
-    const res = inv.unsocketItem(uid, false);
+    const res = inv.unsocketStack(uid, false);
     if (!res.ok) return { ok: false, reason: res.reason ?? 'unsocket-failed' };
-    removeItemAttackModes(state, uid);
-    return { ok: true };
+    for (const u of res.uids) removeItemAttackModes(state, u);
+    return { ok: true, uids: res.uids };
 }
 
 function aiRemoveItem(inv: InventorySystem, state: AIEquipmentState, uid: number, lockedSlots?: Set<number>): ItemInstance | null {
     const item = inv.items.get(uid);
     if (!item) return null;
     if (item.slotIndex != null) {
-        const res = aiUnsocketItem(inv, state, uid, lockedSlots);
-        return res.ok ? item : null;
+        if (lockedSlots?.has(item.slotIndex)) return null;
+        if (item.def.socketLocked) return null;
+        const res = inv.unsocketItem(uid, false);
+        if (!res.ok) return null;
+        removeItemAttackModes(state, uid);
+        return item;
     }
     if (item.parentUid != null || item.unplaced || item.componentOf != null) {
         inv.unsocketToLoose(uid);
@@ -290,74 +317,99 @@ function aiRemoveItem(inv: InventorySystem, state: AIEquipmentState, uid: number
     return item;
 }
 
-function aiAddItemToCapBox(inv: InventorySystem, state: AIEquipmentState, uid: number, containerUid: number): number | null {
-    const item = inv.items.get(uid);
+function aiAddGroupToCapBox(inv: InventorySystem, state: AIEquipmentState, uids: number[], containerUid: number):
+    { placed: number[]; leftover: number[] } {
     const container = inv.items.get(containerUid);
-    if (!item || !container) return uid;
-    const wasSocketed = item.slotIndex != null;
-    const res = inv.moveToContainer(uid, containerUid, { auto: true });
-    if (!res.ok) return uid;
-    if (wasSocketed) removeItemAttackModes(state, uid);
-    return null;
+    if (!container || uids.length === 0) return { placed: [], leftover: [...uids] };
+    const remaining = uids.filter((uid) => uid !== containerUid && inv.items.has(uid));
+    if (remaining.length === 0) return { placed: [], leftover: [...uids] };
+    for (const uid of remaining) {
+        const item = inv.items.get(uid)!;
+        if (item.slotIndex != null) {
+            const res = inv.unsocketItem(uid, false);
+            if (res.ok) removeItemAttackModes(state, uid);
+        }
+    }
+    const res = inv.placeManyAuto(containerUid, remaining, { allowSub: false });
+    const placedSet = new Set(res.placed);
+    const leftover = [...uids.filter((uid) => !placedSet.has(uid)), ...res.unplaced.filter((uid) => !placedSet.has(uid) && !uids.includes(uid))];
+    return { placed: res.placed, leftover };
 }
 
-function aiAddItemToSlot(inv: InventorySystem, data: GameData, state: AIEquipmentState, uid: number, slotIndex: number): number | null {
-    const item = inv.items.get(uid);
-    if (!item) return uid;
-    if (!inv.slots.has(slotIndex)) return uid;
+function aiAddItemToCapBox(inv: InventorySystem, state: AIEquipmentState, uid: number, containerUid: number): number | null {
+    const res = aiAddGroupToCapBox(inv, state, [uid], containerUid);
+    return res.placed.includes(uid) ? null : uid;
+}
+
+function aiAddItemToSlot(inv: InventorySystem, data: GameData, state: AIEquipmentState, uids: number[], slotIndex: number):
+    { placed: boolean; leftover: number[]; reason?: string } {
+    const leaderUid = uids[0];
+    const item = inv.items.get(leaderUid);
+    if (!item) return { placed: false, leftover: [...uids], reason: 'missing-item' };
+    if (!inv.slots.has(slotIndex)) return { placed: false, leftover: [...uids], reason: 'slot-missing' };
     if (slotAcceptsItem(item.def, slotIndex)) {
         if (inv.isSlotDepthFree(slotIndex, item.def.slotDepth)) {
-            const socket = aiSocketItem(inv, data, state, uid, slotIndex);
-            if (socket.ok) return null;
-            if (socket.hard) return uid;
+            const socket = aiSocketItemGroup(inv, data, state, uids, slotIndex);
+            if (socket.ok) return { placed: true, leftover: socket.leftover };
+            if (socket.hard) return { placed: false, leftover: [...uids], reason: socket.reason };
         }
-        return uid;
     }
     const top = socketedItem(inv, slotIndex, -1);
-    if (top && top.uid !== uid) {
-        return aiAddItemToCapBox(inv, state, uid, top.uid);
+    if (top && top.uid !== leaderUid) {
+        const moved = aiAddGroupToCapBox(inv, state, uids, top.uid);
+        if (moved.placed.length > 0) return { placed: true, leftover: moved.leftover };
     }
-    return uid;
+    return { placed: false, leftover: [...uids] };
 }
 
-type TakeOutcome = { result: number | null; reason?: string };
+type TakeOutcome = { placed: boolean; leftover: number[]; reason?: string; dropped?: number[] };
 
-function aiTakeItem(inv: InventorySystem, data: GameData, state: AIEquipmentState, uid: number, guard = 0, lockedSlots?: Set<number>): TakeOutcome {
-    const item = inv.items.get(uid);
-    if (!item) return { result: uid, reason: 'missing-item' };
-    if (guard > 32) return { result: uid, reason: 'take-item-recursion' };
+function aiTakeItem(inv: InventorySystem, data: GameData, state: AIEquipmentState, uids: number[], guard = 0, lockedSlots?: Set<number>): TakeOutcome {
+    const leaderUid = uids[0];
+    const item = inv.items.get(leaderUid);
+    if (!item) return { placed: false, leftover: [...uids], reason: 'missing-item' };
+    if (guard > 32) return { placed: false, leftover: [...uids], reason: 'take-item-recursion' };
     for (const entry of item.def.equipSlots) {
         const slotIndex = entry.slot;
         if (!inv.slots.has(slotIndex)) continue;
         if (!equipSlotAcceptsItem(item.def, slotIndex)) continue;
-        const socket = aiSocketItem(inv, data, state, uid, slotIndex);
-        if (socket.ok) return { result: null };
-        if (socket.hard) return { result: uid, reason: socket.reason };
+        if (inv.isSlotDepthFree(slotIndex, item.def.slotDepth)) {
+            const socket = aiSocketItemGroup(inv, data, state, uids, slotIndex);
+            if (socket.ok) return { placed: true, leftover: socket.leftover };
+            if (socket.hard) return { placed: false, leftover: [...uids], reason: socket.reason };
+        }
         const existing = socketedItem(inv, slotIndex, item.def.slotDepth);
-        if (existing && existing.uid !== uid && slotAcceptsItem(item.def, slotIndex) &&
-            totalValue(inv, uid) > totalValue(inv, existing.uid)) {
+        if (existing && existing.uid !== leaderUid && slotAcceptsItem(item.def, slotIndex) &&
+            totalValue(inv, leaderUid) > totalValue(inv, existing.uid)) {
             const uns = aiUnsocketItem(inv, state, existing.uid, lockedSlots);
             if (uns.ok) {
-                const resock = aiSocketItem(inv, data, state, uid, slotIndex);
+                const resock = aiSocketItemGroup(inv, data, state, uids, slotIndex);
                 if (resock.ok) {
-                    const displaced = aiTakeItem(inv, data, state, existing.uid, guard + 1, lockedSlots);
-                    if (displaced.result != null) {
-                        return { result: existing.uid, reason: `displaced item ${existing.defId} could not be placed` };
+                    const displaced = aiTakeItem(inv, data, state, uns.uids, guard + 1, lockedSlots);
+                    const displacedLeftover = [...(displaced.dropped ?? []), ...displaced.leftover];
+                    if (displacedLeftover.length > 0) {
+                        // AICreature.TakeItem displacement: leftover is dropped via DropItem.
+                        for (const d of displacedLeftover) {
+                            if (!inv.items.has(d)) continue;
+                            const di = inv.items.get(d)!;
+                            if (di.slotIndex != null) inv.unsocketItem(d, false);
+                            inv.detachToUnplaced(d);
+                        }
                     }
-                    return { result: null };
+                    return { placed: true, leftover: resock.leftover, dropped: displacedLeftover };
                 }
-                const restore = aiSocketItem(inv, data, state, existing.uid, slotIndex);
-                if (!restore.ok) return { result: uid, reason: 'restore-displaced-failed' };
+                const restore = aiSocketItemGroup(inv, data, state, uns.uids, slotIndex);
+                if (!restore.ok) return { placed: false, leftover: [...uids], reason: 'restore-displaced-failed' };
             }
         }
     }
-    let last: number | null = uid;
+    let lastReason: string | undefined;
     for (const slotIndex of AI_INV_CATEGORY_ORDER) {
-        const res = aiAddItemToSlot(inv, data, state, uid, slotIndex);
-        last = res;
-        if (res !== uid) return { result: res };
+        const res = aiAddItemToSlot(inv, data, state, uids, slotIndex);
+        if (res.placed) return { placed: true, leftover: res.leftover };
+        if (res.reason) lastReason = res.reason;
     }
-    return { result: last };
+    return { placed: false, leftover: [...uids], reason: lastReason ?? 'no slot/container' };
 }
 
 function collectContents(inv: InventorySystem, uid: number, out: number[], group: number, sub: number, guard = 0): void {
@@ -406,7 +458,8 @@ function validateGeneratedItems(data: GameData, inv: InventorySystem): AIEquipme
                 continue;
             }
             if (def.transfer) {
-                issues.push({ code: 'attack-mode-transfer-unsupported', path: `${item.defId}@${slotIndex}:${modeId}`, detail: def.name });
+                // AS3 equipment initialization allows transfer-mode items; battle
+                // selection/execution blocks transfer modes when they are selected.
             }
             for (const profileId of def.chargeProfileIds) {
                 const cp = data.chargeProfiles.get(profileId);
@@ -501,6 +554,272 @@ export type InstantiateAIEquipmentOptions = {
     onRoll?: (draw: LootRollTrace) => void;
 };
 
+export type EquipBestWeaponResult = { ok: true } | { ok: false; reason: string; issues: AIEquipmentIssue[] };
+
+export function runEquipBestWeaponAI(data: GameData, inv: InventorySystem, state: AIEquipmentState,
+    opts: { pairRange?: number | null; condition151?: boolean; onDropped?: (uids: number[]) => void } = {}): EquipBestWeaponResult {
+    const equipFail = (reason: string, issues: AIEquipmentIssue[]): EquipBestWeaponResult => ({ ok: false, reason, issues });
+    const baseMode = state.attackModes[state.currentAttackModeIndex] ?? state.attackModes[0] ?? null;
+    const selectedInitial = baseMode;
+    let selected: AIAttackModeState | null = selectedInitial;
+    let selectedIsEphemeral = false;
+    let selectedItemUid: number | null = selectedInitial?.itemUid ?? null;
+    const eq = state.equipBestWeapon;
+    const condition151 = opts.condition151 ?? eq.condition151;
+    const pairRange = opts.pairRange ?? null;
+    eq.condition151 = condition151;
+    eq.earlyReturn = false;
+    eq.reason = '';
+    eq.pairRange = pairRange;
+    eq.selectedModeId = null;
+    eq.selectedItemUid = null;
+    eq.consideredModes = 0;
+    eq.ammoTransfers = [];
+    eq.displacedUids = [];
+    if (!condition151) {
+        eq.earlyReturn = true;
+        eq.reason = 'HasCondition(151) 未满足：EquipBestWeapon 立即返回，不选择任何武器模式';
+    } else if (!baseMode) {
+        eq.earlyReturn = true;
+        eq.reason = '没有基础攻击模式，EquipBestWeapon 无当前模式';
+    } else {
+        let current: AIAttackModeState = baseMode;
+        const currentMode = state.attackModes[state.currentAttackModeIndex];
+        if (currentMode && !modeIsLoadedForState(data, inv, currentMode)) {
+            current = state.attackModes[0] ?? currentMode;
+        }
+        const items = getAIItems(inv, { includeWoundSlots: true, includeContents: true });
+        let selectedCandidate: { modeDef: AttackModeDef; itemUid: number; item: ItemInstance } | null = null;
+        for (const itemUid of items) {
+            const item = inv.items.get(itemUid);
+            if (!item) continue;
+            const pairs = data.creatures.itemAttackModes.get(item.defId) ?? [];
+            for (const [slotIndex, modeId] of pairs) {
+                const modeDef = data.creatures.attackModes.get(modeId);
+                if (!modeDef) return equipFail(`攻击模式 ${modeId} 缺失`, [{ code: 'attack-mode-missing', path: `${item.defId}@${slotIndex}:${modeId}`, detail: '' }]);
+                if (modeDef.transfer) {
+                    // AS3 EquipBestWeapon still scores transfer modes by damage/load state.
+                }
+                eq.consideredModes++;
+                if (modeDef.type === 1 && pairRange === 0) continue;
+                const candidateDamage = modeDef.damageCut + modeDef.damageBlunt;
+                const currentDamage = current.damageCut + current.damageBlunt;
+                if (!(candidateDamage > currentDamage)) continue;
+                if (modeIsLoaded(data, inv, item.uid, modeDef)) {
+                    selectedCandidate = { modeDef, itemUid: item.uid, item };
+                    current = buildMode(data, modeDef, 'item', item.uid, slotIndex, current.orderIndex);
+                    continue;
+                }
+                const firstProfileId = modeDef.chargeProfileIds[0];
+                const profile = firstProfileId != null ? data.chargeProfiles.get(firstProfileId) : undefined;
+                if (!profile) return equipFail(`充能配置 ${firstProfileId ?? -1} 缺失`,
+                    [{ code: 'charge-profile-missing', path: `mode:${modeId}`, detail: '' }]);
+                if (!data.items.has(profile.itemId)) return equipFail(`充能物品 ${profile.itemId} 缺失`,
+                    [{ code: 'charge-item-missing', path: `mode:${modeId}:${firstProfileId}`, detail: profile.itemId }]);
+                const [group, sub] = parseModeIdFromItemId(profile.itemId);
+                const ammo = getAIItems(inv, { includeWoundSlots: false, includeContents: true, group, sub });
+                if (ammo.length === 0) continue;
+                const ammoUid = ammo[0];
+                const fromSlot = effectiveSlot(inv, ammoUid);
+                const removed = aiRemoveItem(inv, state, ammoUid);
+                if (removed) {
+                    const leftover = aiAddItemToCapBox(inv, state, ammoUid, item.uid);
+                    const transferOk = leftover == null;
+                    eq.ammoTransfers.push({ ammoUid, weaponUid: item.uid, fromSlot, ok: transferOk });
+                    if (transferOk) {
+                        selectedCandidate = { modeDef, itemUid: item.uid, item };
+                        current = buildMode(data, modeDef, 'item', item.uid, slotIndex, current.orderIndex);
+                    } else if (leftover != null) {
+                        if (fromSlot != null) {
+                            const restored = aiAddItemToSlot(inv, data, state, [leftover], fromSlot);
+                            if (!restored.placed || restored.leftover.length > 0) {
+                                return equipFail(`弹药退回槽位失败 uid ${leftover}`,
+                                    [{ code: 'ammo-restore-failed', path: String(leftover), detail: '' }]);
+                            }
+                        } else {
+                            return equipFail(`弹药转移失败且无原槽位可退回 uid ${leftover}`,
+                                [{ code: 'ammo-transfer-failed', path: String(leftover), detail: '' }]);
+                        }
+                    }
+                }
+            }
+        }
+        if (selectedCandidate) {
+            selected = buildMode(data, selectedCandidate.modeDef, 'item', selectedCandidate.itemUid, null, -1);
+            selectedIsEphemeral = true;
+            selectedItemUid = selectedCandidate.itemUid;
+        }
+    }
+    const lockedSlots = new Set<number>();
+    if (!eq.earlyReturn && selected && (selectedIsEphemeral || selected !== selectedInitial)) {
+        let changeMode = false;
+        if (selected.itemUid != null) {
+            const item = inv.items.get(selected.itemUid);
+            if (!item) return equipFail(`EquipBestWeapon 选中物品 uid ${selected.itemUid} 不存在`, [{ code: 'selected-item-missing', path: String(selected.itemUid), detail: '' }]);
+            const pairs = data.creatures.itemAttackModes.get(item.defId) ?? [];
+            const pair = pairs.find((p) => p[1] === selected!.modeId);
+            if (!pair) return equipFail(`物品 ${item.defId} 缺少攻击模式 ${selected.modeId} 的槽位映射`,
+                [{ code: 'attack-mode-slot-missing', path: `${item.defId}:${selected.modeId}`, detail: '' }]);
+            const targetSlot = pair[0];
+            if (!inv.slots.has(targetSlot)) return equipFail(`目标槽位 ${targetSlot} 在 AI 私有库存中不存在`,
+                [{ code: 'slot-missing', path: String(targetSlot), detail: '' }]);
+            if (item.slotIndex !== targetSlot) {
+                const displacedThisStep: number[][] = [];
+                if (!inv.isSlotDepthFree(targetSlot, item.def.slotDepth)) {
+                    const existing = socketedItem(inv, targetSlot, item.def.slotDepth);
+                    if (existing) {
+                        const displaced = aiUnsocketItem(inv, state, existing.uid);
+                        if (!displaced.ok) return equipFail(`无法腾出槽位 ${targetSlot}：${displaced.reason}`,
+                            [{ code: 'slot-displace-failed', path: String(existing.uid), detail: displaced.reason }]);
+                        displacedThisStep.push(displaced.uids);
+                        eq.displacedUids.push(...displaced.uids);
+                    }
+                }
+                const removed = aiRemoveItem(inv, state, item.uid);
+                if (!removed) return equipFail(`无法从当前位置取出选中物品 uid ${item.uid}`,
+                    [{ code: 'selected-remove-failed', path: String(item.uid), detail: '' }]);
+                const socketed = aiSocketItem(inv, data, state, item.uid, targetSlot);
+                if (!socketed.ok) {
+                    return equipFail(`EquipBestWeapon 装备选中物品失败: ${socketed.reason}`,
+                        [{ code: 'equip-socket-failed', path: String(item.uid), detail: socketed.reason }]);
+                }
+                lockedSlots.add(targetSlot);
+                try {
+                    for (const displacedGroup of displacedThisStep) {
+                        const displaced = aiTakeItem(inv, data, state, displacedGroup, 0, lockedSlots);
+                        const leftover = [...(displaced.dropped ?? []), ...displaced.leftover];
+                        if (leftover.length > 0) {
+                            for (const d of leftover) {
+                                if (!inv.items.has(d)) continue;
+                                const di = inv.items.get(d)!;
+                                if (di.slotIndex != null) inv.unsocketItem(d, false);
+                                inv.detachToUnplaced(d);
+                            }
+                            opts.onDropped?.(leftover);
+                        }
+                    }
+                } finally {
+                    lockedSlots.delete(targetSlot);
+                }
+                const linked = state.attackModes.find((m) => m.itemUid === item.uid && m.modeId === selected!.modeId);
+                if (!linked) return equipFail(`装备后未找到攻击模式 ${selected.modeId}`,
+                    [{ code: 'attack-mode-link-missing', path: String(selected.modeId), detail: '' }]);
+                selected = linked;
+                changeMode = true;
+            } else {
+                const linked = state.attackModes.find((m) => m.itemUid === item.uid && m.modeId === selected!.modeId);
+                if (!linked) return equipFail(`已装备物品缺少攻击模式 ${selected.modeId}`,
+                    [{ code: 'attack-mode-link-missing', path: String(selected.modeId), detail: '' }]);
+                selected = linked;
+                changeMode = true;
+            }
+        } else {
+            changeMode = true;
+        }
+        if (changeMode) {
+            const idx = selected ? state.attackModes.indexOf(selected) : -1;
+            if (idx >= 0) {
+                state.currentAttackModeIndex = idx;
+            }
+        }
+        if (selected?.itemUid != null) {
+            const selectedItem = inv.items.get(selected.itemUid);
+            if (selectedItem) {
+                const selectedPairs = data.creatures.itemAttackModes.get(selectedItem.defId) ?? [];
+                for (const [, modeId] of selectedPairs) {
+                    const def = data.creatures.attackModes.get(modeId);
+                    if (def?.transfer) {
+                        return equipFail(`攻击模式 ${modeId} 为转移弹体，阶段十九不支持`,
+                            [{ code: 'attack-mode-transfer-unsupported', path: `${selectedItem.defId}:${modeId}`, detail: def.name }]);
+                    }
+                }
+            }
+        }
+        eq.selectedModeId = selected?.modeId ?? null;
+        eq.selectedItemUid = selected?.itemUid ?? null;
+        eq.reason = 'EquipBestWeapon 已按 GetItems 顺序与严格更高伤害选择武器模式';
+    } else if (eq.earlyReturn) {
+        eq.selectedModeId = state.attackModes[state.currentAttackModeIndex]?.modeId ?? null;
+        eq.selectedItemUid = state.attackModes[state.currentAttackModeIndex]?.itemUid ?? null;
+    } else {
+        eq.selectedModeId = state.attackModes[state.currentAttackModeIndex]?.modeId ?? null;
+        eq.selectedItemUid = state.attackModes[state.currentAttackModeIndex]?.itemUid ?? null;
+        eq.reason = '候选武器模式伤害均未超过当前模式；EquipBestWeapon 保持当前模式';
+    }
+    state.equippedAttackMode = state.attackModes[state.currentAttackModeIndex] ?? null;
+    return { ok: true };
+
+}
+
+export function aiEquipmentModeChargesLeft(data: GameData, equipment: AIEquipmentState,
+    mode: AIAttackModeState | null): number | null {
+    if (!mode || mode.chargeProfileIds.length === 0) return null;
+    const byUid = new Map(equipment.inventory.items.map((it) => [it.uid, it]));
+    const supply = new Map<string, { count: number; durability: number }>();
+    const add = (it: { defId: string; durability: number } | undefined) => {
+        if (!it) return;
+        const cur = supply.get(it.defId) ?? { count: 0, durability: 0 };
+        cur.count += 1;
+        cur.durability += Number.isFinite(it.durability) ? it.durability : 1;
+        supply.set(it.defId, cur);
+    };
+    const visit = (uid: number, guard = 0) => {
+        if (guard > 64) return;
+        const it = byUid.get(uid);
+        if (!it) return;
+        add(it);
+        for (const child of it.contents) visit(child, guard + 1);
+    };
+    if (mode.itemUid == null) return null;
+    visit(mode.itemUid);
+    let charges: number | null = null;
+    for (const id of mode.chargeProfileIds) {
+        const cp = data.chargeProfiles.get(id);
+        if (!cp || !Number.isInteger(cp.perUse) || cp.perUse < 0 || cp.degrade ||
+            cp.perHour !== 0 || cp.perHex !== 0 || cp.perHourEquipped !== 0) return null;
+        if (cp.perUse === 0) continue;
+        const count = Math.floor((supply.get(cp.itemId)?.count ?? 0) / cp.perUse);
+        charges = charges === null ? count : Math.min(charges, count);
+    }
+    return charges === null ? 0 : charges;
+}
+
+export function splitDroppedAIInventory(fullPlain: PlainInventoryState, droppedRoots: number[]):
+    { kept: PlainInventoryState; dropped: PlainInventoryState } {
+    if (droppedRoots.length === 0) {
+        return { kept: fullPlain,
+            dropped: { items: [], slots: [], unplaced: [], nextUid: fullPlain.nextUid } };
+    }
+    const byUid = new Map(fullPlain.items.map((it) => [it.uid, it]));
+    const closure = new Set<number>();
+    const visit = (uid: number, guard = 0) => {
+        if (closure.has(uid) || guard > 64) return;
+        const it = byUid.get(uid);
+        if (!it) return;
+        closure.add(uid);
+        for (const child of it.contents) visit(child, guard + 1);
+        for (const comp of it.components) visit(comp, guard + 1);
+    };
+    for (const root of droppedRoots) visit(root);
+    const rootSet = new Set(droppedRoots);
+    const droppedItems = fullPlain.items.filter((it) => closure.has(it.uid)).map((it) =>
+        rootSet.has(it.uid) ? { ...it, contents: [...it.contents], components: [...it.components],
+            slotIndex: null, slotDepth: 0, parentUid: null, componentOf: null, equipped: false,
+            unplaced: false, offsetX: 0, offsetY: 0 }
+            : { ...it, contents: [...it.contents], components: [...it.components] });
+    const keptItems = fullPlain.items.filter((it) => !closure.has(it.uid)).map((it) => ({
+        ...it, contents: it.contents.filter((u) => !closure.has(u)),
+        components: it.components.filter((u) => !closure.has(u)),
+    }));
+    const keptSlots = fullPlain.slots.map(([slot, levels]) => [slot,
+        levels.map((level) => level.filter((u) => !closure.has(u)))] as [number, number[][]]);
+    return {
+        kept: { items: keptItems, slots: keptSlots,
+            unplaced: fullPlain.unplaced.filter((u) => !closure.has(u)), nextUid: fullPlain.nextUid },
+        dropped: { items: droppedItems, slots: [], unplaced: [], nextUid: fullPlain.nextUid },
+    };
+}
+
 export function instantiateAIEquipment(data: GameData, opts: InstantiateAIEquipmentOptions): AIEquipmentResult {
     let draws = 0;
     const rollTrace: LootRollTrace[] = [];
@@ -568,197 +887,55 @@ export function instantiateAIEquipment(data: GameData, opts: InstantiateAIEquipm
     if (generatedIssues.length > 0) {
         return fail(`treasure 生成物品包含不支持配置: ${[...new Set(generatedIssues.map((i) => i.code))].join(', ')}`, generatedIssues);
     }
-    const queue = [...loot.allTopUids];
+    const droppedRoots: number[] = [];
+    const addDropped = (uids: number[]) => {
+        for (const uid of uids) if (inv.items.has(uid) && !droppedRoots.includes(uid)) droppedRoots.push(uid);
+    };
+    const queue: number[][] = loot.stacks.map((stack) => [...stack]);
     const processed = new Set<number>();
     while (queue.length > 0) {
-        const uid = queue.shift()!;
+        const group = queue.shift()!;
+        if (group.length === 0) continue;
+        const uid = group[0];
         if (processed.has(uid)) continue;
         processed.add(uid);
-        if (!inv.items.has(uid)) {
-            return fail(`treasure 生成物品 uid ${uid} 丢失`, [{ code: 'generated-item-missing', path: String(uid), detail: '' }]);
+        for (const memberUid of group) {
+            if (!inv.items.has(memberUid)) {
+                return fail(`treasure 生成物品 uid ${memberUid} 丢失`, [{ code: 'generated-item-missing', path: String(memberUid), detail: '' }]);
+            }
         }
-        state.takeOrder.push(uid);
-        const taken = aiTakeItem(inv, data, state, uid);
-        if (taken.result === uid) {
-            return fail(`TakeItem 无法安置物品 ${inv.items.get(uid)?.defId ?? uid} (uid ${uid}): ${taken.reason ?? 'no slot/container'}`,
-                [{ code: 'take-item-unplaced', path: String(uid), detail: inv.items.get(uid)?.defId ?? '' }]);
+        state.takeOrder.push(...group);
+        const taken = aiTakeItem(inv, data, state, group);
+        if (taken.dropped && taken.dropped.length > 0) addDropped(taken.dropped);
+        if (!taken.placed) {
+            // AICreature.Initialize: DropItem(_loc8_, true, true) for leftovers
+            // that no slot/container can hold.
+            addDropped(taken.leftover);
+            continue;
         }
-        if (taken.result != null) {
-            if (taken.result === uid) return fail(`TakeItem 递归无法安置 uid ${uid}`,
-                [{ code: 'take-item-unplaced', path: String(uid), detail: '' }]);
-            queue.push(taken.result);
-        }
+        if (taken.leftover.length > 0) queue.push(taken.leftover);
     }
     if (log.unsupported.length > 0) {
         return fail(`物品安置包含未支持分支: ${log.unsupported.join('; ')}`,
             log.unsupported.map((detail) => ({ code: 'take-item-unsupported', path: String(opts.templateId), detail })));
     }
-    const baseMode = state.attackModes[state.currentAttackModeIndex] ?? state.attackModes[0] ?? null;
-    const selectedInitial = baseMode;
-    let selected: AIAttackModeState | null = selectedInitial;
-    let selectedIsEphemeral = false;
-    let selectedItemUid: number | null = selectedInitial?.itemUid ?? null;
-    const eq = state.equipBestWeapon;
-    if (!opts.conditions.includes(151)) {
-        eq.earlyReturn = true;
-        eq.reason = 'HasCondition(151) 未满足：EquipBestWeapon 立即返回，不选择任何武器模式';
-    } else if (!baseMode) {
-        eq.earlyReturn = true;
-        eq.reason = '没有基础攻击模式，EquipBestWeapon 无当前模式';
-    } else {
-        let current: AIAttackModeState = baseMode;
-        const currentMode = state.attackModes[state.currentAttackModeIndex];
-        if (currentMode && !modeIsLoadedForState(data, inv, currentMode)) {
-            current = state.attackModes[0] ?? currentMode;
-        }
-        const items = getAIItems(inv, { includeWoundSlots: true, includeContents: true });
-        let selectedCandidate: { modeDef: AttackModeDef; itemUid: number; item: ItemInstance } | null = null;
-        for (const itemUid of items) {
-            const item = inv.items.get(itemUid);
-            if (!item) continue;
-            const pairs = data.creatures.itemAttackModes.get(item.defId) ?? [];
-            for (const [slotIndex, modeId] of pairs) {
-                const modeDef = data.creatures.attackModes.get(modeId);
-                if (!modeDef) return fail(`攻击模式 ${modeId} 缺失`, [{ code: 'attack-mode-missing', path: `${item.defId}@${slotIndex}:${modeId}`, detail: '' }]);
-                if (modeDef.transfer) {
-                    return fail(`攻击模式 ${modeId} 为转移弹体，阶段十九不支持`,
-                        [{ code: 'attack-mode-transfer-unsupported', path: `${item.defId}@${slotIndex}:${modeId}`, detail: modeDef.name }]);
-                }
-                eq.consideredModes++;
-                if (modeDef.type === 1 && opts.pairRange === 0) continue;
-                const candidateDamage = modeDef.damageCut + modeDef.damageBlunt;
-                const currentDamage = current.damageCut + current.damageBlunt;
-                if (!(candidateDamage > currentDamage)) continue;
-                if (modeIsLoaded(data, inv, item.uid, modeDef)) {
-                    selectedCandidate = { modeDef, itemUid: item.uid, item };
-                    current = buildMode(data, modeDef, 'item', item.uid, slotIndex, current.orderIndex);
-                    continue;
-                }
-                const firstProfileId = modeDef.chargeProfileIds[0];
-                const profile = firstProfileId != null ? data.chargeProfiles.get(firstProfileId) : undefined;
-                if (!profile) return fail(`充能配置 ${firstProfileId ?? -1} 缺失`,
-                    [{ code: 'charge-profile-missing', path: `mode:${modeId}`, detail: '' }]);
-                if (!data.items.has(profile.itemId)) return fail(`充能物品 ${profile.itemId} 缺失`,
-                    [{ code: 'charge-item-missing', path: `mode:${modeId}:${firstProfileId}`, detail: profile.itemId }]);
-                const [group, sub] = parseModeIdFromItemId(profile.itemId);
-                const ammo = getAIItems(inv, { includeWoundSlots: false, includeContents: true, group, sub });
-                if (ammo.length === 0) continue;
-                const ammoUid = ammo[0];
-                const fromSlot = effectiveSlot(inv, ammoUid);
-                const removed = aiRemoveItem(inv, state, ammoUid);
-                if (removed) {
-                    const leftover = aiAddItemToCapBox(inv, state, ammoUid, item.uid);
-                    const transferOk = leftover == null;
-                    eq.ammoTransfers.push({ ammoUid, weaponUid: item.uid, fromSlot, ok: transferOk });
-                    if (transferOk) {
-                        selectedCandidate = { modeDef, itemUid: item.uid, item };
-                        current = buildMode(data, modeDef, 'item', item.uid, slotIndex, current.orderIndex);
-                    } else if (leftover != null) {
-                        if (fromSlot != null) {
-                            const restored = aiAddItemToSlot(inv, data, state, leftover, fromSlot);
-                            if (restored !== null) {
-                                return fail(`弹药退回槽位失败 uid ${leftover}`,
-                                    [{ code: 'ammo-restore-failed', path: String(leftover), detail: '' }]);
-                            }
-                        } else {
-                            return fail(`弹药转移失败且无原槽位可退回 uid ${leftover}`,
-                                [{ code: 'ammo-transfer-failed', path: String(leftover), detail: '' }]);
-                        }
-                    }
-                }
-            }
-        }
-        if (selectedCandidate) {
-            selected = buildMode(data, selectedCandidate.modeDef, 'item', selectedCandidate.itemUid, null, -1);
-            selectedIsEphemeral = true;
-            selectedItemUid = selectedCandidate.itemUid;
-        }
-    }
-    const lockedSlots = new Set<number>();
-    if (!eq.earlyReturn && selected && (selectedIsEphemeral || selected !== selectedInitial)) {
-        let changeMode = false;
-        if (selected.itemUid != null) {
-            const item = inv.items.get(selected.itemUid);
-            if (!item) return fail(`EquipBestWeapon 选中物品 uid ${selected.itemUid} 不存在`, [{ code: 'selected-item-missing', path: String(selected.itemUid), detail: '' }]);
-            const pairs = data.creatures.itemAttackModes.get(item.defId) ?? [];
-            const pair = pairs.find((p) => p[1] === selected!.modeId);
-            if (!pair) return fail(`物品 ${item.defId} 缺少攻击模式 ${selected.modeId} 的槽位映射`,
-                [{ code: 'attack-mode-slot-missing', path: `${item.defId}:${selected.modeId}`, detail: '' }]);
-            const targetSlot = pair[0];
-            if (!inv.slots.has(targetSlot)) return fail(`目标槽位 ${targetSlot} 在 AI 私有库存中不存在`,
-                [{ code: 'slot-missing', path: String(targetSlot), detail: '' }]);
-            if (item.slotIndex !== targetSlot) {
-                const displacedThisStep: number[] = [];
-                if (!inv.isSlotDepthFree(targetSlot, item.def.slotDepth)) {
-                    const existing = socketedItem(inv, targetSlot, item.def.slotDepth);
-                    if (existing) {
-                        const displaced = aiUnsocketItem(inv, state, existing.uid);
-                        if (!displaced.ok) return fail(`无法腾出槽位 ${targetSlot}：${displaced.reason}`,
-                            [{ code: 'slot-displace-failed', path: String(existing.uid), detail: displaced.reason }]);
-                        displacedThisStep.push(existing.uid);
-                        eq.displacedUids.push(existing.uid);
-                    }
-                }
-                const removed = aiRemoveItem(inv, state, item.uid);
-                if (!removed) return fail(`无法从当前位置取出选中物品 uid ${item.uid}`,
-                    [{ code: 'selected-remove-failed', path: String(item.uid), detail: '' }]);
-                const socketed = aiSocketItem(inv, data, state, item.uid, targetSlot);
-                if (!socketed.ok) {
-                    return fail(`EquipBestWeapon 装备选中物品失败: ${socketed.reason}`,
-                        [{ code: 'equip-socket-failed', path: String(item.uid), detail: socketed.reason }]);
-                }
-                lockedSlots.add(targetSlot);
-                try {
-                    for (const displacedUid of displacedThisStep) {
-                        const displaced = aiTakeItem(inv, data, state, displacedUid, 0, lockedSlots);
-                        if (displaced.result != null) {
-                            return fail(`EquipBestWeapon 腾出物品 uid ${displacedUid} 无法重新安置`,
-                                [{ code: 'displaced-take-failed', path: String(displacedUid), detail: displaced.reason ?? '' }]);
-                        }
-                    }
-                } finally {
-                    lockedSlots.delete(targetSlot);
-                }
-                const linked = state.attackModes.find((m) => m.itemUid === item.uid && m.modeId === selected!.modeId);
-                if (!linked) return fail(`装备后未找到攻击模式 ${selected.modeId}`,
-                    [{ code: 'attack-mode-link-missing', path: String(selected.modeId), detail: '' }]);
-                selected = linked;
-                changeMode = true;
-            } else {
-                const linked = state.attackModes.find((m) => m.itemUid === item.uid && m.modeId === selected!.modeId);
-                if (!linked) return fail(`已装备物品缺少攻击模式 ${selected.modeId}`,
-                    [{ code: 'attack-mode-link-missing', path: String(selected.modeId), detail: '' }]);
-                selected = linked;
-                changeMode = true;
-            }
-        } else {
-            changeMode = true;
-        }
-        if (changeMode) {
-            const idx = selected ? state.attackModes.indexOf(selected) : -1;
-            if (idx >= 0) {
-                state.currentAttackModeIndex = idx;
-            }
-        }
-        eq.selectedModeId = selected?.modeId ?? null;
-        eq.selectedItemUid = selected?.itemUid ?? null;
-        eq.reason = 'EquipBestWeapon 已按 GetItems 顺序与严格更高伤害选择武器模式';
-    } else if (eq.earlyReturn) {
-        eq.selectedModeId = state.attackModes[state.currentAttackModeIndex]?.modeId ?? null;
-        eq.selectedItemUid = state.attackModes[state.currentAttackModeIndex]?.itemUid ?? null;
-    } else {
-        eq.selectedModeId = state.attackModes[state.currentAttackModeIndex]?.modeId ?? null;
-        eq.selectedItemUid = state.attackModes[state.currentAttackModeIndex]?.itemUid ?? null;
-        eq.reason = '候选武器模式伤害均未超过当前模式；EquipBestWeapon 保持当前模式';
-    }
-    state.inventory = inv.capturePlainState();
+    const equipResult = runEquipBestWeaponAI(data, inv, state, {
+        pairRange: opts.pairRange ?? null,
+        condition151: opts.conditions.includes(151),
+        onDropped: addDropped,
+    });
+    if (!equipResult.ok) return fail(equipResult.reason, equipResult.issues);
+    const split = splitDroppedAIInventory(inv.capturePlainState(), droppedRoots);
+    state.inventory = split.kept;
+    const droppedPlain = split.dropped;
     state.equippedAttackMode = state.attackModes[state.currentAttackModeIndex] ?? null;
     const invErrors = validateAIInventoryPlain(state.inventory, data);
     if (invErrors.length > 0) {
         return fail(`AI 私有库存不变量失败: ${invErrors.join('; ')}`,
             invErrors.map((detail) => ({ code: 'inventory-invariant', path: String(opts.templateId), detail })));
     }
-    return { ok: true, state, rollsConsumed: draws, rollTrace: [...rollTrace] };
+    return { ok: true, state, dropped: droppedPlain, droppedRoots: [...droppedRoots],
+        rollsConsumed: draws, rollTrace: [...rollTrace] };
 }
 
 function modeIsLoadedForState(data: GameData, inv: InventorySystem, mode: AIAttackModeState): boolean {

@@ -1,7 +1,8 @@
 import type { BattleActor, BattleMoveDef, BattlePair, BattleState } from './battle-runtime';
 import { battleOptionRanges, checkBattleMoveAvailability, effectiveRange } from './battle-runtime';
 import type { GameData } from './game-data';
-import { validateAIInventoryPlain, type AIEquipmentState } from './ai-equipment';
+import { restoreAIInventory, validateAIInventoryPlain, type AIEquipmentState } from './ai-equipment';
+import { checkModeChargeSupply } from './combat-attack';
 import type { MapCreature } from './creature-world';
 
 export type AISelectionDraw = { label: string; raw: number; value: number };
@@ -232,19 +233,33 @@ export function validateAISelectionContext(input: AISelectionContext): AISelecti
         return { ok: false, reason: 'AI BattleActor 攻击模式未与阶段十九装备同步' };
     }
     if (mode.transfer) return { ok: false, reason: 'AI 特殊转移武器/弹体尚未支持' };
-    if (mode.chargeProfileIds.length > 0) return { ok: false, reason: 'AI 远程弹药与充能武器尚未支持' };
-    if (mode.type !== 0) return { ok: false, reason: 'AI 远程攻击模式尚未支持' };
+    if (mode.type !== 0 && mode.type !== 1) return { ok: false, reason: 'AI 攻击模式类型不是近战/远程' };
+    const modeDef = data.creatures.attackModes.get(mode.modeId);
+    if (!modeDef) return { ok: false, reason: `AI 攻击模式 ${mode.modeId} XML 缺失` };
+    if (mode.itemUid != null) {
+        const item = equipment.inventory.items.find((it) => it.uid === mode.itemUid);
+        if (!item) return { ok: false, reason: `AI 当前攻击模式物品 uid ${mode.itemUid} 不存在` };
+        if (item.slotIndex == null) return { ok: false, reason: `AI 当前攻击模式物品 uid ${mode.itemUid} 未装备在槽位` };
+    }
+    if (mode.chargeProfileIds.length > 0 || modeDef.chargeProfileIds.length > 0) {
+        if (mode.itemUid == null) return { ok: false, reason: 'AI 基础模式需要充能配置但没有关联物品实例' };
+        const restored = restoreAIInventory(data, creature.id, equipment.inventory);
+        if (restored.error || !restored.inv) return { ok: false, reason: `AI 库存恢复失败: ${restored.error ?? 'unknown'}` };
+        const issue = checkModeChargeSupply(data, restored.inv, mode.itemUid, modeDef);
+        if (issue) return { ok: false, reason: `AI 远程弹药/充能未就绪: ${issue}` };
+    }
     const condition151 = has(actor, 151);
     if (equipment.equipBestWeapon.condition151 !== condition151) {
         return { ok: false, reason: 'AI 条件 151 与装备初始化状态不一致，EquipBestWeapon 重算未确认' };
     }
     if (condition151) {
-        if (equipment.equipBestWeapon.pairRange != null) {
-            return { ok: false, reason: 'AI 条件 151 下 EquipBestWeapon 重算依赖未确认的 pairRange' };
+        if (equipment.equipBestWeapon.selectedModeId !== mode.modeId ||
+            equipment.equipBestWeapon.selectedItemUid !== mode.itemUid) {
+            return { ok: false, reason: 'AI 条件 151 装备选择与当前模式不一致' };
         }
-        const baseModeId = equipment.attackModes[0]?.modeId ?? null;
-        if (equipment.equipBestWeapon.selectedModeId !== baseModeId || mode.modeId !== baseModeId) {
-            return { ok: false, reason: 'AI 条件 151 下 EquipBestWeapon 重算可能改变当前模式，暂不支持' };
+        if (equipment.equipBestWeapon.pairRange != null &&
+            (!Number.isFinite(equipment.equipBestWeapon.pairRange) || equipment.equipBestWeapon.pairRange < 0)) {
+            return { ok: false, reason: 'AI 条件 151 下 EquipBestWeapon pairRange 非法' };
         }
     }
     const baseFactions = input.baseFactions ?? data.creatures.baseFactions;

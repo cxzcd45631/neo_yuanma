@@ -1162,7 +1162,66 @@ export class InventorySystem {
         return { ok: true, uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(uid) };
     }
 
-    // GUIInventorySlot.UnSocketItem for one socketed item (respects bSocketLocked).
+    // Hold slots (20/21) hold one stack leader plus its stack members; our
+    // representation stores each generated unit separately, so a stack group
+    // occupies one hold slot as a unit list (leader last to match SocketedItem).
+    socketStackNoSwap(uids: number[], slotIndex: number): MoveOutcome {
+        if (uids.length === 0) return this.fail('socketStackNoSwap', 0, 'empty-stack', '堆叠物品为空。');
+        const leader = this.items.get(uids[uids.length - 1]);
+        const first = this.items.get(uids[0]);
+        if (!leader || !first) return this.fail('socketStackNoSwap', uids[uids.length - 1], 'missing-item', '物品不存在。');
+        if (!this.slots.has(slotIndex)) return this.fail('socketStackNoSwap', leader.uid, 'slot-missing', '槽位不存在。');
+        if (!this.acceptsSlot(leader, slotIndex)) return this.fail('socketStackNoSwap', leader.uid, 'slot-reject', `无法将 ${leader.def.name} 放入该槽位。`);
+        if (uids.length > 1) {
+            if (slotIndex !== 20 && slotIndex !== 21) return this.fail('socketStackNoSwap', leader.uid, 'stack-slot-unsupported', '只有手持槽位允许整组堆叠。');
+            if (leader.def.stackLimit <= 1 || uids.length > leader.def.stackLimit) return this.fail('socketStackNoSwap', leader.uid, 'stack-limit', '物品不可堆叠或超过堆叠上限。');
+            for (const uid of uids) {
+                const it = this.items.get(uid);
+                if (!it) return this.fail('socketStackNoSwap', uid, 'missing-item', '物品不存在。');
+                if (it.defId !== leader.defId) return this.fail('socketStackNoSwap', uid, 'stack-mismatch', '堆叠物品定义不一致。');
+            }
+        }
+        const depth = this.slotDepthFor(slotIndex, leader);
+        if (!this.isSlotDepthFree(slotIndex, depth)) {
+            const existing = this.topItemInSlot(slotIndex);
+            const msg = existing ? `该槽位已被 ${existing.def.name} 占用。` : `无法将 ${leader.def.name} 放入该槽位。`;
+            return this.fail('socketStackNoSwap', leader.uid, 'slot-occupied', msg);
+        }
+        const oldLoc = this.locationOf(leader.uid);
+        let oldLeaderSlot: number | null = null;
+        for (const uid of uids) {
+            const it = this.items.get(uid)!;
+            if (uid === leader.uid) oldLeaderSlot = it.slotIndex;
+            this.detach(uid);
+        }
+        for (const uid of uids) this.attachSlot(uid, slotIndex);
+        this.commitEquipChange(leader.uid, oldLeaderSlot, slotIndex);
+        this.changed();
+        return { ok: true, uid: leader.uid, result: GUIFIT_CAN_SOCKET, oldLocation: oldLoc, newLocation: this.locationOf(leader.uid) };
+    }
+
+    // Removes a whole socketed stack group (all same-definition units in the
+    // same slot level) and returns its uids; ordinary slots yield one uid.
+    unsocketStack(leaderUid: number, force = false): { ok: boolean; uids: number[]; reason?: string; message?: string } {
+        const item = this.items.get(leaderUid);
+        if (!item) return { ok: false, uids: [], reason: 'missing-item', message: '物品不存在。' };
+        if (item.slotIndex == null) return { ok: false, uids: [], reason: 'not-socketed', message: '物品未装备在槽位中。' };
+        if (!force && item.def.socketLocked) return { ok: false, uids: [], reason: 'socket-locked', message: `${item.def.name} 已锁定在槽位中。` };
+        const slotIndex = item.slotIndex;
+        const levels = this.slots.get(slotIndex);
+        const arr = levels?.[item.slotDepth] ?? [];
+        const uids = arr.filter((uid) => {
+            const it = this.items.get(uid);
+            return !!it && it.defId === item.defId;
+        });
+        if (uids.length === 0) uids.push(leaderUid);
+        for (const uid of uids) this.detach(uid);
+        this.commitEquipChange(leaderUid, slotIndex, null);
+        this.changed();
+        return { ok: true, uids };
+    }
+
+    // GUIInventorySlot.UnSocketItem for one socketed item (respects bStackLocked).
     unsocketItem(uid: number, force = false): MoveOutcome {
         const item = this.items.get(uid);
         if (!item) return this.fail('unsocketItem', uid, 'missing-item', '物品不存在。');
