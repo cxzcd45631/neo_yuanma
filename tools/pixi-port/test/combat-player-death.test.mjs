@@ -257,7 +257,7 @@ test('nonpositive blood commits GameOver without a fatal condition and cleans th
         const s = res.settlement;
         assert.equal(s.deathState.blood, 0);
         assert.equal(s.deathState.bloodNonPositive, true);
-        assert.equal(s.deathState.aliveBefore, true);
+        assert.equal(s.deathState.aliveBefore, false, 'UpdateStatus adds fatal 176 and Alive setter marks dead before settlement');
         assert.deepEqual(s.deathState.fatalConditions, [176]);
         assert.ok(s.deathState.fatalDescriptionText.length > 0);
         assert.ok(s.gameStats.causeOfDeath.includes(s.gameStats.fatalDescriptionText));

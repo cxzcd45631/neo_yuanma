@@ -74,7 +74,8 @@
     "test/combat-s57-wound-audit.test.mjs",
     "test/combat-s58-medical-panel.test.mjs",
     "test/combat-s59-sleep-wake.test.mjs",
-    "test/combat-s60-food-water-consumables.test.mjs"
+    "test/combat-s60-food-water-consumables.test.mjs",
+    "test/combat-s61-death-causes.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs"

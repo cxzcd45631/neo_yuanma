@@ -160,7 +160,7 @@ export class EncounterEngine {
                 applyFields: (id, sign, rng) => this.wounds.applyConditionFieldEffects(id, sign, rng),
                 onUnsupportedEffect: (cid, detail) => this.noteConditionSideEffectOnce(cid, detail),
                 applyArmorWound: (params, positive) => this.wounds.armorWound(params, positive),
-                onConditionFatal: (cid) => this.markPlayerDead(`致命条件 ${cid}`),
+                onConditionFatal: (cid) => this.onFatalCondition(cid),
                 announceCondition: (cid) => {
                     const d = this.data.conditions.get(cid);
                     if (!d) return;
@@ -463,12 +463,19 @@ export class EncounterEngine {
         else this.noteUnsupported(text);
     }
 
+    onFatalCondition(id: number): void {
+        const def = this.data.conditions.get(id);
+        const name = def?.name || `#${id}`;
+        const desc = (def?.desc ?? '').replace(/<us>/gi, this.playerName);
+        this.markPlayerDead(`致命条件 ${id}（${desc || name}）`);
+    }
+
     markPlayerDead(reason: string): void {
         if (!this.alive) return;
         this.alive = false;
         this.deathReason = reason;
-        this.message(`你 死亡（${reason}）。原版 KillCreature/CheckPlayerDeath 触发；需通过显式玩家死亡事务完成 EndGame/GameOver 结算，结算前已安全阻断世界移动/回合/搜寻/医疗。`, 0xff5d37);
-        const msg = `玩家死亡已发生(${reason})：EndGame/GameOver 需通过显式玩家死亡事务结算；结算前已安全阻断世界移动/回合/搜寻/医疗`;
+        this.message(`${this.playerName} 死亡（${reason}）。`, 0xff5d37);
+        const msg = `玩家死亡已发生(${reason})：EndGame/GameOver 需由正式 EndTurn 或战斗死亡结算触发；结算前已安全阻断世界移动/回合/搜寻/医疗`;
         this.noteUnsupported(msg);
         if (this.world) this.noteWorldUnsupported(msg);
     }

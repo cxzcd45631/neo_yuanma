@@ -285,3 +285,11 @@
 - `test-infra/run-shards.mjs` 默认期望 350→353；`categories.json` combat 增加 `combat-s60-food-water-consumables.test.mjs`；`weights.json` 权重 8000。
 - 阶段 60 定向证据：`npm run build` 成功；`node --test test/combat-s60-food-water-consumables.test.mjs` 3/3（6.8s）；`stage7` 8/8；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
 - 边界：腐坏按 XML 耐久/替换表；容器内容物腐坏仅在 EndDMTurn 可见地面/营地与角色携带路径触发。
+
+
+## 阶段 61（死亡与 GameOver 细节）
+
+- 当前完整套件：**97 文件 / 359 项**（新增 `combat-s61-death-causes` 6）。
+- `test-infra/run-shards.mjs` 默认期望 353→359；`categories.json` combat 增加 `combat-s61-death-causes.test.mjs`；`weights.json` 权重 9000。
+- 阶段 61 定向证据：`npm run build` 成功；`node --test test/combat-s61-death-causes.test.mjs` 6/6；相关死亡/睡眠/医疗回归 26/26；`PIXI_TEST_LEGACY=1` 定向 6/6；`npm run test:fast`、`npm run test:infra` 通过。
+- 边界：玩家死亡在正式 EndTurn（含睡眠/休息自动回合）与战斗死亡事务中自动提交 EndGame/GameOver；`debugWorldAddCondition` 等直接夹具仍保留显式死亡事务入口以兼容既有窄范围测试；AI 饥饿/口渴/感染指针阈值尚未接入 AI EndTurn，AI 尸体掉落沿用既有 `nCorpseID` 事务。

@@ -1949,3 +1949,10 @@
 - **原版依据**：`data/itemtypes.xml`（98.1/98.2/101.6/101.9/101.10/101.8 等 `aUseConditions`/`fDegradePerHour`/`vDegradeTreasureIDs`）、`data/conditions.xml`（33/36/48/77/78/84/405/429 及 poison 链）、`data/treasuretable.xml`（54/397）、`src/ItemInstance.as:984-1148`、`src/Creature.as:1001-1077`。
 - **测试与结果**：新增 `test/combat-s60-food-water-consumables.test.mjs` 3 项：不同时段/重复使用水与生肉、债务按 XML 精确变化、地面容器保留且不变量通过；生肉 5h 未腐坏、21h 经真实时间腐坏钩子替换为 101.10，食用变质肉只减 1 食物债并施加 48/77，24h 后 77 按 chanceNext 转为 78/65/607，脏水 429 1h 后转为 40/48；apply/validate 故障注入完整回滚食物/饮水/库存后重试成功。`npm run build` 成功；定向 3/3；`stage7` 8/8；`PIXI_TEST_LEGACY=1` 3/3；`npm run test:fast`、`npm run test:infra` 通过。
 - **边界**：无独立“保质期”字段，腐坏按 XML 耐久/替换表实现；生食/脏水随机疾病仍使用条件 `vIDNext`/`vChanceNext` 与事务/生产 RNG；容器内容物腐坏仅在可见地面/营地 EndDMTurn 与角色装备/携带物路径触发。
+
+### 阶段 61 · 死亡与 GameOver 细节
+
+- **实现**：`WorldSession.updateStatus` 的指针状态（饥饿 2、脱水 32、体温 9/15、失血 176、感染 184 等）在写入致命条件时调用 `WorldHost.onFatalCondition`，经 `EncounterEngine.markPlayerDead` 置 `alive=false` 并记录含条件 ID/描述的死因与死亡消息；正式 `EndTurn`/`EndDMTurn`、睡眠/休息自动回合在玩家死亡后自动执行 `runCombatTransactionPlayerDeath`，完成 EndGame、GameStats、DeleteSave、GameOver 与战斗/队列清理；`BattlePlayerDeathSettlement` 死因统一取致命条件描述，GameOver 的 stats/log/conditions/clipboard 与死亡当帧快照一致。
+- **原版依据**：`src/Creature.as:1001-1150,1287-1455,2279-2291`（EndTurn/UpdateStatus 阈值 AddCondition 与 Alive setter）、`src/PlayerCondition.as:214-239`（bFatal 置 Alive=false）、`src/Creature.as:761-790`（KillCreature 移除与消息）、`src/Player.as:147-151`（KillCreature 后 UpdatePlayer）、`src/PlayState.as:1302-1378`（EndGame/LogPlayerStats/CheckPlayerDeath）、`src/GameOverState.as:35-190`（GameOver 文本/复制/返回菜单）。
+- **测试与结果**：新增 `test/combat-s61-death-causes.test.mjs` 6 项：真实 `wait` 回合使食物债越过 168 触发致命条件 2 并自动 GameOver（UI/地图/队列/日志/存档删除/复制/重开一致）；真实 `wait` 使水债越过 72 触发 32；真实 `wait` 的伤口感染免疫损失触发 184；真实 `wait` 的未包扎流血触发 176；真实 `wait` 使条件 193 到期链入 196；真实战斗面板 `90.70` 确认让 AI `90.33` 命中头部越过 0.9 触发 194 并自动清理战斗/AI。`npm run build` 成功；定向 6/6；死亡/睡眠/医疗相关回归 26/26；`PIXI_TEST_LEGACY=1` 定向 6/6；`npm run test:fast`、`npm run test:infra` 通过。
+- **边界**：`debugWorldAddCondition` 直接夹具仍保持显式死亡事务（兼容既有窄范围阻断测试）；AI 的饥饿/口渴/感染指针阈值尚未接入 AI EndTurn；玩家无尸体实体，AI 尸体继续走 `nCorpseID` treasure 与地面/营地掉落事务。

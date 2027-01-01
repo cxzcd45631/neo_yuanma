@@ -6053,9 +6053,8 @@ export class WorldSession {
         const data = host.data;
         const steps: BattlePlayerDeathStep[] = [];
         const aliveBefore = host.alive !== false;
-        const deathReason = (host.alive === false && host.deathReason)
-            ? host.deathReason
-            : (value.fatalDescriptionText || '生命体征归零');
+        const deathReason = value.fatalDescriptionText
+            || ((host.alive === false && host.deathReason) ? host.deathReason : '生命体征归零');
         host.alive = false;
         host.deathReason = deathReason;
         steps.push({
@@ -9885,7 +9884,8 @@ export class WorldSession {
         };
         if (this.asleep || this.resting) {
             this.playerEndTurn(0, this.weather, turnRng);
-            if (this.host.alive === false) {
+            if (this.playerDeathPending()) {
+                this.settlePlayerDeathFromWorldTurn();
                 if (ownsProduction) this.commitProductionRng();
                 return { advanced: false, stillActive: false, reason: 'dead' };
             }
@@ -9894,7 +9894,8 @@ export class WorldSession {
             this.autoTurnsAdvanced += 1;
             if (ownsProduction) this.commitProductionRng();
             if (this.blocked) return { advanced: true, stillActive: false, reason: 'blocked' };
-            if ((this.host.alive as unknown) === false) return { advanced: true, stillActive: false, reason: 'dead' };
+            if (this.playerDeathPending() || (this.host.alive as unknown) === false)
+                return { advanced: true, stillActive: false, reason: 'dead' };
             return { advanced: true, stillActive: this.asleep || this.resting };
         }
         const outcome = this.encounterCheck(this.currentHex, true, true, turnRng);
@@ -9921,6 +9922,13 @@ export class WorldSession {
         this.autoTurnsAdvanced = 0;
         // EndPlayerTurn(HOURS_PER_TURN) inside PlayerSleep/PlayerRest before DMRUNNING loop.
         this.playerEndTurn(0, this.weather, turnRng);
+        if (this.playerDeathPending()) {
+            this.settlePlayerDeathFromWorldTurn();
+            this.dmRunning = false;
+            this.lastRestStopReason = 'dead';
+            if (ownsProduction) this.commitProductionRng();
+            return { ok: false, hoursAdvanced: 0, stopReason: 'dead', asleep: this.asleep, resting: this.resting };
+        }
         let reason = 'natural-stop';
         let steps = 0;
         while (steps < maxSteps) {
@@ -9976,6 +9984,11 @@ export class WorldSession {
         }
         // PlayerSleep else branch: UpdatePlayer() -> EndTurn(0, weather).
         this.playerEndTurn(0, this.weather, turnRng);
+        if (this.playerDeathPending()) {
+            this.settlePlayerDeathFromWorldTurn();
+            if (ownsProduction) this.commitProductionRng();
+            return { ok: false, openedCamp: false, reason: 'dead', hoursAdvanced: 0, asleep: false };
+        }
         if (ownsProduction) this.commitProductionRng();
         return { ok: true, openedCamp: false, reason: 'woke', hoursAdvanced: 0, asleep: false };
     }
@@ -10013,6 +10026,11 @@ export class WorldSession {
             return { ok: r.ok, openedCamp: false, reason: r.stopReason, hoursAdvanced: r.hoursAdvanced, resting: r.resting, stopReason: r.stopReason };
         }
         this.playerEndTurn(0, this.weather, turnRng);
+        if (this.playerDeathPending()) {
+            this.settlePlayerDeathFromWorldTurn();
+            if (ownsProduction) this.commitProductionRng();
+            return { ok: false, openedCamp: false, reason: 'dead', hoursAdvanced: 0, resting: false };
+        }
         if (ownsProduction) this.commitProductionRng();
         return { ok: true, openedCamp: false, reason: 'stopped-rest', hoursAdvanced: 0, resting: false };
     }
@@ -10023,6 +10041,7 @@ export class WorldSession {
         const wakeRng = this.turnRng(rng);
         this.setAsleep(false, wakeRng);
         this.playerEndTurn(0, this.weather, wakeRng);
+        if (this.playerDeathPending()) this.settlePlayerDeathFromWorldTurn();
         if (ownsProduction) this.commitProductionRng();
         return this.asleep;
     }
@@ -10074,7 +10093,9 @@ export class WorldSession {
             this.rawAdd(nextId);
             if (!this.conditionQueueActive) {
                 this.host.applyPointerConditionFields?.(nextId, 1);
-                const desc = this.host.data.conditions.get(nextId)?.desc ?? '';
+                const def = this.host.data.conditions.get(nextId);
+                if (def?.fatal) this.host.onFatalCondition?.(nextId);
+                const desc = def?.desc ?? '';
                 if (desc) this.emit(desc.replace(/<us>/gi, this.playerName));
             }
         }
@@ -10236,10 +10257,24 @@ export class WorldSession {
         return makeTurnRng(source);
     }
 
+    private playerDeathPending(): boolean {
+        if (this.host.gameOver) return false;
+        if (this.host.alive === false) return true;
+        const data = this.host.data;
+        if ([...this.host.conditions].some(([id, n]) => n > 0 && data.conditions.get(id)?.fatal)) return true;
+        return !(this.host.vitals.blood > 0);
+    }
+
+    private settlePlayerDeathFromWorldTurn(): BattlePlayerDeathSettlement | null {
+        if (!this.playerDeathPending()) return null;
+        const result = this.runCombatTransactionPlayerDeath([]);
+        return result.settlement;
+    }
+
     endTurn(rng: () => number = Math.random): void {
         if (this.blocked || this.pendingWorldEncounter) return;
         if (this.host.alive === false) {
-            this.emit('角色已死亡，回合推进已安全停止（EndGame 结算未移植）。', COLORS.bad);
+            this.emit('角色已死亡，回合推进已停止。', COLORS.bad);
             return;
         }
         if (this.asleep) return; // Space / BtnEndTurn while Asleep in DMRUNNING does nothing.
@@ -10312,7 +10347,8 @@ export class WorldSession {
         const last = this.messages[this.messages.length - 1];
         if (!last || last.text !== END_TURN_MSG) this.emit(END_TURN_MSG);
         this.playerEndTurn(hours, this.weather, rng);
-        if (this.host.alive === false) {
+        if (this.playerDeathPending()) {
+            this.settlePlayerDeathFromWorldTurn();
             this.turns += 1;
             return { contactFailure: false };
         }
