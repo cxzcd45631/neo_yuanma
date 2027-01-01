@@ -7,7 +7,7 @@ import { preloadFonts } from './text';
 import { OpeningEncounterScreen, type EncounterAdvance } from './encounter';
 import { WorldMapScreen } from './world-screen';
 import { GameOverScreen } from './game-over';
-import { getTimeOfDayHour, hexDistance, visibleFromReferenceSample } from './world-core';
+import { getHexNeighbors, getTimeOfDayHour, hexDistance, visibleFromReferenceSample } from './world-core';
 import { SkillSelectionScreen, type SkillSelection } from './new-game';
 import { EncounterEngine } from './game-state';
 import { createScavengeProbes } from './probes';
@@ -1024,6 +1024,20 @@ async function boot(): Promise<void> {
         debugTimedConditionUpdate: (hours: number) => (engine ? engine.debugTimedConditionUpdateForTest(hours) : null),
 
         debugWorldSetMovesLeft: (v: number) => { worldScreen?.debugWorldSetMovesLeft(v); return true; },
+        debugPlayerRoute: (x: number, y: number) => {
+            const w = engine?.world;
+            if (!w) return null;
+            const tile = w.grid.getTile(x, y);
+            return tile ? w.planPlayerRoute(tile) : null;
+        },
+        debugPlayerNeighbors: () => {
+            const w = engine?.world;
+            if (!w) return null;
+            const cur = w.currentHex;
+            return getHexNeighbors(w.grid, { x: cur.col, y: cur.row }).map((tile) => ({
+                col: tile.col, row: tile.row, cost: tile.type.terrainCost, passable: tile.type.passable,
+            }));
+        },
         debugTeleportPlayerForTest: (x: number, y: number) => {
             const ok = engine?.world?.debugTeleportPlayerForTest(x, y) ?? false;
             worldScreen?.sync();

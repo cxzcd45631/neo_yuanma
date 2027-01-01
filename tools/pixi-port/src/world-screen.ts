@@ -177,6 +177,7 @@ export class WorldMapScreen {
     private pressedButton: ImgButton | null = null;
     private messagePressed = false;
     private pressedMapTile: HexTile | null = null;
+    private pressedMapShift = false;
     private pressedMapButton = 0;
     private messageFontBig = true;
     private messageSig = '';
@@ -1191,6 +1192,7 @@ export class WorldMapScreen {
             const tile = this.hexAtScreen(pt.x, pt.y);
             this.pressedMapTile = tile;
             this.pressedMapButton = ev.button;
+            this.pressedMapShift = ev.shiftKey;
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
             if (this.inputBlocked) return;
@@ -1231,7 +1233,9 @@ export class WorldMapScreen {
             }
             if (this.pressedMapTile) {
                 const pressed = this.pressedMapTile;
+                const routeClick = this.pressedMapShift || ev.shiftKey;
                 this.pressedMapTile = null;
+                this.pressedMapShift = false;
                 if (this.isMapArea(pt.x, pt.y) && !this.world.asleep) {
                     const tile = this.hexAtScreen(pt.x, pt.y) ?? pressed;
                     if (this.pressedMapButton === 2) {
@@ -1243,7 +1247,10 @@ export class WorldMapScreen {
                         this.world.emitMessageFromSession(inv.campMarkers.has(tile.index) ? '已标记营地标志。' : '已取消营地标志。');
                     } else if (this.pressedMapButton === 0) {
                         if (this.world.spyMode) this.world.spyClick(tile);
-                        else {
+                        else if (routeClick) {
+                            const res = this.world.autoWalkPlayer(tile);
+                            if (res.result === 'show-items') this.inventoryPanelObj.open('items');
+                        } else {
                             const res = this.world.movePlayer(tile);
                             if (res.result === 'show-items') this.inventoryPanelObj.open('items');
                         }
@@ -1258,6 +1265,7 @@ export class WorldMapScreen {
                 this.pressedButton = null;
             }
             this.pressedMapTile = null;
+            this.pressedMapShift = false;
             this.messagePressed = false;
             this.inventoryPanelObj.pointerLeave();
             this.craftPanel.pointerLeave();
@@ -2106,6 +2114,7 @@ export class WorldMapScreen {
                 name: this.engine.data.creatures.templates.get(c.templateId)?.namePublic ?? '',
             })),
             lastMove: w.lastMove ? { ...w.lastMove } : null,
+            lastRoute: w.lastRoute ? JSON.parse(JSON.stringify(w.lastRoute)) : null,
             turns: w.turns,
             playerLeader: w.playerLeader,
             date: { ...this.engine.date },

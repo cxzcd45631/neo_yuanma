@@ -346,3 +346,14 @@
 - 夹具调整：首次完整套件暴露 `creature-ai` 5 项既有夹具需计入新增事务天气/跨时段可见性抽签：TimeToSleep 用例 `rngCursor` 10→16、9→15、8→117（6 次天气 + 103 次可见性搜刮），EndTurn 用例 6→12（6 次天气），另外 3 项显式补足抽签序列；断言强度不变。
 - 阶段 66 最终验证：完整 `npm run test:full:fast` **381/381**（102 文件、0 失败、0 跳过，454.9s）通过（首次全量暴露 `creature-ai` 5 项既有显式抽签夹具需计入新增天气/可见性抽签，更新后复跑通过）。
 - 边界：天气粒子/音效与视觉特效留给阶段 82；`advanceTurnForTest` 探针仍保留显式 `Math.random`；不支持遭遇继续原子阻断并阻断存档。
+
+
+
+## 阶段 67（地图移动成本和路线）
+
+- 当前完整套件：**103 文件 / 386 项**（新增 `world-s67-movement-route` 5；原基线 381 项）。
+- `test-infra/run-shards.mjs` 默认期望 381→386；`categories.json` world 增加 `world-s67-movement-route.test.mjs`；`weights.json` 权重 12000。
+- 实现：`world-core.ts` 新增六邻格与按地形成本加权的 `findHexRoute`；`world-session.ts` 新增 `planPlayerRoute`/`autoWalkPlayer`，Shift+点击逐格执行正式 `movePlayer` 事务并在遭遇/战斗/阻断/AP 耗尽/不支持接触/非法路线中断，记录运行期 `lastRoute`；普通点击保持 AS3 单步与非邻格静默忽略。
+- 阶段 67 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/world-s67-movement-route.test.mjs` 5/5；相关回归 `stage4`、`world-s65-map-rules`、`world-s66-weather-visibility`、`save-persistence-audit`、`combat-natural-contact` + 新测试共 29/29；`npm run test:fast` 5/5（6101ms）；`npm run test:infra` 5 项自检通过。
+- 阶段 67 最终验证：完整 `npm run test:full:fast` **386/386**（103 文件、0 失败、0 跳过，451.8s）通过。
+- 边界：路线按地形成本选路，不绕开 AI/触发器/商店格；每步独立提交/回滚；`lastRoute` 不写入存档；原版无多步自动行走，Shift+点击为移植扩展。

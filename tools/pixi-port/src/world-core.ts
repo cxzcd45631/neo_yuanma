@@ -257,6 +257,112 @@ export function getHexRing(grid: WorldGrid, center: { x: number; y: number }, ra
     return result;
 }
 
+// Six neighbours of the odd-r offset grid used by MapUtils.GetHexDistance.
+// Order matches the screen-facing directions N, NE, SE, S, SW, NW.
+export function getHexNeighbors(grid: WorldGrid, center: { x: number; y: number }): HexTile[] {
+    const odd = center.y % 2 === 1;
+    const offsets: [number, number][] = odd
+        ? [[0, -2], [1, -1], [1, 1], [0, 2], [0, 1], [0, -1]]
+        : [[0, -2], [0, -1], [0, 1], [0, 2], [-1, 1], [-1, -1]];
+    const out: HexTile[] = [];
+    for (const [dx, dy] of offsets) {
+        const tile = grid.getTile(center.x + dx, center.y + dy);
+        if (tile) out.push(tile);
+    }
+    return out;
+}
+
+export type HexRouteStep = { x: number; y: number; cost: number };
+
+// Weighted six-direction route over passable tiles. Terrain cost is the edge
+// weight; equal-cost paths keep the deterministic N,NE,SE,S,SW,NW order.
+export function findHexRoute(
+    grid: WorldGrid,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    canEnter: (tile: HexTile) => boolean = (tile) => tile.type.passable,
+): HexRouteStep[] | null {
+    const start = grid.getTile(from.x, from.y);
+    const goal = grid.getTile(to.x, to.y);
+    if (!start || !goal) return null;
+    if (start === goal) return [];
+    if (!canEnter(goal)) return null;
+    type Node = { tile: HexTile; dist: number; seq: number };
+    const heap: Node[] = [];
+    let seq = 0;
+    const push = (node: Node) => {
+        heap.push(node);
+        let i = heap.length - 1;
+        while (i > 0) {
+            const parent = (i - 1) >> 1;
+            const a = heap[i], b = heap[parent];
+            if (a.dist > b.dist || (a.dist === b.dist && a.seq >= b.seq)) break;
+            heap[i] = b; heap[parent] = a; i = parent;
+        }
+    };
+    const pop = (): Node | null => {
+        if (heap.length === 0) return null;
+        const top = heap[0];
+        const last = heap.pop()!;
+        if (heap.length > 0) {
+            heap[0] = last;
+            let i = 0;
+            for (;;) {
+                const l = i * 2 + 1, r = l + 1;
+                let best = i;
+                const less = (x: number, y: number) => heap[x].dist < heap[y].dist ||
+                    (heap[x].dist === heap[y].dist && heap[x].seq < heap[y].seq);
+                if (l < heap.length && less(l, best)) best = l;
+                if (r < heap.length && less(r, best)) best = r;
+                if (best === i) break;
+                const t = heap[i]; heap[i] = heap[best]; heap[best] = t; i = best;
+            }
+        }
+        return top;
+    };
+    const key = (t: HexTile) => t.row * grid.width + t.col;
+    const dist = new Map<number, number>();
+    const prev = new Map<number, HexTile>();
+    const done = new Set<number>();
+    dist.set(key(start), 0);
+    push({ tile: start, dist: 0, seq: seq++ });
+    while (heap.length > 0) {
+        const cur = pop()!;
+        const ck = key(cur.tile);
+        if (done.has(ck)) continue;
+        done.add(ck);
+        if (cur.tile === goal) break;
+        for (const next of getHexNeighbors(grid, { x: cur.tile.col, y: cur.tile.row })) {
+            if (!canEnter(next)) continue;
+            const nk = key(next);
+            if (done.has(nk)) continue;
+            const edge = Number.isFinite(next.type.terrainCost) ? Math.max(0, next.type.terrainCost) : 0;
+            const nd = cur.dist + edge;
+            const old = dist.get(nk);
+            if (old == null || nd < old) {
+                dist.set(nk, nd);
+                prev.set(nk, cur.tile);
+                push({ tile: next, dist: nd, seq: seq++ });
+            }
+        }
+    }
+    const goalKey = key(goal);
+    if (!dist.has(goalKey)) return null;
+    const path: HexTile[] = [];
+    let cur: HexTile | undefined = goal;
+    while (cur && cur !== start) {
+        path.push(cur);
+        cur = prev.get(key(cur));
+    }
+    if (cur !== start) return null;
+    path.reverse();
+    return path.map((t) => ({
+        x: t.col,
+        y: t.row,
+        cost: Number.isFinite(t.type.terrainCost) ? Math.max(0, t.type.terrainCost) : 0,
+    }));
+}
+
 // MapUtils.CanSeeHex
 export function canSeeHex(tile: HexTile | null, minLight: number, timeOfDay: number): boolean {
     if (!tile) return false;

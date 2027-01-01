@@ -21,6 +21,7 @@ import {
     canSeeHex,
     computePlayerStats,
     conditionsSatisfiedBy,
+    findHexRoute,
     getHexUnderPoint,
     getHexRing,
     getTimeOfDayHour,
@@ -32,6 +33,7 @@ import {
     textHeight,
     timeOfDayString,
     type DateParts,
+    type HexRouteStep,
     type HexTile,
     type PlayerGameOverState,
     type PlayerGameStats,
@@ -86,6 +88,22 @@ export type MoveResult = {
     to: { x: number; y: number };
     cost?: number;
     distance?: number;
+};
+
+export type MoveRouteStep = HexRouteStep;
+
+export type AutoWalkResult = {
+    result: 'moved' | 'interrupted' | 'rejected' | 'ignored' | 'show-items' | 'blocked';
+    reason?: string;
+    message?: string;
+    from: { x: number; y: number };
+    target: { x: number; y: number };
+    final: { x: number; y: number };
+    planned: MoveRouteStep[];
+    completed: MoveRouteStep[];
+    plannedCost: number;
+    totalCost: number;
+    steps: number;
 };
 
 export type EncounterCheckOutcome = {
@@ -908,6 +926,7 @@ export class WorldSession {
     private knownAttackModeKeys: string[] = [];
     pendingEncounters: number[] = [];
     lastMove: MoveResult | null = null;
+    lastRoute: AutoWalkResult | null = null;
     turns = 0;
     mapVersion = 0;
     readonly randTriggerAreas: { id: number; name: string; x: number; y: number }[] = [];
@@ -9708,6 +9727,143 @@ export class WorldSession {
         if (ownsProduction) this.commitProductionRng();
         this.lastMove = { ...base, result: 'moved', to: { x: target.col, y: target.row }, cost };
         return this.lastMove;
+    }
+
+    planPlayerRoute(target: HexTile | null): { ok: boolean; reason?: string; steps: MoveRouteStep[]; totalCost: number } {
+        const from = this.currentHex;
+        if (!target) return { ok: false, reason: 'no-target', steps: [], totalCost: 0 };
+        if (target === from) return { ok: true, steps: [], totalCost: 0 };
+        if (!target.type.passable) return { ok: false, reason: 'impassable', steps: [], totalCost: 0 };
+        const steps = findHexRoute(this.grid, { x: from.col, y: from.row }, { x: target.col, y: target.row });
+        if (!steps) return { ok: false, reason: 'no-route', steps: [], totalCost: 0 };
+        return { ok: true, steps, totalCost: steps.reduce((sum, step) => sum + step.cost, 0) };
+    }
+
+    // Port route helper: Shift+click executes the same per-step PlayState.MovePlayer
+    // transaction repeatedly until the target is reached or an interaction stops it.
+    autoWalkPlayer(target: HexTile | null, rng: () => number = Math.random): AutoWalkResult {
+        const from = this.currentHex;
+        const to = target ?? from;
+        const make = (result: AutoWalkResult['result'], planned: MoveRouteStep[],
+            completed: MoveRouteStep[], reason?: string, message?: string): AutoWalkResult => {
+            const route: AutoWalkResult = {
+                result, reason, message,
+                from: { x: from.col, y: from.row },
+                target: { x: to.col, y: to.row },
+                final: { x: this.currentHex.col, y: this.currentHex.row },
+                planned: planned.map((step) => ({ ...step })),
+                completed: completed.map((step) => ({ ...step })),
+                plannedCost: planned.reduce((sum, step) => sum + step.cost, 0),
+                totalCost: completed.reduce((sum, step) => sum + step.cost, 0),
+                steps: completed.length,
+            };
+            this.lastRoute = route;
+            return route;
+        };
+        if (this.blocked || this.pendingWorldEncounter) {
+            const message = this.host.alive === false ? '角色已死亡，无法移动。' : undefined;
+            if (message) this.emit(message, COLORS.bad);
+            this.lastMove = { result: this.host.alive === false ? 'rejected' : 'blocked',
+                reason: this.host.alive === false ? 'dead' : undefined, message,
+                from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make(this.lastMove.result === 'blocked' ? 'blocked' : 'rejected', [], [],
+                this.lastMove.reason, message);
+        }
+        if (!target) {
+            this.lastMove = { result: 'ignored', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('ignored', [], []);
+        }
+        if (target === this.currentHex) {
+            this.lastMove = { result: 'show-items', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('show-items', [], []);
+        }
+        if (this.asleep) {
+            const message = '正在睡眠中，无法移动。';
+            this.emit(message);
+            this.lastMove = { result: 'rejected', reason: 'asleep', message,
+                from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('rejected', [], [], 'asleep', message);
+        }
+        if (!target.type.passable) {
+            const message = '这块区域不能通行.';
+            this.emit(message);
+            this.lastMove = { result: 'rejected', reason: 'impassable', message,
+                from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('rejected', [], [], 'impassable', message);
+        }
+        if (this.hasCondition(COND_OVERWEIGHT)) {
+            const message = '负重过高不能移动.';
+            this.emit(message);
+            this.lastMove = { result: 'rejected', reason: 'overweight', message,
+                from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('rejected', [], [], 'overweight', message);
+        }
+        if (this.movesLeft <= 0) {
+            const message = '本回合没有行动点数了.';
+            this.emit(message);
+            this.lastMove = { result: 'rejected', reason: 'no-ap', message,
+                from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('rejected', [], [], 'no-ap', message);
+        }
+        const plan = this.planPlayerRoute(target);
+        if (!plan.ok) {
+            const message = plan.reason === 'no-route' ? '找不到可行走路线.' : '这块区域不能通行.';
+            this.emit(message);
+            this.lastMove = { result: 'rejected', reason: plan.reason, message,
+                from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('rejected', [], [], plan.reason, message);
+        }
+        if (plan.steps.length === 0) {
+            this.lastMove = { result: 'show-items', from: { x: from.col, y: from.row }, to: { x: to.col, y: to.row } };
+            return make('show-items', [], []);
+        }
+        const planned = plan.steps;
+        const completed: MoveRouteStep[] = [];
+        let stopReason: string | undefined;
+        let stopMessage: string | undefined;
+        let stoppedBeforeStep = false;
+        for (const step of planned) {
+            if (this.blocked || this.pendingWorldEncounter) {
+                stopReason = this.pendingWorldEncounter ? 'encounter' : 'blocked';
+                break;
+            }
+            if (this.movesLeft <= 0) {
+                const message = '本回合没有行动点数了.';
+                this.emit(message);
+                this.lastMove = { result: 'rejected', reason: 'no-ap', message,
+                    from: { x: this.currentHex.col, y: this.currentHex.row }, to: { x: step.x, y: step.y } };
+                stopReason = 'no-ap';
+                stopMessage = message;
+                stoppedBeforeStep = true;
+                break;
+            }
+            const tile = this.grid.getTile(step.x, step.y);
+            if (!tile) {
+                stopReason = 'no-route';
+                break;
+            }
+            const res = this.movePlayer(tile, rng);
+            if (res.result !== 'moved') {
+                stopReason = res.reason ?? res.result;
+                stopMessage = res.message;
+                stoppedBeforeStep = true;
+                break;
+            }
+            completed.push({ ...step });
+            if (this.pendingWorldEncounter) { stopReason = 'encounter'; break; }
+            if (this.battle) { stopReason = 'combat'; break; }
+            if (this.blocked) { stopReason = 'blocked'; break; }
+        }
+        if (stopReason) {
+            if (completed.length === 0) {
+                const result = this.lastMove?.result === 'blocked' ? 'blocked'
+                    : this.lastMove?.result === 'ignored' ? 'ignored'
+                    : this.lastMove?.result === 'rejected' || stoppedBeforeStep ? 'rejected' : 'interrupted';
+                return make(result, planned, completed, stopReason, stopMessage ?? this.lastMove?.message);
+            }
+            return make('interrupted', planned, completed, stopReason, stopMessage ?? this.lastMove?.message);
+        }
+        return make('moved', planned, completed);
     }
 
     debugTeleportPlayerForTest(x: number, y: number): boolean {

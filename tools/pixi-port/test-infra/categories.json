@@ -107,6 +107,7 @@
     "test/world-s64-trigger-priority.test.mjs",
     "test/world-s65-map-rules.test.mjs",
     "test/world-s66-weather-visibility.test.mjs",
+    "test/world-s67-movement-route.test.mjs",
     "test/world-story-encounter.test.mjs"
   ],
   "ui": [
