@@ -19,10 +19,23 @@
     "test:ai": "node test-infra/run-shards.mjs --category=ai",
     "test:world": "node test-infra/run-shards.mjs --category=world",
     "test:ui": "node test-infra/run-shards.mjs --category=ui",
-    "test:infra": "node test-infra/fixture-selftest.mjs",
+    "test:infra": "node test-infra/fixture-selftest.mjs && node test-infra/v2/verify-v2.mjs",
     "soak": "node test-infra/soak.mjs",
     "render-check": "node test-infra/render-check.mjs",
-    "parity-report": "node test-infra/parity-report.mjs"
+    "parity-report": "node test-infra/parity-report.mjs",
+    "test:v2:unit": "node test-infra/v2/run-v2.mjs --layer=unit",
+    "test:v2:engine": "node test-infra/v2/run-v2.mjs --layer=engine",
+    "test:v2:affected": "node test-infra/v2/run-v2.mjs --layer=affected",
+    "test:v2:daily": "node test-infra/v2/run-v2.mjs --layer=daily",
+    "test:v2:full": "node test-infra/v2/run-v2.mjs --layer=full",
+    "test:v2:verify": "node test-infra/v2/verify-v2.mjs --with-infra --with-render",
+    "test:v2:bench": "node test-infra/v2/bench-v2.mjs",
+    "test:v2:r8": "node test-infra/v2/r8.mjs",
+    "test:v2:render": "node test-infra/v2/render-v2.mjs && node test-infra/v2/report-v2.mjs",
+    "test:v2:render:selftest": "node test-infra/v2/render-selftest.mjs",
+    "test:v2:metrics": "node test-infra/v2/metrics-report.mjs",
+    "soak:strict": "node test-infra/v2/soak-strict.mjs",
+    "soak:recovery": "node test-infra/soak.mjs"
   },
   "dependencies": {
     "pixi.js": "8.10.2"

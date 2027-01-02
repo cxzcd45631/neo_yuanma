@@ -276,6 +276,52 @@ async function boot(): Promise<void> {
             }
             return snapshot();
         },
+        // V2-03: explicit UI synchronization stays separate from read-only queries.
+        debugSyncUi: () => {
+            if (phase === 'world' && engine?.gameOver?.active) openGameOver();
+            if (phase === 'world' && worldScreen) {
+                worldScreen.sync();
+                maybeOpenWorldEncounter();
+            }
+            return { phase, hasWorld: !!worldScreen, gameOverActive: !!engine?.gameOver?.active };
+        },
+        debugForceWorldBlockedForTest: (kind = 'story', reason = '故障注入：世界阻断') => {
+            const w = engine?.world;
+            if (!w) return false;
+            w.blocked = { triggerIds: [], encounterIds: [0], encounterId: 0, name: '故障注入阻断', triggerNames: [], kind, reason };
+            worldScreen?.sync();
+            return true;
+        },
+        debugQuery: (selector: string) => {
+            switch (selector) {
+                case 'phase':
+                    return { phase, hasWorld: !!worldScreen, gameOverActive: !!engine?.gameOver?.active };
+                case 'buttons':
+                    return worldScreen ? worldScreen.queryButtons() : null;
+                case 'battlePanel':
+                    return worldScreen ? worldScreen.queryBattlePanel() : null;
+                case 'worldSummary':
+                    return worldScreen ? worldScreen.queryWorldSummary() : null;
+                case 'transaction':
+                    return worldScreen ? worldScreen.queryTransaction() : null;
+                case 'inventory':
+                    return worldScreen ? worldScreen.queryInventory() : null;
+                case 'panel':
+                    return panelSnapshot();
+                case 'encounter':
+                    return encounter ? encounter.snapshot() : null;
+                case 'menu':
+                    return menu ? menu.snapshot() : null;
+                case 'newGame':
+                    return newGame ? newGame.snapshot() : null;
+                case 'flags': {
+                    const flags = (window as unknown as { __PIXI_TEST_ACTIVE_FLAGS__?: unknown }).__PIXI_TEST_ACTIVE_FLAGS__ ?? null;
+                    return flags;
+                }
+                default:
+                    throw Error('Unknown debugQuery selector: ' + selector);
+            }
+        },
         scavengeProbes: probes,
         resources: () => resources.snapshot(),
         debugResourcePlayCue: (cue: string) => {

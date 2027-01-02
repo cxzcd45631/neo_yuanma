@@ -3,25 +3,9 @@ import type { DataHandler } from './data-handler';
 import { textureOf } from './assets';
 import { FlxTextSprite, type TextSpec } from './text';
 import { clientToLogical } from './input';
+import { GUI, RES, bodyStyle, number, point, string, tinyStyle } from './gui-values';
 
-export const GUI = __GUI_VALUES__ as Record<string, Record<string, any>>;
-export const RES = '2';
-
-export function point(key: string): { x: number; y: number } {
-    const value = GUI[RES][key] as { x: number; y: number } | undefined;
-    if (!value || typeof value.x !== 'number') throw Error('Missing GUI point ' + key);
-    return value;
-}
-export function number(key: string): number {
-    const value = GUI[RES][key];
-    if (typeof value !== 'number') throw Error('Missing GUI int ' + key);
-    return value;
-}
-export function string(key: string): string {
-    const value = GUI[RES][key];
-    if (typeof value !== 'string') throw Error('Missing GUI string ' + key);
-    return value;
-}
+export { GUI, RES, bodyStyle, number, point, string, tinyStyle };
 
 export function toLogical(canvas: HTMLCanvasElement, ev: PointerEvent | MouseEvent): { x: number; y: number } {
     return clientToLogical(canvas, ev.clientX, ev.clientY);
@@ -53,28 +37,6 @@ export function makeGridSprite(dh: DataHandler, x: number, y: number, w: number,
 
 export function clearContainer(layer: Container): void {
     for (const child of layer.removeChildren()) child.destroy({ children: true });
-}
-
-export function bodyStyle(text: string, width: number, color = 0xffffff, align: 'left' | 'center' | 'right' = 'left'): TextSpec {
-    return {
-        text,
-        width,
-        font: string('strBodyFontName'),
-        size: number('nBodyFontSize'),
-        color,
-        align,
-    };
-}
-
-export function tinyStyle(text: string, width: number, color = 0xffffff, align: 'left' | 'center' | 'right' = 'left'): TextSpec {
-    return {
-        text,
-        width,
-        font: string('strTinyFontName'),
-        size: number('nTinyFontSize'),
-        color,
-        align,
-    };
 }
 
 // Lightweight TextPopUp using the same width/padding as src/TextPopUp.as.

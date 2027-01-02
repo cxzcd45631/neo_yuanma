@@ -2898,6 +2898,92 @@ export class WorldMapScreen {
         clearCropCache();
     }
 
+    // ---------- lightweight read-only queries (V2-03) ----------
+    queryButtons(): Record<string, unknown> {
+        const buttons: Record<string, unknown> = {};
+        const buttonSnap = (b: ImgButton) => ({
+            key: b.key,
+            x: b.x,
+            y: b.y,
+            width: b.sprite.texture.width,
+            height: b.sprite.texture.height,
+            visible: b.visible,
+            alive: b.visible,
+            on: b.on,
+            status: b.status,
+            image: b.currentImageName(),
+            tooltip: this.buttonTips.get(b.key) ?? '',
+        });
+        for (const b of this.buttons.values()) buttons[b.key] = buttonSnap(b);
+        buttons.msgFont = buttonSnap(this.msgFontButton);
+        buttons.msgExpand = buttonSnap(this.msgExpandButton);
+        buttons.msgCollapse = buttonSnap(this.msgCollapseButton);
+        buttons.amodeUp = buttonSnap(this.attackModeUp);
+        buttons.amodeDown = buttonSnap(this.attackModeDn);
+        return buttons;
+    }
+
+    queryBattlePanel(): Record<string, unknown> {
+        return {
+            open: this.battlePanel.visible,
+            text: this.battlePanelDescription,
+            selectedMoveId: this.battleSelectedMoveId,
+            buttons: this.battlePanelButtonsSnapshot.map((b) => ({ ...b })),
+            ...JSON.parse(JSON.stringify(this.battlePanelData)) as typeof this.battlePanelData,
+            selectedTargetId: this.battleSelectedTargetId,
+        };
+    }
+
+    queryWorldSummary(): Record<string, unknown> {
+        const w = this.world;
+        const cur = w.currentHex;
+        return {
+            screen: 'world',
+            phase: 'world',
+            turns: w.turns,
+            date: { ...this.engine.date },
+            hex: { x: cur.col, y: cur.row },
+            ap: { left: w.movesLeft, total: w.totalMovesPerTurn },
+            money: this.engine.money,
+            battle: w.battle ? { combatants: w.battle.combatants.map((a) => a.id), rounds: w.battle.roundsResolved } : null,
+            battlePanelOpen: this.battlePanel.visible,
+            blocked: w.blocked ? { ...w.blocked } : null,
+            pendingWorldEncounter: w.pendingWorldEncounter ? { ...w.pendingWorldEncounter } : null,
+            creatures: w.ai.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row, conditions: [...c.conditions] })),
+            conditions: [...this.engine.conditions.entries()].filter(([, n]) => n > 0).map(([id]) => id).sort((a, b) => a - b),
+            messages: w.messages.map((m) => ({ text: m.text, color: m.color })),
+            canScavenge: w.canScavenge,
+            panel: this.panelSnapshot(),
+        };
+    }
+
+    queryTransaction(): Record<string, unknown> {
+        const w = this.world;
+        return {
+            turns: w.turns,
+            date: { ...this.engine.date },
+            battle: !!w.battle,
+            battleRounds: w.battle?.roundsResolved ?? null,
+            battlePanelOpen: this.battlePanel.visible,
+            battleDebug: this.combatDebugSummary(),
+            battleLastAttempt: w.battleLastAttempt ? { ...w.battleLastAttempt } : null,
+            blocked: w.blocked ? { ...w.blocked } : null,
+            lastMove: w.lastMove ? { ...w.lastMove } : null,
+            gameOverActive: !!this.engine.gameOver?.active,
+        };
+    }
+
+    queryInventory(): Record<string, unknown> {
+        const snap = this.engine.inventorySnapshot();
+        return {
+            items: snap.items.length,
+            groundKeys: Object.keys(snap.ground),
+            groundItems: Object.values(snap.ground).reduce((n, g) => n + g.items.length, 0),
+            money: this.engine.money,
+            invariants: this.engine.debugInventoryInvariants(),
+        };
+    }
+
     // ---------- snapshot ----------
     snapshot(): Record<string, unknown> {
         const w = this.world;

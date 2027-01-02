@@ -1,0 +1,79 @@
+{
+  "sourceCommit": "60e3be01",
+  "generatedAt": "2027-01-02T05:38:13.944Z",
+  "steps": [
+    "git archive 60e3be0 tools/pixi-port src | tar -x temp",
+    "junction data/img/assets/node_modules",
+    "node scripts/gen.mjs && node build.mjs",
+    "browser openWorldSeeded seed 2026; debugCreatureSpawn template 1; debugSaveGame; localStorage nsSGv1"
+  ],
+  "results": [
+    {
+      "label": "0ai",
+      "count": 0,
+      "path": "C:/Users/0/.capy/work/r8-v1-saves/v1-0ai.json",
+      "bytes": 82094,
+      "sha256": "101753f1128aaad7009057a861f6fb51c19bfdae95c273d00f3aae2011fe8096",
+      "spawned": [],
+      "snapshotKeysPresent": {
+        "woundAudit": false,
+        "battleLastQueue": false,
+        "hostileBattleQueueAudit": false
+      },
+      "snapshotKeys": [],
+      "pageErrors": []
+    },
+    {
+      "label": "1ai",
+      "count": 1,
+      "path": "C:/Users/0/.capy/work/r8-v1-saves/v1-1ai.json",
+      "bytes": 83035,
+      "sha256": "6f880c6f60d0711ed717e8cdf0f8809362ff79364218938ab378caca079eea72",
+      "spawned": [
+        {
+          "id": 1,
+          "templateId": 1,
+          "col": 20,
+          "row": 161
+        }
+      ],
+      "snapshotKeysPresent": {
+        "woundAudit": false,
+        "battleLastQueue": false,
+        "hostileBattleQueueAudit": false
+      },
+      "snapshotKeys": [],
+      "pageErrors": []
+    },
+    {
+      "label": "2ai",
+      "count": 2,
+      "path": "C:/Users/0/.capy/work/r8-v1-saves/v1-2ai.json",
+      "bytes": 83977,
+      "sha256": "b4cee47736ae0eb666f73fcf8712ec88792d682bbcb59f5ab66495ca99abe33d",
+      "spawned": [
+        {
+          "id": 1,
+          "templateId": 1,
+          "col": 20,
+          "row": 161
+        },
+        {
+          "id": 2,
+          "templateId": 1,
+          "col": 21,
+          "row": 162
+        }
+      ],
+      "snapshotKeysPresent": {
+        "woundAudit": false,
+        "battleLastQueue": false,
+        "hostileBattleQueueAudit": false
+      },
+      "snapshotKeys": [],
+      "pageErrors": []
+    }
+  ],
+  "fixtureNote": "Real V1 saves generated from read-only extraction of commit 60e3be01 (old tools/pixi-port built with esbuild; browser seed 2026; debugCreatureSpawn template 1; debugSaveGame). Regenerate with test-infra/v2/r8-generate-v1.mjs in a temp dir; fixtures are data only, no old business logic copied.",
+  "oldExtractionDir": "C:/Users/0/.capy/work/r8-old-60e3be0"
+}

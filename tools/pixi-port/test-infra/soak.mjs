@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -17,9 +19,17 @@ const runs = Number(args.runs ?? 1);
 const baseSeed = Number(args.seed ?? 8500);
 const outPath = args.out ? resolve(String(args.out)) : null;
 const quiet = args.quiet === 'true';
+if (args.mode === 'strict') {
+    const strictArgs = process.argv.slice(2).filter((a) => !a.startsWith('--mode='));
+    const strictScript = fileURLToPath(new URL('./v2/soak-strict.mjs', import.meta.url));
+    const res = spawnSync(process.execPath, [strictScript, ...strictArgs], { stdio: 'inherit' });
+    process.exit(res.status ?? 1);
+}
+const recoveryMode = args.mode ?? 'recovery';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const highRolls = (n = 400) => Array.from({ length: n }, () => 0.9);
+const dateHours = (d) => d.year * 372 * 24 + d.month * 31 * 24 + d.day * 24 + d.hour;
 
 async function clientOf(page, lx, ly) {
     return page.evaluate(([x, y]) => {
@@ -234,14 +244,27 @@ async function runSoak(env, runIndex) {
             const after = await state(page);
             if (after.encounter) await confirmEncounters(page);
             const final = await state(page);
-            record('move', true, final.world?.lastMove?.result ?? '');
+            const lastMove = final.world?.lastMove;
+            const movedOk = !!lastMove && ['moved', 'rejected', 'blocked', 'ignored'].includes(lastMove.result);
+            record('move', movedOk, JSON.stringify(lastMove ?? null).slice(0, 240));
         },
         async function endTurn() {
             await confirmEncounters(page);
+            const before = await state(page);
             await clickWorldButton(page, 'wait');
             await sleep(120);
             await confirmEncounters(page);
-            record('turn', true);
+            const after = await state(page);
+            if (!after.world) {
+                record('turn', false, `world lost phase=${after.phase}`);
+                return;
+            }
+            const advanced = after.world.turns > (before.world?.turns ?? 0);
+            const timeAdvanced = dateHours(after.world.date) > dateHours(before.world.date);
+            const expectedBlock = !!after.world.blocked && after.world.blocked.kind !== 'combat';
+            if (advanced && timeAdvanced) record('turn', true, `turns=${after.world.turns}`);
+            else if (expectedBlock) record('turn', true, `expected-block:${after.world.blocked.kind}`);
+            else record('turn', false, `turns ${before.world?.turns} -> ${after.world.turns} timeAdvanced=${timeAdvanced}`);
         },
         async function scavenge() {
             trace('scavenge:start');
@@ -533,8 +556,10 @@ async function runSoak(env, runIndex) {
         },
     ];
 
+    let initialTurns = 0;
     try {
-        await openWorldSeeded(env, page, seed);
+        const openedWorld = await openWorldSeeded(env, page, seed);
+        initialTurns = openedWorld?.turns ?? 0;
         const actionFilter = args.filter ? String(args.filter).split(',') : null;
         const runActions = actionFilter ? actions.filter((a) => actionFilter.includes(a.name)) : actions;
         if (runActions.length === 0) throw Error('soak action filter matched no actions');
@@ -594,10 +619,26 @@ async function runSoak(env, runIndex) {
         const finalListeners = await listenerCounts(cdp);
         const firstHeap = heapSamples[0]?.bytes ?? null;
         const lastHeap = heapSamples.at(-1)?.bytes ?? finalHeap;
+        const finalTurns = summary.turns ?? initialTurns;
+        const netTurns = Math.max(0, finalTurns - initialTurns);
+        const recoverySkipped = skipped.filter((x) => x.startsWith('recover'));
+        const expectedRejectSkipped = skipped.filter((x) => !x.startsWith('recover') && (x.startsWith('combat:blocked') || x.startsWith('save:')));
         const result = {
             run: runIndex,
             seed,
+            mode: recoveryMode,
             startedAt: new Date(startedAt).toISOString(),
+            stats: {
+                attempts: events,
+                successes: Math.max(0, events - actionErrors.length),
+                expectedRejections: expectedRejectSkipped.length,
+                noScenario: skipped.length - recoverySkipped.length - expectedRejectSkipped.length,
+                recoveries: recoverySkipped.length,
+                failures: actionErrors.length + pageErrors.length + unhandled.length,
+                netTurns,
+                initialTurns,
+                finalTurns,
+            },
             durationSeconds: Number(((performance.now() - startedPerf) / 1000).toFixed(2)),
             cycles,
             events,
@@ -643,10 +684,14 @@ if (outPath) {
 }
 for (const r of results) {
     process.stdout.write(JSON.stringify({
-        run: r.run, seed: r.seed, durationSeconds: r.durationSeconds, cycles: r.cycles, events: r.events,
-        actionCounts: r.actionCounts, actionErrors: r.actionErrors.length, skipped: r.skipped.length, pageErrors: r.pageErrors.length,
+        run: r.run, seed: r.seed, mode: r.mode, durationSeconds: r.durationSeconds, cycles: r.cycles, events: r.events,
+        stats: r.stats, actionCounts: r.actionCounts, actionErrors: r.actionErrors.length, skipped: r.skipped.length, pageErrors: r.pageErrors.length,
         unhandledRejections: r.unhandledRejections.length, rngCursor: r.rngCursor, saveDigest: r.saveDigest,
         saveBytes: r.saveBytes, heapGrowthBytes: r.heap.growthBytes, listenersFirst: r.listeners.first,
         listenersLast: r.listeners.last, finalWorld: r.finalWorld,
     }) + '\n');
+}
+
+if (results.some((r) => r.actionErrors.length > 0 || r.pageErrors.length > 0 || r.unhandledRejections.length > 0)) {
+    process.exitCode = 1;
 }

@@ -435,3 +435,10 @@
 - 测试：`test/stage82-resources-audio.test.mjs` 7 项覆盖冷缓存清单/预加载释放、菜单音量偏好与技能音/热缓存、种子 1 降雨世界粒子/循环/脚步/物品音/raw 缓存与返回菜单释放、标题/raw/物品/字体失败明确诊断、刷新后失败与缓存重置、30 cue LRU 与 3 轮世界循环内存稳定性、GameOver 音效与返回菜单生命周期。
 - 阶段 82 定向证据：`npm run build` 成功；`PIXI_TEST_LEGACY=1 node --test test/stage82-resources-audio.test.mjs` 7/7（56.2s）；`npm run test:fast` 5/5（7.1s）；`npm run test:infra` 5 项自检通过；定向回归 `stage1`/`stage79`/`stage81` 16/16，`stage4` 7/7（补充音乐调度限制提示后），合计 23/23；首次完整套件 446 通过/2 失败（两个单元文件因 Node 单元构建缺少 `__RESOURCES__` 顶层引用失败，浏览器测试含 stage82 7/7 全通过）；`resources.ts` 增加 `typeof __RESOURCES__` 空清单回退后单元 8/8 通过，重跑完整 `PIXI_TEST_LEGACY=1 npm run test:full:fast` **452/452**（118 文件、0 失败、0 跳过，1127.8s）通过；`git diff --check -- tools/pixi-port` 无问题。
 - 已知限制：`cueEnding01` 已入清单但 `EndState` 结局屏未移植；探索/DMC 音乐调度需随机游标未接入；雨雪粒子使用独立视觉 LCG；`debugResourcePlayCue` 仅作缓存夹具。
+
+
+## 测试架构 V2（2027-01）
+
+- V2 分层命令、等价迁移清单、选测/动态分片/真实渲染/R8 复现与回退说明见 [V2-ARCHITECTURE.md](V2-ARCHITECTURE.md)。
+- V2 实测对照、瓶颈与失败记录见仓库根 [V2-BENCHMARK-REPORT.md](../V2-BENCHMARK-REPORT.md)，交付汇总见 [V2-FINAL-REPORT.md](../V2-FINAL-REPORT.md)，剩余迁移 backlog 见 [V2-MIGRATION-BACKLOG.md](V2-MIGRATION-BACKLOG.md)。
+- 上方 2026-12-30 与各阶段历史数字保持不变；V2 不删除旧命令与旧测试，新增 L1/L2/L3/L4/L5、`test:v2:*`、`soak:strict`/`soak:recovery`。

@@ -34,7 +34,7 @@ npm run test:combat  # battle-stage + combat-* 战斗浏览器套件
 npm run test:ai      # creature-ai 浏览器套件
 npm run test:world   # stage2–stage9 + inventory-invariants + http-security
 npm run test:ui      # stage1–stage9 真实 UI 流程
-npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/pageerror/失败隔离
+npm run test:infra   # 共享 fixture 自检 + V2 verify-v2（映射/缓存/选测/分片/隔离/故障注入）
 npm run soak         # 阶段 85 长流程 soak（默认 30 分钟，可 --minutes=N --runs=N --seed=S --out=文件）
 npm run render-check # 阶段 86 真实渲染与截图对照（菜单/世界/战斗输出 PNG + render-results.json）
 npm run parity-report # 阶段 86 生成 PARITY-FINAL-REPORT.md（--results=acceptance-results.json --soak-dir=目录）
@@ -50,6 +50,46 @@ npm run parity-report # 阶段 86 生成 PARITY-FINAL-REPORT.md（--results=acce
 - 状态隔离：每个测试仍通过 `newPage` 创建独立 `BrowserContext`/页面，保留 `pageerror` 收集；没有可靠游戏 reset API，因此不复用 page。`newPage` 按测试文件名和页面序号设置确定性 PRNG 种子，避免随机世界地面布局导致的既有偶发失败（不改断言/生产代码）。
 - 资源缓存：`test:full:fast` 默认启用已有 PNG 内存缓存 + 单次打包传输优化（`--no-cache-png` 可关闭），`stage1` 继续排除打包 fetch 覆盖以保留逐请求错误注入语义；缓存与直连图片字节由 `npm run test:infra` 验证一致。
 - 性能基准、worker/文件耗时与已知限制见 [test-infra/BASELINE.md](test-infra/BASELINE.md)；快速门禁说明见 [test-fast/README.md](test-fast/README.md)。
+
+### 测试架构 V2（V2-01..V2-16）
+
+V2 在**保留旧命令和上方 10 秒 `EXIT=` 轮询约定**的前提下增加分层测试入口；所有 `npm run test:v2:*` 同样必须后台启动、重定向日志并每 10 秒检查 `EXIT=`，禁止 `wait`。详细设计见 [test-infra/V2-ARCHITECTURE.md](test-infra/V2-ARCHITECTURE.md)，基准见 [V2-BENCHMARK-REPORT.md](V2-BENCHMARK-REPORT.md)，交付汇总见 [V2-FINAL-REPORT.md](V2-FINAL-REPORT.md)，剩余迁移清单见 [test-infra/V2-MIGRATION-BACKLOG.md](test-infra/V2-MIGRATION-BACKLOG.md)。
+
+| 新命令 | 层级 / 行为 |
+|---|---|
+| `npm run test:v2:unit` | L1：纯 Node 单元测试（9 文件 / 36 项，构建缓存 + XML 内容指纹缓存） |
+| `npm run test:v2:engine` | L2：无浏览器真实引擎/事务测试（`test/v2/engine-*.test.mjs`，14 项，不启动 Chromium/fixture） |
+| `npm run test:v2:affected -- --files=src/input.ts` | L3：按改动选测；支持 `--base=<git-ref>`、`--files=a,b`、`--dry-run`、`--explain`，输出改动→原因→场景 ID→模式 |
+| `npm run test:v2:daily` | L4：全部逻辑测试、未完成等价迁移的原浏览器测试与新增浏览器合同（`PIXI_TEST_LEGACY=0`，明确列出未运行的真实渲染专属场景） |
+| `npm run test:v2:full` | L5：全部 121 个基线文件 + `test/v2` 新增回归（`PIXI_TEST_LEGACY=1` + `PIXI_V2_REQUIRE_REAL_RENDER=1`，校验实际渲染 flags） |
+| `npm run test:v2:verify` | 映射/清单模拟、缓存冷热与失效、选测、隔离、动态分片故障注入、旧 `test:infra` 与真实渲染自检（当前 21/21） |
+| `npm run test:v2:bench -- --modes=unit,engine --repeat=3 --workers=2` | 同条件基准，保留每次日志/退出码/失败记录并输出 JSON 与表格 |
+| `npm run test:v2:r8` | 单独运行 R8-A..R8-E 产品缺陷复现；未修复时保留非零退出与逐项原因 |
+| `npm run test:v2:render` | 强制真实渲染并校验菜单/世界/战斗关键元素布局与截图（输出 `test-results/v2/render/`） |
+| `npm run test:v2:render:selftest` | 真实渲染报告校验器自检（正常、偏移参考失败、缺失截图/过期时间/过期指纹/缺 test ID/pageError 拒绝） |
+| `npm run test:v2:metrics -- --metrics-dir=... --result=... --events=...` | 汇总状态读取/字节、evaluate、固定等待、最慢文件/测试、worker busy/idle 与累计文件时间 |
+| `npm run soak:strict` / `npm run soak:recovery` | 严格自然流程压力与恢复模式 soak（默认长跑单列，支持 `--cycles/--seconds/--fault`） |
+
+**最小示例与单测复现**
+
+```sh
+# 纯 Node 引擎测试（无浏览器）
+node --test test/v2/engine-save-inventory.test.mjs
+# 单个浏览器用例（按名称过滤；真实渲染时显式开启 legacy=1）
+PIXI_TEST_LEGACY=1 node --test --test-name-pattern="V2-03 death frame" test/v2/browser-query.test.mjs
+# 选测依据（不运行测试）
+npm run test:v2:affected -- --files=src/input.ts --explain
+# 只跑选中的 L3 测试（内部不会重复跑同一批）
+npm run test:v2:affected -- --files=src/input.ts
+```
+
+PowerShell 中设置环境变量可用 `$env:PIXI_TEST_LEGACY='1'; node --test ...; Remove-Item Env:PIXI_TEST_LEGACY`。新增 `test/v2/*.test.mjs` 时必须在 `test-infra/v2/equivalence-map.json` 的 `additions`（或替换基线的 `mappings`）登记文件、名称与 ID，然后运行 `node test-infra/v2/verify-manifest.mjs`；若需要进入旧分类命令，再登记 `test-infra/categories.json`、`test-infra/weights.json` 与 `test-infra/run-shards.mjs` 的期望数。**不要删除或弱化原断言**；完全等价迁移的原文件从 L4 排除、保留在 L5，并在 `migratedOriginals`/等价清单中注明 Node 目标。
+
+**渲染切换与缓存清理**
+
+- `PIXI_TEST_LEGACY=0`：测试快速加载/关闭 WebGL 绘制（L4 默认）；`PIXI_TEST_LEGACY=1`：真实渲染（L5 与 `test:v2:render`）。`render-v2.mjs` 自身强制 `PIXI_TEST_LEGACY=1` 与 `PIXI_V2_REQUIRE_REAL_RENDER=1`，并在页面内核对实际 flags，缺失/失败直接非零。
+- 旧 `test:full:fast` 的 PNG 内存缓存仅单次运行有效，`--no-cache-png` 可关闭；V2 真实渲染层默认关闭 PNG 缓存。清理 L1 构建缓存可删除 `test-fast/unit/.build`（下次自动按内容指纹重建，无需缓存“上次通过”）；清理 V2 渲染产物/报告可删除 `test-results/v2/render`。XML 内容指纹缓存仅驻留进程内，修改 XML 会自动失效。
+- **回退**：旧命令、旧 `test-infra/run-shards.mjs`、旧 `test:fast` 与 `test:infra` 全部保留，可直接运行旧流程；若需整体回退 V2，用 `git revert <V2 提交>`（不要重置工作区），回退后运行 `npm test`/`npm run test:full:fast`（必要时分别设置 `PIXI_TEST_LEGACY=0/1`）和 `npm run test:infra`。V2 对生产代码只做了可独立验证的最小边界拆分（`text`/`text-layout`/`gui-values`/`ui-kit`/`world-core`/`world-screen`/`main` 的测试边界与只读查询），不改变战斗平衡、事件、商店、随机顺序、存档规则或玩家流程。
 
 - `PORT` 改端口，`NO_OPEN=1` 不自动打开浏览器；测试需要本机 Chrome/Chromium，可用 `CHROME_PATH` 指定。
 - 浏览器控制台会有一条 `neogame.xml` 404：这是原版“整体 XML 不存在 → 回退 24 张分散 XML”路径（`DataHandler.as:440-452`）。

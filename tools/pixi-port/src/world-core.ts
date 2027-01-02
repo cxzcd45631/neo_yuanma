@@ -1,8 +1,8 @@
 import type { ConditionDef, GameData, HexTypeDef, TriggerRow } from './game-data';
 import type { InventorySystem, ItemInstance } from './inventory';
 import type { WoundSystem } from './wounds';
-import { linesFor } from './text';
-import { bodyStyle } from './ui-kit';
+import { linesFor } from './text-layout';
+import { bodyStyle } from './gui-values';
 
 // Map/hex constants from MapUtils.Initialize and PlayState.
 export const N_X_OFFSET = 160;

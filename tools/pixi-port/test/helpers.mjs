@@ -1,8 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer as createLock } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { performance } from 'node:perf_hooks';
 import { chromium } from 'playwright-core';
 import { createServer, listen } from '../server.mjs';
+import { metrics } from '../test-infra/v2/metrics.mjs';
 
 export function chromeExecutable() {
     const candidates = [
@@ -147,20 +149,59 @@ function deterministicPageSeed() {
 }
 
 export async function newPage(env, initScript = '') {
+    const options = typeof initScript === 'string' || typeof initScript === 'function'
+        ? { initScript }
+        : (initScript ?? {});
+    const init = options.initScript ?? null;
+    const startedNewPage = performance.now();
     const context = await env.browser.newContext({ viewport: { width: 1360, height: 768 } });
     const page = await context.newPage();
+    metrics.add('newContext');
+    metrics.add('pageOpen');
     page.setDefaultNavigationTimeout(90000);
+    if (metrics.enabled) {
+        const originalEvaluate = page.evaluate.bind(page);
+        page.evaluate = (fn, arg) => {
+            const started = performance.now();
+            return originalEvaluate(fn, arg).then((result) => {
+                metrics.add('evaluateCalls');
+                metrics.add('evaluateMs', performance.now() - started);
+                if (metrics.counters.evaluateCalls % 10 === 1) {
+                    metrics.add('evaluateBytesSamples');
+                    try { metrics.add('evaluateBytes', JSON.stringify(result)?.length ?? 0); } catch { /* non-serializable result */ }
+                }
+                return result;
+            });
+        };
+        const originalGoto = page.goto.bind(page);
+        page.goto = (url, opts) => {
+            const started = performance.now();
+            return originalGoto(url, opts).finally(() => {
+                metrics.add('gotoCount');
+                metrics.add('gotoMs', performance.now() - started);
+            });
+        };
+        const originalWaitForTimeout = page.waitForTimeout.bind(page);
+        page.waitForTimeout = (ms) => {
+            metrics.add('fixedWaitCalls');
+            metrics.add('fixedWaitMs', Number(ms) || 0);
+            return originalWaitForTimeout(ms);
+        };
+    }
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     const testFile = (process.argv[1] ?? '').split(/[\\/]/).pop() ?? '';
     const legacyTest = process.env.PIXI_TEST_LEGACY === '1';
     const pixelCheck = ['stage1.test.mjs', 'stage2.test.mjs', 'stage3.test.mjs', 'stage4.test.mjs'].includes(testFile);
-    await page.addInitScript(({ fastLoad, noRender }) => {
+    await page.addInitScript(({ fastLoad, noRender, legacyTest: legacy, testFile: file }) => {
         window.__PIXI_TEST_FAST_LOAD__ = fastLoad;
         window.__PIXI_TEST_NO_RENDER__ = noRender;
+        window.__PIXI_TEST_ACTIVE_FLAGS__ = { fastLoad, noRender, legacyTest: legacy, testFile: file };
     }, {
         fastLoad: !legacyTest && testFile !== 'stage1.test.mjs',
         noRender: !legacyTest && !pixelCheck,
+        legacyTest,
+        testFile,
     });
     await page.addInitScript((initialSeed) => {
         let state = initialSeed >>> 0;
@@ -171,7 +212,7 @@ export async function newPage(env, initScript = '') {
             t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
             return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         };
-    }, deterministicPageSeed());
+    }, options.seed ?? deterministicPageSeed());
     await page.addInitScript(() => {
         window.__playedMedia = [];
         HTMLMediaElement.prototype.play = function () {
@@ -195,22 +236,128 @@ export async function newPage(env, initScript = '') {
             };
         }, env.offsets);
     }
-    if (initScript) await page.addInitScript(initScript);
+    if (init) await page.addInitScript(init);
+    metrics.add('newPageMs', performance.now() - startedNewPage);
+    if (process.env.PIXI_V2_REQUIRE_REAL_RENDER === '1') {
+        const previousGoto = page.goto.bind(page);
+        page.goto = async (url, opts) => {
+            const result = await previousGoto(url, opts);
+            const flags = await page.evaluate(() => window.__PIXI_TEST_ACTIVE_FLAGS__ ?? null);
+            metrics.add('realRenderChecks');
+            if (!flags || flags.noRender !== false || flags.legacyTest !== true) {
+                metrics.add('realRenderFailures');
+                throw Error(`V2-13 real render flags not active: ${JSON.stringify(flags)}`);
+            }
+            return result;
+        };
+    }
     return { context, page, pageErrors };
 }
 
 export async function waitPhase(page, phase, timeout = phase === 'menu' ? 300000 : 30000) {
+    const started = performance.now();
+    metrics.add('waitPhaseCalls');
     await page.waitForFunction(
         (p) => document.querySelector('canvas')?.dataset.phase === p,
         phase,
         { timeout },
     );
+    metrics.add('waitPhaseMs', performance.now() - started);
 }
 
 export async function state(page) {
     // getState syncs the world screen before snapshotting, so input-driven UI
     // changes are visible without waiting for animation frames.
-    return page.evaluate(() => window.__neoPort.getState());
+    const started = performance.now();
+    const result = await page.evaluate(() => window.__neoPort.getState());
+    metrics.add('stateReads');
+    metrics.add('stateMs', performance.now() - started);
+    if (metrics.enabled && metrics.counters.stateReads % 10 === 1) {
+        metrics.add('stateBytesSamples');
+        try { metrics.add('stateBytes', JSON.stringify(result)?.length ?? 0); } catch { /* ignore */ }
+    }
+    return result;
+}
+
+function pickPath(value, path) {
+    return path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), value);
+}
+
+// V2-03 first step: keep getState's synchronization semantics but filter fields
+// inside page.evaluate so only assertion-relevant data crosses the boundary.
+export async function stateFields(page, paths) {
+    const started = performance.now();
+    const result = await page.evaluate((fieldPaths) => {
+        const full = window.__neoPort.getState();
+        const pick = (value, path) => path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), value);
+        const out = {};
+        for (const path of fieldPaths) out[path] = pick(full, path);
+        return out;
+    }, paths);
+    metrics.add('stateReads');
+    metrics.add('stateMs', performance.now() - started);
+    if (metrics.enabled && metrics.counters.stateReads % 10 === 1) {
+        metrics.add('stateBytesSamples');
+        try { metrics.add('stateBytes', JSON.stringify(result)?.length ?? 0); } catch { /* ignore */ }
+    }
+    return result;
+}
+
+// V2-03 read-only query: never syncs UI, opens encounters or advances time.
+export async function query(page, selector) {
+    return page.evaluate((sel) => window.__neoPort.debugQuery(sel), selector);
+}
+
+// Explicit synchronization followed by a lightweight read-only query.
+export async function queryWithSync(page, selector) {
+    return page.evaluate((sel) => {
+        window.__neoPort.debugSyncUi();
+        return window.__neoPort.debugQuery(sel);
+    }, selector);
+}
+
+// V2-04: read once inside the browser and return exact mismatch paths,
+// never a single boolean that hides which field diverged.
+export async function compareStateFields(page, expected) {
+    const started = performance.now();
+    const result = await page.evaluate((expect) => {
+        const full = window.__neoPort.getState();
+        const pick = (value, path) => path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), value);
+        const mismatches = [];
+        for (const [path, want] of Object.entries(expect)) {
+            const actual = pick(full, path);
+            if (JSON.stringify(actual) !== JSON.stringify(want)) mismatches.push({ path, expected: want, actual });
+        }
+        return { ok: mismatches.length === 0, checked: Object.keys(expect).length, mismatches };
+    }, expected);
+    metrics.add('stateReads');
+    metrics.add('stateMs', performance.now() - started);
+    return result;
+}
+
+export async function waitForStateFields(page, expected, timeout = 5000) {
+    const started = performance.now();
+    const result = await page.evaluate((expect) => {
+        const pick = (value, path) => path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), value);
+        return new Promise((resolve) => {
+            const deadline = performance.now() + expect.timeoutMs;
+            const tick = () => {
+                const full = window.__neoPort.getState();
+                const mismatches = [];
+                for (const [path, want] of Object.entries(expect.fields)) {
+                    const actual = pick(full, path);
+                    if (JSON.stringify(actual) !== JSON.stringify(want)) mismatches.push({ path, expected: want, actual });
+                }
+                if (mismatches.length === 0) return resolve({ ok: true, mismatches: [], state: full });
+                if (performance.now() >= deadline) return resolve({ ok: false, mismatches, state: full });
+                requestAnimationFrame(tick);
+            };
+            tick();
+        });
+    }, { fields: expected, timeoutMs: timeout });
+    metrics.add('stateReads');
+    metrics.add('stateMs', performance.now() - started);
+    return result;
 }
 
 export async function clickButton(page, key) {
