@@ -4,6 +4,7 @@ import { resources } from './resources';
 import { DataHandler } from './data-handler';
 import { ImgButton, type ButtonTextures } from './img-button';
 import { makeTextSprite, FlxTextSprite, type TextSpec } from './text';
+import { clientToLogical } from './input';
 
 const GUI = __GUI_VALUES__ as Record<string, Record<string, any>>;
 const C = __CONSTANTS__;
@@ -824,11 +825,7 @@ export class Menu {
     }
 
     private toLogical(ev: PointerEvent): Pt {
-        const rect = this.canvas.getBoundingClientRect();
-        return {
-            x: ((ev.clientX - rect.left) * 1360) / rect.width,
-            y: ((ev.clientY - rect.top) * 768) / rect.height,
-        };
+        return clientToLogical(this.canvas, ev.clientX, ev.clientY);
     }
 
     private activeButtons(): ImgButton[] {

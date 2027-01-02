@@ -25,16 +25,19 @@ cd tools/pixi-port
 npm install          # pixi.js / esbuild / typescript / playwright-core
 npm run build        # gen.mjs -> tsc --noEmit -> dist/game.js
 npm start            # 只读静态服务，默认 http://127.0.0.1:8788/tools/pixi-port/game.html
-npm test             # 传统完整门禁（原始命令不变）：73 个浏览器测试文件 + 5 个纯 Node 测试文件 = 78 文件 / 305 项
-npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 90 文件 / 334 项，开启 PNG 缓存传输与测试专用加速
+npm test             # 传统完整门禁（原始命令不变）：当前 121 文件 / 464 项（以 test/ 实际发现为准）
+npm run test:full:fast  # 等价分片快速门禁：6 workers，同样 121 文件 / 464 项，开启 PNG 缓存传输与测试专用加速
 npm run test:full:shard # 可调 --workers=N 的等价完整分片门禁
 npm run test:fast    # 快速烟囱门禁（5 项只读检查，不等价于完整测试）
-npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射，6 文件 / 27 项
+npm run test:unit    # 纯 Node 单元测试：http-security + XML/公式/事务/装备映射/存档迁移，9 文件 / 36 项
 npm run test:combat  # battle-stage + combat-* 战斗浏览器套件
 npm run test:ai      # creature-ai 浏览器套件
 npm run test:world   # stage2–stage9 + inventory-invariants + http-security
 npm run test:ui      # stage1–stage9 真实 UI 流程
 npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/pageerror/失败隔离
+npm run soak         # 阶段 85 长流程 soak（默认 30 分钟，可 --minutes=N --runs=N --seed=S --out=文件）
+npm run render-check # 阶段 86 真实渲染与截图对照（菜单/世界/战斗输出 PNG + render-results.json）
+npm run parity-report # 阶段 86 生成 PARITY-FINAL-REPORT.md（--results=acceptance-results.json --soak-dir=目录）
 ```
 
 > **AI/自动化会话强制约定**：任何 `npm test` / `npm run test:*`（完整、快速、分片、分类或 infra）都必须在后台启动并把输出重定向到日志，然后在同一回合内每 10 秒用 `<60s` 的短命令检查日志中的 `EXIT=` 标记，禁止调用 `wait` 等待 operation（本设备线程进入 waiting 后平台不会自动派发操作完成唤醒，只有用户消息能唤醒）。完整步骤与实测结果见 [test-fast/README.md](test-fast/README.md) 的 “Mandatory run protocol for agent/AI sessions”。
@@ -925,3 +928,11 @@ npm run test:infra   # 共享 fixture 自检：端口/缓存/Context 隔离/page
 - **原版依据**：`src/DM.as:312-361`（Prepend/Append/NextEncounter 尾弹与跳过无战场 TYPE_COMBAT）、`src/DM.as:508-610`（EncounterCheck：战斗队尾 236、生物专属、提前返回、世界触发器顺序与 unique 消费、tension 仅在无遭遇后检查）、`src/PlayState.as:1409-1485`（EndDMTurn 顺序：死亡/移除死 AI/UpdateCreatures/`DM.EncounterCheck`/`NextEncounter`）、`src/GUIInventory.as:3518-3565`（ConfirmResponse 战斗响应→AppendEncounter→EndDMTurn(0.01,true,true)）、`src/Battle.as:230-333`（HandleCombatResponse 返回 236 克隆/关闭或玩家死亡返回 null）、`src/Creature.as:1628-1655`（ExitBattle 撤退落点 EncounterCheck）、`src/Encounter.as:10-16`（类型 0/1/2/3）、`src/AICreature.as:1620-1735`；触发器数据 `data/encountertriggers.xml`（3/12/13/17/113）与 `data/encounters.xml`。
 - **测试与证据**：新增 `test/combat-s55-post-combat-encounters.test.mjs` 8 项，覆盖：队列类型分类；战斗胜利（真实面板 AI 死亡）在废墟触发剧情 67、真实面板确认、唯一触发器 12 只消费一次且后续回合不重开；战后多支持触发器按 XML 顺序入队 `[23,134]` 并真实面板依次打开 134→23、唯一触发器 3/17 只消费一次；玩家受伤存活但战场仍开时 236 applied 一次且不触发/不消费废墟触发器 12；玩家死亡（真实面板 EndDMTurn 死亡）跳过遭遇路由、无 pending/不消费 12 且 GameOver 激活；直接 AI 死亡事务触发剧情 67 并把遭遇抽签计入 settlement trace；种子 42 真实撤退落点保留单一 67 队列、真实面板确认且唯一触发器 12 只消费一次；战后混合支持/不支持触发器阻断且不消费唯一触发器、不打开面板。另更新 `test/combat-r6-03-retreat-clock.test.mjs` 一处显式 rolls 夹具 400→410，以覆盖 encounterCheck 现在使用事务 RNG 的触发器 113 抽签与 tension 候选抽签；更新 `test/creature-ai.test.mjs` 两处用例的 4 个 `rngCursor` 断言，把成功回合的 6 次 EncounterCheck 触发器抽签计入事务 RNG 游标（断言仍为严格等值，未弱化）。定向回归 53/53 与 24/24 通过；`npm run build` 成功；`npm run test:full:fast` **342/342 通过**（91 文件、0 失败、0 跳过，414.1s）；`npm run test:fast` 5/5；`npm run test:infra` 5 项自检通过；`PIXI_TEST_LEGACY=1 node --test test/combat-s55-post-combat-encounters.test.mjs` 8/8；`git diff --check -- tools/pixi-port` 无问题。
 - **已知限制**：搜寻类型 1（45 等）仅分类并保持未接入世界队列/原子阻断，未把 `ScavengePanel` 接入 `DM.NextEncounter`；战斗类型 2 世界触发器未接入世界队列（战斗 236 仅由真实同格接触/响应产生）；AI 专属 1399 仍沿用现有真实剧情面板处理（`debugEncounterQueueKind` 标记为 `ai-exclusive`，未新增独立 AI 专属响应器）；睡眠 1542/伏击 13 的 AS3 遭遇追加分支与模板 2+ 复杂装备/护甲仍不在本阶段范围；阶段 55 战斗胜利/受伤/死亡/直接 AI 死亡测试使用明确调试夹具（废墟传送、AI 死亡伤口/条件 9、玩家伤口/生命）验证入口分流，不冒充阶段 54 的自然胜利；`R4-06` 等既有武器/条件夹具继续保留。
+
+
+## 阶段 83–86（输入/窗口、存档迁移、长流程与总验收）
+
+- **阶段 83 输入设备和窗口适配**：新增 `src/input.ts` 统一逻辑坐标换算（`clientToLogical`/`logicalToClient`）、窗口等比缩放与 letterbox、设备像素比（渲染 resolution 上限 2）、指针/键盘/滚轮计数、主指针跟踪与次触控指针拒绝；`world-screen.ts`、`inventory-panel.ts`、`crafting-panel.ts` 增加 `pointercancel`/`blur`/`visibilitychange` 中断取消；遭遇屏 `duplicate-click` 仅对鼠标生效，避免触摸快速连续点击跨屏被误拒；`getState().input` 暴露输入环境快照。测试 `test/stage83-input-window.test.mjs` 5 项。
+- **阶段 84 存档版本和迁移**：`portSaveVersion` 升级为 2，新增 `src/save-migration.ts` 与 `migration` 元数据；v1→v2 补齐缺失字段默认值（消息、AI `encounterQueue/spied/immunities`、快照 `battleEntry/blocked/crippled` 等），保留 objSG 顶层/meta/map/snapshot 未知字段并在再次保存时写回；迁移失败、损坏、非法父子引用、未结算队列全部原子拒绝。测试 `test/stage84-save-migration.test.mjs` 4 项与 `test/unit-save-migration.test.mjs` 3 项。
+- **阶段 85 长流程稳定性**：新增 `test-infra/soak.mjs`（`npm run soak`），循环真实地图移动/回合/搜寻/库存与正式存读档入口，以及夹具驱动的战斗/医疗/制作/商店动作，记录事件、回合、随机游标、存档字节/SHA-256、页面错误、未处理 Promise、监听器数量、对象数量与堆趋势。修复长流程内存泄漏：`FlxTextSprite` 销毁/被容器递归销毁时释放自建 canvas 纹理，`makeGridSprite` 销毁时释放网格纹理与 CanvasSource，`inventory-panel.ts` 的 `close/refresh/refreshCamp/drawContextMenu` 改用 `clearContainer` 释放旧 `staticLayer/contextLayer` 子对象，`world-screen.ts` 的 `syncMessages/syncLabels/rebuildBattlePanelButtons/rebuildTiles` 释放旧精灵。修复后 180s 冒烟堆增长 -5.37MB、Chrome 工作集约 430–450MB；三次独立 30 分钟运行（种子 9500/10500/11500，`soak-run-1/2/3.json`）共 552/638/678 周期、554/640/680 事件，动作错误/页面错误/未处理 Promise 均为 0，监听器 window 26/document 3/canvas 21 首末一致，堆增长 +9.60/+22.65/-7.57MB，Chrome 工作集约 490–535MB 稳定；跳过项仅 `scavenge:no-site` 与 `recover:blocked-load`（非错误）。实现记录见 `PIXIPORT-STAGES-51-86-NEXT.md` 阶段 85。
+- **阶段 86 AS3 逐项 parity 总验收**：新增 `test-infra/parity-report.mjs`（`npm run parity-report`）与 `test-infra/render-check.mjs`（`npm run render-check`），生成 `PARITY-FINAL-REPORT.md`（59 项：已移植 42、部分移植 8、原子阻断 6、未开始 3；0 项缺失证据；3 行 soak 结果），覆盖世界/战斗/AI/医疗/物品/遭遇/存档/UI/输入/性能并分开列出自然流程、武器夹具、条件夹具、调试入口和未支持范围。真实渲染菜单/世界/战斗三屏 1360x768、非黑像素 0.8279/0.231/0.7926、唯一颜色 170/225/178、页面错误 0；`npm run build` 成功，`npm run test:fast` 5/5（7.5s），`npm run test:infra` 5/5（16.1s），泄漏修复后 `PIXI_TEST_LEGACY=1 npm run test:full:fast` **464/464**（121 文件、0 失败、0 跳过，1229.8s）；实现记录见 `PIXIPORT-STAGES-51-86-NEXT.md` 阶段 86。

@@ -19,7 +19,10 @@
     "test:ai": "node test-infra/run-shards.mjs --category=ai",
     "test:world": "node test-infra/run-shards.mjs --category=world",
     "test:ui": "node test-infra/run-shards.mjs --category=ui",
-    "test:infra": "node test-infra/fixture-selftest.mjs"
+    "test:infra": "node test-infra/fixture-selftest.mjs",
+    "soak": "node test-infra/soak.mjs",
+    "render-check": "node test-infra/render-check.mjs",
+    "parity-report": "node test-infra/parity-report.mjs"
   },
   "dependencies": {
     "pixi.js": "8.10.2"

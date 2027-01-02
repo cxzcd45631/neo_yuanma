@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>NEO Scavenger · Pixi 移植 第一阶段</title>
 <style>
-    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-    body { display: grid; place-items: center; }
-    canvas { display: block; max-width: 100vw; max-height: 100dvh; object-fit: contain; image-rendering: pixelated; }
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+    body { display: grid; place-items: center; -webkit-user-select: none; user-select: none; }
+    canvas { display: block; max-width: none; max-height: none; object-fit: contain; image-rendering: pixelated; touch-action: none; -webkit-user-select: none; user-select: none; }
 </style>
 </head>
 <body>

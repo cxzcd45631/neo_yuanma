@@ -116,5 +116,8 @@
   "stage79-world-ui-parity.test.mjs": 30000,
   "stage80-battle-ui-parity.test.mjs": 32000,
   "stage81-panels-ui-parity.test.mjs": 70000,
-  "stage82-resources-audio.test.mjs": 70000
+  "stage82-resources-audio.test.mjs": 70000,
+  "stage83-input-window.test.mjs": 40000,
+  "stage84-save-migration.test.mjs": 55000,
+  "unit-save-migration.test.mjs": 1000
 }

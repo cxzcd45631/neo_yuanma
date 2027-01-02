@@ -46,6 +46,14 @@ export class FlxTextSprite {
     private signature = '';
 
     constructor(readonly spec: TextSpec) {
+        const sprite = this.sprite;
+        const destroySprite = sprite.destroy.bind(sprite);
+        sprite.destroy = ((options?: Parameters<Sprite['destroy']>[0]) => {
+            const texture = sprite.texture;
+            const base = typeof options === 'boolean' ? { children: options } : options ?? {};
+            destroySprite(base);
+            if (texture && texture !== Texture.EMPTY && !texture.destroyed) texture.destroy(true);
+        }) as Sprite['destroy'];
         this.update(spec);
     }
 
@@ -93,6 +101,10 @@ export class FlxTextSprite {
         this.sprite.texture = Texture.from(canvas);
         this.sprite.texture.source.scaleMode = 'nearest';
         if (previous && previous !== Texture.EMPTY) previous.destroy(true);
+    }
+
+    destroy(): void {
+        this.sprite.destroy();
     }
 }
 

@@ -13,6 +13,7 @@ const entries = {
     'loot': 'src/loot.ts',
     'rng': 'src/rng.ts',
     'inventory': 'src/inventory.ts',
+    'save-migration': 'src/save-migration.ts',
 };
 await build({
     absWorkingDir: root,

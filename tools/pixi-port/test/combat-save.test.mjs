@@ -138,7 +138,7 @@ test('in-battle save is atomically blocked without partial save; post-exit save 
         const rawInitial = await page.evaluate(() => window.__neoPort.debugReadSaveGameRaw());
         assert.equal(rawInitial, initial.save.raw);
         const parsedInitial = JSON.parse(rawInitial);
-        assert.equal(parsedInitial.objSG.portSaveVersion, 1);
+        assert.equal(parsedInitial.objSG.portSaveVersion, 2);
         assert.equal(parsedInitial.objSG.snapshot.battle, null);
         assert.equal(parsedInitial.objSG.snapshot.battleEntry, null);
 
@@ -192,7 +192,7 @@ test('in-battle save is atomically blocked without partial save; post-exit save 
         assert.equal(rawSaved, saved.save.raw);
         const parsed = JSON.parse(rawSaved);
         const obj = parsed.objSG;
-        assert.equal(obj.portSaveVersion, 1);
+        assert.equal(obj.portSaveVersion, 2);
         assert.equal(obj.snapshot.battle, null);
         assert.equal(obj.snapshot.battleEntry, null);
         assert.equal(obj.snapshot.blocked, null);
@@ -353,7 +353,7 @@ test('load refuses missing/corrupt/version/active-battle saves atomically and Ga
         const before = checkpoint((await state(page)).world);
         for (const [raw, pattern] of [
             ['not-json', /损坏/],
-            [JSON.stringify({ objSG: { portSaveVersion: 2, snapshot: {} } }), /版本/],
+            [JSON.stringify({ objSG: { portSaveVersion: 3, snapshot: {} } }), /版本/],
             [JSON.stringify({ objSG: { portSaveVersion: 1, snapshot: { battle: { combatants: [] }, battleEntry: null } } }), /Battle/],
             [JSON.stringify({ objSG: { portSaveVersion: 1, snapshot: { battle: null, battleEntry: null, alive: false } } }), /死亡|GameOver/],
         ]) {

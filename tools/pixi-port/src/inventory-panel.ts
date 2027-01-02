@@ -4,7 +4,7 @@ import type { EncounterEngine } from './game-state';
 import { rawTexture, rawTextureBBox, rawX2Name, textureOf } from './assets';
 import { resources } from './resources';
 import { FlxTextSprite, type TextSpec } from './text';
-import { bodyStyle, makeGridSprite, number, point, string, tinyStyle, Tooltip } from './ui-kit';
+import { bodyStyle, clearContainer, makeGridSprite, number, point, string, tinyStyle, Tooltip } from './ui-kit';
 import {
     CAPACITY_PIXEL,
     INV_SLOT_ORDER,
@@ -330,12 +330,12 @@ export class InventoryPanel {
         this.contextMenu = null;
         this.contextButtons = [];
         this.medicalUI = null;
-        this.contextLayer.removeChildren();
+        clearContainer(this.contextLayer);
         this.hoverItem = null;
         this.hoverWound = null;
         this.root.visible = false;
         this.tooltip.hide();
-        this.staticLayer.removeChildren();
+        clearContainer(this.staticLayer);
         this.dragSprite.visible = false;
         this.meta.groundBox = null;
         this.meta.campUI = null;
@@ -548,7 +548,7 @@ export class InventoryPanel {
             return;
         }
         this.meta.campUI = null;
-        this.staticLayer.removeChildren();
+        clearContainer(this.staticLayer);
         this.meta.items = [];
         this.meta.capBoxes = [];
         this.meta.slotHits = [];
@@ -560,7 +560,7 @@ export class InventoryPanel {
         this.meta.texts = {};
         this.meta.groundBox = null;
         this.medicalUI = null;
-        this.contextLayer.removeChildren().forEach((c) => c.destroy());
+        clearContainer(this.contextLayer);
 
         // Background GUIInventory.sprBG: GUIBG.png scaled to 1297x625 at (63,0).
         const bgPos = point('GUIInventory.sprBG');
@@ -757,7 +757,7 @@ export class InventoryPanel {
     }
 
     private refreshCamp(): void {
-        this.staticLayer.removeChildren();
+        clearContainer(this.staticLayer);
         this.meta.items = [];
         this.meta.capBoxes = [];
         this.meta.slotHits = [];
@@ -770,7 +770,7 @@ export class InventoryPanel {
         this.meta.groundBox = null;
         this.meta.campUI = null;
         this.medicalUI = null;
-        this.contextLayer.removeChildren().forEach((c) => c.destroy());
+        clearContainer(this.contextLayer);
 
         const bgPos = point('GUIInventory.sprBG');
         const bgSize = point('GUIInventory.sprBG.size');
@@ -1047,7 +1047,7 @@ export class InventoryPanel {
     }
 
     private drawContextMenu(): void {
-        this.contextLayer.removeChildren().forEach((c) => c.destroy());
+        clearContainer(this.contextLayer);
         this.contextButtons = [];
         if (!this.contextMenu || this.mode === 'none') return;
         const inst = this.inv.items.get(this.contextMenu.uid);
@@ -1540,6 +1540,20 @@ export class InventoryPanel {
         this.hoverItem = null;
         this.hoverWound = null;
         this.tooltip.hide();
+    }
+
+    cancelPointer(): boolean {
+        const had = !!(this.drag || this.pressItem || this.consumedPress || this.contextMenu);
+        this.drag = null;
+        this.dragSprite.visible = false;
+        this.pressItem = null;
+        this.consumedPress = false;
+        this.contextMenu = null;
+        this.hoverItem = null;
+        this.hoverWound = null;
+        this.tooltip.hide();
+        if (had) this.sig = '';
+        return had;
     }
 
     private failMessage(text: string): void {

@@ -381,7 +381,7 @@ test('R7-05 corrupted saves, illegal AI/player parent-child refs and unresolved 
         const cases = [
             { name: 'malformed JSON', raw: '{"objSG":', reason: /无法解析 JSON/ },
             { name: 'missing objSG', mutate: (d) => { delete d.objSG; }, reason: /缺少 objSG/ },
-            { name: 'unsupported version', mutate: (d) => { d.objSG.portSaveVersion = 2; }, reason: /版本/ },
+            { name: 'unsupported version', mutate: (d) => { d.objSG.portSaveVersion = 3; }, reason: /版本/ },
             { name: 'active battle', mutate: (d) => { d.objSG.snapshot.battle = { combatants: [] }; }, reason: /Battle/ },
             { name: 'player dead', mutate: (d) => { d.objSG.snapshot.alive = false; }, reason: /死亡|GameOver/ },
             { name: 'gameOver persisted', mutate: (d) => { d.objSG.snapshot.gameOver = { active: true }; }, reason: /死亡|GameOver/ },

@@ -31,6 +31,7 @@ import {
 import { InventoryPanel } from './inventory-panel';
 import { CraftingPanel } from './crafting-panel';
 import { ScavengePanel } from './scavenge-panel';
+import { inputEnvironment } from './input';
 
 type CropKey = string;
 const cropCache = new Map<CropKey, Texture>();
@@ -431,7 +432,7 @@ export class WorldMapScreen {
         for (const [key, entry] of [...this.labelSprites.entries()]) {
             if (seen.has(key)) continue;
             if (entry.flx.sprite.parent) entry.flx.sprite.parent.removeChild(entry.flx.sprite);
-            entry.flx.sprite.destroy();
+            entry.flx.destroy();
             this.labelSprites.delete(key);
         }
     }
@@ -482,6 +483,7 @@ export class WorldMapScreen {
     private rebuildTiles(): void {
         for (const sprite of this.tileSprites) {
             if (sprite.parent) sprite.parent.removeChild(sprite);
+            sprite.destroy();
         }
         this.tileSprites = [];
         this.tileIcons = [];
@@ -933,7 +935,9 @@ export class WorldMapScreen {
         targets: { creatureId: number; name: string }[] = [], confirmEnabled = false,
         neighbors: { prev: { creatureId: number; name: string } | null; next: { creatureId: number; name: string } | null } =
             { prev: null, next: null }, battleEnded = false): void {
-        this.battlePanelButtonsLayer.removeChildren();
+        for (const child of this.battlePanelButtonsLayer.removeChildren()) {
+            child.destroy({ children: true });
+        }
         this.battlePanelButtonsSnapshot = [];
         const buttons: { key: string; moveId?: string; action: BattlePanelButtonAction; label: string;
             enabled: boolean; selected: boolean; disabledReason: string }[] = [];
@@ -2018,6 +2022,15 @@ export class WorldMapScreen {
             }
         }) as EventListener);
         on(this.canvas, 'contextmenu', ((ev: Event) => ev.preventDefault()) as EventListener);
+        on(this.canvas, 'pointercancel', (() => {
+            this.cancelPointerInput('pointercancel');
+        }) as EventListener);
+        on(window, 'blur', (() => {
+            this.cancelPointerInput('blur');
+        }) as EventListener);
+        on(document, 'visibilitychange', (() => {
+            if (document.visibilityState === 'hidden') this.cancelPointerInput('visibility-hidden');
+        }) as EventListener);
         on(window, 'wheel', ((ev: WheelEvent) => {
             if (this.inputBlocked) return;
             if (ev.deltaY === 0) return;
@@ -2171,6 +2184,30 @@ export class WorldMapScreen {
                 this.inventoryPanelObj.close();
             }
         }) as EventListener);
+    }
+
+    private cancelPointerInput(reason: string): void {
+        const hadBattlePress = !!this.pressedBattleButton;
+        this.pressedBattleButton = null;
+        if (this.pressedButton) {
+            this.pressedButton.cancelPress();
+            this.pressedButton = null;
+        }
+        this.pressedMapTile = null;
+        this.pressedMapShift = false;
+        this.messagePressed = false;
+        const invHad = this.inventoryPanelObj.cancelPointer();
+        const craftHad = this.craftPanel.cancelPointer();
+        this.tooltip.hide();
+        this.world.setHovered(null);
+        if (hadBattlePress || invHad || craftHad) {
+            inputEnvironment()?.noteInterruption('world-cancel:' + reason);
+        }
+        if (this.battlePanel.visible && hadBattlePress) {
+            this.battlePanelHoverKey = null;
+            this.recordBattlePanelAction('cancel', null, '输入中断: ' + reason);
+            this.syncBattlePanel();
+        }
     }
 
     private isMapArea(x: number, y: number): boolean {
@@ -2731,6 +2768,7 @@ export class WorldMapScreen {
             this.msgBgExpanded.position.set(g.x, g.y);
             for (const s of this.msgTextSprites) {
                 if (s.sprite.parent) s.sprite.parent.removeChild(s.sprite);
+                s.destroy();
             }
             this.msgTextSprites.length = 0;
             this.msgLayout = [];

@@ -14,6 +14,7 @@ async function runScenario(fault) {
     const { page, context, pageErrors } = await newPage(env);
     try {
         const { main } = await prepareSeed9Battle(env, page);
+        await page.evaluate(() => window.__neoPort.debugSetMonotonicNowForTest(performance.now()));
         for (const id of ['90.70', '90.32', '90.34']) {
             const w = await clickMoveConfirm(page, id);
             assert.equal(w.battleDebug.lastTransaction.status, 'committed', `${id}: ${w.battleDebug.lastTransaction.reason}`);

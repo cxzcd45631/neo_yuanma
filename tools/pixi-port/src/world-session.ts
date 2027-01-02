@@ -75,6 +75,7 @@ import type { AttackModeDef } from './creature-data';
 import { FIELDS_ABSENT_ON_CREATURE, SUPPORTED_CREATURE_IMMEDIATE_FIELDS } from './medical';
 import { runCombatTransaction, type CombatTransactionRecord } from './combat-transaction';
 import { isProductionRng, markProductionRng } from './rng-production';
+import { CURRENT_PORT_SAVE_VERSION, migratePortSaveObject, pickKnownMap, pickKnownSnapshot, type PreservedSaveFields, type SaveMigrationMeta, type SaveMigrationReport } from './save-migration';
 
 export type RestockShopsResult = {
     ok: boolean;
@@ -280,8 +281,8 @@ export type PortSaveMapState = {
     height: number;
     codes: number[];
 };
-export type PortSaveGameV1 = {
-    portSaveVersion: 1;
+export type PortSaveGame = {
+    portSaveVersion: 2;
     savedAt: DateParts;
     meta: {
         playerName: string;
@@ -294,20 +295,22 @@ export type PortSaveGameV1 = {
     snapshot: Record<string, unknown>;
     messages: WorldMessage[];
     unsupportedWorld: string[];
+    migration: SaveMigrationMeta;
 };
 
 export type PortSaveWrite = {
     key: 'nsSGv1';
     raw: string;
     bytes: number;
-    payload: PortSaveGameV1;
+    payload: PortSaveGame;
 };
 
 export type PortSaveLoad = {
     key: 'nsSGv1';
     raw: string;
     bytes: number;
-    payload: PortSaveGameV1;
+    payload: PortSaveGame;
+    migration: SaveMigrationReport;
     restored: { date: DateParts; turns: number; movesLeft: number; battlePresent: boolean };
 };
 
@@ -909,6 +912,7 @@ export class WorldSession {
     readonly ai: CreatureWorld;
     readonly labels = new Map<string, string>();
     mapVisualVersion = 0;
+    private preservedSave: (PreservedSaveFields & { migration: SaveMigrationMeta }) | null = null;
     readonly weatherSim: WeatherSim;
     weather: WeatherState | null = null;
     timeOfDay = 0;
@@ -6134,7 +6138,7 @@ export class WorldSession {
 
     private validateLoadMeta(metaRaw: unknown, snapRaw: Record<string, unknown>): string | null {
         if (!metaRaw || typeof metaRaw !== 'object') return '存档缺少角色元数据';
-        const meta = metaRaw as Partial<PortSaveGameV1['meta']>;
+        const meta = metaRaw as Partial<PortSaveGame['meta']>;
         if (typeof meta.playerName !== 'string' || meta.playerName.length === 0)
             return '存档玩家名称非法';
         if (!Array.isArray(meta.skills) || !meta.skills.every((v) => typeof v === 'string'))
@@ -6610,22 +6614,29 @@ export class WorldSession {
             lastTensionMs: this.monotonicNow(), inv, wounds, ai };
     }
 
-    private buildPortSavePayload(): PortSaveGameV1 {
+    private buildPortSavePayload(): PortSaveGame {
         const snap = this.captureCombatWorldSnapshot();
+        const preserved = this.preservedSave;
+        const meta = {
+            playerName: this.playerName,
+            skills: [...(this.host.skills ?? [])],
+            traits: [...(this.host.traits ?? [])],
+            knownRecipeIds: [...(this.host.knownRecipeIds ?? [])],
+            startHex: { ...this.host.startHex },
+        };
+        const migration: SaveMigrationMeta = preserved
+            ? { ...preserved.migration, schema: 2, unknownKeys: { ...preserved.migration.unknownKeys } }
+            : { schema: 2, history: [], defaultsApplied: [], unknownKeys: { topLevel: [], meta: [], map: [], snapshot: [] } };
         return {
-            portSaveVersion: 1,
+            ...(preserved?.topLevel ?? {}),
+            portSaveVersion: CURRENT_PORT_SAVE_VERSION,
             savedAt: { ...this.host.date },
-            meta: {
-                playerName: this.playerName,
-                skills: [...(this.host.skills ?? [])],
-                traits: [...(this.host.traits ?? [])],
-                knownRecipeIds: [...(this.host.knownRecipeIds ?? [])],
-                startHex: { ...this.host.startHex },
-            },
-            map: this.captureMapState(),
-            snapshot: this.serializeCombatSnapshot(snap),
+            meta: { ...(preserved?.meta ?? {}), ...meta },
+            map: { ...(preserved?.map ?? {}), ...this.captureMapState() },
+            snapshot: { ...this.serializeCombatSnapshot(snap), ...(preserved?.snapshot ?? {}) },
             messages: this.messages.map((m) => ({ ...m })),
             unsupportedWorld: [...this.unsupported],
+            migration,
         };
     }
 
@@ -6635,9 +6646,9 @@ export class WorldSession {
         const rng = makeArrayRng([]);
         const snapshot = this.captureCombatWorldSnapshot();
         const rawBefore = this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null;
-        let payload: PortSaveGameV1 | null = null;
+        let payload: PortSaveGame | null = null;
         let rawOut = '';
-        const result = runCombatTransaction<{ payload: PortSaveGameV1; raw: string }>({
+        const result = runCombatTransaction<{ payload: PortSaveGame; raw: string }>({
             kind: 'save-game', action: 'save-game', rng,
             capture: () => this.combatCoreFingerprint(),
             preflight: () => {
@@ -6675,14 +6686,15 @@ export class WorldSession {
                 if (!this.host.readSaveGameRaw) return '宿主不支持读取存档校验';
                 const raw = this.host.readSaveGameRaw();
                 if (raw !== value.raw) return '存档写入内容不一致';
-                let parsed: { objSG?: PortSaveGameV1 } | null = null;
+                let parsed: { objSG?: PortSaveGame } | null = null;
                 try {
-                    parsed = JSON.parse(raw) as { objSG?: PortSaveGameV1 };
+                    parsed = JSON.parse(raw) as { objSG?: PortSaveGame };
                 } catch {
                     return '存档 JSON 无法解析';
                 }
                 const obj = parsed?.objSG;
-                if (!obj || obj.portSaveVersion !== 1) return '存档版本/结构校验失败';
+                if (!obj || obj.portSaveVersion !== CURRENT_PORT_SAVE_VERSION) return '存档版本/结构校验失败';
+                if (!obj.migration || obj.migration.schema !== 2) return '存档迁移元数据结构校验失败';
                 const snap = obj.snapshot;
                 if (snap.battle !== null || snap.battleEntry !== null)
                     return '存档不得包含活动 Battle/CombatPair';
@@ -6697,6 +6709,8 @@ export class WorldSession {
             detail: () => ({
                 key: 'nsSGv1', bytes: rawOut.length,
                 savedAt: payload?.savedAt ?? null,
+                portSaveVersion: payload?.portSaveVersion ?? null,
+                migrationHistory: payload?.migration?.history ?? [],
                 battlePersisted: false, combatantsPersisted: false,
                 payload: payload ? { meta: payload.meta, messages: payload.messages.length } : null,
             }),
@@ -6712,7 +6726,7 @@ export class WorldSession {
         };
     }
 
-    runCombatTransactionLoad(rawOverride?: string, options: { fault?: 'apply-throw' | 'validate-fail' } = {}): {
+    runCombatTransactionLoad(rawOverride?: string, options: { fault?: 'apply-throw' | 'validate-fail' | 'migration-fail' } = {}): {
         record: CombatTransactionRecord; load: PortSaveLoad | null; rngCursor: number;
     } {
         const rng = makeArrayRng([]);
@@ -6722,10 +6736,15 @@ export class WorldSession {
         const unsupportedBefore = [...this.unsupported];
         let rawBefore: string | null = null;
         try { rawBefore = this.host.readSaveGameRaw ? this.host.readSaveGameRaw() : null; } catch { rawBefore = null; }
-        let payload: PortSaveGameV1 | null = null;
+        let payload: PortSaveGame | null = null;
         let rawIn = '';
         let restoreInfo: PortSaveLoad['restored'] | null = null;
-        const result = runCombatTransaction<{ payload: PortSaveGameV1; snapshot: CombatWorldSnapshot; raw: string }>({
+        let migrationReport: SaveMigrationReport | null = null;
+        let preservedOutcome: (PreservedSaveFields & { migration: SaveMigrationMeta }) | null = null;
+        const preservedBefore = this.preservedSave
+            ? JSON.parse(JSON.stringify(this.preservedSave)) as PreservedSaveFields & { migration: SaveMigrationMeta }
+            : null;
+        const result = runCombatTransaction<{ payload: PortSaveGame; snapshot: CombatWorldSnapshot; raw: string }>({
             kind: 'load-game', action: 'load-game', rng,
             capture: () => this.combatCoreFingerprint(),
             allowStateChange: true,
@@ -6744,12 +6763,15 @@ export class WorldSession {
                 const obj = parsed && typeof parsed === 'object'
                     ? (parsed as { objSG?: unknown }).objSG : undefined;
                 if (!obj || typeof obj !== 'object') return { ok: false, reason: '存档缺少 objSG 数据' };
-                const data = obj as Partial<PortSaveGameV1>;
-                if (data.portSaveVersion !== 1)
-                    return { ok: false, reason: '存档版本不支持或缺失 portSaveVersion' };
+                const migrated = migratePortSaveObject(obj);
+                if (!migrated.ok) return { ok: false, reason: migrated.reason };
+                if (options.fault === 'migration-fail') return { ok: false, reason: '存档迁移失败（模拟）' };
+                const data = migrated.data as unknown as Partial<PortSaveGame>;
                 if (!data.snapshot || typeof data.snapshot !== 'object')
                     return { ok: false, reason: '存档缺少世界快照' };
-                const snapRaw = data.snapshot;
+                const snapRaw = data.snapshot as Record<string, unknown>;
+                migrationReport = migrated.report;
+                preservedOutcome = { ...migrated.preserved, migration: migrated.migration };
                 if (snapRaw.battle !== null || snapRaw.battleEntry !== null)
                     return { ok: false, reason: '存档包含未支持的 Battle/CombatPair 状态，不能恢复' };
                 if (snapRaw.blocked != null)
@@ -6782,7 +6804,7 @@ export class WorldSession {
                     return { ok: false, reason: '存档未支持记录结构非法' };
                 try {
                     const snapshot = this.deserializeCombatSnapshot(snapRaw);
-                    payload = data as PortSaveGameV1;
+                    payload = data as PortSaveGame;
                     rawIn = raw;
                     return { ok: true, value: { payload: payload!, snapshot, raw } };
                 } catch (error) {
@@ -6793,6 +6815,7 @@ export class WorldSession {
             apply: (value) => {
                 this.restoreMapTerrain(value.payload.map);
                 this.restoreCombatWorldSnapshot(value.snapshot);
+                this.preservedSave = preservedOutcome ? JSON.parse(JSON.stringify(preservedOutcome)) : null;
                 const meta = value.payload.meta;
                 if (meta) {
                     if (this.host.skills && Array.isArray(meta.skills))
@@ -6821,9 +6844,9 @@ export class WorldSession {
                 if (this.battle !== null) return '读档后不得存在 Battle/CombatPair';
                 if (this.battleEntry !== null) return '读档后不得存在 battleEntry';
                 const currentSerialized = this.serializeCombatSnapshot(this.captureCombatWorldSnapshot());
-                if (JSON.stringify(currentSerialized) !== JSON.stringify(value.payload.snapshot))
+                if (JSON.stringify(pickKnownSnapshot(currentSerialized)) !== JSON.stringify(pickKnownSnapshot(value.payload.snapshot)))
                     return '读档后世界快照与存档不一致';
-                if (JSON.stringify(this.captureMapState()) !== JSON.stringify(value.payload.map))
+                if (JSON.stringify(this.captureMapState()) !== JSON.stringify(pickKnownMap(value.payload.map)))
                     return '读档后地图地形与存档不一致';
                 const meta = value.payload.meta;
                 if (JSON.stringify([...(this.host.skills ?? [])]) !== JSON.stringify(meta.skills) ||
@@ -6841,12 +6864,14 @@ export class WorldSession {
                 this.restoreCombatWorldSnapshot(snapshotBefore);
                 this.messages.splice(0, this.messages.length, ...messagesBefore);
                 this.unsupported.splice(0, this.unsupported.length, ...unsupportedBefore);
+                this.preservedSave = preservedBefore;
                 if (this.host.restoreSaveGameRaw) this.host.restoreSaveGameRaw(rawBefore);
                 this.recomputeStats();
             },
             detail: (value) => ({
                 key: 'nsSGv1', bytes: rawIn.length,
                 restored: restoreInfo,
+                migration: migrationReport,
                 payload: value ? {
                     savedAt: value.payload.savedAt, meta: value.payload.meta,
                     battlePersisted: (value.payload.snapshot as Record<string, unknown>).battle != null,
@@ -6857,8 +6882,8 @@ export class WorldSession {
         this.recordCombatTransaction(result.record);
         return {
             record: result.record,
-            load: result.record.status === 'committed' && payload && restoreInfo
-                ? { key: 'nsSGv1', raw: rawIn, bytes: rawIn.length, payload, restored: restoreInfo }
+            load: result.record.status === 'committed' && payload && restoreInfo && migrationReport
+                ? { key: 'nsSGv1', raw: rawIn, bytes: rawIn.length, payload, migration: migrationReport, restored: restoreInfo }
                 : null,
             rngCursor: result.rngCursor,
         };

@@ -165,7 +165,7 @@ test('stage 65 special terrain condIds and camp condition follow moves and survi
         const saved = await page.evaluate(() => window.__neoPort.debugSaveGame());
         assert.equal(saved.record.status, 'committed', saved.record.reason);
         const raw = saved.save.raw;
-        assert.ok(raw && raw.includes('"portSaveVersion":1'));
+        assert.ok(raw && raw.includes('"portSaveVersion":2'));
 
         await page.reload();
         await openWorldSeeded(env, page, 2026);

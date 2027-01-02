@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { DataHandler } from './data-handler';
 import { textureOf } from './assets';
 import { FlxTextSprite, type TextSpec } from './text';
+import { clientToLogical } from './input';
 
 export const GUI = __GUI_VALUES__ as Record<string, Record<string, any>>;
 export const RES = '2';
@@ -23,11 +24,7 @@ export function string(key: string): string {
 }
 
 export function toLogical(canvas: HTMLCanvasElement, ev: PointerEvent | MouseEvent): { x: number; y: number } {
-    const rect = canvas.getBoundingClientRect();
-    return {
-        x: ((ev.clientX - rect.left) * 1360) / rect.width,
-        y: ((ev.clientY - rect.top) * 768) / rect.height,
-    };
+    return clientToLogical(canvas, ev.clientX, ev.clientY);
 }
 
 // GUIInventorySlot.SetupCapBox: copies a (w*zoom) x (h*zoom) region of
@@ -44,9 +41,18 @@ export function makeGridSprite(dh: DataHandler, x: number, y: number, w: number,
     const texture = Texture.from(canvas);
     texture.source.scaleMode = 'nearest';
     const sprite = new Sprite(texture);
+    const destroySprite = sprite.destroy.bind(sprite);
+    sprite.destroy = ((options?: Parameters<Sprite['destroy']>[0]) => {
+        const base = typeof options === 'boolean' ? { children: options } : options ?? {};
+        destroySprite({ ...base, texture: true, textureSource: true });
+    }) as Sprite['destroy'];
     sprite.x = x;
     sprite.y = y;
     return sprite;
+}
+
+export function clearContainer(layer: Container): void {
+    for (const child of layer.removeChildren()) child.destroy({ children: true });
 }
 
 export function bodyStyle(text: string, width: number, color = 0xffffff, align: 'left' | 'center' | 'right' = 'left'): TextSpec {

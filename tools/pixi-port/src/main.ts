@@ -17,6 +17,7 @@ import { chooseCreatureSource, sourceGroupCount, factionRep, canDetect, makeArra
 import { sampleWoundLevel, validatePlayerAttackMode, playerAttackModes } from './combat-preflight';
 import { attackHitChance, retreatChance, previewAttackCheck, previewTripCheck } from './battle-runtime';
 import { mapCreatureEquipmentReadOnly, previewEquipBestWeaponReadOnly } from './creature-equipment';
+import { inputEnvironment, installInputEnvironment, logicalToClient } from './input';
 
 const WIDTH = 1360;
 const HEIGHT = 768;
@@ -32,12 +33,13 @@ async function boot(): Promise<void> {
     const fastLoad = testFlags.__PIXI_TEST_FAST_LOAD__ === true;
     const noRender = testFlags.__PIXI_TEST_NO_RENDER__ === true;
     (window as unknown as { __neoPortResources?: () => unknown }).__neoPortResources = () => resources.snapshot();
+    const inputEnv = installInputEnvironment(canvas);
     const app = new Application();
     await app.init({
         canvas,
         width: WIDTH,
         height: HEIGHT,
-        resolution: 1,
+        resolution: inputEnv.resolution,
         antialias: false,
         autoStart: false,
         preference: 'webgl',
@@ -227,6 +229,7 @@ async function boot(): Promise<void> {
 
     const snapshot = () => ({
         phase,
+        input: inputEnvironment()?.snapshot() ?? null,
         panel: panelSnapshot(),
         error: errorText || null,
         loading: {
@@ -287,10 +290,8 @@ async function boot(): Promise<void> {
                 state.menu as { buttons: { key: string; visible: boolean; x: number; y: number; width: number; height: number }[] }
             ).buttons.find((b) => b.key === key && b.visible);
             if (!match) return false;
-            const rect = canvas.getBoundingClientRect();
-            const cx = rect.left + ((match.x + match.width / 2) * rect.width) / WIDTH;
-            const cy = rect.top + ((match.y + match.height / 2) * rect.height) / HEIGHT;
-            const init = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerType: 'mouse' };
+            const pt = logicalToClient(canvas, match.x + match.width / 2, match.y + match.height / 2);
+            const init = { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, button: 0, pointerType: 'mouse' };
             canvas.dispatchEvent(new PointerEvent('pointermove', init));
             canvas.dispatchEvent(new PointerEvent('pointerdown', init));
             canvas.dispatchEvent(new PointerEvent('pointerup', init));
@@ -301,14 +302,20 @@ async function boot(): Promise<void> {
             const snap = worldScreen.snapshot() as { buttons?: Record<string, { x: number; y: number; width: number; height: number; visible: boolean }> };
             const match = snap.buttons?.[key];
             if (!match || !match.visible) return false;
-            const rect = canvas.getBoundingClientRect();
-            const cx = rect.left + ((match.x + match.width / 2) * rect.width) / WIDTH;
-            const cy = rect.top + ((match.y + match.height / 2) * rect.height) / HEIGHT;
-            const init = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerType: 'mouse' };
+            const pt = logicalToClient(canvas, match.x + match.width / 2, match.y + match.height / 2);
+            const init = { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, button: 0, pointerType: 'mouse' };
             canvas.dispatchEvent(new PointerEvent('pointermove', init));
             canvas.dispatchEvent(new PointerEvent('pointerdown', init));
             canvas.dispatchEvent(new PointerEvent('pointerup', init));
             return true;
+        },
+        debugInputSnapshot: () => inputEnvironment()?.snapshot() ?? null,
+        debugInputCancel: () => {
+            window.dispatchEvent(new Event('blur'));
+            canvas.dispatchEvent(new PointerEvent('pointercancel', {
+                bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: 0, clientY: 0,
+            }));
+            return inputEnvironment()?.snapshot() ?? null;
         },
         debugSetMonotonicNowForTest: (ms: number | null) => engine?.world?.debugSetMonotonicNowForTest(ms) ?? null,
         debugTensionClockState: () => engine?.world?.debugTensionClockState() ?? null,
@@ -863,12 +870,12 @@ async function boot(): Promise<void> {
             worldScreen?.sync();
             return result;
         },
-        debugLoadGame: (options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+        debugLoadGame: (options: { fault?: 'apply-throw' | 'validate-fail' | 'migration-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionLoad(undefined, options) ?? null;
             worldScreen?.sync();
             return result;
         },
-        debugLoadGameRaw: (raw: string, options: { fault?: 'apply-throw' | 'validate-fail' } = {}) => {
+        debugLoadGameRaw: (raw: string, options: { fault?: 'apply-throw' | 'validate-fail' | 'migration-fail' } = {}) => {
             const result = engine?.world?.runCombatTransactionLoad(raw, options) ?? null;
             worldScreen?.sync();
             return result;

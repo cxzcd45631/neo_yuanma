@@ -7,7 +7,8 @@
     "test/unit-creature-equipment.test.mjs",
     "test/unit-game-data.test.mjs",
     "test/unit-starting-equipment.test.mjs",
-    "test/unit-loot-rng.test.mjs"
+    "test/unit-loot-rng.test.mjs",
+    "test/unit-save-migration.test.mjs"
   ],
   "combat": [
     "test/battle-stage.test.mjs",
@@ -82,7 +83,9 @@
     "test/combat-s75-weapon-modes-ammo.test.mjs",
     "test/stage80-battle-ui-parity.test.mjs",
     "test/stage81-panels-ui-parity.test.mjs",
-    "test/stage82-resources-audio.test.mjs"
+    "test/stage82-resources-audio.test.mjs",
+    "test/stage83-input-window.test.mjs",
+    "test/stage84-save-migration.test.mjs"
   ],
   "ai": [
     "test/creature-ai.test.mjs",
@@ -126,7 +129,9 @@
     "test/world-s67-movement-route.test.mjs",
     "test/world-s72-ai-encounters.test.mjs",
     "test/world-story-encounter.test.mjs",
-    "test/stage82-resources-audio.test.mjs"
+    "test/stage82-resources-audio.test.mjs",
+    "test/stage83-input-window.test.mjs",
+    "test/stage84-save-migration.test.mjs"
   ],
   "ui": [
     "test/stage1.test.mjs",
@@ -144,6 +149,8 @@
     "test/stage81-panels-ui-parity.test.mjs",
     "test/stage8.test.mjs",
     "test/stage9.test.mjs",
-    "test/stage82-resources-audio.test.mjs"
+    "test/stage82-resources-audio.test.mjs",
+    "test/stage83-input-window.test.mjs",
+    "test/stage84-save-migration.test.mjs"
   ]
 }

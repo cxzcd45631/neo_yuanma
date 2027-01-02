@@ -358,6 +358,9 @@ export class OpeningEncounterScreen {
             else this.tooltip.hide();
         }) as EventListener);
         on(window, 'mousedown', ((ev: MouseEvent) => {
+            const touchCompat = (ev as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+                .sourceCapabilities?.firesTouchEvents === true;
+            if (touchCompat) return;
             this.mouseClickCount = ev.detail;
         }) as EventListener);
         on(this.canvas, 'pointerdown', ((ev: PointerEvent) => {
@@ -370,7 +373,7 @@ export class OpeningEncounterScreen {
         }) as EventListener);
         on(this.canvas, 'pointerup', ((ev: PointerEvent) => {
             if (this.closed) return;
-            if (this.mouseClickCount > 1) {
+            if (this.mouseClickCount > 1 && ev.pointerType !== 'touch') {
                 if (this.pressedButton) {
                     this.pressedButton.cancelPress();
                     this.pressedButton = null;

@@ -98,6 +98,7 @@ export function groundItems(w, hexKey) {
 }
 
 export async function playPriorityVictoryBattle(page, { creatureId, priority, maxRounds = 45 }) {
+    await page.evaluate(() => window.__neoPort.debugSetMonotonicNowForTest(performance.now()));
     const rounds = [];
     let finalResponse = null;
     let victory = false;
@@ -266,7 +267,8 @@ export async function verifyVictoryLootSaveContinuation(env, page, opts) {
     const rawBefore = savedBefore.save.raw;
     assert.equal(await page.evaluate(() => window.__neoPort.debugReadSaveGameRaw()), rawBefore);
     const parsedBefore = JSON.parse(rawBefore).objSG.snapshot;
-    assert.equal(parsedBefore.ai.creatures.length, 0);
+    assert.equal(parsedBefore.ai.creatures.length, 0,
+        `saved snapshot creatures: ${JSON.stringify(parsedBefore.ai.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row, alive: c.alive, conditions: c.conditions })))}; live=${JSON.stringify(beforePickupCheckpoint.creatures.map((c) => ({ id: c.id, templateId: c.templateId, col: c.col, row: c.row })))}`);
     assert.equal(parsedBefore.battle, null);
     assert.ok(parsedBefore.inv.groundContainers.some(([key]) => key === groundKey));
 

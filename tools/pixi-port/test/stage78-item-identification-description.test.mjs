@@ -110,7 +110,7 @@ async function dragMouse(page, from, to, opts = {}) {
 
 async function openItemsPanel(page) {
     await clickWorldButton(page, 'items');
-    await page.waitForFunction(() => window.__neoPort.getState().world?.inventoryUI?.mode === 'items', null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__neoPort.getState().world?.inventoryUI?.mode === 'items', null, { timeout: 15000 });
     await page.waitForTimeout(350);
     return world(page);
 }

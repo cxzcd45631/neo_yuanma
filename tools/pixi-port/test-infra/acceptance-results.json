@@ -1,0 +1,132 @@
+{
+  "generatedAt": "2027-01-02T01:15:00Z",
+  "gates": [
+    {
+      "name": "构建",
+      "command": "npm run build",
+      "result": "成功",
+      "duration": "—",
+      "evidence": "gen.mjs + tsc --noEmit + build.mjs 全部通过"
+    },
+    {
+      "name": "快速全量",
+      "command": "npm run test:fast",
+      "result": "5/5 通过",
+      "duration": "7.5s",
+      "evidence": "test-fast 快速套件（单元/构建/烟雾）"
+    },
+    {
+      "name": "测试基础设施自检",
+      "command": "npm run test:infra",
+      "result": "5/5 通过",
+      "duration": "16.1s",
+      "evidence": "test-infra/fixture-selftest.mjs 夹具与分片自检"
+    },
+    {
+      "name": "定向回归",
+      "command": "PIXI_TEST_LEGACY=1 node --test test/combat-save.test.mjs test/save-persistence-audit.test.mjs test/world-s65-map-rules.test.mjs test/stage3.test.mjs test/stage6.test.mjs test/stage81-panels-ui-parity.test.mjs",
+      "result": "27/27 通过",
+      "duration": "320.8s",
+      "evidence": "存档/世界/面板回归"
+    },
+    {
+      "name": "阶段 83 输入与窗口测试",
+      "command": "PIXI_TEST_LEGACY=1 node --test test/stage83-input-window.test.mjs",
+      "result": "5/5 通过",
+      "duration": "37.6s",
+      "evidence": "固定/缩放/竖屏/高 DPI/触摸/输入中断"
+    },
+    {
+      "name": "阶段 84 存档迁移测试",
+      "command": "PIXI_TEST_LEGACY=1 node --test test/stage84-save-migration.test.mjs",
+      "result": "4/4 通过",
+      "duration": "50.0s",
+      "evidence": "v1 历史样本迁移、未知字段保留、损坏拒绝、故障回滚"
+    },
+    {
+      "name": "存档迁移单元测试",
+      "command": "node --test test/unit-save-migration.test.mjs",
+      "result": "3/3 通过",
+      "duration": "0.4s",
+      "evidence": "v1→v2 默认值、幂等、未知字段路径、非法结构拒绝"
+    },
+    {
+      "name": "定向稳定性复跑",
+      "command": "PIXI_TEST_LEGACY=1 node --test --test-concurrency=5 test/combat-r4-06-victory-loot-save.test.mjs test/combat-r7-normal-victory.test.mjs test/combat-r4-04-retreat-rng.test.mjs test/stage78-item-identification-description.test.mjs test/stage83-input-window.test.mjs",
+      "result": "12/12 通过",
+      "duration": "102.1s",
+      "evidence": "张力时钟冻结与固定等待加固后并发复跑"
+    },
+    {
+      "name": "UI 泄漏修复定向回归",
+      "command": "PIXI_TEST_LEGACY=1 node --test --test-concurrency=4 test/stage79-world-ui-parity.test.mjs test/stage80-battle-ui-parity.test.mjs test/stage81-panels-ui-parity.test.mjs test/stage82-resources-audio.test.mjs",
+      "result": "20/20 通过",
+      "duration": "101.8s",
+      "evidence": "第一阶段泄漏修复（FlxTextSprite.destroy、消息/标签/战斗按钮释放）后 UI 定向回归"
+    },
+    {
+      "name": "泄漏修复后 180s soak 冒烟",
+      "command": "node test-infra/soak.mjs --seconds=180 --runs=1 --seed=9500 --out=C:/Users/0/.capy/work/soak-smoke18.json",
+      "result": "0 错误（92 周期/95 事件）",
+      "duration": "184.6s",
+      "evidence": "第二阶段泄漏修复后堆首末 30,661,544→25,289,652（-5.37MB），监听器 26/3/21 首末一致，Chrome 工作集约 430–450MB"
+    },
+    {
+      "name": "真实渲染与截图对照",
+      "command": "npm run render-check",
+      "result": "3 张截图通过",
+      "duration": "—",
+      "evidence": "menu/world/battle 均 1360x768、非黑像素与颜色数达标、参考尺寸一致、pageErrors=0"
+    },
+    {
+      "name": "完整全量",
+      "command": "PIXI_TEST_LEGACY=1 npm run test:full:fast",
+      "result": "464/464 通过",
+      "duration": "1229.8s",
+      "evidence": "泄漏修复后完整全量：121 文件、6 workers、0 失败、0 跳过"
+    },
+    {
+      "name": "长流程 soak",
+      "command": "node test-infra/soak.mjs --minutes=30 --runs=1 --seed=9500/10500/11500 --out=C:/Users/0/.capy/work/soak-run-1/2/3.json",
+      "result": "3 次独立 30 分钟运行全部通过",
+      "duration": "1804.84s / 1804.09s / 1806.58s",
+      "evidence": "soak-run-1/2/3.json：552/638/678 周期、554/640/680 事件、0 动作错误/页面错误/未处理 Promise、监听器 26/3/21 首末一致、堆增长 +9.60/+22.65/-7.57MB、Chrome 工作集约 490–535MB 稳定；详见报告第 4 节"
+    }
+  ],
+  "render": {
+    "summary": "真实 Chromium 渲染 1360x768 画布并截图对照参考：菜单/世界/战斗三屏非黑像素比例分别为 0.8279/0.231/0.7926，唯一颜色 170/225/178，均与参考尺寸 1360x768 一致，页面错误 0。",
+    "shots": [
+      {
+        "name": "menu",
+        "path": "C:/Users/0/.capy/work/render/menu.png",
+        "width": 1360,
+        "height": 768,
+        "nonBlackRatio": 0.8279,
+        "uniqueColors": 170,
+        "reference": "menu2.png 1360x768 尺寸一致=true",
+        "layoutMatch": "1360x768 参考布局 27 个元素；实际画布 1360x768；尺寸一致=true"
+      },
+      {
+        "name": "world",
+        "path": "C:/Users/0/.capy/work/render/world.png",
+        "width": 1360,
+        "height": 768,
+        "nonBlackRatio": 0.231,
+        "uniqueColors": 225,
+        "reference": "map2.png 1360x768 尺寸一致=true",
+        "layoutMatch": "1360x768 参考布局 79 个元素；实际画布 1360x768；尺寸一致=true"
+      },
+      {
+        "name": "battle",
+        "path": "C:/Users/0/.capy/work/render/battle.png",
+        "width": 1360,
+        "height": 768,
+        "nonBlackRatio": 0.7926,
+        "uniqueColors": 178,
+        "reference": "battle.png 1360x768 尺寸一致=true",
+        "layoutMatch": "1360x768 参考布局 100 个元素；实际画布 1360x768；尺寸一致=true"
+      }
+    ]
+  },
+  "rng": "所有定向/完整测试使用固定种子 LCG（`openWorldSeeded`/`openNaturalNewGameWorld`）并在存档、战斗事务、AI 死亡与装备事务中断言 `__seedCalls`/`rngCursor` 一致；soak 记录每次运行结束的随机游标与存档 SHA-256。"
+}

@@ -595,6 +595,17 @@ export class CraftingPanel {
         this.tooltip.hide();
     }
 
+    cancelPointer(): boolean {
+        const had = !!(this.drag || this.pressItem || this.pressedUiButton != null || this.pressedQuickId != null);
+        this.drag = null;
+        this.dragLayer.removeChildren().forEach((c) => c.destroy());
+        this.pressItem = null;
+        this.pressedUiButton = null;
+        this.pressedQuickId = null;
+        this.tooltip.hide();
+        return had;
+    }
+
     snapshot(): ReturnType<CraftSession['snapshot']> & {
         buttonsUI: Record<string, BtnMeta>;
         stagedScreen: { key: string; x: number; y: number; w: number; h: number }[];
